@@ -8,6 +8,7 @@ list (`"a", "x"`) and `*` never matched (section 13.1.2).
 import pytest
 
 from app.utils import etag_opaque, quoted_etag, request_etag_matches, return_304
+from tests.conftest import forget_login
 
 CURRENT = '5hot_0'
 
@@ -64,6 +65,7 @@ def test_a_state_with_escaped_characters_matches_its_own_tag(app):
 @pytest.mark.parametrize('if_none_match', ['*', '"other", W/"5hot_0"'])
 def test_a_304_carries_the_current_quoted_etag_not_the_field_sent(app, if_none_match):
     """The 304 echoed the If-None-Match field back as the ETag, so a `*` or a list became the validator."""
+    forget_login()   # an anonymous caller: the session-wide app context still holds whoever an earlier test logged in
     with app.test_request_context('/', headers={'If-None-Match': if_none_match}):
         response = return_304(CURRENT, 'application/rss+xml')
     assert response.status_code == 304
