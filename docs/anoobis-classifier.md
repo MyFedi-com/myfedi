@@ -36,6 +36,7 @@ Allow on a tie), from the same template `/robots.txt` serves, parsed at most eve
 | `/v1/passed` | a signed-out visitor solves the challenge | ignored (counted on the admin home, see Counts) |
 | `/v1/trap` | `/anoobis/more`, the challenge page's hidden link, is followed; or `/honey`, the honeypot link hidden in pages, unless a person's browser may have been made to ask: a visitor with a pass, a request another site caused (`Sec-Fetch-Site: cross-site` or `same-site`), or a link on this site the user clicked (`same-origin` with `Sec-Fetch-User: ?1`) | `{"listed": bool}`: false means do not trap (a 404 for `/anoobis/more`, the honeypot's gibberish for `/honey`) |
 | `/v1/robots` | `/robots.txt` is served to a signed-out client | ignored (a classifier may list a program that reads it and then asks for a page it disallows) |
+| `/v1/ancient` | a signed-out client with no pass and no `Authorization` header, whose user agent starts `Mozilla/`, asks for something that gets no verdict: a page open to every client (signing in, about, privacy), an API or federation endpoint, or anything with a method other than GET or HEAD (static files and `/anoobis/more` excepted); only with a tarpit set | `{"ancient": bool}`: true sends the client to `ANOOBIS_TARPIT_URL` (a 303 for a POST) and counts as a `likely-malicious` verdict with the signal `ancient-browser`; a classifier should answer from the user agent alone, keeping nothing |
 
 ## What PieFed does with the verdict
 
@@ -46,7 +47,8 @@ Allow on a tie), from the same template `/robots.txt` serves, parsed at most eve
 | `likely-malicious` | a redirect to `ANOOBIS_TARPIT_URL`, or the challenge when it is unset |
 
 Every signed-out GET or HEAD is a guarded page except what `app/anoobis_gate.py` exempts (federation, APIs, feeds,
-signing in, the challenge itself, robots.txt). Signed-in members, onion visitors and visitors with a valid pass never
+signing in, the challenge itself, robots.txt). There, a browser the classifier calls ancient (`/v1/ancient`) is sent to the tarpit all the
+same; anything else gets what it asked for, and so does every client when that call fails. Signed-in members, onion visitors and visitors with a valid pass never
 reach the classifier, and it is asked once per request. Any failure (no answer
 within 0.25 s, a status other than 200, an answer of the wrong shape) falls back to `ALLOWED_AGENTS`, and is logged at
 most once a minute. A `/v1/trap` call that fails still sends the client to the tarpit: only a crawler that ignores

@@ -15,6 +15,9 @@ Denying by default, as app/login_gate.py does: every GET or HEAD from a signed-o
   a document when asked for one), the APIs (`/api/`, and the app blueprints in MACHINE_BLUEPRINTS), RSS feeds and
   other views that check their own token (`has_own_login_gate`), `/.well-known/`.
 
+An exempt request, and any request but a GET or HEAD, from an ancient browser (the classifier's `/v1/ancient`) goes
+to the tarpit all the same (the Owner, 2026-12-13): only static files and the hidden link are not asked about.
+
 A request no route matches is guarded too, since the 404 handler serves CMS pages whatever the request asks for: only
 a path under UNROUTED_OPEN is not. An ActivityPub Accept header does not open one (anybody can send it, and the CMS
 page would still be served). `decision()` lets a client with a pass, a member and an onion visitor through, and with
@@ -51,6 +54,12 @@ def _exempt() -> bool:
     return getattr(current_app.view_functions.get(endpoint), 'has_own_login_gate', False)
 
 
+# Not asked about an ancient browser either: files a page loads, which no page was served to it to load (static files
+# are as cheap as the tarpit's redirect), and the challenge's hidden link, which decides for itself.
+NOT_ASKED = frozenset({'static', 'bootstrap.static', 'onion_media.onion_media', 'custom_themes.stylesheet',
+                       'custom_themes.script', 'custom_themes.theme_file', 'main.anoobis_more'})
+
+
 def next_target() -> str:
     """Where the challenge sends the client back to: this path with its query (a list's page, say)."""
     return request.full_path if request.query_string else request.path
@@ -62,15 +71,23 @@ def challenge_signed_out():
     if _previewing():   # a customizer preview's own page: its signature was the check, and a decorated view asks no more
         g.anoobis_decision = anoobis.PAGE
         return None
-    if not current_app.config['ANOOBIS'] or request.method not in ('GET', 'HEAD') \
-            or not current_user.is_anonymous or _exempt():
+    if not current_app.config['ANOOBIS'] or not current_user.is_anonymous:
         return None
+    if request.method not in ('GET', 'HEAD') or _exempt():
+        # Open to every client, but not to an ancient browser (the Owner, 2026-12-13: tarpitted everywhere). A POST
+        # is sent on with a 303, so the client asks the tarpit with a GET.
+        if request.endpoint in NOT_ASKED or not anoobis.ancient_elsewhere():
+            return None
+        return _send(anoobis.tarpit_url(), 303 if request.method not in ('GET', 'HEAD') else 302)
     outcome = g.anoobis_decision = anoobis.decision()
     if outcome == anoobis.PAGE:
         return None
-    target = anoobis.tarpit_url() if outcome == anoobis.TARPIT else url_for('main.anoobis', next=next_target())
+    return _send(anoobis.tarpit_url() if outcome == anoobis.TARPIT else url_for('main.anoobis', next=next_target()))
+
+
+def _send(target: str, status: int = 302):
     if request.headers.get('HX-Request'):
         response = make_response('', 204)
         response.headers['HX-Redirect'] = target
         return response
-    return redirect(target)
+    return redirect(target, status)

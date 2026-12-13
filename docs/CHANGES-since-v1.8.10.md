@@ -2093,6 +2093,10 @@ choice, the owner ruled.
   own, not as anonymous visitors and pages, which they had come to dominate.
   The uptime endpoints `/health` and `/health2` are not counted as pages either, and Friendica's user agent
   (`Friendica 'Codename' version; url`, without a slash) groups as fediverse software like the others.
+  What the challenge leaves open (signing in, the about and privacy pages, the APIs, federation) and any request but
+  a GET or HEAD asks the classifier's `/v1/ancient` for a signed-out browser user agent (`Mozilla/`) with no pass and
+  no token: a browser it calls ancient goes to the tarpit there too (a 303 for a POST), counted as a likely-malicious
+  `ancient-browser` verdict. Static files and the hidden link are not asked about; a failure lets the request through.
   Protocol: `docs/anoobis-classifier.md`.
 - **The bot challenge guards every page.** It used to guard only the views carrying `check_anoobis` (posts,
   communities, profiles, domains, topics, feeds, the modlog), so crawlers read the home page and its paging, the

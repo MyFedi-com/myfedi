@@ -40,6 +40,7 @@ def classifier(on, monkeypatch):   # noqa: F811 - pytest fixture
     monkeypatch.setitem(on.config, 'ANOOBIS_CLASSIFIER_TOKEN', 'secret-token')
     monkeypatch.setitem(on.config, 'ANOOBIS_TARPIT_URL', '/maze/')
     with respx.mock(base_url=BASE, assert_all_called=False) as router:
+        router.post('/v1/ancient').respond(json={'ancient': False})   # the open pages ask it; a test may answer otherwise
         yield router
 
 
@@ -680,3 +681,126 @@ def test_the_honeypot_without_a_classifier_only_counts(on, redis, honeypot_store
     assert response.status_code == 200
     usage = anonymous_usage_24h(anoobis_now())
     assert usage.verdicts == {} and usage.trap_hits == 1
+
+
+# --- an ancient browser on what gets no verdict (the Owner, 2026-12-13: tarpitted everywhere) ------------------------------
+
+ANCIENT = {'ancient': True}
+
+
+def ancient(router, reply=ANCIENT):
+    return router.post('/v1/ancient').respond(json=reply)
+
+
+@pytest.mark.parametrize('path', ['/auth/login', '/auth/register', '/about', '/privacy', '/api/alpha/site', '/'])
+def test_an_ancient_browser_is_sent_to_the_tarpit_where_no_verdict_is_asked(classifier, on, redis, path):  # noqa: F811
+    route, verdict = ancient(classifier), answer(classifier, anoobis.MALICIOUS)
+    headers = {'User-Agent': DESKTOP, **({'Accept': 'application/activity+json'} if path == '/' else {})}
+    response = on.test_client().get(path, headers=headers)
+    assert response.status_code == 302 and response.headers['Location'] == '/maze/'
+    assert route.call_count == 1 and not verdict.called
+    sent = json.loads(route.calls.last.request.content)
+    assert sent['user_agent'] == DESKTOP and sent['address']
+    counts = redis.hgetall(VERDICTS_KEY.format(hour=hour_bucket(anoobis_now())))
+    assert {(k.decode() if isinstance(k, bytes) else k): int(v) for k, v in counts.items()} == {
+        'class:likely-malicious': 1, 'signal:likely-malicious:ancient-browser': 1}
+
+
+def test_a_post_from_an_ancient_browser_is_sent_on_with_a_303(classifier, on):  # noqa: F811
+    ancient(classifier)
+    response = on.test_client().post('/auth/login', headers={'User-Agent': DESKTOP}, data={'user_name': 'x'})
+    assert response.status_code == 303 and response.headers['Location'] == '/maze/'
+
+
+def test_htmx_from_an_ancient_browser_gets_the_tarpit_as_hx_redirect(classifier, on):  # noqa: F811
+    ancient(classifier)
+    response = on.test_client().get('/auth/login', headers={'User-Agent': DESKTOP, 'HX-Request': 'true'})
+    assert response.status_code == 204 and response.headers['HX-Redirect'] == '/maze/'
+
+
+@pytest.mark.parametrize('reply', [{'ancient': False}, {'ancient': 'yes'}, {}, ['x']])
+def test_a_current_browser_or_an_odd_answer_gets_the_open_page(classifier, on, redis, reply):  # noqa: F811
+    route = ancient(classifier, reply)
+    assert on.test_client().get('/api/alpha/site', headers={'User-Agent': DESKTOP}).status_code != 302
+    assert route.call_count == 1
+    assert not redis.hgetall(VERDICTS_KEY.format(hour=hour_bucket(anoobis_now())))
+
+
+def test_a_classifier_that_fails_lets_the_open_page_through(classifier, on):  # noqa: F811
+    classifier.post('/v1/ancient').mock(side_effect=httpx.ConnectTimeout('slow'))
+    assert on.test_client().get('/api/alpha/site', headers={'User-Agent': DESKTOP}).status_code != 302
+    classifier.post('/v1/ancient').respond(404)
+    assert on.test_client().get('/api/alpha/site', headers={'User-Agent': DESKTOP}).status_code != 302   # an older classifier
+
+
+@pytest.mark.parametrize('path, headers', [
+    ('/static/nothing.css', {'User-Agent': DESKTOP}),                                # a file a page loads
+    ('/api/alpha/site', {'User-Agent': 'http.rb/5.2.0 (Mastodon/4.3.2; +https://mastodon.example/)'}),   # names itself
+    ('/api/alpha/site', {'User-Agent': ''}),
+    ('/api/alpha/site', {'User-Agent': DESKTOP, 'Authorization': 'Bearer abc'}),     # an app with a token
+])
+def test_what_is_not_asked_about(classifier, on, path, headers):  # noqa: F811
+    route = ancient(classifier)
+    assert on.test_client().get(path, headers=headers).status_code != 302
+    assert not route.called
+
+
+def test_the_hidden_link_is_not_asked_about(classifier, on):  # noqa: F811
+    route = ancient(classifier)
+    classifier.post('/v1/trap').respond(json={'listed': True})
+    response = on.test_client().get(trap_link(on), headers={'User-Agent': DESKTOP})
+    assert response.status_code == 302 and response.headers['Location'] == '/maze/'
+    assert not route.called
+
+
+def test_members_onion_visitors_and_passes_are_not_asked_about(classifier, on):  # noqa: F811
+    route = ancient(classifier)
+    user = make_user(make_instance('test.piefed.local'), 'reader', local=True)
+    db.session.commit()
+    with on.test_request_context('/auth/login', headers={'User-Agent': DESKTOP}), \
+            patch('app.anoobis.is_onion_request', return_value=True):
+        assert not anoobis.ancient_elsewhere()
+    with on.test_request_context('/auth/login', headers={'User-Agent': DESKTOP}), \
+            patch('app.anoobis.passed', return_value=True):
+        assert not anoobis.ancient_elsewhere()
+    forget_login()
+    member = on.test_client()
+    with member.session_transaction() as session:
+        session['_user_id'] = str(user.id)
+        session['_fresh'] = True
+    assert member.get('/api/alpha/site', headers={'User-Agent': DESKTOP}).status_code != 302
+    assert not route.called
+
+
+def test_without_a_tarpit_or_a_classifier_nothing_is_asked(classifier, on, monkeypatch):  # noqa: F811
+    route = ancient(classifier)
+    monkeypatch.setitem(on.config, 'ANOOBIS_TARPIT_URL', '')
+    assert on.test_client().get('/api/alpha/site', headers={'User-Agent': DESKTOP}).status_code != 302
+    monkeypatch.setitem(on.config, 'ANOOBIS_TARPIT_URL', '/maze/')
+    monkeypatch.setitem(on.config, 'ANOOBIS_CLASSIFIER_URL', '')
+    assert on.test_client().get('/api/alpha/site', headers={'User-Agent': DESKTOP}).status_code != 302
+    monkeypatch.setitem(on.config, 'ANOOBIS', False)
+    monkeypatch.setitem(on.config, 'ANOOBIS_CLASSIFIER_URL', BASE + '/')
+    assert on.test_client().get('/api/alpha/site', headers={'User-Agent': DESKTOP}).status_code != 302
+    assert not route.called
+
+
+def test_a_guarded_page_still_asks_for_a_verdict_not_the_ancient_check(classifier, on):  # noqa: F811
+    route, verdict = ancient(classifier), answer(classifier, anoobis.HUMAN)
+    response = on.test_client().get('/modlog', headers={'User-Agent': DESKTOP})
+    assert response.status_code == 302 and response.headers['Location'].startswith('/anoobis')
+    assert verdict.call_count == 1 and not route.called
+
+
+def test_the_gate_asks_nothing_with_the_challenge_off_or_of_a_member(classifier, on, monkeypatch):  # noqa: F811
+    from app import anoobis_gate
+    route = classifier.post('/v1/ancient').respond(json=ANCIENT)
+    user = make_user(make_instance('test.piefed.local'), 'poster', local=True)
+    db.session.commit()
+    with on.test_request_context('/auth/login', method='POST', headers={'User-Agent': DESKTOP}):
+        login_user(user)
+        assert anoobis_gate.challenge_signed_out() is None
+    monkeypatch.setitem(on.config, 'ANOOBIS', False)
+    with on.test_request_context('/auth/login', method='POST', headers={'User-Agent': DESKTOP}):
+        assert anoobis_gate.challenge_signed_out() is None
+    assert not route.called

@@ -173,6 +173,29 @@ def decision() -> str:
     return CHALLENGE
 
 
+ANCIENT = 'ancient-browser'   # the classifier's signal for a browser too far out of date to be anyone's
+
+
+def ancient_elsewhere() -> bool:
+    """Whether this request, which `decision` is not asked about (a page the challenge leaves open, such as signing in,
+    the about page, the APIs and federation, or any request but a GET or HEAD), comes from an ancient browser: one the
+    classifier's `/v1/ancient` says no person still runs, which goes to the tarpit there too. Asked only with a
+    classifier and a tarpit, of a signed-out client with no pass and no token whose user agent names a browser
+    (`Mozilla/`), so other servers and apps, which name themselves, cost no call. Any failure lets the request
+    through, as a classifier's absence does. A request sent to the tarpit is counted as that verdict."""
+    if not (classifier_configured() and tarpit_url()):
+        return False
+    if is_onion_request() or passed() or request.headers.get('Authorization'):
+        return False
+    if not (request.user_agent.string or '').startswith('Mozilla/'):
+        return False
+    answer = ask_classifier('ancient')
+    if answer is None or answer.get('ancient') is not True:
+        return False
+    usage_stats.record_verdict(Verdict(MALICIOUS, (ANCIENT,)))
+    return True
+
+
 def challenge_needed() -> bool:
     """Whether this request is sent somewhere other than the page it asked for."""
     return decision() != PAGE
