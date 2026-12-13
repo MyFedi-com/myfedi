@@ -955,7 +955,9 @@ def _frame(post, url, max_dimension=None) -> tuple | None:
     return source, width, height, image_place, in_s3
 
 
-_HEAD_RANGE = re.compile(r'bytes 0-(\d+)/(\d+)')
+# At most 18 digits: a larger number is no file's length, would pass Python's limit on parsing an int (ValueError), and
+# an offset past 2**63 cannot be sought (OverflowError).
+_HEAD_RANGE = re.compile(r'bytes 0-(\d{1,18})/(\d{1,18})')
 
 
 def _add_tail(post, url, path, response) -> bool:
@@ -995,5 +997,11 @@ def register_video_thumbnail_commands(app) -> None:
             .where(Post.type == POST_TYPE_VIDEO, Post.deleted.is_(False), Post.url.isnot(None),
                    or_(Post.image_id.is_(None), and_(File.thumbnail_path.is_(None), File.local_copy_failed.is_(False))))
             .order_by(Post.id.desc())).scalars().all()
-        made = sum(1 for post_id in ids if video_thumbnail(send_async=False, post_id=post_id))
+        made = 0
+        for post_id in ids:
+            try:
+                made += bool(video_thumbnail(send_async=False, post_id=post_id))
+            except Exception as error:   # one post the task could not handle does not stop the others
+                db.session.rollback()
+                click.echo(f'Post {post_id}: no picture: {error!r}', err=True)
         click.echo(f'{made} of {len(ids)} video posts got a picture of their own.')

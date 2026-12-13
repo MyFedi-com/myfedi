@@ -365,6 +365,22 @@ def test_an_end_that_cannot_be_had_gives_no_picture(env, http_mock, monkeypatch,
     assert len(calls) == 2 and reread(post.id).image is None and files_on_disk() == []
 
 
+def test_a_length_no_file_has_fetches_no_end(env, http_mock, monkeypatch):
+    """A peer's Content-Range total of more than 18 digits would fail to parse or to be sought: the head is all there
+    is, and the post simply gets no picture."""
+    monkeypatch.setattr(media_tasks, 'MEDIA_MAX_BYTES', 12000)
+    data, calls = fixture_bytes('video_720p.mp4'), []
+
+    def answer(request):
+        calls.append(request.headers['Range'])
+        return httpx.Response(206, content=data[:12000],
+                              headers={'Content-Range': f'bytes 0-11999/{"9" * 5000}', 'Content-Type': 'video/mp4'})
+    http_mock.get(CLIP).mock(side_effect=answer)
+    post = video_post(env)
+    assert video_thumbnail(False, post.id) is False
+    assert calls == ['bytes=0-11999'] and reread(post.id).image is None and files_on_disk() == []
+
+
 # ---------------------------------------------------------------- a peer's picture, and a Loops video file
 
 
@@ -432,6 +448,22 @@ def test_the_command_gives_each_video_post_without_a_picture_one(env, http_mock)
     assert '3 of 4 video posts got a picture of their own.' in result.output
     assert reread(first.id).image is not None and reread(second.id).image is not None
     assert reread(third.id).image.thumbnail_path
+
+
+def test_the_command_goes_on_past_a_post_it_could_not_handle(env, monkeypatch):
+    video_post(env, url=WATCH)
+    second = video_post(env, url=WATCH)
+
+    def task(send_async, post_id):
+        if post_id == second.id:   # newest first
+            raise RuntimeError('boom')
+        return True
+    monkeypatch.setattr(media_tasks, 'video_thumbnail', task)
+    cli.register(env.app)   # pyfedi.py registers the commands; the test app has none
+    result = env.app.test_cli_runner().invoke(args=['video-thumbnails'])
+    assert result.exit_code == 0, result.output
+    assert f"Post {second.id}: no picture: RuntimeError('boom')" in result.output
+    assert '1 of 2 video posts got a picture of their own.' in result.output
 
 
 def test_the_command_fetches_nothing_while_remote_images_are_not_copied(env):
