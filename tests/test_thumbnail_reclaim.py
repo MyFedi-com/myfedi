@@ -183,12 +183,14 @@ PATHS = ('thumbnail_path', 'file_path')
 
 # The exact functions that set a mark, each beside a path our own code has just written; nothing else may. No function
 # that reads a peer's object sets one: _make_image_sizes (make_image_sizes_async's body) resizes a picture it fetched and writes both files
-# itself, and replace_local_upload_task copies the marks of our own row onto the copy it deletes the files of.
+# itself, replace_local_upload_task copies the marks of our own row onto the copy it deletes the files of, and
+# _frame_thumbnail stores the frame its own _frame just wrote (or put in the bucket) as a Loops video file's thumbnail.
 MARK_SITES = {
     ('app/activitypub/util.py', '_make_image_sizes'),
     ('app/activitypub/util.py', 'replace_local_upload_task'),
     ('app/community/util.py', 'save_banner_file'),
     ('app/community/util.py', 'save_icon_file'),
+    ('app/shared/tasks/media.py', '_frame_thumbnail'),
     ('app/utils.py', 'url_to_thumbnail_file'),
 }
 # Where a path is stored (other than cleared): the mark sites, and the move of our own file to the bucket.

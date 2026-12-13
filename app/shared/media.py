@@ -161,15 +161,30 @@ def video_thumbnails_enabled() -> bool:
     return bool(get_setting('cache_remote_images_locally', True))
 
 
+NEW, COPY, FRAME = 'new', 'copy', 'frame'   # what video_thumbnail does for a post: video_thumbnail_kind
+
+
+def video_thumbnail_kind(post) -> str | None:
+    """What a video post needs for a picture of its own, or None. NEW: it has none, and its URL is a YouTube video or a
+    video file. COPY: its peer's picture (PeerTube's, Loops' preview, the one Lemmy sends) is not copied here yet; Post.new
+    leaves a video post's picture to this. FRAME: its picture is the video file itself (a loops.video link, played from
+    it), which needs a frame for its thumbnail. Never an upload: probe_media makes its thumbnail, and its URL names a
+    file of ours."""
+    if post.type != POST_TYPE_VIDEO or post.deleted or not post.url or media_of(post) is not None:
+        return None
+    image = post.image
+    if image is None:
+        return NEW if youtube_thumbnail_url(post) is not None or is_video_url(post.url) else None
+    if image.thumbnail_path or image.local_copy_failed or not (image.source_url or '').startswith('http'):
+        return None
+    return FRAME if is_video_url(image.source_url) else COPY
+
+
 def wants_video_thumbnail(post) -> bool:
-    """A video post with no picture whose URL is a YouTube video or a video file. Not an upload: probe_media makes
-    its thumbnail, and its URL names a file of ours."""
-    return (post.type == POST_TYPE_VIDEO and post.image_id is None and not post.deleted and bool(post.url)
-            and media_of(post) is None
-            and (youtube_thumbnail_url(post) is not None or is_video_url(post.url)))
+    return video_thumbnail_kind(post) is not None
 
 
 def queue_video_thumbnail(post) -> None:
-    """Hand a committed video post that wants a picture to video_thumbnail on the background queue."""
+    """Hand a committed video post that needs a picture of its own to video_thumbnail on the background queue."""
     if video_thumbnails_enabled() and wants_video_thumbnail(post):
         task_selector('video_thumbnail', post_id=post.id)

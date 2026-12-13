@@ -980,16 +980,20 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   contact of its own, including a sister domain that set none, answers 404
   rather than naming someone else. Operators: set the contact email on the
   Site page to publish the file.
-- **Video posts that came without a picture get one.** A YouTube link with no
+- **Every video post gets a picture of its own.** A YouTube link with no
   picture gets the video's thumbnail from `img.youtube.com`, and a link straight
   to a video file (a Mastodon attachment, say) gets a frame of the file's head
-  (at most 10 MiB, fetched with a `Range` request, probed and validated as an
-  upload is, and decoded in the upload sandbox). Either picture is copied here
-  at an uploaded video's sizes, so feeds, tube cards and apps show it from this
-  server. It runs in a background task once the post is saved, never on the
-  inbox path, and only while `cache_remote_images_locally` is on. Operators:
-  `flask video-thumbnails` does the same for the video posts already stored,
-  newest first, one at a time (spec `2026-12-12-video-post-thumbnails-design.md`).
+  (at most 10 MiB, fetched with a `Range` request, and the last 10 MiB too for
+  a file that keeps its index at its end; probed and validated as an upload
+  is, and decoded in the upload sandbox). A picture a peer sent for a
+  video post (PeerTube's, Loops' preview, the one Lemmy sends), which used to be
+  loaded from the peer, is copied here, and a loops.video link, whose picture
+  is the video file the player plays, gets a frame as its thumbnail. Every
+  picture is copied here at an uploaded video's sizes, so feeds, tube cards and
+  apps show it from this server. It runs in a background task once the post is
+  saved, never on the inbox path, and only while `cache_remote_images_locally`
+  is on. Operators: `flask video-thumbnails` does the same for the video posts
+  already stored, newest first, one at a time (spec `2026-12-12-video-post-thumbnails-design.md`).
 
 ### 2.4 API contract changes (for client developers)
 

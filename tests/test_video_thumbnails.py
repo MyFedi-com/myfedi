@@ -5,6 +5,7 @@ ffmpeg from the tiny fixtures in tests/fixtures/media, served by respx. The resi
 recorded, not run: what is asserted is the picture it is asked to copy and what is kept when it did or did not.
 """
 import os
+import re
 from itertools import count
 
 import httpx
@@ -19,7 +20,8 @@ from app.constants import POST_TYPE_LINK, POST_TYPE_VIDEO, SRC_API
 from app.models import File, Post
 from app.shared import media as shared_media
 from app.shared.ffmpeg import MediaToolError
-from app.shared.media import queue_video_thumbnail, wants_video_thumbnail, youtube_thumbnail_url
+from app.shared.media import (COPY, FRAME, NEW, queue_video_thumbnail, video_thumbnail_kind, wants_video_thumbnail,
+                              youtube_thumbnail_url)
 from app.shared.post import edit_post
 from app.shared.tasks import media as media_tasks
 from app.shared.tasks.media import video_thumbnail
@@ -30,6 +32,8 @@ from tests.test_shared_post_edit import _api_input, _seed
 _SERIAL = count()
 FIX = os.path.join(os.path.dirname(__file__), 'fixtures', 'media')
 CLIP = 'https://files.example/media/clip.mp4'
+LOOPS = 'https://loops.video/v/abc123'
+LOOPS_FILE = 'https://loops.video/storage/m/abc123.720p.mp4'
 WATCH = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
 HQ = 'https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg'
 
@@ -113,10 +117,26 @@ def test_what_does_not_want_one(env, columns):
     assert not wants_video_thumbnail(video_post(env, **columns))
 
 
-def test_a_post_with_a_picture_does_not_want_one(env):
-    picture = File(source_url='https://peer.example/picture.jpg')
+def with_picture(env, url=CLIP, **picture_columns):
+    picture = File(**{'source_url': 'https://peer.example/picture.jpg', **picture_columns})
     db.session.add(picture)
-    assert not wants_video_thumbnail(video_post(env, image=picture))
+    return video_post(env, url=url, image=picture)
+
+
+def test_what_each_post_needs(env):
+    assert video_thumbnail_kind(video_post(env)) == NEW
+    assert video_thumbnail_kind(with_picture(env, url='https://peertube.example/w/abc')) == COPY   # its peer's picture
+    assert video_thumbnail_kind(with_picture(env, url=LOOPS, source_url=LOOPS_FILE)) == FRAME   # the video itself
+
+
+@pytest.mark.parametrize('picture_columns', [
+    {'thumbnail_path': 'app/static/media/posts/ab/cd/copied_thumbnail.webp'},   # copied already
+    {'local_copy_failed': True},   # the resizer could not copy it: not tried again
+    {'source_url': '/static/media/posts/ab/cd/ours.jpg'},   # not a peer's
+    {'source_url': None},
+])
+def test_a_picture_of_its_own_needs_nothing(env, picture_columns):
+    assert not wants_video_thumbnail(with_picture(env, **picture_columns))
 
 
 def test_a_post_that_wants_one_is_queued(env):
@@ -298,6 +318,104 @@ def test_a_frame_the_bucket_refuses_gives_no_picture_and_leaves_nothing(env, htt
     assert reread(post.id).image is None and files_on_disk() == []
 
 
+def serve_ranges(http_mock, fixture, tail_answer=None):
+    """CLIP as a server that honours Range answers it; `tail_answer`, when given, answers every request after the
+    first instead."""
+    data, calls = fixture_bytes(fixture), []
+
+    def answer(request):
+        calls.append(request.headers['Range'])
+        if tail_answer is not None and len(calls) > 1:
+            return tail_answer(request)
+        first, last = re.fullmatch(r'bytes=(\d+)-(\d+)', request.headers['Range']).groups()
+        last = min(int(last), len(data) - 1)
+        return httpx.Response(206, content=data[int(first):last + 1],
+                              headers={'Content-Range': f'bytes {first}-{last}/{len(data)}', 'Content-Type': 'video/mp4'})
+    http_mock.get(CLIP).mock(side_effect=answer)
+    return data, calls
+
+
+def test_a_file_with_its_index_at_the_end_gets_its_end_fetched_too(env, http_mock, monkeypatch):
+    """video_720p.mp4 keeps its moov at its end, as a file not made for streaming does: the head alone cannot be read."""
+    monkeypatch.setattr(media_tasks, 'MEDIA_MAX_BYTES', 12000)
+    data, calls = serve_ranges(http_mock, 'video_720p.mp4')
+    assert data.find(b'moov') > 12000 and len(data) - 12000 > 12000   # the index is past the head, with a gap between
+    post = video_post(env)
+    assert video_thumbnail(False, post.id) is True
+    assert calls == ['bytes=0-11999', f'bytes={len(data) - 12000}-{len(data) - 1}']
+    assert reread(post.id).image is not None
+
+
+def test_a_head_that_was_the_whole_file_is_not_fetched_again(env, http_mock):
+    _, calls = serve_ranges(http_mock, 'not_media.mp4')
+    assert video_thumbnail(False, video_post(env).id) is False
+    assert len(calls) == 1 and files_on_disk() == []
+
+
+@pytest.mark.parametrize('tail_answer', [
+    lambda request: httpx.Response(200, content=b'the whole file again'),   # Range ignored: not the part asked for
+    lambda request: httpx.Response(206, content=b'x', headers={'Content-Range': 'bytes 0-0/26072'}),   # another part
+    lambda request: (_ for _ in ()).throw(httpx.ConnectError('refused')),
+])
+def test_an_end_that_cannot_be_had_gives_no_picture(env, http_mock, monkeypatch, tail_answer):
+    monkeypatch.setattr(media_tasks, 'MEDIA_MAX_BYTES', 12000)
+    _, calls = serve_ranges(http_mock, 'video_720p.mp4', tail_answer)
+    post = video_post(env)
+    assert video_thumbnail(False, post.id) is False
+    assert len(calls) == 2 and reread(post.id).image is None and files_on_disk() == []
+
+
+# ---------------------------------------------------------------- a peer's picture, and a Loops video file
+
+
+def test_a_peers_picture_is_copied_at_a_videos_sizes(env):
+    post = with_picture(env, url='https://peertube.example/w/abc')
+    assert video_thumbnail(False, post.id) is True
+    assert reread(post.id).image.thumbnail_path
+    assert env.resized == [('https://peer.example/picture.jpg', 512, 1200, 'posts')]
+
+
+def test_a_peers_picture_the_resizer_could_not_copy_stays_as_it_was(env):
+    env.resizer_fails = True
+    post = with_picture(env, url='https://peertube.example/w/abc')
+    assert video_thumbnail(False, post.id) is False
+    image = reread(post.id).image
+    assert image.source_url == 'https://peer.example/picture.jpg' and not image.thumbnail_path
+
+
+def serve_loops(http_mock, fixture='video_h264.mp4'):
+    return http_mock.get(LOOPS_FILE).respond(206, content=fixture_bytes(fixture), headers={'Content-Type': 'video/mp4'})
+
+
+def test_a_loops_video_file_gets_a_frame_for_its_thumbnail_and_still_plays(env, http_mock):
+    serve_loops(http_mock)
+    post = with_picture(env, url=LOOPS, source_url=LOOPS_FILE)
+    assert video_thumbnail(False, post.id) is True
+    image = reread(post.id).image
+    assert image.source_url == LOOPS_FILE   # what the player plays
+    assert image.thumbnail_written_by_us and max(image.thumbnail_width, image.thumbnail_height) <= 512
+    assert files_on_disk() == [image.thumbnail_path] and image.thumbnail_url().endswith(image.thumbnail_path[len('app'):])
+    assert env.resized == []
+
+
+def test_a_loops_frame_in_s3_is_the_buckets(env, media_probe_s3, http_mock):
+    serve_loops(http_mock)
+    post = with_picture(env, url=LOOPS, source_url=LOOPS_FILE)
+    assert video_thumbnail(False, post.id) is True
+    image = reread(post.id).image
+    assert image.thumbnail_path.startswith('https://cdn.probeland.test/posts/') and files_on_disk() == []
+    assert image.thumbnail_url() == image.thumbnail_path
+
+
+def test_a_loops_file_with_no_frame_is_marked_and_not_tried_again(env, http_mock):
+    serve_loops(http_mock, fixture='not_media.mp4')
+    post = with_picture(env, url=LOOPS, source_url=LOOPS_FILE)
+    assert video_thumbnail(False, post.id) is False
+    image = reread(post.id).image
+    assert image.local_copy_failed and not image.thumbnail_path and files_on_disk() == []
+    assert not wants_video_thumbnail(reread(post.id))
+
+
 # ---------------------------------------------------------------- the backfill command
 
 
@@ -306,11 +424,14 @@ def test_the_command_gives_each_video_post_without_a_picture_one(env, http_mock)
     first = video_post(env, url=WATCH)
     second = video_post(env)
     video_post(env, url='https://peertube.example/w/abc')   # counted, but has nothing to fetch
+    third = with_picture(env, url='https://peertube.example/w/def')   # a peer's picture, copied
+    with_picture(env, thumbnail_path='app/static/media/posts/ab/cd/copied_thumbnail.webp')   # not counted
     cli.register(env.app)   # pyfedi.py registers the commands; the test app has none
     result = env.app.test_cli_runner().invoke(args=['video-thumbnails'])
     assert result.exit_code == 0, result.output
-    assert '2 of 3 video posts without a picture got one.' in result.output
+    assert '3 of 4 video posts got a picture of their own.' in result.output
     assert reread(first.id).image is not None and reread(second.id).image is not None
+    assert reread(third.id).image.thumbnail_path
 
 
 def test_the_command_fetches_nothing_while_remote_images_are_not_copied(env):
