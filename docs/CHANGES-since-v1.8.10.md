@@ -1859,6 +1859,14 @@ Residues of earlier fixes, found after the register was closed:
 - The content-retention sweep (`remove_old_community_content`) tries a post
   deletion again, up to three times, when Postgres stops it to break a
   deadlock with incoming activity on the same community (SQLSTATE 40P01).
+- **H.264 videos whose colour labels hold reserved values.** Some encoders
+  write 3, a value the standard reserves, as a stream's colour primaries,
+  transfer and matrix. ffmpeg 7.1 then refuses to decode it ("Invalid color
+  space"), so such a video got no frame, no cover and no rendition, whether
+  uploaded or a peer's. ffmpeg is now run once more with the three labels
+  rewritten to "unspecified" before decoding (the `h264_metadata` bitstream
+  filter), as newer ffmpeg reads them. Only after that failure, so a correct
+  label is never dropped.
 
 ### Fixes in the feature tracks
 

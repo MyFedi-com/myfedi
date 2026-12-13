@@ -238,6 +238,14 @@ def test_a_video_file_gets_a_frame_of_its_head(env, http_mock):
     assert env.resized == [(picture.source_url, 512, 1200, 'posts')]
 
 
+def test_a_peers_video_whose_colour_labels_are_reserved_gets_a_frame(env, http_mock):
+    """A Mastodon mp4 labelled with colour values the standard reserves, which ffmpeg 7.1 refuses as it is."""
+    serve_clip(http_mock, 'video_reserved_colour.mp4')
+    post = video_post(env)
+    assert video_thumbnail(False, post.id) is True
+    assert reread(post.id).image.width
+
+
 def test_a_whole_file_answered_with_200_is_read_too(env, http_mock):
     serve_clip(http_mock, status=200)
     assert video_thumbnail(False, video_post(env).id) is True

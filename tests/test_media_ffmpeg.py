@@ -4,7 +4,7 @@ import subprocess
 import pytest
 
 from app.shared import ffmpeg
-from app.shared.ffmpeg import MediaToolError, extract_cover, extract_frame, run_ffprobe
+from app.shared.ffmpeg import MediaToolError, extract_cover, extract_frame, run_ffprobe, transcode
 
 FORMATS = 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,mp3,ogg'
 FIX = os.path.join(os.path.dirname(__file__), 'fixtures', 'media')
@@ -181,3 +181,68 @@ def test_frame_of_a_full_size_video_fits_the_address_space_limit(tmp_path):
 def test_cover_of_audio_without_picture_raises(tmp_path):
     with pytest.raises(MediaToolError):
         extract_cover(os.path.join(FIX, 'audio.mp3'), str(tmp_path / 'c.jpg'))
+
+
+# ---------------------------------------------------------------- colour labels the standard reserves
+
+
+RESERVED = os.path.join(FIX, 'video_reserved_colour.mp4')
+UNSPECIFIED = ['-bsf:v', 'h264_metadata=colour_primaries=2:transfer_characteristics=2:matrix_coefficients=2']
+
+
+def test_a_video_whose_colour_labels_are_reserved_still_gives_a_frame_a_cover_and_a_rendition(tmp_path):
+    """video_reserved_colour.mp4 labels its primaries, transfer and matrix 3, a value the standard reserves: the
+    ffmpeg 7.1 of the test image refuses to decode it as it is ('Invalid color space')."""
+    extract_frame(RESERVED, 0.5, str(tmp_path / 'f.jpg'))
+    extract_cover(RESERVED, str(tmp_path / 'c.jpg'))
+    transcode(RESERVED, str(tmp_path / 'r.mp4'), 32, False, 60)
+    assert all(os.path.getsize(tmp_path / name) for name in ('f.jpg', 'c.jpg', 'r.mp4'))
+
+
+def _refusing(seen, *answers):
+    """A subprocess.run whose answers, in turn, are a return code and stderr; the last answer repeats."""
+    def fake_run(cmd, **kwargs):
+        seen.append((cmd, kwargs))
+        code, stderr = answers[min(len(seen), len(answers)) - 1]
+        if code == 0:
+            open(cmd[-1][len('file:'):], 'wb').write(b'\xff\xd8')
+        return subprocess.CompletedProcess(cmd, code, stdout=b'', stderr=stderr)
+    return fake_run
+
+
+REFUSED = (234, b'[graph -1 input from stream 0:0 @ 0x1] Invalid color space\n')
+
+
+def test_refused_colour_labels_are_tried_again_as_unspecified(monkeypatch, tmp_path):
+    seen = []
+    monkeypatch.setattr(ffmpeg.subprocess, 'run', _refusing(seen, REFUSED, (0, b'')))
+    extract_frame('/x/y.mp4', 0.5, str(tmp_path / 'f.jpg'))
+    first, again = (cmd for cmd, _ in seen)
+    assert again == first[:10] + UNSPECIFIED + first[10:]   # after the decoder's thread limit, before -ss and -i
+    assert first[10:12] == ['-ss', '0.500'] and UNSPECIFIED[0] not in first
+
+
+def test_a_rendition_tried_again_keeps_its_time_limit(monkeypatch, tmp_path):
+    seen = []
+    monkeypatch.setattr(ffmpeg.subprocess, 'run', _refusing(seen, REFUSED, (0, b'')))
+    transcode('/x/y.mp4', str(tmp_path / 'r.mp4'), 360, False, 777)
+    assert [kw['timeout'] for _, kw in seen] == [777, 777]
+    assert UNSPECIFIED[1] in seen[1][0] and UNSPECIFIED[1] not in seen[0][0]
+
+
+def test_when_the_retry_fails_too_the_first_reason_stands(monkeypatch, tmp_path):
+    """A stream that is not H.264: h264_metadata has nothing to rewrite, and the refusal is what went wrong."""
+    seen = []
+    monkeypatch.setattr(ffmpeg.subprocess, 'run',
+                        _refusing(seen, REFUSED, (1, b'Codec vp9 is not supported by the bitstream filter')))
+    with pytest.raises(ffmpeg.ReservedColourError, match='Invalid color space'):
+        extract_cover('/x/y.webm', str(tmp_path / 'c.jpg'))
+    assert len(seen) == 2
+
+
+def test_any_other_failure_is_not_tried_again(monkeypatch, tmp_path):
+    seen = []
+    monkeypatch.setattr(ffmpeg.subprocess, 'run', _refusing(seen, (1, b'moov atom not found\n')))
+    with pytest.raises(MediaToolError, match='moov atom') as raised:
+        extract_frame('/x/y.mp4', 0.5, str(tmp_path / 'f.jpg'))
+    assert len(seen) == 1 and type(raised.value) is MediaToolError

@@ -27,8 +27,20 @@ _TRANSCODE_ENCODE = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26', '-p
                      '-f', 'mp4']
 
 
+# An H.264 stream whose colour labels (its VUI: primaries, transfer, matrix) hold values the standard reserves:
+# ffmpeg 7.1 will not build the decoder's filter graph for it ('Invalid color space'), where ffmpeg 9 reads them as
+# unspecified. The retry rewrites the three labels to 2, unspecified, in the stream before it is decoded; only after
+# that failure, so a correct label is never thrown away.
+_RESERVED_COLOUR = 'Invalid color space'
+_UNSPECIFIED_COLOUR = ['-bsf:v', 'h264_metadata=colour_primaries=2:transfer_characteristics=2:matrix_coefficients=2']
+
+
 class MediaToolError(Exception):
     pass
+
+
+class ReservedColourError(MediaToolError):
+    """ffmpeg refused the stream's colour labels (_RESERVED_COLOUR)."""
 
 
 def _limit_address_space():
@@ -50,7 +62,8 @@ def _run(cmd: list, private_paths: tuple = (), timeout_s: int = PROBE_TIMEOUT_S)
         reason = done.stderr.decode(errors='replace')
         for private in private_paths:
             reason = reason.replace(private, '<file>')
-        raise MediaToolError(f'{cmd[0]} failed: {reason[:200]}')
+        error = ReservedColourError if _RESERVED_COLOUR in reason else MediaToolError
+        raise error(f'{cmd[0]} failed: {reason[:200]}')
     return done.stdout
 
 
@@ -69,16 +82,30 @@ def _require_image(out_path: str) -> None:
         raise MediaToolError('ffmpeg wrote no image')
 
 
+def _decode(before_input: list, path: str, after_input: list, private_paths: tuple,
+            timeout_s: int = PROBE_TIMEOUT_S) -> None:
+    """ffmpeg decoding `path` in the sandbox; once more with its colour labels unspecified if ffmpeg refused them."""
+    def command(extra):
+        return ['ffmpeg', '-nostdin', '-v', 'error', *_INPUT_LIMITS, *_DECODE_LIMITS, *extra, *before_input,
+                '-i', 'file:' + path, *after_input]
+    try:
+        _run(command([]), private_paths, timeout_s)
+    except ReservedColourError as refused:
+        try:
+            _run(command(_UNSPECIFIED_COLOUR), private_paths, timeout_s)
+        except MediaToolError:   # not H.264 (h264_metadata applies to nothing else): the first reason stands
+            raise refused
+
+
 def extract_frame(path: str, at_s: float, out_path: str) -> None:
-    _run(['ffmpeg', '-nostdin', '-v', 'error', *_INPUT_LIMITS, *_DECODE_LIMITS, '-ss', f'{at_s:.3f}', '-i', 'file:' + path,
-          *_ENCODE_LIMITS, '-frames:v', '1', '-y', 'file:' + out_path], (path, out_path))
+    _decode(['-ss', f'{at_s:.3f}'], path, [*_ENCODE_LIMITS, '-frames:v', '1', '-y', 'file:' + out_path],
+            (path, out_path))
     _require_image(out_path)
 
 
 def extract_cover(path: str, out_path: str) -> None:
-    _run(['ffmpeg', '-nostdin', '-v', 'error', *_INPUT_LIMITS, *_DECODE_LIMITS, '-i', 'file:' + path,
-          *_ENCODE_LIMITS, '-an', '-map', '0:v:0',
-          '-frames:v', '1', '-y', 'file:' + out_path], (path, out_path))
+    _decode([], path, [*_ENCODE_LIMITS, '-an', '-map', '0:v:0', '-frames:v', '1', '-y', 'file:' + out_path],
+            (path, out_path))
     _require_image(out_path)
 
 
@@ -90,9 +117,8 @@ def transcode(path: str, out_path: str, side: int, portrait: bool, timeout_s: in
     """An H.264/AAC MP4 of `path` whose short side is `side` (its width when `portrait`): the first video stream and,
     if there is one, the first audio stream."""
     scale = f'scale={side}:-2' if portrait else f'scale=-2:{side}'
-    _run(['ffmpeg', '-nostdin', '-v', 'error', *_INPUT_LIMITS, *_DECODE_LIMITS, '-i', 'file:' + path,
-          '-map', '0:v:0', '-map', '0:a:0?', '-vf', scale, *_TRANSCODE_ENCODE, '-y', 'file:' + out_path],
-         (path, out_path), timeout_s)
+    _decode([], path, ['-map', '0:v:0', '-map', '0:a:0?', '-vf', scale, *_TRANSCODE_ENCODE, '-y', 'file:' + out_path],
+            (path, out_path), timeout_s)
 
 
 # HLS (owner ruling H4): a variant is an MP4 repackaged, never encoded again: its own H.264 and audio, cut into

@@ -16,6 +16,7 @@ ffmpeg -f lavfi -i sine=frequency=440 -t 1 -c:a libopus tests/fixtures/media/aud
 printf 'this is not a video\n' > tests/fixtures/media/not_media.mp4
 ffmpeg -f lavfi -i testsrc=size=1280x720:rate=10 -f lavfi -i sine=frequency=440 -t 1 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest tests/fixtures/media/video_720p.mp4
 ffmpeg -f lavfi -i testsrc=size=480x854:rate=10 -t 1 -c:v libx264 -pix_fmt yuv420p tests/fixtures/media/video_portrait.mp4
+ffmpeg -i tests/fixtures/media/video_h264.mp4 -map 0 -c copy -bsf:v h264_metadata=colour_primaries=3:transfer_characteristics=3:matrix_coefficients=3 tests/fixtures/media/video_reserved_colour.mp4
 ```
 
 `audio_cover.mp3` differs from the plan's command. The plan's `-frames:v 1 -map 0 -map 1` cut the audio to 0.05 s,
@@ -35,3 +36,4 @@ so this one maps `0:a` and `1:v` and gives the colour source a `duration=1`.
 | `not_media.mp4` | none | none | text bytes with a media name |
 | `video_720p.mp4` | h264 + aac, 1280x720 | mp4 | renditions at 480p and 360p; the harness's video |
 | `video_portrait.mp4` | h264, 480x854, no audio | mp4 | a portrait rendition, scaled by its width |
+| `video_reserved_colour.mp4` | h264 + aac | mp4 | `video_h264.mp4` with its colour labels set to 3, a value the standard reserves; the test image's ffmpeg 7.1 refuses to decode it as it is |
