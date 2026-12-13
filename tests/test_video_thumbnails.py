@@ -1,0 +1,373 @@
+"""A picture for a video post that came without one (spec 2026-12-12-video-post-thumbnails-design.md).
+
+A YouTube link gets img.youtube.com's thumbnail, a link straight to a video file a frame of its head taken by the real
+ffmpeg from the tiny fixtures in tests/fixtures/media, served by respx. The resizer (make_image_sizes_async) is
+recorded, not run: what is asserted is the picture it is asked to copy and what is kept when it did or did not.
+"""
+import os
+from itertools import count
+
+import httpx
+import pytest
+from sqlalchemy import select
+
+import app.activitypub.util as activitypub_util
+import app.shared.post as post_module
+from app import cli, db
+from app.activitypub.util import create_post
+from app.constants import POST_TYPE_LINK, POST_TYPE_VIDEO, SRC_API
+from app.models import File, Post
+from app.shared import media as shared_media
+from app.shared.ffmpeg import MediaToolError
+from app.shared.media import queue_video_thumbnail, wants_video_thumbnail, youtube_thumbnail_url
+from app.shared.post import edit_post
+from app.shared.tasks import media as media_tasks
+from app.shared.tasks.media import video_thumbnail
+from app.utils import set_setting, utcnow
+from tests.factories import make_community, make_community_member, make_instance, make_post, make_user
+from tests.test_shared_post_edit import _api_input, _seed
+
+_SERIAL = count()
+FIX = os.path.join(os.path.dirname(__file__), 'fixtures', 'media')
+CLIP = 'https://files.example/media/clip.mp4'
+WATCH = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
+HQ = 'https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg'
+
+
+def fixture_bytes(name):
+    with open(os.path.join(FIX, name), 'rb') as f:
+        return f.read()
+
+
+@pytest.fixture
+def env(media_probe_env, monkeypatch):
+    """A video post with no picture, and a resizer that copies whatever it is given unless told it fails."""
+    resized = []
+
+    def resize(file_id, thumbnail_width, medium_width, directory, toxic_community):
+        resized.append((db.session.get(File, file_id).source_url, thumbnail_width, medium_width, directory))
+        if media_probe_env.resizer_fails:
+            return
+        db.session.get(File, file_id).thumbnail_path = 'app/static/media/posts/ab/cd/copy_thumbnail.webp'
+        db.session.commit()
+    monkeypatch.setattr(media_tasks, 'make_image_sizes_async', resize)
+    monkeypatch.setattr(shared_media, 'task_selector', lambda key, **kw: media_probe_env.tasks.append((key, kw)))
+    media_probe_env.resized = resized
+    media_probe_env.resizer_fails = False
+    return media_probe_env
+
+
+def video_post(env, url=CLIP, **columns):
+    post = make_post(env.chan, env.mod, ap_id=f'https://peer.example/post/{next(_SERIAL)}', title='A clip')
+    post.type, post.url = POST_TYPE_VIDEO, url
+    for name, value in columns.items():
+        setattr(post, name, value)
+    db.session.commit()
+    return post
+
+
+def reread(post_id):
+    db.session.expire_all()
+    return db.session.get(Post, post_id)
+
+
+def files_on_disk():
+    return sorted(os.path.join(d, f) for d, _, files in os.walk('app/static') for f in files)
+
+
+def serve_clip(http_mock, fixture='video_h264.mp4', status=206):
+    return http_mock.get(CLIP).respond(status, content=fixture_bytes(fixture), headers={'Content-Type': 'video/mp4'})
+
+
+# ---------------------------------------------------------------- which posts want one
+
+
+@pytest.mark.parametrize('url, expected', [
+    (WATCH, HQ),
+    ('https://youtube.com/shorts/dQw4w9WgXcQ', HQ),
+    ('https://m.youtube.com/watch?v=dQw4w9WgXcQ&t=10', HQ),
+    ('https://www.youtube.com/watch?v=abc123', None),            # not an 11-character id
+    ('https://www.youtube.com/watch?v=dQw4w9WgXc/', None),       # not an id's characters
+    ('https://www.youtube.com/playlist?list=PL123', None),
+    ('https://notyoutube.example/watch?v=dQw4w9WgXcQ', None),
+    ('https://[::1/watch?v=dQw4w9WgXcQ', None),                  # urllib cannot read it
+    (None, None),
+])
+def test_youtube_thumbnail_url(app, url, expected):
+    assert youtube_thumbnail_url(Post(url=url)) == expected
+
+
+def test_a_video_file_or_a_youtube_video_with_no_picture_wants_one(env):
+    assert wants_video_thumbnail(video_post(env))
+    assert wants_video_thumbnail(video_post(env, url=WATCH))
+
+
+@pytest.mark.parametrize('columns', [
+    {'type': POST_TYPE_LINK},
+    {'url': 'https://peertube.example/w/abc'},     # an embedded player, not a file: its peer sends its picture
+    {'url': None},
+    {'deleted': True},
+    {'extensions': {'media': {'status': 'ready'}}},  # an upload: probe_media makes its thumbnail
+])
+def test_what_does_not_want_one(env, columns):
+    assert not wants_video_thumbnail(video_post(env, **columns))
+
+
+def test_a_post_with_a_picture_does_not_want_one(env):
+    picture = File(source_url='https://peer.example/picture.jpg')
+    db.session.add(picture)
+    assert not wants_video_thumbnail(video_post(env, image=picture))
+
+
+def test_a_post_that_wants_one_is_queued(env):
+    post = video_post(env)
+    queue_video_thumbnail(post)
+    assert env.tasks == [('video_thumbnail', {'post_id': post.id})]
+
+
+def test_nothing_is_queued_for_a_post_that_does_not_want_one(env):
+    queue_video_thumbnail(video_post(env, url='https://peertube.example/w/abc'))
+    assert env.tasks == []
+
+
+def test_nothing_is_queued_while_remote_images_are_not_copied(env):
+    set_setting('cache_remote_images_locally', False)
+    queue_video_thumbnail(video_post(env))
+    assert env.tasks == []
+
+
+# ---------------------------------------------------------------- a YouTube video
+
+
+def test_a_youtube_video_gets_its_thumbnail_copied_at_an_uploads_sizes(env):
+    post = video_post(env, url=WATCH)
+    assert video_thumbnail(False, post.id) is True
+    post = reread(post.id)
+    assert post.image.source_url == HQ and post.image.thumbnail_path
+    assert env.resized == [(HQ, 512, 1200, 'posts')]
+
+
+def test_a_thumbnail_the_resizer_could_not_copy_is_not_kept(env):
+    env.resizer_fails = True
+    post = video_post(env, url=WATCH)
+    assert video_thumbnail(False, post.id) is False
+    assert reread(post.id).image is None
+    assert db.session.execute(select(File).where(File.source_url == HQ)).first() is None
+
+
+def test_a_resizer_that_raises_leaves_the_post_as_it_was(env, monkeypatch):
+    def broken(*args):
+        raise OSError('cannot identify image file')
+    monkeypatch.setattr(media_tasks, 'make_image_sizes_async', broken)
+    post = video_post(env, url=WATCH)
+    assert video_thumbnail(False, post.id) is False
+    assert reread(post.id).image is None
+    assert db.session.execute(select(File).where(File.source_url == HQ)).first() is None
+
+
+def test_a_picture_that_arrived_meanwhile_is_kept_and_ours_dropped(env, monkeypatch):
+    post = video_post(env, url=WATCH)
+    theirs = File(source_url='https://peer.example/their-picture.jpg')
+    db.session.add(theirs)
+    db.session.commit()
+    theirs_id, post_id = theirs.id, post.id
+
+    def resize_while_an_update_lands(file_id, *args):
+        db.session.get(File, file_id).thumbnail_path = 'app/static/media/posts/ab/cd/copy_thumbnail.webp'
+        db.session.get(Post, post_id).image_id = theirs_id
+        db.session.commit()
+    monkeypatch.setattr(media_tasks, 'make_image_sizes_async', resize_while_an_update_lands)
+    assert video_thumbnail(False, post_id) is False
+    assert reread(post_id).image_id == theirs_id
+    assert db.session.execute(select(File).where(File.source_url == HQ)).first() is None
+
+
+@pytest.mark.parametrize('columns', [{'deleted': True}, {'type': POST_TYPE_LINK}])
+def test_a_post_that_no_longer_wants_one_is_left_alone(env, columns):
+    post = video_post(env, url=WATCH, **columns)
+    assert video_thumbnail(False, post.id) is False
+    assert env.resized == []
+
+
+def test_a_post_that_is_gone_is_left_alone(env):
+    assert video_thumbnail(False, 2 ** 31 - 1) is False
+
+
+def test_a_task_that_fails_rolls_back_and_raises(env, monkeypatch):
+    def refuse(*args):
+        raise RuntimeError('the database went away')
+    monkeypatch.setattr(media_tasks, 'youtube_thumbnail_url', refuse)
+    post = video_post(env, url=WATCH)
+    with pytest.raises(RuntimeError):
+        video_thumbnail(False, post.id)
+
+
+# ---------------------------------------------------------------- a video file
+
+
+def test_a_video_file_gets_a_frame_of_its_head(env, http_mock):
+    route = serve_clip(http_mock)
+    post = video_post(env)
+    assert video_thumbnail(False, post.id) is True
+    assert route.calls.last.request.headers['Range'] == f'bytes=0-{media_tasks.MEDIA_MAX_BYTES - 1}'
+    post = reread(post.id)
+    picture = post.image
+    assert picture.file_name and picture.width and picture.height
+    local = 'app/static/media/posts/' + picture.source_url.split('/static/media/posts/')[1]
+    assert files_on_disk() == [local]   # the frame kept, the head and the raw frame gone
+    assert env.resized == [(picture.source_url, 512, 1200, 'posts')]
+
+
+def test_a_whole_file_answered_with_200_is_read_too(env, http_mock):
+    serve_clip(http_mock, status=200)
+    assert video_thumbnail(False, video_post(env).id) is True
+
+
+def test_a_head_that_ends_before_a_tenth_of_the_way_in_gives_its_first_frame(env, http_mock, monkeypatch):
+    serve_clip(http_mock)
+    real_extract, asked = media_tasks.extract_frame, []
+
+    def ends_early(path, at_s, out_path):
+        asked.append(at_s)
+        if at_s:
+            raise MediaToolError('ffmpeg wrote no image')
+        real_extract(path, at_s, out_path)
+    monkeypatch.setattr(media_tasks, 'extract_frame', ends_early)
+    assert video_thumbnail(False, video_post(env).id) is True
+    assert asked[0] > 0 and asked[1] == 0
+
+
+@pytest.mark.parametrize('fixture', ['not_media.mp4', 'video_mpeg4.mp4'])
+def test_what_an_upload_could_not_be_gives_no_picture_and_leaves_nothing(env, http_mock, fixture):
+    serve_clip(http_mock, fixture=fixture)
+    post = video_post(env)
+    assert video_thumbnail(False, post.id) is False
+    assert reread(post.id).image is None and files_on_disk() == [] and env.resized == []
+
+
+def test_a_frame_that_cannot_be_written_leaves_nothing(env, http_mock, monkeypatch):
+    serve_clip(http_mock)
+
+    def half_written(img, fp, **kwargs):
+        with open(fp, 'wb') as f:
+            f.write(b'partial')
+        raise OSError(28, 'No space left on device', fp)
+    monkeypatch.setattr(media_tasks, 'save_image_without_metadata', half_written)
+    post = video_post(env)
+    assert video_thumbnail(False, post.id) is False
+    assert reread(post.id).image is None and files_on_disk() == []
+
+
+@pytest.mark.parametrize('answer', [
+    {'status_code': 404},
+    {'side_effect': httpx.ConnectError('refused')},
+])
+def test_a_file_that_cannot_be_fetched_gives_no_picture(env, http_mock, answer):
+    if 'side_effect' in answer:
+        http_mock.get(CLIP).mock(side_effect=answer['side_effect'])
+    else:
+        http_mock.get(CLIP).respond(answer['status_code'])
+    post = video_post(env)
+    assert video_thumbnail(False, post.id) is False
+    assert reread(post.id).image is None and files_on_disk() == []
+
+
+def test_a_file_on_a_host_we_may_not_ask_is_not_fetched(env, http_mock):
+    post = video_post(env, url='https://files.local/clip.mp4')
+    assert video_thumbnail(False, post.id) is False   # http_mock has no route: a request would fail the test
+
+
+def test_with_s3_the_frame_goes_to_the_bucket(env, media_probe_s3, http_mock):
+    serve_clip(http_mock)
+    post = video_post(env)
+    assert video_thumbnail(False, post.id) is True
+    picture = reread(post.id).image
+    assert picture.source_url.startswith('https://cdn.probeland.test/posts/')
+    assert files_on_disk() == []
+
+
+def test_a_frame_the_bucket_refuses_gives_no_picture_and_leaves_nothing(env, http_mock, monkeypatch):
+    serve_clip(http_mock)
+
+    def refuse(*args):
+        raise OSError('the bucket went away')
+    monkeypatch.setattr(media_tasks, 'store_files_in_s3', lambda: True)
+    monkeypatch.setattr(media_tasks, 'upload_file_to_s3', refuse)
+    post = video_post(env)
+    assert video_thumbnail(False, post.id) is False
+    assert reread(post.id).image is None and files_on_disk() == []
+
+
+# ---------------------------------------------------------------- the backfill command
+
+
+def test_the_command_gives_each_video_post_without_a_picture_one(env, http_mock):
+    serve_clip(http_mock)
+    first = video_post(env, url=WATCH)
+    second = video_post(env)
+    video_post(env, url='https://peertube.example/w/abc')   # counted, but has nothing to fetch
+    cli.register(env.app)   # pyfedi.py registers the commands; the test app has none
+    result = env.app.test_cli_runner().invoke(args=['video-thumbnails'])
+    assert result.exit_code == 0, result.output
+    assert '2 of 3 video posts without a picture got one.' in result.output
+    assert reread(first.id).image is not None and reread(second.id).image is not None
+
+
+def test_the_command_fetches_nothing_while_remote_images_are_not_copied(env):
+    set_setting('cache_remote_images_locally', False)
+    post = video_post(env, url=WATCH)
+    cli.register(env.app)   # pyfedi.py registers the commands; the test app has none
+    result = env.app.test_cli_runner().invoke(args=['video-thumbnails'])
+    assert 'nothing is fetched' in result.output
+    assert reread(post.id).image is None and env.resized == []
+
+
+# ---------------------------------------------------------------- where it is queued
+
+
+@pytest.fixture
+def queued(monkeypatch):
+    calls = []
+    monkeypatch.setattr(activitypub_util, 'queue_video_thumbnail', lambda post: calls.append(post.id))
+    monkeypatch.setattr(post_module, 'queue_video_thumbnail', lambda post: calls.append(post.id))
+    return calls
+
+
+@pytest.fixture
+def peer(app, db_session, site):
+    instance = make_instance('peer.example')
+    make_user(instance, 'community_owner')
+    community = make_community(host='peer.example')
+    community.ap_fetched_at = utcnow()
+    author = make_user(instance, 'clipper')
+    author.ap_profile_id = author.ap_public_url = 'https://peer.example/u/clipper'
+    make_community_member(author, community)
+    db.session.commit()
+    return community, author
+
+
+def _create(obj):
+    return {'id': obj['id'] + '/create', 'type': 'Create', 'to': ['https://www.w3.org/ns/activitystreams#Public'],
+            'object': {'attributedTo': 'https://peer.example/u/clipper', 'cc': [],
+                       'to': ['https://www.w3.org/ns/activitystreams#Public'], 'published': '2026-01-01T00:00:00Z',
+                       **obj}}
+
+
+def test_a_post_from_a_peer_is_queued_once_it_is_made(peer, queued, http_mock):
+    community, author = peer
+    http_mock.head(CLIP).respond(200, headers={'Content-Type': 'video/mp4'})   # is_image_url asks what it is
+    post = create_post(False, community, _create({'id': 'https://peer.example/p/1', 'type': 'Page', 'name': 'A clip',
+                                                  'attachment': [{'type': 'Link', 'href': CLIP}]}), author)
+    assert post.type == POST_TYPE_VIDEO and queued == [post.id]
+
+
+def test_a_post_from_a_peer_that_is_not_made_queues_nothing(peer, queued):
+    community, author = peer
+    assert create_post(False, community, _create({'id': 'https://peer.example/p/2', 'type': 'Image'}), author) is None
+    assert queued == []
+
+
+def test_a_local_post_is_queued_once_it_is_saved(db_session, queued):
+    s = _seed()
+    edit_post(_api_input(), s.post, POST_TYPE_LINK, SRC_API, user=s.user, from_scratch=False)
+    assert queued == [s.post.id]

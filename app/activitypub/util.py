@@ -48,6 +48,7 @@ from app.storefront import DomainInfo, acting_domain, primary_domain, domain_aut
     hosted_instance_ids, instance_id_of, is_hosted_uri, link_on, on_domain, registration_mode_on
 from app.profiles import received_fields   # modern UI P8
 from app.shared.tasks.people import queue_link_check   # modern UI P8
+from app.shared.media import queue_video_thumbnail   # spec 2026-12-12
 from app.models import User, Post, Community, File, PostReply, Instance, ThreadMute, utcnow, vote_lock, \
     PostVote, PostReplyVote, ActivityPubLog, Notification, Site, CommunityMember, InstanceRole, Report, Conversation, \
     Language, Tag, Poll, PollChoice, CommunityBan, CommunityJoinRequest, NotificationSubscription, \
@@ -4632,10 +4633,12 @@ def create_post(store_ap_json, community: Community, request_json: dict, user: U
         return None
     try:
         post = Post.new(user, community, request_json, announce_id, backfill=backfill)
-        return post
     except Exception as ex:
         log_incoming_ap(id, APLOG_CREATE, APLOG_FAILURE, saved_json, str(ex))
         return None
+    if post is not None:
+        queue_video_thumbnail(post)   # a video that came without a picture (spec 2026-12-12)
+    return post
 
 
 # C1. A Castopod episode is announced as a plain Note whose content opens with a link to the episode page

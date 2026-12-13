@@ -1,13 +1,15 @@
 """Uploaded video and audio (spec §3.4, §5.1, A13): who may upload, how big, what type, and the media record."""
 import os
+import re
 import shutil
 import uuid
+from urllib.parse import urlparse
 
 from app.constants import (COMMUNITY_KIND_PODCAST, COMMUNITY_KIND_VIDEO_CHANNEL, MEDIA_KIND_AUDIO,
-                           MEDIA_KIND_VIDEO, POST_STATUS_PROCESSING)
+                           MEDIA_KIND_VIDEO, POST_STATUS_PROCESSING, POST_TYPE_VIDEO)
 from app.models import MEDIA_DIRECTORY, federation_base, media_local_path, media_of, served_path  # noqa: F401  (re-exported)
 from app.shared.tasks import task_selector
-from app.utils import can_upload_audio, can_upload_video, ensure_directory_exists, get_setting, gibberish
+from app.utils import can_upload_audio, can_upload_video, ensure_directory_exists, get_setting, gibberish, is_video_url
 
 SNIFF_BYTES = 64
 DEFAULT_LIMITS = {MEDIA_KIND_VIDEO: 524288000, MEDIA_KIND_AUDIO: 209715200}
@@ -133,3 +135,41 @@ def store_uploaded_media(post, uploaded_file, kind) -> str | None:
 def queue_probe(post_id) -> None:
     """Hand a stored upload to probe_media on the background queue (A13.9)."""
     task_selector('probe_media', post_id=post_id)
+
+
+# A picture for a video post that came without one (spec 2026-12-12-video-post-thumbnails-design.md): the task is
+# video_thumbnail (app/shared/tasks/media.py); these say which posts want one, cheaply, before anything is queued.
+YOUTUBE_HOSTS = {'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtube.com', 'youtu.be'}   # fixup_url's
+YOUTUBE_ID = re.compile(r'[A-Za-z0-9_-]{11}')
+YOUTUBE_THUMBNAIL = 'https://img.youtube.com/vi/{}/hqdefault.jpg'
+
+
+def youtube_thumbnail_url(post) -> str | None:
+    """img.youtube.com's thumbnail of a YouTube video link, or None for any other URL or a malformed video id."""
+    try:
+        host = urlparse(post.url or '').hostname
+    except ValueError:   # a peer's url urllib cannot read: no host
+        return None
+    if host not in YOUTUBE_HOSTS:
+        return None
+    video_id = post.youtube_video_id()
+    return YOUTUBE_THUMBNAIL.format(video_id) if YOUTUBE_ID.fullmatch(video_id) else None
+
+
+def video_thumbnails_enabled() -> bool:
+    """Only while remote images are copied here: with that off, nothing is fetched for a picture, as before."""
+    return bool(get_setting('cache_remote_images_locally', True))
+
+
+def wants_video_thumbnail(post) -> bool:
+    """A video post with no picture whose URL is a YouTube video or a video file. Not an upload: probe_media makes
+    its thumbnail, and its URL names a file of ours."""
+    return (post.type == POST_TYPE_VIDEO and post.image_id is None and not post.deleted and bool(post.url)
+            and media_of(post) is None
+            and (youtube_thumbnail_url(post) is not None or is_video_url(post.url)))
+
+
+def queue_video_thumbnail(post) -> None:
+    """Hand a committed video post that wants a picture to video_thumbnail on the background queue."""
+    if video_thumbnails_enabled() and wants_video_thumbnail(post):
+        task_selector('video_thumbnail', post_id=post.id)

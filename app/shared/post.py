@@ -30,7 +30,7 @@ from app.models import File, Notification, NotificationSubscription, Poll, PollC
     PostBoost, Report, Site, User, utcnow, Instance, Event, Community, CommunityFlair, votes_cast_today, post_file, \
     ap_parse_datetime, PollChoiceVote, adjust_domain_post_count, served_path, _as_url, ThreadMute
 from app.shared.media import MediaRefused, can_upload_media, media_kind_for, media_of, queue_probe, \
-    store_uploaded_media, episode_form_wanted, with_episode
+    queue_video_thumbnail, store_uploaded_media, episode_form_wanted, with_episode
 from app.federation_urls import object_base
 from app.local_only import content_local_only
 from app.onion import apply_audit, is_onion_request, stamp_activity
@@ -1226,6 +1226,7 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
         db.session.add(new_notification)
 
     db.session.commit()
+    queue_video_thumbnail(post)   # a video link with no picture (spec 2026-12-12)
 
     # Scheduled and processing posts alike (A13.1): nothing federates before the post is published
     if post.status < POST_STATUS_PUBLISHED or post.community.local_only or post.community.private:

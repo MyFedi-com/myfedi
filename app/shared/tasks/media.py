@@ -1,5 +1,6 @@
 """probe_media (spec §5.2, A13): validate an uploaded file in a sandbox, thumbnail it, then publish its post. Then
-make_renditions (W2.1b): a ready video's smaller copies."""
+make_renditions (W2.1b): a ready video's smaller copies. And video_thumbnail: a picture for a peer's video post that came
+without one."""
 import json
 import math
 import os
@@ -7,6 +8,7 @@ from contextlib import suppress
 from datetime import datetime, timedelta
 from time import monotonic
 
+import click
 from boto3.exceptions import Boto3Error
 from botocore.exceptions import BotoCoreError, ClientError
 from flask import current_app
@@ -15,7 +17,7 @@ from flask_babel import force_locale, gettext
 from PIL import Image, ImageOps
 
 from app import celery, db
-from app.activitypub.util import make_image_sizes, notify_about_post
+from app.activitypub.util import make_image_sizes, make_image_sizes_async, notify_about_post
 from app.community.util import notify_admins_of_post_needing_approval
 from app.connections.dispatch import post_published
 from app.constants import (MEDIA_KIND_AUDIO, MEDIA_KIND_VIDEO, NOTIF_DEFAULT, POST_STATUS_PROCESSING, POST_TYPE_VIDEO,
@@ -26,13 +28,14 @@ from app.models import (HLS_SETTING, RENDITION_SIDES, CommunityMember, File, Not
 from app.shared.ffmpeg import (TRANSCODE_MAX_S, MediaToolError, extract_cover, extract_frame, hls_package, run_ffprobe,
                                transcode, transcode_timeout)
 from app.shared.post import feature_published_post
-from app.shared.media import MEDIA_DIRECTORY, can_upload_media, media_local_path, media_of, queue_probe, with_media
+from app.shared.media import (MEDIA_DIRECTORY, can_upload_media, media_local_path, media_of, queue_probe, video_thumbnails_enabled,
+                              wants_video_thumbnail, with_media, youtube_thumbnail_url)
 from app.shared.tasks import task_selector
 from app.shared.tasks.maintenance import delete_from_s3
-from app.utils import (can_create_post, download_from_s3, ensure_directory_exists, get_recipient_language, get_setting,
-                       get_task_session, gibberish,
-                       guess_mime_type, patch_db_session, save_image_without_metadata, shorten_string,
-                       store_files_in_s3, to_srgb, upload_file_to_s3, user_banned_from_community)
+from app.utils import (MEDIA_MAX_BYTES, MEDIA_MAX_SECONDS, _capped_get, can_create_post, download_from_s3,
+                       ensure_directory_exists, get_recipient_language, get_setting, get_task_session, gibberish,
+                       guess_mime_type, is_invalid_get_request_uri, patch_db_session, save_image_without_metadata,
+                       shorten_string, store_files_in_s3, to_srgb, upload_file_to_s3, user_banned_from_community)
 
 VIDEO_CODECS = {'h264', 'vp9', 'av1'}
 AUDIO_CODECS = {'aac', 'mp3', 'opus', 'vorbis'}
@@ -824,3 +827,106 @@ def _delete_all_hls() -> None:
         _discard_hls(post_id, local, key)
         removed += 1
     current_app.logger.info(f'delete_all_hls: removed the HLS copies of {removed} videos')
+
+
+# ------------------------------------------------------------------ a picture for a video post that came without one
+# (spec 2026-12-12-video-post-thumbnails-design.md). A YouTube link's thumbnail is at a fixed address on
+# img.youtube.com, which YouTube serves to servers its watch pages turn away. A link straight to a video file (a
+# Mastodon attachment) has no picture anywhere: the head of the file is fetched, at most MEDIA_MAX_BYTES (the cap on a
+# peer's other media), probed and validated as an upload is, and ffmpeg takes a frame from it in the sandbox. Either
+# picture is copied at an uploaded video's sizes, so readers load it from here, never from YouTube or the peer. Never
+# on the inbox path (C4 ruling R2): queue_video_thumbnail (app/shared/media.py) queues it once the post is committed.
+
+VIDEO_THUMBNAIL_SIZES = (512, 1200)   # an uploaded video's thumbnail's (_probe)
+# Only this post's own picture: a run that finds one already there (an Update brought one) writes nothing
+_ATTACH_THUMBNAIL = text('UPDATE post SET image_id = :file_id WHERE id = :post_id AND image_id IS NULL')
+
+
+@celery.task
+def video_thumbnail(send_async, post_id) -> bool:
+    """Give post `post_id` its picture; True when it got one. A picture that cannot be made leaves the post as it was."""
+    session = get_task_session()
+    try:
+        with patch_db_session(session):
+            post = db.session.get(Post, post_id)
+            if post is None or not wants_video_thumbnail(post):
+                return False
+            source = youtube_thumbnail_url(post)
+            file = File(source_url=source) if source else _frame_of(post)
+            if file is None:
+                return False
+            db.session.add(file)
+            db.session.commit()
+            try:
+                make_image_sizes_async(file.id, *VIDEO_THUMBNAIL_SIZES, 'posts', post.community.low_quality)
+            except Exception as error:   # an image the resizer cannot read is a picture we do not have
+                current_app.logger.info(f'video_thumbnail: post {post_id}: no copy of {file.source_url}: {error!r}')
+            db.session.refresh(file)
+            if not file.thumbnail_path or \
+                    not db.session.execute(_ATTACH_THUMBNAIL, {'file_id': file.id, 'post_id': post_id}).rowcount:
+                file.delete_from_disk()
+                db.session.delete(file)
+                db.session.commit()
+                return False
+            db.session.commit()
+            return True
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+def _frame_of(post) -> File | None:
+    """A frame of the video file `post` links to, as a File of ours, or None when none can be made."""
+    if is_invalid_get_request_uri(post.url):
+        return None
+    try:
+        response = _capped_get(post.url, headers={'Range': f'bytes=0-{MEDIA_MAX_BYTES - 1}'},
+                               max_bytes=MEDIA_MAX_BYTES, max_seconds=MEDIA_MAX_SECONDS)
+    except Exception as error:   # a peer's file we could not fetch, one over the cap included: no picture, as before
+        current_app.logger.info(f'video_thumbnail: post {post.id}: {post.url} was not fetched: {error!r}')
+        return None
+    if response.status_code not in (200, 206):
+        return None
+    ensure_directory_exists(TMP_DIRECTORY)
+    name = f'{TMP_DIRECTORY}/{gibberish(15)}'
+    head, frame, written = name + '.video', name + '.jpg', []
+    try:
+        with open(head, 'wb') as f:
+            f.write(response.content)
+        probe = run_ffprobe(head)
+        validate_probe(probe, MEDIA_KIND_VIDEO)   # only what an upload may be reaches the decoder
+        try:
+            extract_frame(head, _duration(probe) * THUMBNAIL_AT, frame)
+        except MediaToolError:   # the head of a long video can end before a tenth of the way in
+            extract_frame(head, 0, frame)
+        image_place, (width, height) = _save_thumbnail_image(frame, written)
+        source = f'{federation_base(post)}{served_path(image_place)}'
+        if store_files_in_s3():
+            source = upload_file_to_s3(image_place, _s3_key(image_place), guess_mime_type(image_place))
+            _remove(image_place)
+    except (MediaToolError, *_STORE_ERRORS) as error:   # OSError covers a frame Pillow cannot read
+        current_app.logger.info(f'video_thumbnail: post {post.id}: no frame of {post.url}: {error!r}')
+        for place in written:
+            _remove(place)
+        return None
+    finally:
+        _remove(head)
+        _remove(frame)
+    return File(source_url=source, width=width, height=height,
+                file_name=os.path.basename(image_place))   # our own file (File.wrote_its_source)
+
+
+def register_video_thumbnail_commands(app) -> None:
+    @app.cli.command('video-thumbnails')
+    def video_thumbnails_command():
+        """Give the video posts already here that have no picture one: newest first, one post at a time."""
+        if not video_thumbnails_enabled():
+            click.echo('Remote images are not copied here (cache_remote_images_locally), so nothing is fetched.')
+            return
+        ids = db.session.execute(select(Post.id).where(Post.type == POST_TYPE_VIDEO, Post.image_id.is_(None),
+                                                       Post.deleted.is_(False), Post.url.isnot(None))
+                                 .order_by(Post.id.desc())).scalars().all()
+        made = sum(1 for post_id in ids if video_thumbnail(send_async=False, post_id=post_id))
+        click.echo(f'{made} of {len(ids)} video posts without a picture got one.')

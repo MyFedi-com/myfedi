@@ -96,6 +96,7 @@ from app.atproto.identity import sweep as atproto_identity_sweep
 from app.atproto.jetstream import register_commands as register_atproto_commands
 from app.atproto.notify import poll_due as atproto_poll_due
 from app.discovery.cli import register_discovery_commands
+from app.shared.tasks.media import register_video_thumbnail_commands
 from app.relays.cli import register_relay_commands
 from app.cms_cli import register_cms_commands
 from app.theme_cli import register_theme_commands
@@ -132,6 +133,7 @@ def register(app):
     register_token_commands(app)   # fork: flask tokens (modern UI P0)
     register_discovery_commands(app)   # fork (interop D24): flask refresh_discovery
     register_atproto_commands(app)   # fork (ATProto spec 2026-11-23): flask atproto-jetstream
+    register_video_thumbnail_commands(app)   # fork (spec 2026-12-12): flask video-thumbnails
 
     @app.cli.group()
     def translate():
