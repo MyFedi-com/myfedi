@@ -222,12 +222,28 @@ def test_refused_colour_labels_are_tried_again_as_unspecified(monkeypatch, tmp_p
     assert first[10:12] == ['-ss', '0.500'] and UNSPECIFIED[0] not in first
 
 
-def test_a_rendition_tried_again_keeps_its_time_limit(monkeypatch, tmp_path):
+def _clock(monkeypatch, *readings):
+    times = iter(readings)
+    monkeypatch.setattr(ffmpeg.time, 'monotonic', lambda: next(times))
+
+
+def test_a_rendition_tried_again_gets_only_the_time_left(monkeypatch, tmp_path):
+    """A stream that changes its colour labels late fails late: the retry shares the one time limit."""
     seen = []
     monkeypatch.setattr(ffmpeg.subprocess, 'run', _refusing(seen, REFUSED, (0, b'')))
+    _clock(monkeypatch, 1000.0, 1700.0)
     transcode('/x/y.mp4', str(tmp_path / 'r.mp4'), 360, False, 777)
-    assert [kw['timeout'] for _, kw in seen] == [777, 777]
+    assert [kw['timeout'] for _, kw in seen] == [777, 77.0]
     assert UNSPECIFIED[1] in seen[1][0] and UNSPECIFIED[1] not in seen[0][0]
+
+
+def test_a_refusal_that_used_up_the_time_limit_is_not_tried_again(monkeypatch, tmp_path):
+    seen = []
+    monkeypatch.setattr(ffmpeg.subprocess, 'run', _refusing(seen, REFUSED, (0, b'')))
+    _clock(monkeypatch, 1000.0, 1060.0)
+    with pytest.raises(ffmpeg.ReservedColourError):
+        extract_frame('/x/y.mp4', 0.5, str(tmp_path / 'f.jpg'))
+    assert len(seen) == 1
 
 
 def test_when_the_retry_fails_too_the_first_reason_stands(monkeypatch, tmp_path):

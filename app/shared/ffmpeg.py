@@ -4,6 +4,7 @@ import json
 import os
 import resource
 import subprocess
+import time
 
 PROBE_TIMEOUT_S = 60
 ADDRESS_SPACE_BYTES = 1024 * 1024 * 1024   # 512 MiB until 2026-10-30: too tight for ffmpeg 7 on a phone-size video
@@ -47,7 +48,7 @@ def _limit_address_space():
     resource.setrlimit(resource.RLIMIT_AS, (ADDRESS_SPACE_BYTES, ADDRESS_SPACE_BYTES))
 
 
-def _run(cmd: list, private_paths: tuple = (), timeout_s: int = PROBE_TIMEOUT_S) -> bytes:
+def _run(cmd: list, private_paths: tuple = (), timeout_s: float = PROBE_TIMEOUT_S) -> bytes:
     try:
         # PATH and no secret: the tools parse untrusted bytes, and the app's environment holds its secrets. One malloc
         # arena: glibc's default of one per thread reserves 64 MiB of ADDRESS_SPACE_BYTES for each of ffmpeg's threads
@@ -83,16 +84,21 @@ def _require_image(out_path: str) -> None:
 
 
 def _decode(before_input: list, path: str, after_input: list, private_paths: tuple,
-            timeout_s: int = PROBE_TIMEOUT_S) -> None:
-    """ffmpeg decoding `path` in the sandbox; once more with its colour labels unspecified if ffmpeg refused them."""
+            timeout_s: float = PROBE_TIMEOUT_S) -> None:
+    """ffmpeg decoding `path` in the sandbox; once more with its colour labels unspecified if ffmpeg refused them,
+    within the same `timeout_s`: a stream that changes its labels late cannot earn a second time limit."""
     def command(extra):
         return ['ffmpeg', '-nostdin', '-v', 'error', *_INPUT_LIMITS, *_DECODE_LIMITS, *extra, *before_input,
                 '-i', 'file:' + path, *after_input]
+    started = time.monotonic()
     try:
         _run(command([]), private_paths, timeout_s)
     except ReservedColourError as refused:
+        left = timeout_s - (time.monotonic() - started)
+        if left <= 0:
+            raise
         try:
-            _run(command(_UNSPECIFIED_COLOUR), private_paths, timeout_s)
+            _run(command(_UNSPECIFIED_COLOUR), private_paths, left)
         except MediaToolError:   # not H.264 (h264_metadata applies to nothing else): the first reason stands
             raise refused
 
