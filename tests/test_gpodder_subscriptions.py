@@ -110,8 +110,9 @@ class TestSubscriptions:
 
     def test_removing_what_was_never_added_changes_nothing(self, world):
         assert _upload(world, remove=[ELSEWHERE]).status_code == 200
-        assert GpodderSubscription.query.count() == 0 and _pull(world) == {'add': [], 'remove': [],
-                                                                            'timestamp': _pull(world)['timestamp']}
+        pulled = _pull(world)   # once: a second pull could fall in the next second, with a timestamp one higher
+        assert GpodderSubscription.query.count() == 0
+        assert pulled == {'add': [], 'remove': [], 'timestamp': pulled['timestamp']} and isinstance(pulled['timestamp'], int)
 
     def test_since_answers_what_changed_from_then_on(self, world):
         _upload(world, add=[ELSEWHERE])
