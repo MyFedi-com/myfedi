@@ -2048,6 +2048,12 @@ choice, the owner ruled.
   lists the kinds of page it fetched (Flask endpoints, the most first), from hourly hashes per family under the
   table's own caps (`AGENT_PAGES_KEY`: families past `AGENTS_PER_HOUR` and kinds past `PAGES_PER_HOUR` count under
   Other), so one page per address on the sign-in page tells apart from one on the home page.
+  Fediverse software sent to the login page is counted too, by family and the endpoint it asked for: another server
+  fetching a page that needs an account (a `login_required` view, or any page of a storefront that requires login to
+  browse) for a link preview gets redirected there, and only its next request, for the login page itself, showed up
+  as an `auth.login` page view. Signed-out GET and HEAD requests from a fediverse family answered with a redirect to
+  `auth.login` are kept in hourly hashes (`LOGIN_REDIRECTS_KEY`, at most `LOGIN_REDIRECTS_PER_HOUR` pairs, further
+  endpoints under Other), with no URL and no address, and the admin home lists the most redirected.
 - **The bot challenge checks its proof.** `ANOOBIS`'s challenge page solved a puzzle nobody checked and set
   `anoobis3=ok` itself, and `check_anoobis` only asked whether the cookie existed, so any client could skip it. Now
   the page gets a challenge signed by the server (the onion forms' proof-of-work: `sha256("salt:nonce")` with leading

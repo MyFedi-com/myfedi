@@ -26,6 +26,14 @@ addresses, one page per address, so the count alone says little. Two more HyperL
   robots.txt, answers gibberish: no person reads it. A crawler fleet fetching one honeypot URL per address once made
   nearly all the "anonymous visitors" and their pages, so its requests are not page views here. `record_trap_hit`
   counts them (`TRAP_KEY`, `TRAP_HITS_KEY`) on a line of their own.
+- **Fediverse servers sent to the login page.** Another server fetching one of this site's pages (a link preview, a
+  profile check) with a browser's Accept header, signed out, is redirected to the login page when that page needs an
+  account: a view behind `login_required`, or any page of a storefront that requires login to browse. The server
+  then shows its users the login page in place of the page linked. Its next request, for the login page, counts as
+  an `auth.login` page view, which says nothing of what it asked for. `record_visit` counts each such redirect by the
+  fediverse family (`agent_family`) and the Flask endpoint it asked for (`LOGIN_REDIRECTS_KEY`), never the URL and
+  never the address: a server, not a person. At most LOGIN_REDIRECTS_PER_HOUR pairs an hour; further endpoints count
+  under OTHER.
 
 HyperLogLogs, not sets: a HyperLogLog takes at most 12 KB however many addresses it counts, at a standard error of
 0.81%. Sets of every address took several MB an hour once crawlers rotating through proxy addresses came by, in the
@@ -60,8 +68,9 @@ import time
 import warnings
 from datetime import datetime, timedelta
 from typing import NamedTuple
+from urllib.parse import urlsplit
 
-from flask import current_app, request
+from flask import current_app, request, url_for
 from flask_login import current_user
 from redis import RedisError
 from sqlalchemy import text
@@ -91,6 +100,10 @@ BEACON_SHOWN = 'pyfedi.usage.beacon_shown'   # usage_beacon: this request's page
 NOT_PAGES = ('main.health', 'main.health2')   # answered with an empty or one-word text/html body for uptime monitors
 TRAP_KEY = 'usage:hll:trap:{hour}'   # addresses that followed the honeypot link
 TRAP_HITS_KEY = 'usage:trap-hits:{hour}'   # a counter: honeypot requests that hour
+# a hash: "<fediverse family>\t<endpoint>" -> that hour's signed-out requests from it redirected to the login page
+LOGIN_REDIRECTS_KEY = 'usage:login-redirects:{hour}'
+LOGIN_ENDPOINT = 'auth.login'
+REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 VERDICTS_KEY = 'usage:verdicts:{hour}'   # a hash: "class:<name>", "signal:<class>:<name>" or "event:passed" -> requests
 VERDICT_CLASS_KEY = 'usage:hll:verdict:{hour}:{cls}'   # addresses given that class, or that solved the challenge
 VERDICT_CLASSES = ('likely-human', 'likely-legitimate-bot', 'likely-malicious')   # app.anoobis.CLASSES
@@ -106,11 +119,14 @@ AGENTS_SHOWN = 20
 PAGES_PER_HOUR = 50
 PAGES_SHOWN = 15
 WARM_EVERY_SECONDS = 300
+LOGIN_REDIRECTS_PER_HOUR = 50
+LOGIN_REDIRECTS_SHOWN = 15
 
 # Fediverse software fetching a page (a link preview, mostly) names itself, often inside another client's product
 # token ("http.rb/5.1.1 (Mastodon/4.3.0; +https://example.com/)"), which ua-parser reads as no browser
 FEDIVERSE = ('Mastodon', 'Misskey', 'Sharkey', 'Iceshrimp', 'Firefish', 'Pleroma', 'Akkoma', 'Lemmy', 'PieFed',
              'Mbin', 'Friendica', 'Hubzilla', 'GoToSocial', 'Pixelfed', 'PeerTube', 'BookWyrm', 'WriteFreely')
+FEDIVERSE_SUFFIX = ' (fediverse)'   # agent_family's mark on a family that is fediverse software
 PRODUCT = re.compile(r'[A-Za-z][A-Za-z0-9._-]{0,39}')
 AGENT_LENGTH = 80
 
@@ -141,6 +157,9 @@ class AnonymousUsage(NamedTuple):
     # requests to the honeypot link and their addresses (approximate): crawlers, counted apart from the visitors
     trap_hits: int = 0
     trap_addresses: int = 0
+    # fediverse servers redirected to the login page: (family, endpoint asked for, requests), the most first, at most
+    # LOGIN_REDIRECTS_SHOWN
+    login_redirects: list[tuple[str, str, int]] = []
 
 
 def hour_bucket(now: datetime) -> str:
@@ -181,7 +200,7 @@ def agent_family(user_agent: str) -> str:
         name = software.lower()
         # "Mastodon/4.3.0" anywhere, or first and followed by a space: "Friendica 'Yellow Archangel' 2024.12-1576; ..."
         if name + '/' in lowered or lowered.startswith(name + ' '):
-            return f'{software} (fediverse)'
+            return software + FEDIVERSE_SUFFIX
     parsed = parse_user_agent(user_agent)
     browser, system = parsed.user_agent, parsed.os
     if browser is not None and browser.family != 'Other':
@@ -239,10 +258,17 @@ def challenge_served(response) -> bool:
     return request.endpoint == CHALLENGE_ENDPOINT and request.method == 'GET' and response.status_code == 200
 
 
+def sent_to_login(response) -> bool:
+    """Whether this GET or HEAD was answered with a redirect to the login page."""
+    if request.method not in ('GET', 'HEAD') or response.status_code not in REDIRECT_STATUSES:
+        return False
+    return urlsplit(response.location or '').path == url_for(LOGIN_ENDPOINT)
+
+
 def record_visit(response):
     """after_request: note the client's address as signed in; or, signed out, as served the bot challenge, or for an
-    HTML page as anonymous with its browser or app family. A Redis failure is logged and the response goes out as
-    it was."""
+    HTML page as anonymous with its browser or app family, or, for fediverse software, a redirect to the login page.
+    A Redis failure is logged and the response goes out as it was."""
     if request.environ.get(BEACON_SHOWN) and response.status_code != 200:
         warnings.warn(f'{request.endpoint} answered {response.status_code} with the usage beacon: call '
                       f'usage_stats.mark_error_page() before rendering it', BeaconOnErrorPage, stacklevel=2)
@@ -252,6 +278,14 @@ def record_visit(response):
     signed_in = current_user.is_authenticated
     if not signed_in and request.endpoint == HONEYPOT_ENDPOINT:
         return response   # honey_pot counts its own hits (record_trap_hit): a crawler's, not a visitor's page
+    if not signed_in and sent_to_login(response):
+        agent = agent_family(request.user_agent.string)
+        if agent.endswith(FEDIVERSE_SUFFIX):
+            try:
+                record_login_redirect(redis, hour_bucket(utcnow()), agent, request.endpoint)
+            except RedisError as e:
+                current_app.logger.warning(f'usage stats: could not record a redirect to the login page: {e}')
+        return response
     challenged = not signed_in and challenge_served(response)
     if not signed_in and not challenged and not counts_as_page_view(response):
         return response
@@ -303,6 +337,22 @@ def record_page_view(redis, hour: str, digest: str, agent: str, endpoint: str | 
     pipe.hincrby(agent_pages, page, 1)
     for key in keys:
         pipe.expire(key, TTL_SECONDS)
+    pipe.execute()
+
+
+def record_login_redirect(redis, hour: str, agent: str, endpoint: str | None) -> None:
+    """Count one redirect to the login page for fediverse software `agent` that asked for `endpoint`."""
+    key = LOGIN_REDIRECTS_KEY.format(hour=hour)
+    field = f'{agent}\t{endpoint or NO_AGENT}'
+    pipe = redis.pipeline(transaction=False)
+    pipe.hexists(key, field)
+    pipe.hlen(key)
+    known, pairs = pipe.execute()
+    if not known and pairs >= LOGIN_REDIRECTS_PER_HOUR:
+        field = f'{agent}\t{OTHER}'   # approximate, as record_page_view's caps
+    pipe = redis.pipeline(transaction=False)
+    pipe.hincrby(key, field, 1)
+    pipe.expire(key, TTL_SECONDS)
     pipe.execute()
 
 
@@ -410,6 +460,7 @@ def keep_window_warm(redis, now: datetime) -> None:
                  SCRIPT_KEY.format(hour=bucket), CHALLENGED_KEY.format(hour=bucket)]
         keys += [VERDICTS_KEY.format(hour=bucket), PAGES_KEY.format(hour=bucket)]
         keys += [TRAP_KEY.format(hour=bucket), TRAP_HITS_KEY.format(hour=bucket)]
+        keys.append(LOGIN_REDIRECTS_KEY.format(hour=bucket))
         keys += [VERDICT_CLASS_KEY.format(hour=bucket, cls=cls) for cls in VERDICT_ROWS]
         keys += [AGENT_KEY.format(hour=bucket, agent=agent) for agent in agents]
         keys += [SCRIPT_AGENT_KEY.format(hour=bucket, agent=agent) for agent in agents]
@@ -459,13 +510,15 @@ def anonymous_usage_24h(now: datetime | None = None) -> AnonymousUsage | None:
                   for i, agent in enumerate(shown)]
         verdicts, verdict_addresses = _verdicts(redis, buckets)
         pages = _pages(redis, buckets)
+        login_redirects = _login_redirects(redis, buckets)
     except RedisError as e:
         current_app.logger.warning(f'usage stats: could not count anonymous visitors: {e}')
         return None
     return AnonymousUsage(max(0, either - signed), max(0, script_or_signed - signed),
                           max(0, challenged_or_anon - anonymous), sum(views.values()), hours, agents,
                           verdicts, verdict_addresses, pages,
-                          sum(int(hits) for hits in hourly_trap_hits if hits is not None), trap_addresses)
+                          sum(int(hits) for hits in hourly_trap_hits if hits is not None), trap_addresses,
+                          login_redirects)
 
 
 def _summed(hours) -> list[tuple[str, int]]:
@@ -484,6 +537,15 @@ def _pages(redis, buckets: list[str]) -> list[tuple[str, int]]:
     for bucket in buckets:
         pipe.hgetall(PAGES_KEY.format(hour=bucket))
     return _summed(pipe.execute())[:PAGES_SHOWN]
+
+
+def _login_redirects(redis, buckets: list[str]) -> list[tuple[str, str, int]]:
+    """The window's redirects to the login page per fediverse family and endpoint asked for, the most first, at most
+    LOGIN_REDIRECTS_SHOWN."""
+    pipe = redis.pipeline(transaction=False)
+    for bucket in buckets:
+        pipe.hgetall(LOGIN_REDIRECTS_KEY.format(hour=bucket))
+    return [(*field.split('\t', 1), count) for field, count in _summed(pipe.execute())[:LOGIN_REDIRECTS_SHOWN]]
 
 
 def _agent_pages(redis, buckets: list[str], agents: list[str]) -> dict[str, tuple[tuple[str, int], ...]]:

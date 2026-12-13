@@ -345,7 +345,8 @@ def test_the_windows_keys_are_touched_at_most_every_few_minutes(monkeypatch):
 
     keep_window_warm(redis, NOW)
     keys = redis.touch.call_args.args
-    assert len(keys) == 24 * (5 + 4 + len(usage_stats.VERDICT_ROWS)) + 3   # + verdicts, pages, trap, trap hits
+    # + verdicts, pages, trap, trap hits, login redirects
+    assert len(keys) == 24 * (5 + 5 + len(usage_stats.VERDICT_ROWS)) + 3
     assert {ANON_KEY.format(hour=HOUR), SIGNED_IN_KEY.format(hour=HOUR), VIEWS_KEY.format(hour=HOUR),
             SCRIPT_KEY.format(hour=HOUR), CHALLENGED_KEY.format(hour=HOUR),
             usage_stats.VERDICTS_KEY.format(hour=HOUR), usage_stats.TRAP_KEY.format(hour=HOUR),
@@ -937,3 +938,134 @@ def test_the_admin_home_shows_honeypot_hits_on_their_own_line(admin_home):
         'Followed the hidden honeypot link (crawlers, not counted above): 900 requests from 850 addresses. Those also ' \
         'sent to the tarpit are the honeypot signal in the table below.'
     assert _text(home(admin_home, AnonymousUsage(5, 1, 0, 5, 24, [])), 'usage-trap') is None
+
+
+# --- fediverse servers sent to the login page ---------------------------------------------------------------------------
+
+FRIENDICA = "Friendica 'Interrupted Fern' 2024.12-1576; https://friendica.example"
+
+
+def to_login(next_path='/u/someone/profile', status=302, location=None):
+    response = Response('', status=status)
+    response.headers['Location'] = location or f'/auth/login?next={next_path}'
+    return response
+
+
+def test_a_fediverse_server_sent_to_the_login_page_is_counted_by_what_it_asked_for(app, redis):
+    visit(app, path='/u/someone/profile', response=to_login(), user_agent=FRIENDICA)
+    visit(app, path='/u/someone/profile', response=to_login(), user_agent=FRIENDICA, address='203.0.113.9')
+    visit(app, path='/feed/list', response=to_login('/feed/list'), user_agent=MASTODON)
+    usage = anonymous_usage_24h(NOW)
+    assert usage.login_redirects == [('Friendica (fediverse)', 'user.edit_profile', 2),
+                                     ('Mastodon (fediverse)', 'feed.feed_list', 1)]
+    assert (usage.visitors, usage.page_views, usage.agents) == (0, 0, [])   # a redirect is not a page
+    key = usage_stats.LOGIN_REDIRECTS_KEY.format(hour=HOUR)
+    assert 0 < redis.ttl(key) <= TTL_SECONDS
+    assert not any('203.0.113' in field or '?' in field for field in redis.hkeys(key))   # no address, no URL
+
+
+@pytest.mark.parametrize('status', [301, 303, 307, 308])
+def test_every_kind_of_redirect_to_the_login_page_counts(app, redis, status):
+    visit(app, path='/feed/list', response=to_login(status=status), user_agent=FRIENDICA)
+    assert anonymous_usage_24h(NOW).login_redirects == [('Friendica (fediverse)', 'feed.feed_list', 1)]
+
+
+def test_a_head_and_an_absolute_location_count(app, redis):
+    """Fediverse software often asks HEAD first, to see what a link is."""
+    visit(app, path='/feed/list', method='HEAD', response=to_login(location='https://example.com/auth/login?next=/x'),
+          user_agent=FRIENDICA)
+    assert anonymous_usage_24h(NOW).login_redirects == [('Friendica (fediverse)', 'feed.feed_list', 1)]
+
+
+def test_a_path_no_route_matches_counts_as_none(app, redis):
+    visit(app, path='/no/such/route', response=to_login(), user_agent=FRIENDICA)
+    assert anonymous_usage_24h(NOW).login_redirects == [('Friendica (fediverse)', NO_AGENT, 1)]
+
+
+@pytest.mark.parametrize('kwargs', [
+    {'user_agent': CHROME},                                                  # a browser: not a server
+    {'user_agent': FRIENDICA, 'method': 'POST'},                             # not a fetch of a page
+    {'user_agent': FRIENDICA, 'response': to_login(location='/c/news')},     # a redirect elsewhere
+    {'user_agent': FRIENDICA, 'response': page()},                           # no redirect
+])
+def test_what_is_not_a_fediverse_server_sent_to_the_login_page_is_not_counted(app, redis, kwargs):
+    visit(app, path='/feed/list', **{'response': to_login(), **kwargs})
+    assert anonymous_usage_24h(NOW).login_redirects == []
+
+
+def test_a_signed_in_request_sent_to_the_login_page_is_not_counted(app, redis, local):
+    user = make_user(local, 'member', local=True)
+    db.session.commit()
+    visit(app, user=user, path='/feed/list', response=to_login(), user_agent=FRIENDICA)
+    assert anonymous_usage_24h(NOW).login_redirects == []
+    assert redis.pfcount(SIGNED_IN_KEY.format(hour=HOUR)) == 1
+
+
+def test_endpoints_past_the_hours_limit_count_as_other(app, redis, monkeypatch):
+    monkeypatch.setattr(usage_stats, 'LOGIN_REDIRECTS_PER_HOUR', 1)
+    visit(app, path='/feed/list', response=to_login(), user_agent=FRIENDICA)
+    visit(app, path='/feed/list', response=to_login(), user_agent=FRIENDICA)   # known: still its own
+    visit(app, path='/u/someone/profile', response=to_login(), user_agent=FRIENDICA)
+    visit(app, path='/u/someone/profile', response=to_login(), user_agent=FRIENDICA, when=NOW + timedelta(hours=1))
+    assert anonymous_usage_24h(NOW + timedelta(hours=1)).login_redirects == [
+        ('Friendica (fediverse)', 'feed.feed_list', 2), ('Friendica (fediverse)', OTHER, 1),
+        ('Friendica (fediverse)', 'user.edit_profile', 1)]
+
+
+def test_only_the_most_redirected_are_listed_and_only_from_the_window(app, redis, monkeypatch):
+    monkeypatch.setattr(usage_stats, 'LOGIN_REDIRECTS_SHOWN', 1)
+    visit(app, path='/feed/list', response=to_login(), user_agent=FRIENDICA)
+    visit(app, path='/feed/list', response=to_login(), user_agent=FRIENDICA, when=NOW - timedelta(hours=23))
+    visit(app, path='/u/a/profile', response=to_login(), user_agent=FRIENDICA, when=NOW - timedelta(hours=25))
+    visit(app, path='/u/a/profile', response=to_login(), user_agent=FRIENDICA, when=NOW - timedelta(hours=26))
+    visit(app, path='/u/a/profile', response=to_login(), user_agent=FRIENDICA, when=NOW - timedelta(hours=27))
+    assert anonymous_usage_24h(NOW).login_redirects == [('Friendica (fediverse)', 'feed.feed_list', 2)]
+
+
+def test_a_redis_failure_on_a_login_redirect_is_logged_and_the_response_goes_out(app, monkeypatch, caplog):
+    monkeypatch.setattr(app_pkg, 'redis_client', broken_redis())
+    with caplog.at_level(logging.WARNING):
+        visit(app, path='/feed/list', response=to_login(), user_agent=FRIENDICA)
+    assert 'usage stats: could not record a redirect to the login page: down' in caplog.text
+
+
+def test_a_visit_keeps_the_login_redirects_warm(monkeypatch):
+    redis = MagicMock()
+    redis.pipeline.return_value.execute.return_value = [[] for _ in range(usage_stats.WINDOW_HOURS)]
+    monkeypatch.setattr(usage_stats, '_last_warmed', None)
+    keep_window_warm(redis, NOW)
+    touched = redis.touch.call_args.args
+    assert usage_stats.LOGIN_REDIRECTS_KEY.format(hour=HOUR) in touched
+    assert usage_stats.LOGIN_REDIRECTS_KEY.format(hour=hour_bucket(NOW - timedelta(hours=23))) in touched
+
+
+def test_the_hook_counts_a_real_fediverse_fetch_sent_to_the_login_page(app, redis):
+    """A signed-in-only view, fetched by another server as a link preview would."""
+    db.session.get(Site, 1).private_instance = False
+    db.session.commit()
+    forget_login()
+    response = app.test_client().get('/feed/list', environ_base={'REMOTE_ADDR': '198.51.100.4'},
+                                     headers={'User-Agent': FRIENDICA})
+    assert response.status_code == 302 and '/auth/login' in response.location
+    assert anonymous_usage_24h(utcnow()).login_redirects == [('Friendica (fediverse)', 'feed.feed_list', 1)]
+
+
+def test_the_hook_counts_a_fetch_from_a_storefront_that_requires_login(app, redis):
+    db.session.get(Site, 1).private_instance = True
+    db.session.commit()
+    forget_login()
+    response = app.test_client().get('/', environ_base={'REMOTE_ADDR': '198.51.100.4'},
+                                     headers={'User-Agent': MASTODON})
+    assert response.status_code == 302 and '/auth/login' in response.location
+    assert anonymous_usage_24h(utcnow()).login_redirects == [('Mastodon (fediverse)', 'main.index', 1)]
+
+
+def test_the_admin_home_lists_fediverse_servers_sent_to_the_login_page(admin_home):
+    usage = AnonymousUsage(5, 1, 0, 5, 24, [], login_redirects=[('Friendica (fediverse)', 'user.edit_profile', 10),
+                                                                ('Mastodon (fediverse)', 'main.index', 2)])
+    html = home(admin_home, usage)
+    table = re.search(r'<table [^>]*id="usage-login-redirects">.*?</table>', html, re.S).group(0)
+    assert 'Fediverse servers sent to the login page, by what they asked for (the 2 with the most).' in table
+    assert re.findall(r'<td>([^<]*)</td>\s*<td><code>([^<]*)</code></td>\s*<td class="text-end">(\d+)', table) == [
+        ('Friendica (fediverse)', 'user.edit_profile', '10'), ('Mastodon (fediverse)', 'main.index', '2')]
+    assert 'usage-login-redirects' not in home(admin_home, AnonymousUsage(5, 1, 0, 5, 24, []))

@@ -151,6 +151,29 @@
             </table>
         </div>
         {% endif -%}
+        {% if anonymous.login_redirects -%}
+        <div class="table-responsive">
+            <table class="table table-sm table-striped" id="usage-login-redirects">
+                <caption>{{ _('Fediverse servers sent to the login page, by what they asked for (the %(count)d with the most). A link preview or profile check that ends there shows the login page in place of the page linked.', count=anonymous.login_redirects | length) }}</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">{{ _('Software') }}</th>
+                        <th scope="col">{{ _('Kind of page asked for') }}</th>
+                        <th scope="col" class="text-end">{{ _('Requests') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for agent, endpoint, count in anonymous.login_redirects -%}
+                    <tr>
+                        <td>{{ agent }}</td>
+                        <td><code>{{ endpoint }}</code></td>
+                        <td class="text-end">{{ count }}</td>
+                    </tr>
+                    {% endfor -%}
+                </tbody>
+            </table>
+        </div>
+        {% endif -%}
         {% if anonymous.hours < 24 -%}
         <p id="usage-hours" class="text-muted">{{ _('Recorded for %(hours)d of the last 24 hours.', hours=anonymous.hours) }}</p>
         {% endif -%}
