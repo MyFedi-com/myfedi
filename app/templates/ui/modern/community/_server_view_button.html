@@ -1,8 +1,12 @@
 {#- Join or leave a server view (/c/microblogs@<host>; spec 2026-10-13): local only, nothing federates (plan P1
-    task 7). Takes view_actor and view_joined. -#}
+    task 7). Takes view_actor and view_joined, and view_wording: 'follow' says Follow and Unfollow (Microblog mode's
+    Servers to explore, owner 2026-12-13), and is sent back so the swapped button says them too. -#}
 {% set joined = view_joined -%}
 <form method="post" action="/community/{{ view_actor }}/{{ 'unsubscribe' if joined else 'subscribe' }}" class="m-inline-form"
       hx-post="/community/{{ view_actor }}/{{ 'unsubscribe' if joined else 'subscribe' }}" hx-trigger="submit throttle:1s" hx-swap="outerHTML">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <button type="submit" class="m-button{{ ' m-button-secondary' if joined }}">{{ _('Leave') if joined else _('Join') }}<span class="m-visually-hidden"> {{ view_actor }}</span></button>
+  {%- if view_wording == 'follow' %}
+  <input type="hidden" name="wording" value="follow">
+  {%- endif %}
+  <button type="submit" class="m-button{{ ' m-button-secondary' if joined }}">{% if view_wording == 'follow' %}{{ _('Unfollow') if joined else _('Follow') }}{% else %}{{ _('Leave') if joined else _('Join') }}{% endif %}<span class="m-visually-hidden"> {{ view_actor }}</span></button>
 </form>

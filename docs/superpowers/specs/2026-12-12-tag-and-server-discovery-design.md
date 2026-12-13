@@ -30,6 +30,7 @@ discover new hashtags or servers:
 | TD7 | The rail shows the 5 most recently followed, then "All hashtags", a link to `/tags`. (By analogy to TD3; *owner to confirm*.) |
 | TD8 | The modern tag page lists microblog notes (`Post.private`, their marker) with the other posts, as notes. The classic page and the RSS feed still leave them out. |
 | TD9 | Trending hashtags in the modern UI count microblog posts, which the All listing (and so `app.reads.trends`) leaves out: a hashtag found in Microblog mode is one its notes use. The Mastodon API's trends are unchanged (*owner to decide*). |
+| TD10 | In Servers to explore and its list (`/timeline/servers`) the server view's button says Follow and Unfollow, not Join and Leave (owner 2026-12-13). The form sends `wording=follow` so the htmx swap says the same; the server view's own page keeps Join and Leave. |
 
 ## Design
 

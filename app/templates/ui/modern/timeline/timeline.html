@@ -85,7 +85,7 @@
       <ul class="m-list m-discover">
         {%- for server in explore_servers %}
         <li><a href="/c/{{ microblogs_name }}@{{ server.domain }}">{{ server.domain }}</a>
-          {%- if current_user.is_authenticated %} {% set view_actor, view_joined = microblogs_name ~ '@' ~ server.domain|lower, false %}{% include 'ui/modern/community/_server_view_button.html' %}{% endif %}</li>
+          {%- if current_user.is_authenticated %} {% set view_actor, view_joined, view_wording = microblogs_name ~ '@' ~ server.domain|lower, false, 'follow' %}{% include 'ui/modern/community/_server_view_button.html' %}{% endif %}</li>
         {%- endfor %}
       </ul>
       <p><a href="{{ url_for('ui.timeline_servers') }}">{{ _('See more') }}<span class="m-visually-hidden"> {{ _('servers to explore') }}</span></a></p>

@@ -7,12 +7,12 @@
 <div class="m-page">
   <div class="m-column">
     <h1>{{ _('Servers to explore') }}</h1>
-    <p class="m-hint">{{ _('Servers where people you follow post come first, then the servers most active this week. Join one to see its posts as a timeline of its own.') }}</p>
+    <p class="m-hint">{{ _('Servers where people you follow post come first, then the servers most active this week. Follow one to see its posts as a timeline of its own.') }}</p>
     {% if servers -%}
     <ul class="m-list m-discover">
       {%- for server in servers %}
       <li><a href="/c/{{ microblogs_name }}@{{ server.domain }}">{{ server.domain }}</a>
-        {%- if current_user.is_authenticated %} {% set view_actor, view_joined = microblogs_name ~ '@' ~ server.domain|lower, false %}{% include 'ui/modern/community/_server_view_button.html' %}{% endif %}</li>
+        {%- if current_user.is_authenticated %} {% set view_actor, view_joined, view_wording = microblogs_name ~ '@' ~ server.domain|lower, false, 'follow' %}{% include 'ui/modern/community/_server_view_button.html' %}{% endif %}</li>
       {%- endfor %}
     </ul>
     {%- else %}

@@ -1206,10 +1206,12 @@ def join_all(actor):
 
 
 def server_view_button_response(actor: str, joined: bool, htmx: bool):
-    """After joining or leaving a server view: the swapped button for htmx, else back to the page."""
+    """After joining or leaving a server view: the swapped button for htmx, else back to the page. A button that
+    says Follow and Unfollow (the modern Servers to explore) sends `wording=follow`, so its swap says them too."""
     if htmx:
         return render_template('community/_server_view_button.html', view_actor=actor.strip().lower(),
-                               view_joined=joined)
+                               view_joined=joined,
+                               view_wording='follow' if request.form.get('wording') == 'follow' else '')
     return back('/c/' + actor)
 
 

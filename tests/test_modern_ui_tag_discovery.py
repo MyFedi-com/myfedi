@@ -71,6 +71,8 @@ class TestSideColumn:
         domains = [li.find('a').get_text() for li in servers.find('ul').find_all('li')]
         assert domains == ['remote.example', 'far.example']   # the friend's server first, then the week's
         assert servers.find('form')['action'] == '/community/microblogs@remote.example/subscribe'
+        assert servers.find('button').get_text(' ', strip=True) == 'Follow microblogs@remote.example'
+        assert servers.find('input', attrs={'name': 'wording'})['value'] == 'follow'
         assert servers.find('a', href='/timeline/servers')
 
     def test_a_visitor_sees_discovery_without_buttons(self, app, world, stranger):
@@ -258,6 +260,7 @@ class TestServersPage:
         items = soup.find('ul', class_='m-discover').find_all('li')
         assert [li.find('a').get_text() for li in items] == ['remote.example', 'far.example']
         assert items[0].find('form')['action'] == '/community/microblogs@remote.example/subscribe'
+        assert items[0].find('button').get_text(' ', strip=True) == 'Follow microblogs@remote.example'
 
     def test_paging_and_a_visitor(self, app, world, stranger):
         world['note'](stranger)
@@ -293,3 +296,38 @@ class TestRail:
         assert len(listed) == 5
         current = [a for a in listed if a.get('aria-current') == 'page']
         assert [a['href'] for a in current] == ['/tag/tag5']
+
+
+class TestServerFollowWording:
+    """Servers to explore says Follow and Unfollow (owner 2026-12-13); a server view's own page keeps Join and
+    Leave. The wording rides with the form, so the button htmx swaps in says the same."""
+
+    @pytest.fixture(autouse=True)
+    def approved(self, site, world):
+        world['member'].private_key = 'a key'   # approval_required on a closed site
+        db.session.commit()
+
+    def post(self, app, world, action, data):
+        client, token = signed_in(app, world['member'])
+        return client.post(f'/community/microblogs@remote.example/{action}', data={'csrf_token': token, **data},
+                           headers=MODERN)
+
+    @pytest.mark.parametrize('action, text', [('subscribe', 'Unfollow microblogs@remote.example'),
+                                              ('unsubscribe', 'Follow microblogs@remote.example')])
+    def test_the_swap_keeps_follow_wording(self, app, world, action, text):
+        if action == 'unsubscribe':
+            self.post(app, world, 'subscribe', {})
+        form = soup_of(self.post(app, world, action, {'wording': 'follow'})).find('form')
+        assert form.find('button').get_text(' ', strip=True) == text
+        assert form.find('input', attrs={'name': 'wording'})['value'] == 'follow'
+
+    @pytest.mark.parametrize('wording', [{}, {'wording': 'nonsense'}])
+    def test_otherwise_join_and_leave(self, app, world, wording):
+        form = soup_of(self.post(app, world, 'subscribe', wording)).find('form')
+        assert form.find('button').get_text(' ', strip=True) == 'Leave microblogs@remote.example'
+        assert not form.find('input', attrs={'name': 'wording'})
+
+    def test_the_server_views_own_page_says_join(self, app, world):
+        _response, soup = fetch(app, '/c/microblogs@remote.example', world['member'])
+        button = soup.find('div', class_='m-front-actions').find('button')
+        assert button.get_text(' ', strip=True) == 'Join microblogs@remote.example'
