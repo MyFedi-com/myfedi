@@ -1,0 +1,76 @@
+{#- A hashtag's page in the modern UI (spec 2026-12-12-tag-and-server-discovery-design.md TD4): the hashtag, Follow
+    and Feature up front for members, the sorts and the posts carrying it (microblog notes as notes, owner 2026-12-12), the pager. Live as the classic page has it.
+    The side column holds the RSS feed and, for an admin who manages blocklists, the ban. Takes tag.routes.show_tag's
+    context. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/layout.html' import side_card, pager, sorts with context %}
+{% from 'ui/modern/_components/note.html' import note with context %}
+{% block app_content %}
+{%- macro sort_url(s) -%}{{ url_for('tag.show_tag', tag=tag.name, sort=s, category=category or None, category_id=category_id or None) }}{%- endmacro -%}
+<div class="m-page m-page-with-side m-page-tag">
+  <div class="m-column">
+    <header class="m-tag-header">
+      <p class="m-hint"><a href="{{ url_for('tag.tags') }}">{{ _('Hashtags') }}</a></p>
+      <h1>#{{ tag.display_as or tag.name }}</h1>
+      {%- if current_user.is_authenticated and not tag.banned %}
+      <div class="m-front-actions">
+        {% with tag_row=tag, tag_kind='follow', tag_on=following_tag, tag_refused=false %}{% include 'ui/modern/tag/_follow_button.html' %}{% endwith %}
+        {% with tag_row=tag, tag_kind='feature', tag_on=featuring_tag, tag_refused=false %}{% include 'ui/modern/tag/_follow_button.html' %}{% endwith %}
+      </div>
+      {%- if not following_tag %}<p class="m-hint">{{ _('Follow it to see its posts in your feeds, if you have asked for followed hashtags in your settings.') }} <a href="/user/settings">{{ _('Settings') }}</a></p>{% endif %}
+      {%- elif current_user.is_anonymous %}
+      <p class="m-hint"><a href="/auth/login">{{ _('Log in to follow this hashtag.') }}</a></p>
+      {%- endif %}
+    </header>
+
+    <div class="m-toolbar">
+      {%- set main_sorts = [(sort_url('hot'), _('Hot'), sort == 'hot'), (sort_url('new'), _('New'), sort == 'new'), (sort_url('active'), _('Active'), sort == 'active'), (sort_url('old'), _('Old'), sort == 'old'), (sort_url('scaled'), _('Niche'), sort == 'scaled')] -%}
+      {%- if current_user.is_authenticated and not category %}{% set appended = main_sorts.append((sort_url('live'), _('Live'), sort == 'live')) %}{% endif -%}
+      {%- set top = [] -%}
+      {%- for key, text in [('top_1h', _('Hour')), ('top_6h', _('6 hours')), ('top_12h', _('12 hours')), ('top', _('Day')), ('top_1w', _('Week')), ('top_1m', _('Month')), ('top_1y', _('Year')), ('top_all', _('All time'))] %}{% set appended = top.append((sort_url(key), text, sort == key)) %}{% endfor -%}
+      {{ sorts(_('Sort posts by'), main_sorts, top, _('Top')) }}
+    </div>
+    {%- if category and category_id %}
+    <p class="m-notice m-notice-info">{{ _('Showing posts from one category.') }} <a href="{{ url_for('tag.show_tag', tag=tag.name) }}">{{ _('Show all posts') }}</a></p>
+    {%- endif %}
+
+    {% if live -%}
+    <p class="m-live-bar"><span id="live_status" class="m-chip" role="status">{{ _('Live') }}</span>
+      <span id="live_announce" class="m-visually-hidden" role="status"></span>
+      <button type="button" id="live_pill" class="m-button m-live-pill" hidden></button></p>
+    {% endif -%}
+    {% if posts.items -%}
+    <div class="m-feed"{% if live %} id="live_feed"
+         data-posts-url="{{ url_for('tag.tag_live_posts', tag=tag.name) }}"
+         data-cursor="{{ live_cursor }}" data-sse-url=""
+         data-str-live="{{ _('Live') }}" data-str-paused="{{ _('Paused') }}"
+         data-str-new-posts="{{ _('New posts: %(num)s', num='%d') }}"{% endif %}>
+      {#- a microblog note as a note (owner 2026-12-12), any other post as a card #}
+      {% for post in posts.items -%}{% if is_microblog_post(post) %}{{ note(post) }}{% else %}{% include 'ui/modern/post/_post_teaser.html' %}{% endif %}{% endfor -%}
+    </div>
+    {% else -%}
+    <p class="m-empty">{{ _('No posts with this hashtag yet.') }}</p>
+    {% endif -%}
+    {{ pager(prev_url, next_url, _('Older posts') if live else none) }}
+  </div>
+  <aside class="m-side" aria-label="{{ _('About this hashtag') }}">
+    {% call side_card(_('RSS'), 'tag_rss') %}
+      <p><a href="{{ rss_feed }}" rel="nofollow">{{ _('RSS feed') }}<span class="m-visually-hidden"> {{ _('for #%(name)s', name=tag.display_as or tag.name) }}</span></a></p>
+    {% endcall %}
+    {% if current_user.is_authenticated and user_access('manage blocklists', current_user.id) -%}
+    {% call side_card(_('Moderation'), 'tag_moderation') %}
+      {%- set action = 'unban' if tag.banned else 'ban' %}
+      {%- set label = _('Unban') if tag.banned else _('Ban instance-wide') %}
+      <details class="m-confirm"><summary>{{ label }}</summary>
+        <p>{{ _('Unban the tag %(tag)s?', tag=tag.name) if tag.banned else _('Ban the tag %(tag)s across the whole site?', tag=tag.name) }}</p>
+        <form method="post" action="/tag/{{ tag.name }}/{{ action }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="m-button m-button-danger">{{ label }}</button></form>
+      </details>
+    {% endcall %}
+    {% endif -%}
+  </aside>
+</div>
+{% endblock %}
+
+{% block scripts -%}
+{% if live %}<script type="module" src="{{ url_for('static', filename='js/live_feed.js', changed=getmtime('js/live_feed.js')) }}" nonce="{{ nonce }}"></script>{% endif %}
+{%- endblock %}

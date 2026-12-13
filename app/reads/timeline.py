@@ -16,7 +16,7 @@ from sqlalchemy.orm import aliased
 from app import db
 from app.constants import COMMUNITY_KIND_MICROBLOGS
 from app.microblog_feed import feed_posts_clause, feed_replies_clause, local_microblogs_ids
-from app.models import Community, Post, PostBoost, PostReply, User, UserFollower, utcnow
+from app.models import Community, Post, PostBoost, PostReply, Tag, User, UserFollower, post_tag, utcnow
 from app.reads.posts import KEYSET_PAGES, Listing, post_listing
 from app.reads.replies import CommentListing, comment_listing
 from app.reads.viewer import Restrictions
@@ -24,6 +24,7 @@ from app.storefront import local_feed_instance_ids
 from app.local_only import hidden_here
 from app.mastodon.readable import readable
 from app.visibility import can_view, visible_to_clause
+from app.shared import featured
 from app.shared.user import muted_ids
 
 PAGE = 20
@@ -45,6 +46,7 @@ class Entry:
     post: Post
     reply: PostReply | None = None
     booster: User | None = None
+    tag: Tag | None = None          # a post Following shows for a hashtag the viewer follows (TD1): the hashtag
     more: list = field(default_factory=list)   # other replies from the viewer's people, folded into this entry
 
     @property
@@ -145,6 +147,34 @@ def _following_posts(user, restrictions, authors, muted):
     return posts.filter(Post.user_id.not_in(muted)) if muted else posts
 
 
+def _followed_tag_ids(user) -> tuple[int, ...]:
+    """The hashtags whose posts Following shows (spec 2026-12-12 TD1): the viewer's followed ones, when they asked for
+    them in their home feed, else none."""
+    return tuple(sorted(featured.followed_tag_ids(user.id))) if user.home_followed_tags else ()
+
+
+def _tagged_posts(user, restrictions, authors, tag_ids, muted):
+    """Following's hashtag posts (TD1): the microblog posts the viewer may list that carry a hashtag they follow, as
+    the Mastodon home timeline's tag source has them. None an author source already brings (the authors' microblog
+    posts that pass the feed clause), so no post comes twice and the author's entry wins."""
+    posts = _posts(user, restrictions, Listing(sort='', tag_ids=tag_ids, ignore_sticky=True)) \
+        .filter(_microblog_posts(), feed_posts_clause(), Post.user_id.not_in(authors))
+    return posts.filter(Post.user_id.not_in(muted)) if muted else posts
+
+
+def _tag_entries(posts: list[Post], tag_ids: tuple[int, ...]) -> list[Entry]:
+    """Entries for hashtag posts, each naming the first followed hashtag it carries (by name)."""
+    if not posts:
+        return []
+    followed = set(tag_ids)
+    carried = {}
+    rows = db.session.query(post_tag.c.post_id, Tag).join(Tag, Tag.id == post_tag.c.tag_id) \
+        .filter(post_tag.c.post_id.in_([post.id for post in posts]), Tag.id.in_(followed)).order_by(Tag.name)
+    for post_id, tag in rows:
+        carried.setdefault(post_id, tag)
+    return [Entry('post', post.posted_at, post.id, post, tag=carried.get(post.id)) for post in posts]
+
+
 def _following_replies(user, restrictions, authors, muted):
     """Following's replies: the authors' replies in microblog conversations the viewer may list, under a root and a
     parent the viewer may see."""
@@ -168,7 +198,8 @@ def _following_replies(user, restrictions, authors, muted):
 
 def following(user, before: tuple | None = None, limit: int = PAGE) -> Timeline:
     """The viewer's people, in time order (idea 19: chronological, and it ends): their microblog posts and the
-    viewer's own, their replies in microblog conversations, and the posts they boosted, Group posts included (Q3)."""
+    viewer's own, their replies in microblog conversations, and the posts they boosted, Group posts included (Q3);
+    and, when the viewer asked for them, the microblog posts carrying a hashtag they follow (spec 2026-12-12 TD1)."""
     restrictions = Restrictions(user.id)
     authors = _authors(user)
     muted = _muted(user)
@@ -187,6 +218,10 @@ def following(user, before: tuple | None = None, limit: int = PAGE) -> Timeline:
         boosts = boosts.filter(PostBoost.user_id.not_in(
             select(User.id).where(User.instance_id.in_(restrictions.blocked_instance_ids))))
 
+    tag_ids = _followed_tag_ids(user)
+    tagged_rows = _cut(_tagged_posts(user, restrictions, authors, tag_ids, muted), Post.posted_at, Post.id, 0,
+                       before, take).all() if tag_ids else []
+
     replied_at = func.coalesce(PostReply.posted_at, PostReply.created_at)
     post_rows = _cut(posts, Post.posted_at, Post.id, 0, before, take).all()
     reply_rows = _cut(replies, replied_at, PostReply.id, 1, before, take).all()
@@ -197,6 +232,7 @@ def following(user, before: tuple | None = None, limit: int = PAGE) -> Timeline:
         if boost_rows else {}
     return _merge([
         [Entry('post', post.posted_at, post.id, post) for post in post_rows],
+        _tag_entries(tagged_rows, tag_ids),
         [Entry('reply', reply.posted_at or reply.created_at, reply.id, reply.post, reply=reply) for reply in reply_rows],
         [Entry('boost', boost.created_at, boost.id, boosted_posts[boost.post_id], booster=boosters[boost.user_id])
          for boost in boost_rows],
@@ -246,12 +282,21 @@ def live(user, tab: str, post_ids) -> list[Entry]:
     return [Entry('post', post.posted_at, post.id, post) for post in rows if readable(post, user.id)]
 
 
+def _post_sources(user, restrictions, authors, muted) -> list:
+    """Following's post queries with the hashtags each one is for: the authors' (none), and the followed hashtags'
+    when the viewer has them in their feed (TD1)."""
+    sources = [(_following_posts(user, restrictions, authors, muted), ())]
+    if tag_ids := _followed_tag_ids(user):
+        sources.append((_tagged_posts(user, restrictions, authors, tag_ids, muted), tag_ids))
+    return sources
+
+
 def following_cursor(user) -> tuple[int, int]:
     """Where Following's Live starts: the newest post and reply its page lists for `user` (0 for none). Rows the
     viewer may see only, so the cursor tells nothing of any other."""
     restrictions, authors, muted = Restrictions(user.id), _authors(user), _muted(user)
-    post_id = _following_posts(user, restrictions, authors, muted).order_by(None) \
-        .with_entities(func.max(Post.id)).scalar()
+    post_id = max((source.order_by(None).with_entities(func.max(Post.id)).scalar() or 0
+                   for source, _ in _post_sources(user, restrictions, authors, muted)), default=0)
     reply_id = _following_replies(user, restrictions, authors, muted).order_by(None) \
         .with_entities(func.max(PostReply.id)).scalar()
     return post_id or 0, reply_id or 0
@@ -263,9 +308,15 @@ def live_following(user, after: tuple[int, int], since: datetime, limit: int) ->
     newest first; and the cursor past them. Only rows the viewer may see move it."""
     after_post, after_reply = after
     restrictions, authors, muted = Restrictions(user.id), _authors(user), _muted(user)
-    posts = _following_posts(user, restrictions, authors, muted) \
-        .filter(Post.id > after_post, Post.posted_at > since) \
-        .order_by(None).order_by(desc(Post.posted_at), desc(Post.id)).limit(limit).all()
+    tagged = {}
+    posts = []
+    for source, tag_ids in _post_sources(user, restrictions, authors, muted):
+        rows = source.filter(Post.id > after_post, Post.posted_at > since) \
+            .order_by(None).order_by(desc(Post.posted_at), desc(Post.id)).limit(limit).all()
+        if tag_ids:
+            tagged.update((entry.post.id, entry) for entry in _tag_entries(rows, tag_ids))
+        posts.extend(rows)
+    posts = sorted(posts, key=lambda post: (post.posted_at, post.id), reverse=True)[:limit]
     replied_at = func.coalesce(PostReply.posted_at, PostReply.created_at)
     replies = _following_replies(user, restrictions, authors, muted) \
         .filter(PostReply.id > after_reply, replied_at > since) \
@@ -274,7 +325,7 @@ def live_following(user, after: tuple[int, int], since: datetime, limit: int) ->
     replies = [reply for reply in replies if readable(reply, user.id)]
     cursor = (max((post.id for post in posts), default=after_post),
               max((reply.id for reply in replies), default=after_reply))
-    entries = _merge([[Entry('post', post.posted_at, post.id, post) for post in posts],
+    entries = _merge([[tagged.get(post.id) or Entry('post', post.posted_at, post.id, post) for post in posts],
                       [Entry('reply', reply.posted_at or reply.created_at, reply.id, reply.post, reply=reply)
                        for reply in replies]], len(posts) + len(replies)).entries
     return entries, cursor

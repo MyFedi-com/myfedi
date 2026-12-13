@@ -1,0 +1,24 @@
+{#- Servers to explore (ui.timeline_servers; spec 2026-12-12-tag-and-server-discovery-design.md TD2): the servers of
+    people the member follows first, then the week's most active, each a link to its server view and, for members,
+    the join button. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/layout.html' import pager with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Servers to explore') }}</h1>
+    <p class="m-hint">{{ _('Servers where people you follow post come first, then the servers most active this week. Join one to see its posts as a timeline of its own.') }}</p>
+    {% if servers -%}
+    <ul class="m-list m-discover">
+      {%- for server in servers %}
+      <li><a href="/c/{{ microblogs_name }}@{{ server.domain }}">{{ server.domain }}</a>
+        {%- if current_user.is_authenticated %} {% set view_actor, view_joined = microblogs_name ~ '@' ~ server.domain|lower, false %}{% include 'ui/modern/community/_server_view_button.html' %}{% endif %}</li>
+      {%- endfor %}
+    </ul>
+    {%- else %}
+    <p>{{ _('No servers to suggest right now.') }}</p>
+    {%- endif %}
+    {{ pager(prev_url, next_url) }}
+  </div>
+</div>
+{% endblock %}

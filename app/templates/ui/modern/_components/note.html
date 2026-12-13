@@ -141,6 +141,10 @@
   {%- endif %}
   {{ main }}
 {%- else %}
+  {%- if e.tag %}
+  <p class="m-note-context"><svg class="m-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/></svg>
+    {{ _('From a hashtag you follow:') }} <a href="{{ url_for('tag.show_tag', tag=e.tag.name) }}">#{{ e.tag.display_as or e.tag.name }}</a></p>
+  {%- endif %}
   {{ main }}
   {%- if e.more %}
   <p class="m-note-more"><span class="m-avatars" aria-hidden="true">{% for r in e.more[:3] %}{{ avatar(r.author, 'small') }}{% endfor %}</span>

@@ -53,9 +53,42 @@
       </ul>
     {% endcall %}
     {% endif -%}
+    {% if current_user.is_authenticated -%}
+    {% call side_card(_('Hashtags you follow'), 'followed_tags') %}
+      {%- if followed_tags %}
+      <ul class="m-list m-tag-list">{% for tag_row in followed_tags %}<li><a href="{{ url_for('tag.show_tag', tag=tag_row.name) }}">#{{ tag_row.display_as or tag_row.name }}</a></li>{% endfor %}</ul>
+      {%- else %}
+      <p class="m-hint">{{ _('Follow a hashtag from its page, or from Trending hashtags below.') }}</p>
+      {%- endif %}
+      <p><a href="{{ url_for('tag.tags') }}">{{ _('All hashtags') }}</a></p>
+    {% endcall %}
+    {% endif -%}
+    {% if trending_tags -%}
+    {% call side_card(_('Trending hashtags'), 'trending_tags') %}
+      <ul class="m-list m-discover">
+        {%- for tag_row in trending_tags %}
+        <li><a href="{{ url_for('tag.show_tag', tag=tag_row.name) }}">#{{ tag_row.display_as or tag_row.name }}</a>
+          {%- if current_user.is_authenticated %} {% set tag_kind, tag_on, tag_refused = 'follow', false, false %}{% include 'ui/modern/tag/_follow_button.html' %}{% endif %}</li>
+        {%- endfor %}
+      </ul>
+      {%- if current_user.is_anonymous %}<p class="m-hint"><a href="/auth/login">{{ _('Log in to follow hashtags and servers.') }}</a></p>{% endif %}
+      <p><a href="{{ url_for('tag.tags') }}#trending">{{ _('See more') }}<span class="m-visually-hidden"> {{ _('trending hashtags') }}</span></a></p>
+    {% endcall %}
+    {% endif -%}
     {% if server_views -%}
     {% call side_card(_('Servers you follow'), 'server_views') %}
       <ul class="m-list">{% for view in server_views %}<li><a href="/c/{{ microblogs_name }}@{{ view.domain }}">{{ view.domain }}</a></li>{% endfor %}</ul>
+    {% endcall %}
+    {% endif -%}
+    {% if explore_servers -%}
+    {% call side_card(_('Servers to explore'), 'explore_servers') %}
+      <ul class="m-list m-discover">
+        {%- for server in explore_servers %}
+        <li><a href="/c/{{ microblogs_name }}@{{ server.domain }}">{{ server.domain }}</a>
+          {%- if current_user.is_authenticated %} {% set view_actor, view_joined = microblogs_name ~ '@' ~ server.domain|lower, false %}{% include 'ui/modern/community/_server_view_button.html' %}{% endif %}</li>
+        {%- endfor %}
+      </ul>
+      <p><a href="{{ url_for('ui.timeline_servers') }}">{{ _('See more') }}<span class="m-visually-hidden"> {{ _('servers to explore') }}</span></a></p>
     {% endcall %}
     {% endif -%}
   </aside>

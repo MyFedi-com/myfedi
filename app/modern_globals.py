@@ -37,6 +37,7 @@ from app.tokens.sets import may_edit
 from app.profiles import features_for, layout_for, pinned_posts_for, style_of
 from app.media_captions import chapters_of
 from app.shared.tasks.boosts import boostable as can_reach
+from app.reads import discovery
 
 
 _FLAIR_HEX = re.compile(r'#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})')
@@ -203,6 +204,16 @@ def is_tube_community(community) -> bool:
     return _tube().is_tube_community(community)
 
 
+RAIL_TAGS = 5   # spec 2026-12-12 TD7: the rail's followed hashtags, most recent first, then All hashtags
+
+
+def rail_followed_tags() -> list:
+    """The hashtags the signed-in person follows that the rail lists (TD6, TD7); none for a visitor."""
+    if not current_user.is_authenticated:
+        return []
+    return discovery.followed_tags(current_user, RAIL_TAGS)
+
+
 def register(app) -> None:
     """The names the modern templates read that come from the layers above app.ui."""
     app.jinja_env.globals.update(
@@ -214,5 +225,5 @@ def register(app) -> None:
         community_look=community_look, flair_look=flair_look, customize_link=_customize_link,
         token_preview_bridge=_token_preview_bridge, merged_theme_owner=_merged_theme_owner,
         merged_theme_form=_merged_theme_form, postable_members=_postable_members, context_banner=_context_banner,
-        theme_swatch=tokens.theme_swatch, own_set_shown=tokens.own_set_shown)
+        theme_swatch=tokens.theme_swatch, own_set_shown=tokens.own_set_shown, rail_followed_tags=rail_followed_tags)
     app.jinja_env.filters['field_html'] = _field_html

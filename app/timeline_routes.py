@@ -18,7 +18,7 @@ from app.connections.dispatch import offered_connections
 from app.constants import POST_STATUS_REVIEWING, POST_TYPE_ARTICLE, SRC_WEB
 from app.main.forms import NoteForm
 from app.models import Instance, utcnow
-from app.reads import timeline
+from app.reads import discovery, timeline
 from app.shared import post as shared_post
 from app.ui_routes import bp
 from app.usage_stats import mark_error_page
@@ -105,7 +105,10 @@ def _page(tab: str, form: NoteForm | None = None, status: int = 200):
                    quiet_friends=timeline.quiet_friends(viewer) if viewer else [],
                    server_views=Instance.query.filter(Instance.id.in_(joined)).order_by(Instance.domain).all()
                    if joined else [],
-                   composer_open=_composer_open(live['live']), **live)
+                   composer_open=_composer_open(live['live']),
+                   followed_tags=discovery.followed_tags(viewer, discovery.SIDE_SHOWN) if viewer else [],
+                   trending_tags=discovery.side_trending_tags(viewer),
+                   explore_servers=discovery.side_servers(viewer), **live)
     return render_template('timeline/timeline.html', **context), status
 
 
@@ -130,6 +133,20 @@ def timeline_local():
 @bp.route('/timeline/federated', methods=['GET'])
 def timeline_federated():
     return _tab('federated')
+
+
+@bp.route('/timeline/servers', methods=['GET'])
+def timeline_servers():
+    """Servers to explore, the whole list (spec 2026-12-12-tag-and-server-discovery-design.md TD2): the side column's
+    See more, SERVERS_PAGE a page. The modern UI's only; classic has no server views to join from a list."""
+    if not _modern():
+        return redirect(url_for('ui.timeline_following'))
+    page = max(request.args.get('page', 1, type=int), 1)
+    viewer = current_user if current_user.is_authenticated else None
+    servers, more = discovery.servers(viewer, (page - 1) * discovery.SERVERS_PAGE, discovery.SERVERS_PAGE)
+    return render_template('timeline/servers.html', title=_('Servers to explore'), servers=servers,
+                           prev_url=url_for('ui.timeline_servers', page=page - 1) if page > 1 else None,
+                           next_url=url_for('ui.timeline_servers', page=page + 1) if more else None)
 
 
 @bp.route('/timeline/write', methods=['GET'])

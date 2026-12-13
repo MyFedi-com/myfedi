@@ -97,7 +97,8 @@ a.m-mode:hover { color: var(--m-color-text); }
   html[data-rail="collapsed"] .m-rail .m-badge { position: absolute; top: 0.375rem; inset-inline-end: 0.375rem; width: 0.625rem; height: 0.625rem; padding: 0; margin: 0; font-size: 0; overflow: hidden; }
   html[data-rail="collapsed"] .m-rail .m-nav-primary { border-radius: 999px; }
   html[data-rail="collapsed"] .m-rail-toggle .m-icon { transform: scaleX(-1); }
-  html[data-rail="collapsed"] .m-switch { display: none; }   /* the site menu carries it */
+  html[data-rail="collapsed"] .m-switch { display: none; }
+  html[data-rail="collapsed"] .m-rail .m-nav-tag { display: none; }   /* a column of bare # icons names nothing: Hashtags stays */   /* the site menu carries it */
 }
 
 /* Skip link and screen-reader-only text */
@@ -527,6 +528,12 @@ details:not([open]) > summary .m-when-open, details[open] > summary .m-when-clos
 .m-radios legend { font-weight: 600; font-size: 0.875rem; padding: 0; }
 .m-quiet { display: flex; flex-direction: column; gap: 0.5rem; }
 .m-quiet li { display: flex; gap: 0.5rem; align-items: flex-start; }
+.m-discover > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }   /* a hashtag or server and its button (spec 2026-12-12) */
+.m-discover > li > a { overflow-wrap: anywhere; min-width: 0; }
+.m-tag-table td:first-child { text-align: start; }
+.m-tag-search { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-block-end: var(--m-space); }
+.m-tag-header h1 { overflow-wrap: anywhere; }
+.m-nav-tag { font-size: 0.875rem; padding-inline-start: 2.5rem; overflow-wrap: anywhere; }   /* under Hashtags, as its children */
 @media (forced-colors: active) { .m-like-button[aria-pressed="true"], .m-boost-button[aria-pressed="true"] { color: Highlight; } }
 .m-conversation .m-comments .m-comments .m-comments { padding-inline-start: 0; border-inline-start: 0; }   /* a conversation: no deeper than two levels of indent */
 /* Tube mode (P3): the grid and cards */

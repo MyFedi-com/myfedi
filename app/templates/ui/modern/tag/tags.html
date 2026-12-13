@@ -1,0 +1,67 @@
+{#- The hashtags directory in the modern UI (spec 2026-12-12-tag-and-server-discovery-design.md TD5): the hashtags the
+    member follows, this week's trending ones (on the first page), a search, then every hashtag the server knows, by
+    name and paged as classic's /tags. Takes tag.routes.tags's context. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/layout.html' import pager, tabs with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Hashtags') }}</h1>
+    {%- if current_user.is_authenticated and current_user.trustworthy() %}
+    {{ tabs(_('Hashtag lists'), [('/tags', _('Hashtags'), true), ('/tags/banned', _('Banned tags'), false)]) }}
+    {%- endif %}
+
+    {% if current_user.is_authenticated and not search and not prev_url -%}
+    <section aria-labelledby="followed-title">
+      <h2 class="m-section-title" id="followed-title">{{ _('Hashtags you follow') }}</h2>
+      {%- if followed_tags %}
+      <ul class="m-list m-discover">
+        {%- for tag_row in followed_tags %}
+        <li><a href="{{ url_for('tag.show_tag', tag=tag_row.name) }}">#{{ tag_row.display_as or tag_row.name }}</a>
+          {% set tag_kind, tag_on, tag_refused = 'follow', true, false %}{% include 'ui/modern/tag/_follow_button.html' %}</li>
+        {%- endfor %}
+      </ul>
+      {%- else %}
+      <p class="m-hint">{{ _('You follow no hashtags yet. Follow one from Trending this week below, or from its page.') }}</p>
+      {%- endif %}
+    </section>
+    {%- endif %}
+
+    {% if trending_tags and not search -%}
+    <section id="trending" aria-labelledby="trending-title">
+      <h2 class="m-section-title" id="trending-title">{{ _('Trending this week') }}</h2>
+      <p class="m-hint">{{ _('The hashtags the most people used in the past week.') }}</p>
+      <ul class="m-list m-discover">
+        {%- for tag_row in trending_tags %}
+        <li><a href="{{ url_for('tag.show_tag', tag=tag_row.name) }}">#{{ tag_row.display_as or tag_row.name }}</a>
+          {%- if current_user.is_authenticated %} {% set tag_kind, tag_on, tag_refused = 'follow', false, false %}{% include 'ui/modern/tag/_follow_button.html' %}{% endif %}</li>
+        {%- endfor %}
+      </ul>
+      {%- if current_user.is_anonymous %}<p class="m-hint"><a href="/auth/login">{{ _('Log in to follow hashtags.') }}</a></p>{% endif %}
+    </section>
+    {%- endif %}
+
+    <section aria-labelledby="all-tags-title">
+      <h2 class="m-section-title" id="all-tags-title">{{ _('All hashtags') }}</h2>
+      <form class="m-tag-search" method="get" action="{{ url_for('tag.tags') }}" role="search">
+        <label for="tag-search">{{ _('Find a hashtag') }}</label>
+        <input class="m-input" id="tag-search" type="search" name="search" value="{{ search }}">
+        <button type="submit" class="m-button m-button-secondary">{{ _('Search') }}</button>
+      </form>
+      {%- if tags.items %}
+      <table class="m-table m-tag-table">
+        <thead><tr><th scope="col">{{ _('Hashtag') }}</th><th scope="col">{{ _('Posts') }}</th></tr></thead>
+        <tbody>
+          {%- for tag_row in tags.items %}
+          <tr><td><a href="{{ url_for('tag.show_tag', tag=tag_row.name) }}">#{{ tag_row.display_as or tag_row.name }}</a></td><td>{{ tag_row.post_count or 0 }}</td></tr>
+          {%- endfor %}
+        </tbody>
+      </table>
+      {%- else %}
+      <p class="m-empty">{{ _('No hashtags match %(search)s.', search=search) if search else _('No hashtags yet.') }}</p>
+      {%- endif %}
+      {{ pager(prev_url, next_url) }}
+    </section>
+  </div>
+</div>
+{% endblock %}

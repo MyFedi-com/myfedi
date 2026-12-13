@@ -1,0 +1,15 @@
+{#- Follow or feature a hashtag, or undo it (spec 2026-12-12-tag-and-server-discovery-design.md): a plain POST that
+    comes back to the page, or with htmx this form swapped for the new state. Takes tag_row, tag_kind ('follow' or
+    'feature'), tag_on (whether the member already does it) and tag_refused (the limit refused it). -#}
+{%- set verb = ('un' if tag_on else '') ~ tag_kind %}
+{%- set name = '#' ~ (tag_row.display_as or tag_row.name) %}
+<form method="post" action="{{ url_for('tag.tag_follow_or_feature', tag=tag_row.name, action=verb) }}" class="m-inline-form"
+      hx-post="{{ url_for('tag.tag_follow_or_feature', tag=tag_row.name, action=verb) }}" hx-trigger="submit throttle:1s" hx-swap="outerHTML">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button type="submit" class="m-button{{ ' m-button-secondary' if tag_on or tag_kind == 'feature' }}">
+    {%- if tag_kind == 'follow' %}{{ _('Unfollow') if tag_on else _('Follow') }}{% else %}{{ _('Remove from my profile') if tag_on else _('Feature on my profile') }}{% endif -%}
+    <span class="m-visually-hidden"> {{ name }}</span></button>
+  {%- if tag_refused %}
+  <span class="m-hint" role="alert">{{ _('You already follow or feature as many hashtags as you may.') }}</span>
+  {%- endif %}
+</form>

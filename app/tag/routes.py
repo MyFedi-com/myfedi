@@ -7,7 +7,7 @@ from flask_babel import _
 from flask_login import current_user
 from sqlalchemy import asc, desc, or_, text
 
-from app import db, constants, limiter
+from app import db, constants, limiter, ui
 from app.branding import current_branding
 from app.community.live import live_posts
 from app.constants import POST_STATUS_REVIEWING
@@ -28,12 +28,13 @@ from app.utils import render_template, permission_required, user_filters_posts, 
     blocked_users, \
     blocked_domains, feed_entry_body, \
     blocked_communities, login_required, moderating_communities_ids, community_membership_private, \
-    login_required_if_private_instance, feed_readable_by, refuse_if_private_instance, as_rss_reader, utcnow
+    login_required_if_private_instance, feed_readable_by, refuse_if_private_instance, as_rss_reader, utcnow, back, recently_upvoted_posts
 from app.rss_extras import RSSFeed
 
 
 from app.permissions import user_access
 from app.shared import featured
+from app.reads import discovery
 
 # The front page's sorts (app/templates/_home_nav.html); each top_* sort keeps the posts of its window only
 TOP_WINDOWS = {'top_1h': timedelta(hours=1), 'top_6h': timedelta(hours=6), 'top_12h': timedelta(hours=12),
@@ -69,12 +70,16 @@ def sort_tag_posts(posts, sort: str):
     return posts.order_by(desc(Post.posted_at), desc(Post.id))    # new, and live's first page
 
 
-def tag_post_query(tag: Tag, category: str = '', category_id: int | None = None):
-    """The posts a tag page lists for the current viewer, unordered: (query, content_filters)."""
+def tag_post_query(tag: Tag, category: str = '', category_id: int | None = None, notes: bool = False):
+    """The posts a tag page lists for the current viewer, unordered: (query, content_filters). `notes`: microblog
+    notes too (Post.private, their marker), as the modern tag page lists them (owner 2026-12-12; spec
+    2026-12-12-tag-and-server-discovery-design.md TD4); the classic page and the RSS feed leave them out."""
     posts = Post.query.join(Community, Community.id == Post.community_id). \
         join(post_tag, post_tag.c.post_id == Post.id).filter(post_tag.c.tag_id == tag.id). \
         filter(Community.banned == False, Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
-               Post.private == False, listable_clause(Post))
+               listable_clause(Post))
+    if not notes:
+        posts = posts.filter(Post.private == False)
     posts = without_local_only(posts, Post)
 
     if current_user.is_anonymous or current_user.ignore_bots == 1:
@@ -158,7 +163,7 @@ def show_tag(tag):
 
     tag = Tag.query.filter(Tag.name == tag.lower()).first()
     if tag:
-        posts, content_filters = tag_post_query(tag, category, category_id)
+        posts, content_filters = tag_post_query(tag, category, category_id, notes=ui.is_modern())
         posts = sort_tag_posts(posts, sort)
 
         # pagination
@@ -178,6 +183,8 @@ def show_tag(tag):
                                next_url=next_url, prev_url=prev_url, sort=sort, live=live, live_cursor=live_cursor,
                                content_filters=content_filters, category=category, category_id=category_id,
                                moderated_community_ids=moderating_communities_ids(current_user.get_id()),
+                               recently_upvoted=recently_upvoted_posts(current_user.id)
+                               if current_user.is_authenticated else [],
                                rss_feed=f"{storefront_url()}/tag/{tag.name}/feed",
                                following_tag=current_user.is_authenticated and db.session.get(
                                    FollowedTag, (current_user.id, tag.id)) is not None,
@@ -202,7 +209,7 @@ def tag_live_posts(tag):
     if after is None:
         abort(400)
 
-    posts_query, content_filters = tag_post_query(tag)
+    posts_query, content_filters = tag_post_query(tag, notes=ui.is_modern() and ui.page_is_modern())
     posts = live_posts(posts_query, after)
     if not posts:
         return '', 204
@@ -273,9 +280,15 @@ def tags():
     next_url = url_for('tag.tags', page=tags.next_num) if tags.has_next else None
     prev_url = url_for('tag.tags', page=tags.prev_num) if tags.has_prev and page != 1 else None
 
+    extra = {}
+    if ui.is_modern():
+        # the modern directory (spec 2026-12-12-tag-and-server-discovery-design.md TD5): followed and trending first
+        viewer = current_user if current_user.is_authenticated else None
+        extra = dict(followed_tags=discovery.followed_tags(viewer) if viewer else [],
+                     trending_tags=discovery.trending_tags(viewer, 0, discovery.TRENDING_PAGE) if page == 1 else [])
     return render_template('tag/tags.html', title='All known tags', tags=tags,
                            next_url=next_url, prev_url=prev_url, search=search,
-                           ban_visibility_permission=ban_visibility_permission)
+                           ban_visibility_permission=ban_visibility_permission, **extra)
 
 
 @bp.route('/tags/banned', methods=['GET'])
@@ -312,11 +325,20 @@ def tag_follow_or_feature(tag, action):
     tag = Tag.query.filter(Tag.name == tag.lower(), Tag.banned.is_(False)).first() or abort(404)
     act = {'follow': featured.follow_tag, 'unfollow': featured.unfollow_tag, 'feature': featured.feature_tag,
            'unfeature': featured.unfeature_tag}[action]
+    refused = False
     try:
         act(current_user.id, tag)
     except Exception:   # too_many, the only refusal
+        refused = True
+    if request.headers.get('HX-Request') and ui.is_modern() and ui.page_is_modern():
+        # the modern UI's button, swapped for the new state (spec 2026-12-12-tag-and-server-discovery-design.md)
+        kind = action.removeprefix('un')
+        return render_template('tag/_follow_button.html', tag_row=tag, tag_kind=kind,
+                               tag_on=action == kind and not refused, tag_refused=refused)
+    if refused:
         flash(_('You already follow or feature as many hashtags as you may.'), 'warning')
-    return redirect(url_for('tag.show_tag', tag=tag.name))
+    # back to the page the button was on (the tag page, the side column, the tags directory), if it is ours
+    return back(url_for('tag.show_tag', tag=tag.name))
 
 
 @bp.route('/tag/<tag>/ban', methods=['POST'])

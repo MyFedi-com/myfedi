@@ -15,6 +15,7 @@ from datetime import timedelta
 from sqlalchemy import Date, cast, desc, func
 
 from app import db
+from app.microblog_feed import local_microblogs_ids
 from app.models import Post, Tag, User, post_tag, utcnow
 from app.reads.posts import KEYSET_PAGES, Listing, post_listing
 from app.reads.viewer import Restrictions
@@ -32,8 +33,16 @@ def statuses(viewer: User | None, offset: int, limit: int) -> list[Post]:
     return _week(viewer).offset(offset).limit(limit).all()
 
 
-def _week_ids(viewer: User | None):
-    return _week(viewer).order_by(None).with_entities(Post.id).subquery()
+def _week_ids(viewer: User | None, microblogs: bool = False):
+    """The week's post ids the viewer may read; `microblogs`: every local microblogs community's too, which All leaves
+    out (Microblog mode's trending hashtags, spec 2026-12-12-tag-and-server-discovery-design.md)."""
+    ids = _week(viewer).order_by(None).with_entities(Post.id.label('id'))
+    if microblogs and (community_ids := local_microblogs_ids()):
+        notes = post_listing(viewer, Restrictions(viewer.id if viewer else None),
+                             Listing(sort='TopWeek', community_ids=community_ids, ignore_sticky=True),
+                             KEYSET_PAGES).posts.order_by(None).with_entities(Post.id.label('id'))
+        ids = ids.union(notes)
+    return ids.subquery()
 
 
 def _days() -> list:
@@ -41,9 +50,10 @@ def _days() -> list:
     return [today - timedelta(days=back) for back in range(WINDOW_DAYS)]
 
 
-def tags(viewer: User | None, offset: int, limit: int) -> list[tuple[Tag, list[dict]]]:
-    """The trending hashtags, each with its history: a day each, newest first, of uses and distinct authors."""
-    ids = _week_ids(viewer)
+def tags(viewer: User | None, offset: int, limit: int, microblogs: bool = False) -> list[tuple[Tag, list[dict]]]:
+    """The trending hashtags, each with its history: a day each, newest first, of uses and distinct authors.
+    `microblogs`: counting the microblog posts too (see _week_ids)."""
+    ids = _week_ids(viewer, microblogs)
     ranked = db.session.query(post_tag.c.tag_id, func.count(func.distinct(Post.user_id)).label('people'),
                               func.count(Post.id).label('uses')) \
         .join(Post, Post.id == post_tag.c.post_id).filter(post_tag.c.post_id.in_(db.session.query(ids.c.id))) \

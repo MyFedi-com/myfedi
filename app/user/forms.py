@@ -97,7 +97,7 @@ class SettingsForm(FlaskForm):
     searchable = BooleanField(_l('Show profile in user list'))
     indexable = BooleanField(_l('My posts appear in search results'))
     hide_read_posts = BooleanField(_l('Do not display posts with which I have already interacted (opened/upvoted/downvoted)'))
-    home_followed_tags = BooleanField(_l('Show posts with the hashtags I follow in my home feed'))
+    home_followed_tags = BooleanField(_l('Show posts with the hashtags I follow in my home feed and Following timeline'))
     show_subscribed_communities = BooleanField(_l("Show communities I've joined on my profile"))
     # spec 2026-11-26-profile-privacy: microblog posts are always shown, the rest only when opted in
     profile_community_posts = BooleanField(_l('Show my posts in communities on my profile'))
