@@ -1249,3 +1249,83 @@ def test_the_topic_feed_can_be_narrowed_to_one_language(app, db_session):
 
     assert b'post 1' in french_feed and b'post 0' not in french_feed
     assert b'post 1' in whole_feed and b'post 0' in whole_feed
+
+
+# --------------------------------------------------------------------------
+# the canonical link: one page per topic listing, not one per option
+# --------------------------------------------------------------------------
+
+
+def _canonical(render):
+    from urllib.parse import urlsplit
+    parts = urlsplit(render.call_args.kwargs['canonical'])
+    assert parts.scheme in ('http', 'https') and parts.netloc
+    return parts.path + (f'?{parts.query}' if parts.query else '')
+
+
+@pytest.mark.parametrize('query', ['', '?sort=new', '?sort=hot&layout=masonry&content_type=posts&flair=x',
+                                   '?page=0&layout=list', '?microblog_mode=1&sort=top'])
+def test_every_option_of_a_topics_first_page_names_the_bare_topic_as_canonical(app, db_session, query):
+    """Search engines filed /topic/<path>?sort=...&layout=... as duplicates without a user-selected canonical."""
+    _seed()
+    topic = _topic()
+    _community_in(topic)
+    client = app.test_client()
+
+    with patch('app.topic.routes.render_template', return_value='rendered') as render:
+        assert client.get(f'/topic/fediverse{query}').status_code == 200
+
+    assert _canonical(render) == '/topic/fediverse'
+
+
+def test_a_later_page_of_a_topic_keeps_its_page_in_the_canonical(app, db_session):
+    """Topic pages count from 0, so ?page=1 is the second page and keeps its parameter."""
+    _seed()
+    topic = _topic()
+    _community_in(topic)
+    client = app.test_client()
+
+    with patch('app.topic.routes.render_template', return_value='rendered') as render:
+        client.get('/topic/fediverse?page=1&sort=new&layout=masonry')
+
+    assert _canonical(render) == '/topic/fediverse?page=1'
+
+
+def test_the_comments_listing_keeps_its_content_type_in_the_canonical(app, db_session):
+    """content_type=comments lists comments, a different page from the posts, so it is not folded into it."""
+    _seed()
+    topic = _topic()
+    _community_in(topic)
+    client = app.test_client()
+
+    with patch('app.topic.routes.render_template', return_value='rendered') as render:
+        client.get('/topic/fediverse?content_type=comments&sort=new')
+
+    assert _canonical(render) == '/topic/fediverse?content_type=comments'
+
+
+def test_a_sub_topics_canonical_is_its_normalised_path(app, db_session):
+    """The path is rebuilt from the topics' machine names, so a differently written URL names the same page."""
+    _seed()
+    parent = _topic('tech')
+    child = _topic('piracy', parent=parent)
+    _community_in(child)
+    client = app.test_client()
+
+    with patch('app.topic.routes.render_template', return_value='rendered') as render:
+        assert client.get('/topic/Tech/PIRACY?sort=new').status_code == 200
+
+    assert _canonical(render) == '/topic/tech/piracy'
+
+
+def test_the_topic_page_writes_the_canonical_link(app, db_session):
+    """Not patched: the page itself carries <link rel="canonical">."""
+    _seed()
+    topic = _topic()
+    _community_in(topic)
+    client = app.test_client()
+
+    page = client.get('/topic/fediverse?sort=new').data.decode()
+
+    assert '<link rel="canonical" href="' in page
+    assert '/topic/fediverse"' in page.split('<link rel="canonical" href="', 1)[1].split('>', 1)[0]

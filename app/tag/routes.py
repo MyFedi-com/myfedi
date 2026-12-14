@@ -177,7 +177,11 @@ def show_tag(tag):
         prev_url = url_for('tag.show_tag', tag=tag.name, page=posts.prev_num, sort=sort,
                            category=category, category_id=category_id) if posts.has_prev and page != 1 else None
 
-        return render_template('tag/tag.html', tag=tag, title=tag.name, posts=posts,
+        # The tag's own URL, with the page but none of the sort and filter options, so search engines see one page per
+        # tag (and per page of it) instead of a duplicate for every option.
+        canonical = storefront_url() + url_for('tag.show_tag', tag=tag.name, page=page if page > 1 else None)
+
+        return render_template('tag/tag.html', tag=tag, title=tag.name, posts=posts, canonical=canonical,
                                POST_TYPE_IMAGE=constants.POST_TYPE_IMAGE, POST_TYPE_LINK=constants.POST_TYPE_LINK,
                                POST_TYPE_VIDEO=constants.POST_TYPE_VIDEO,
                                next_url=next_url, prev_url=prev_url, sort=sort, live=live, live_cursor=live_cursor,

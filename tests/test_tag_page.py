@@ -1012,3 +1012,75 @@ def test_the_feed_can_be_narrowed_to_one_language(app, db_session):
 
     assert b'french post' in french_feed and b'english post' not in french_feed
     assert b'french post' in whole_feed and b'english post' in whole_feed
+
+
+# --------------------------------------------------------------------------
+# the canonical link: one page per tag, not one per sort and filter option
+# --------------------------------------------------------------------------
+
+
+def _canonical(render):
+    from urllib.parse import urlsplit
+    parts = urlsplit(render.call_args.kwargs['canonical'])
+    assert parts.scheme in ('http', 'https') and parts.netloc
+    return parts.path + (f'?{parts.query}' if parts.query else '')
+
+
+@pytest.mark.parametrize('query', ['', '?sort=new', '?sort=top&category=x&category_id=3', '?page=1&sort=hot'])
+def test_every_option_of_a_tags_first_page_names_the_bare_tag_as_canonical(app, db_session, query):
+    """Search engines filed /tag/<name>?sort=... as duplicates without a user-selected canonical: the page named
+    none, so each sort and category option looked like another copy of it."""
+    instance, alice, bob = _seed()
+    _tag()
+    client = app.test_client()
+
+    with patch('app.tag.routes.render_template', return_value='rendered') as render:
+        assert client.get(f'/tag/solarstorm{query}').status_code == 200
+
+    assert _canonical(render) == '/tag/solarstorm'
+
+
+def test_a_later_page_of_a_tag_keeps_its_page_in_the_canonical(app, db_session):
+    instance, alice, bob = _seed()
+    _tag()
+    client = app.test_client()
+
+    with patch('app.tag.routes.render_template', return_value='rendered') as render:
+        client.get('/tag/solarstorm?page=2&sort=new&category=x')
+
+    assert _canonical(render) == '/tag/solarstorm?page=2'
+
+
+def test_the_canonical_uses_the_tags_lowercase_name(app, db_session):
+    """/tag/SolarStorm and /tag/solarstorm are the same page, so they name the same canonical."""
+    instance, alice, bob = _seed()
+    _tag('SolarStorm')
+    client = app.test_client()
+
+    with patch('app.tag.routes.render_template', return_value='rendered') as render:
+        client.get('/tag/SolarStorm?sort=new')
+
+    assert _canonical(render) == '/tag/solarstorm'
+
+
+def test_a_tag_with_a_space_is_escaped_in_the_canonical(app, db_session):
+    instance, alice, bob = _seed()
+    _tag('french pop')
+    client = app.test_client()
+
+    with patch('app.tag.routes.render_template', return_value='rendered') as render:
+        client.get('/tag/french%20pop?sort=top')
+
+    assert _canonical(render) == '/tag/french%20pop'
+
+
+def test_the_tag_page_writes_the_canonical_link(app, db_session):
+    """Not patched: the page itself carries <link rel="canonical">."""
+    instance, alice, bob = _seed()
+    _tag()
+    client = app.test_client()
+
+    page = client.get('/tag/solarstorm?sort=new').data.decode()
+
+    assert '<link rel="canonical" href="' in page
+    assert '/tag/solarstorm"' in page.split('<link rel="canonical" href="', 1)[1].split('>', 1)[0]

@@ -572,7 +572,13 @@ robots.txt validators warn on every line with leading spaces; the rules are
 unchanged. The home page has a canonical link (and `og:url`) naming itself on the
 domain it is served on: `/home` is `/`, and only `page` and `tag` are kept
 from the query string, so sort links and stray parameters are not seen as
-more pages. Each domain names itself, never another.
+more pages. Each domain names itself, never another. Tag and topic pages
+have a canonical link too: the tag's lowercase name or the topic's path of
+machine names, keeping only the page (and, for a topic, the comments listing),
+so each sort, category, layout and flair option is no longer reported as a
+duplicate without a user-selected canonical. robots.txt disallows
+`/post/*/cross_posts`, the cross-posts dropdown's HTML fragment, which search
+engines fetched and filed as a soft 404.
 
 **Private instances.** A private instance serves no sitemap, and a public
 instance's sitemap omits posts from private and local-only communities

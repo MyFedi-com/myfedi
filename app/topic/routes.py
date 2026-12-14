@@ -61,9 +61,11 @@ def show_topic(topic_path):
     breadcrumbs = []
     existing_url = '/topic'
     topic = None
+    machine_names = []
     for url_part in topic_url_parts:
         topic = Topic.query.filter(Topic.machine_name == url_part.strip().lower()).first()
         if topic:
+            machine_names.append(topic.machine_name)
             breadcrumb = namedtuple("Breadcrumb", ['text', 'url'])
             breadcrumb.text = topic.name
             breadcrumb.url = f"{existing_url}/{topic.machine_name}" if topic.machine_name != last_topic_machine_name else ''
@@ -194,8 +196,15 @@ def show_topic(topic_path):
             communities_banned_from_list = []
             content_filters = {}
 
+        # The topic's own URL (its path as the topics' machine names), with the page and the comments listing but none
+        # of the sort and layout options, so search engines see one page per listing (and per page of it) instead of
+        # a duplicate for every option. Pages count from 0, the first page, which needs no parameter.
+        canonical = storefront_url() + url_for('topic.show_topic', topic_path='/'.join(machine_names),
+                                               page=page if page > 0 else None,
+                                               content_type=content_type if content_type != 'posts' else None)
+
         return render_template('topic/show_topic.html', title=_(current_topic.name), posts=posts, topic=current_topic,
-                               sort=sort,
+                               sort=sort, canonical=canonical,
                                page=page, post_layout=post_layout, next_url=next_url, prev_url=prev_url,
                                comments=comments,
                                topic_communities=topic_communities, content_filters=user_filters_posts(current_user.id) if current_user.is_authenticated else {},
