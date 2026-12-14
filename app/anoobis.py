@@ -55,6 +55,8 @@ from app.cookies import cookie_secure
 # A module import, looked up when called: usage_stats imports app.utils, which imports this module.
 import app.usage_stats as usage_stats
 from app.onion import is_onion_request
+from app.profile_search import listed_profile_names
+from app.storefront import current_storefront
 
 COOKIE = 'anoobis3'
 CHALLENGE_SALT = 'anoobis-challenge'
@@ -329,11 +331,14 @@ def note_robots():
 # --- robots.txt --------------------------------------------------------------------------------------------------------
 
 ROBOTS_CACHE_SECONDS = 300
-_robots: tuple[float, list] | None = None   # (expires, parsed groups) for this process
+# storefront domain -> (expires, parsed groups), for this process: each domain's robots.txt allows its own members'
+# profiles (app/profile_search.py), so one domain's copy never answers for another
+_robots: dict[str, tuple[float, list]] = {}
 
 
 def robots_text() -> str:
-    return render_template('robots.txt', use_rsl=not current_app.config['ALLOW_AI_CRAWLERS'], tarpit=tarpit_url())
+    return render_template('robots.txt', use_rsl=not current_app.config['ALLOW_AI_CRAWLERS'], tarpit=tarpit_url(),
+                           profile_names=listed_profile_names())
 
 
 def parse_robots(text: str) -> list[tuple[tuple[str, ...], list[tuple[bool, str]]]]:
@@ -388,11 +393,12 @@ def disallowed_by(groups, user_agent: str, path: str) -> bool:
 
 def robots_disallowed(user_agent: str, path: str) -> bool:
     """Whether this site's robots.txt disallows `path` for `user_agent`; parsed at most every ROBOTS_CACHE_SECONDS."""
-    global _robots
+    domain = current_storefront().domain
     now = _now()
-    if _robots is None or now >= _robots[0]:
-        _robots = (now + ROBOTS_CACHE_SECONDS, parse_robots(robots_text()))
-    return disallowed_by(_robots[1], user_agent, path)
+    cached = _robots.get(domain)
+    if cached is None or now >= cached[0]:
+        cached = _robots[domain] = (now + ROBOTS_CACHE_SECONDS, parse_robots(robots_text()))
+    return disallowed_by(cached[1], user_agent, path)
 
 
 def note_trap() -> bool:

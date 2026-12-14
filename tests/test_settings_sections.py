@@ -23,7 +23,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 TEMPLATES = Path(__file__).resolve().parent.parent / 'app' / 'templates' / 'user'
 SECTIONS = {
-    'privacy': {'searchable', 'indexable', 'show_subscribed_communities', 'profile_community_posts',
+    'privacy': {'searchable', 'indexable', 'profile_in_search', 'show_subscribed_communities', 'profile_community_posts',
                 'profile_comments', 'profile_followers', 'manually_approves_followers', 'accept_private_messages',
                 'federate_votes', 'microblog_feed', 'microblog_privacy'},
     'feed': {'read_languages', 'hide_read_posts', 'home_followed_tags', 'default_sort', 'default_comment_sort', 'default_filter',

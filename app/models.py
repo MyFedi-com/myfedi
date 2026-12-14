@@ -2457,6 +2457,7 @@ class User(UserMixin, db.Model):
     access_lapsed_at = db.Column(db.DateTime)   # when what paid for a paid domain ran out; grace counts from here (M12)
     searchable = db.Column(db.Boolean, default=True)        # whether their profile is visible in profile list
     indexable = db.Column(db.Boolean, default=True)         # whether posts appear in search results
+    profile_in_search = db.Column(db.Boolean, nullable=False, default=False, server_default='false')  # robots.txt allows search engines this profile (app/profile_search.py)
     bot = db.Column(db.Boolean, default=False, index=True)
     bot_override = db.Column(db.Boolean, default=False, index=True)
     reposter = db.Column(db.Boolean, default=False, index=True)

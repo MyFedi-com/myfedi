@@ -10,6 +10,11 @@
 		<loc>{{ site_url }}/c/{{ community.link() }}</loc>
 	</url>
 {% endfor %}
+{% for name in profile_names %}
+	<url>
+		<loc>{{ site_url }}/u/{{ name }}</loc>
+	</url>
+{% endfor %}
 {% for post in posts %}
 	<url>
 		{% if post.slug %}

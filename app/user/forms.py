@@ -96,6 +96,7 @@ class SettingsForm(FlaskForm):
     low_bandwidth_mode = BooleanField(_l('Low bandwidth mode'))
     searchable = BooleanField(_l('Show profile in user list'))
     indexable = BooleanField(_l('My posts appear in search results'))
+    profile_in_search = BooleanField(_l('Allow my profile in search'))
     hide_read_posts = BooleanField(_l('Do not display posts with which I have already interacted (opened/upvoted/downvoted)'))
     home_followed_tags = BooleanField(_l('Show posts with the hashtags I follow in my home feed and Following timeline'))
     show_subscribed_communities = BooleanField(_l("Show communities I've joined on my profile"))

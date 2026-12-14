@@ -784,6 +784,7 @@ def user_settings():
         current_user.newsletter = form.newsletter.data
         current_user.searchable = form.searchable.data
         set_indexable(current_user, form.indexable.data)
+        current_user.profile_in_search = form.profile_in_search.data
         current_user.hide_read_posts = form.hide_read_posts.data
         current_user.home_followed_tags = form.home_followed_tags.data
         current_user.default_sort = form.default_sort.data
@@ -909,6 +910,7 @@ def user_settings():
         form.email_unread.data = current_user.email_unread
         form.searchable.data = current_user.searchable
         form.indexable.data = current_user.indexable
+        form.profile_in_search.data = current_user.profile_in_search
         form.hide_read_posts.data = current_user.hide_read_posts
         form.home_followed_tags.data = current_user.home_followed_tags
         form.default_sort.data = current_user.default_sort

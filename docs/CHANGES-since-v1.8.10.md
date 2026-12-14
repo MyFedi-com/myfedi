@@ -588,6 +588,19 @@ at 150 characters is unchanged, and a post its author deleted still has none
 (`app/page_meta.py`). A community's page and RSS feed describe it with its
 description's text, read from the rendered HTML, so Markdown such as `*art*`
 or a link's `[text](url)` no longer shows as markup.
+A member can tick **Allow my profile in search** (settings, "Privacy: who sees
+you"; off by default, new column `user.profile_in_search`, migration
+`e5d2a7c41b93`). robots.txt still disallows `/u/` for every crawler, but each
+such member's domain adds `Allow: /u/<name>$`, which wins as the longer match
+and covers the profile page only: their feeds, follower lists, other pages and
+lookalike names stay disallowed. The sitemap lists the profile too. A profile
+is listed only on its home domain, and only if it is local, verified, not
+deleted or banned, not waiting on a paid signup, not signed-in-only, and its
+owner also lets their posts appear in search (otherwise the page carries
+`noindex`). No profile is listed on a members-only or non-federating domain,
+or one whose name has characters other than letters, digits and underscore
+(`app/profile_search.py`). The bot challenge now keeps its parsed robots.txt
+per domain, because the files differ from domain to domain.
 
 **Private instances.** A private instance serves no sitemap, and a public
 instance's sitemap omits posts from private and local-only communities

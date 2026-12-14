@@ -31,7 +31,7 @@ GOOGLEBOT = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.
 def fresh_client(monkeypatch):
     monkeypatch.setattr(anoobis, '_client', None)
     monkeypatch.setattr(anoobis, '_last_logged', None)
-    monkeypatch.setattr(anoobis, '_robots', None)
+    monkeypatch.setattr(anoobis, '_robots', {})
 
 
 @pytest.fixture

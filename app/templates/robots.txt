@@ -9,6 +9,9 @@ Disallow: /inbox
 Disallow: /search/
 Disallow: /modlog
 Disallow: /u/
+{%- for name in profile_names %}
+Allow: /u/{{ name }}$
+{%- endfor %}
 Disallow: /d/
 Disallow: /static/media/users/
 Disallow: /post/*/options

@@ -59,6 +59,7 @@ from app.local_names import local_named, split_local_name
 from app.visibility import listable_clause, modlog_domain_clause, modlog_local_only_clause, modlog_open_clause, \
     visible_to_clause
 from app.federation_urls import admins_shown_on, domain_site_name, federating_storefront, instance_actor_public_key, instance_actor_url
+from app.profile_search import listed_profile_names
 from app.storefront import current_instance_id, current_storefront, primary_domain, domain_authority, \
     domain_base_url, hidden_instance_ids, hosted_instance_ids, local_feed_instance_ids, local_feed_instances_sql, \
     local_feed_sql, on_domain, storefront_host, storefront_cache_key, storefront_link, storefront_url
@@ -1014,7 +1015,7 @@ def sitemap():
     pages = ['/', '/about', '/communities']
 
     resp = make_response(render_template('sitemap.xml', posts=posts, communities=communities, pages=pages,
-                                         current_app=current_app))
+                                         profile_names=listed_profile_names(), current_app=current_app))
     resp.mimetype = 'text/xml'
     return resp
 
