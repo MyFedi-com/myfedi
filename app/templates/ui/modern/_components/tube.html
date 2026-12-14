@@ -4,7 +4,8 @@
       A video or an episode: its thumbnail with the duration, a podcast mark for audio, the title (its link), the
       channel or show, and the age. The viewer's filters are the teaser's: a keyword filter that hides completely leaves
       the card out (tube_item gives no list item), one that warns or a collapse setting folds it behind a disclosure
-      saying why, and a blur setting or spoiler flair blurs the picture. -#}
+      saying why, and a blur setting or spoiler flair blurs the picture. A video file with no picture of its own shows
+      its first frame, read by the reader's browser (tube_frame). -#}
 {% from 'ui/modern/_components/people.html' import community_link with context %}
 
 {% macro tube_card(post) -%}
@@ -26,7 +27,9 @@
 <article class="m-tube-card" id="tube-{{ post.id }}" aria-labelledby="tube-{{ post.id }}-title" lang="{{ v.code }}">
   {%- if blocked %}<details class="m-filtered"><summary>{{ _('Hidden by your filters: %(why)s', why=blocked if blocked is string else _('content settings')) }}</summary>{% endif %}
   <a class="m-tube-thumb{{ ' m-blurred' if blur }}" href="{{ href }}" tabindex="-1" aria-hidden="true">
-    {%- if post.image_id and not low_bandwidth %}<img src="{{ post.image.thumbnail_url() }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+    {%- set frame = none if low_bandwidth or audio else tube_frame(post) %}
+    {%- if frame %}<video class="m-tube-frame" preload="metadata" muted playsinline disablepictureinpicture disableremoteplayback tabindex="-1"><source src="{{ frame[0] }}#t=0.1" type="{{ frame[1] }}"></video>
+    {%- elif post.image_id and not low_bandwidth %}<img src="{{ post.image.thumbnail_url() }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
     {%- else %}<span class="m-tube-placeholder">{{ '♪' if audio else '▶' }}</span>{% endif -%}
     {%- if length %}<span class="m-tube-length">{{ length }}</span>{% endif -%}
   </a>

@@ -64,6 +64,20 @@ alone: its watch page is not a file.
   picture neither copied nor marked), newest first, one at a time in the command's own process. Running it on a live
   instance is the operator's call.
 
+## Tube frame
+
+Some file hosts refuse servers outright: one answers a server's request with 429, one with a bot challenge (403),
+one hangs up, while a reader's browser gets the same file. The task cannot make a picture for those posts. In the
+modern UI's Tube cards, a post with no picture whose link is a video file (`video_sources`) shows the file's first
+frame instead, read by the reader's browser: a muted `<video preload="metadata">` with no controls, its source at
+`#t=0.1` so browsers that paint nothing at offset 0 paint a frame. A picture that is itself a video file (a Loops post
+whose frame failed) counts as none, so its file is used the same way. The card's link takes the click.
+
+- The reader's browser asks the file's host for the start of the file, as the post's own player and the feed teaser's
+  video already do, for every such card on the page. The Owner chose this over the placeholder (2026-12-14).
+- Low-bandwidth mode and audio keep the placeholder. A blurred card blurs the frame as it would the picture.
+- On an onion, the media proxy rewrites the source as it does the player's.
+
 ## Not changed
 
 - The existing OpenGraph lookup on ingest stays. The task is a fallback for posts that lookup left with no picture.

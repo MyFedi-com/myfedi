@@ -167,6 +167,53 @@ class TestGrid:
         _response, soup = fetch(app, '/tube/recent', world['member'])
         assert soup.find('article', id=f'tube-{blurred.id}').find('details', class_='m-filtered')
 
+    def test_a_video_file_without_a_picture_shows_its_first_frame(self, app, world):
+        """The server could not make a picture (a host that refuses servers): the reader's browser reads the start of
+        the file, muted, and the card's link still takes the click."""
+        post = world['item'](world['channel'], url='https://media.example/clip.mp4?x=1')
+        webm = world['item'](world['channel'], url='https://media.example/clip.webm')
+        _response, soup = fetch(app, '/tube/recent')
+        card = soup.find('article', id=f'tube-{post.id}')
+        video = card.find('a', class_='m-tube-thumb').find('video', class_='m-tube-frame')
+        assert video['preload'] == 'metadata' and video.has_attr('muted') and video.has_attr('playsinline')
+        assert video['tabindex'] == '-1' and not video.has_attr('controls') and not video.has_attr('autoplay')
+        source = video.find('source')
+        assert source['src'] == 'https://media.example/clip.mp4?x=1#t=0.1' and source['type'] == 'video/mp4'
+        assert not card.find(class_='m-tube-placeholder') and not card.find('img')
+        assert soup.find('article', id=f'tube-{webm.id}').find('source')['type'] == 'video/webm'
+
+    def test_a_picture_wins_and_one_that_is_a_video_file_is_none(self, app, world):
+        from app.models import File
+        pictured = world['item'](world['channel'], url='https://media.example/a.mp4')
+        loops = world['item'](world['channel'], url='https://loops.example/v/abc')
+        pictured.image = File(source_url='https://media.example/a.jpg', thumbnail_path='https://media.example/a_t.jpg')
+        loops.image = File(source_url='https://loops.example/abc.mp4')   # its frame could not be made
+        db.session.commit()
+        _response, soup = fetch(app, '/tube/recent')
+        card = soup.find('article', id=f'tube-{pictured.id}')
+        assert card.find('img')['src'] == 'https://media.example/a_t.jpg' and not card.find('video')
+        card = soup.find('article', id=f'tube-{loops.id}')
+        assert card.find('source')['src'] == 'https://loops.example/abc.mp4#t=0.1' and not card.find('img')
+
+    @pytest.mark.parametrize('url', ['https://www.youtube.com/playlist?list=PL1', 'javascript:alert(1)//x.mp4', None])
+    def test_no_video_file_keeps_the_placeholder(self, app, world, url):
+        post = world['item'](world['channel'], url=url)
+        _response, soup = fetch(app, '/tube/recent')
+        card = soup.find('article', id=f'tube-{post.id}')
+        assert card.find(class_='m-tube-placeholder') and not card.find('video')
+
+    def test_low_bandwidth_and_audio_fetch_no_frame(self, app, world):
+        video = world['item'](world['channel'], url='https://media.example/clip.mp4')
+        episode = world['item'](world['show'], type=POST_TYPE_LINK, url='https://cast.example/ep.mp4', audio=True)
+        _response, soup = fetch(app, '/tube/recent')
+        assert soup.find('article', id=f'tube-{episode.id}').find(class_='m-tube-placeholder').get_text() == '♪'
+        client = app.test_client()
+        forget_login()
+        client.set_cookie('low_bandwidth', '1', domain=HOST)
+        soup = soup_of(client.get('/tube/recent'))
+        card = soup.find('article', id=f'tube-{video.id}')
+        assert card.find(class_='m-tube-placeholder') and not card.find('video')
+
     def test_the_mode_is_tube(self, app):
         with app.test_request_context('/tube/recent'):
             assert ui.current_mode() == 'tube'

@@ -1000,6 +1000,9 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   saved, never on the inbox path, and only while `cache_remote_images_locally`
   is on. Operators: `flask video-thumbnails` does the same for the video posts
   already stored, newest first, one at a time (spec `2026-12-12-video-post-thumbnails-design.md`).
+  Where the server cannot fetch the file (some hosts refuse servers), a modern
+  UI Tube card shows the video's first frame, read by the reader's browser as
+  the post's player would; low-bandwidth mode and audio keep the placeholder.
 
 ### 2.4 API contract changes (for client developers)
 

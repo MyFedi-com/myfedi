@@ -78,12 +78,29 @@ def video_sources(post) -> list[tuple[str, str]]:
     if media.get('status') == 'ready':
         mime = media.get('mime') if str(media.get('mime') or '').startswith('video/') else 'video/mp4'
         return [(url, mime)] + [(rendition_name(url, copy['side']), 'video/mp4') for copy in renditions_of(post)]
+    source = _remote_video(url)
+    return [source] if source else []
+
+
+def _remote_video(url: str) -> tuple[str, str] | None:
+    """(url, mime) when `url` names a video file by its extension, after its scheme is checked."""
     lowered = url.lower().split('?')[0]
     if utils.has_unsafe_url_scheme(url):   # a javascript: or data: "video" is no source, whatever it ends in
-        return []
+        return None
     if lowered.endswith(('.mp4', '.webm', '.mov', '.m4v')):
-        return [(url, 'video/webm' if lowered.endswith('.webm') else 'video/mp4')]
-    return []
+        return url, 'video/webm' if lowered.endswith('.webm') else 'video/mp4'
+    return None
+
+
+def tube_frame(post) -> tuple[str, str] | None:
+    """The video file a Tube card shows the first frame of, as (url, mime), when the post has no picture to show: the
+    server could not make one (a host that refuses servers, spec 2026-12-12 §tube frame), so the reader's browser reads
+    the start of the file itself, as the post's own player would. A picture that is itself a video file (a Loops post
+    whose frame failed) counts as none. None when there is a picture, or no video file."""
+    if post.image_id:
+        return _remote_video(post.image.thumbnail_url() or '')
+    sources = video_sources(post)
+    return sources[0] if sources else None
 
 
 def post_captions(post) -> list:
@@ -218,7 +235,7 @@ def register(app) -> None:
     """The names the modern templates read that come from the layers above app.ui."""
     app.jinja_env.globals.update(
         token_stylesheets=tokens.token_stylesheets, boostable=boostable, reply_ancestors=viewer_reply_ancestors,
-        is_tube_post=is_tube_post, is_audio_post=is_audio_post, watch_page=watch_page, video_sources=video_sources,
+        is_tube_post=is_tube_post, is_audio_post=is_audio_post, watch_page=watch_page, video_sources=video_sources, tube_frame=tube_frame,
         post_captions=post_captions, transcript_of=transcript_of, tube_up_next=tube_up_next,
         media_chapters=media_chapters, is_tube_community=is_tube_community, pinned_by_me=pinned_by_me, post_pinnable=post_pinnable,
         my_profile_items=my_profile_items, profile_view=profile_view, may_edit_theme=may_edit_theme,
