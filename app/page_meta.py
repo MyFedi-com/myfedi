@@ -14,10 +14,12 @@ og:title stays the page's own title: a link preview names the site separately (o
 """
 from __future__ import annotations
 
+import re
+
 from flask_babel import _
 
 from app.branding import current_branding
-from app.utils import shorten_string
+from app.utils import html_to_text, markdown_to_html, shorten_string
 
 TITLE_SEPARATOR = ' – '
 DESCRIPTION_MIN = 25    # Bing Webmaster Tools flags a shorter description ...
@@ -48,6 +50,13 @@ def page_description(text: str | None, context: str) -> str:
     if len(text) >= DESCRIPTION_MIN:
         return shorten_string(text, DESCRIPTION_CUT)
     return shorten_string(f'{context} {text}' if text else context, DESCRIPTION_CUT)
+
+
+def community_text(community) -> str:
+    """A community's description as plain text, for its page's description and its feed's: the rendered HTML's text,
+    so Markdown (`*art*`, links, lists) reads as words, not as its markup. Whitespace runs become one space."""
+    html = community.description_html or markdown_to_html(community.description)
+    return re.sub(r'\s+', ' ', html_to_text(html)).strip()
 
 
 def community_context(title: str) -> str:

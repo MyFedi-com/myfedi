@@ -66,7 +66,7 @@ from app.local_only import community_local_only, content_local_only, found_here,
     without_local_only, without_local_only_actors
 from app.visibility import is_open, listable_clause, visible_to_clause
 from app.ui_actions import fragment_or_back, to_community
-from app.page_meta import community_context, page_description
+from app.page_meta import community_context, community_text, page_description
 from app.utils import etag_stamp, max_album_images, quoted_etag
 from app.utils import user_banned_from_community, back, get_setting, render_template, markdown_to_html, validation_required, can_moderate, \
     shorten_string, community_membership, _capped_get, PAGE_MAX_BYTES, \
@@ -842,7 +842,7 @@ def show_community(community: Community, from_instance=None, merged=None):
                 breadcrumb.url = f"/f/{feed.link()}"
                 breadcrumbs.append(breadcrumb)
 
-    description = page_description(community.description, community_context(community.title))
+    description = page_description(community_text(community), community_context(community.title))
     og_image = community.image.source_url if community.image_id else None
 
     page_actor = view_actor or (community.name if merged else community.link())   # a merged view's pages stay merged
@@ -1009,7 +1009,7 @@ def show_community_rss(actor):
         posts = posts.order_by(desc(Post.created_at)).limit(limit).all()
 
         server_url = storefront_url()
-        description = shorten_string(community.description, 150) if community.description else ' '
+        description = shorten_string(community_text(community), 150) or ' '
         if community.icon_id:
             image = storefront_link(community.icon.source_url)
         elif community.image_id:

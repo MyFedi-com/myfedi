@@ -231,3 +231,50 @@ def test_a_topic_page_has_a_description(app, site, open_site):
 
     assert title.startswith('Fediverse – ')
     assert description.startswith('Fediverse, a topic on ')
+
+
+# --------------------------------------------------------------------------
+# a community's description is its text, not its Markdown
+# --------------------------------------------------------------------------
+
+def test_a_community_description_is_read_from_its_rendered_html(app):
+    from app.page_meta import community_text
+    community = SimpleNamespace(description='About *art* and [links](https://example.com)',
+                                description_html='<p>About <em>art</em> and <a href="https://example.com">links</a></p>')
+    with app.test_request_context():
+        assert community_text(community) == 'About art and links'
+
+
+def test_a_community_with_only_markdown_is_rendered_first(app):
+    """A row whose description_html was never filled (an old or hand-made one) still reads as words."""
+    from app.page_meta import community_text
+    community = SimpleNamespace(description='**Bold** claims\n\n- one\n- two', description_html=None)
+    with app.test_request_context():
+        assert community_text(community) == 'Bold claims one two'
+
+
+@pytest.mark.parametrize('description, html', [(None, None), ('', ''), (None, '<p> </p>')])
+def test_a_community_with_no_description_has_no_text(app, description, html):
+    from app.page_meta import community_text
+    with app.test_request_context():
+        assert community_text(SimpleNamespace(description=description, description_html=html)) == ''
+
+
+def test_a_community_page_and_feed_carry_no_markdown(app, site, open_site):
+    from tests.factories import make_community, make_instance, make_user
+    from app.utils import markdown_to_html
+    instance = make_instance('test.piefed.local', software='piefed')
+    make_user(instance, 'burnseat', local=True)
+    community = make_community('art')
+    community.title = 'Art'
+    community.description = 'A place for **original** *art*, [commissions](https://example.com) and critique.'
+    community.description_html = markdown_to_html(community.description)
+    db.session.commit()
+    client = app.test_client()
+
+    title, description = _head(client.get('/c/art').data.decode())
+    feed = client.get('/community/art/feed').data.decode()
+
+    assert description == 'A place for original art, commissions and critique.'
+    assert '<description>A place for original art, commissions and critique.</description>' in feed
+    assert '**' not in feed.split('<item>')[0] and '](' not in feed.split('<item>')[0]

@@ -585,7 +585,9 @@ community, profile, post, tag or topic page whose description is missing or
 under 25 characters (Bing Webmaster Tools' minimum) starts with what the page
 is and where ("Memes, a community on Example. You know what to do."); the cut
 at 150 characters is unchanged, and a post its author deleted still has none
-(`app/page_meta.py`).
+(`app/page_meta.py`). A community's page and RSS feed describe it with its
+description's text, read from the rendered HTML, so Markdown such as `*art*`
+or a link's `[text](url)` no longer shows as markup.
 
 **Private instances.** A private instance serves no sitemap, and a public
 instance's sitemap omits posts from private and local-only communities
