@@ -1,0 +1,74 @@
+"""A page's <title> and <meta name="description">, as search engines read them.
+
+Search engines flag a title under 15 characters and a description outside DESCRIPTION_MIN to DESCRIPTION_MAX
+(Bing Webmaster Tools' URL Inspection: "title length less than 15 characters"; "between 25 and 160 characters"). The
+admin's choices on how to meet them:
+
+- every page's <title> ends with the domain's name, "Memes – Example", unless the title already names the site (the
+  home and about pages do), and a page with no title is the name alone;
+- a description that is missing or shorter than DESCRIPTION_MIN starts with what the page is and where, "Memes, a
+  community on Example. You know what to do.", for communities, profiles, posts, tags and topics;
+- descriptions keep the existing cut at DESCRIPTION_CUT characters, inside the 160 search engines show.
+
+og:title stays the page's own title: a link preview names the site separately (og:site_name).
+"""
+from __future__ import annotations
+
+from flask_babel import _
+
+from app.branding import current_branding
+from app.utils import shorten_string
+
+TITLE_SEPARATOR = ' – '
+DESCRIPTION_MIN = 25    # Bing Webmaster Tools flags a shorter description ...
+DESCRIPTION_MAX = 160   # ... or a longer one
+DESCRIPTION_CUT = 150   # where pyfedi has always cut a description (shorten_string), inside DESCRIPTION_MAX
+
+
+def site_name() -> str:
+    """The domain's name, as the page header shows it."""
+    return current_branding().name or _('PieFed')
+
+
+def page_title(title: str | None) -> str:
+    """The <title> text: `title` then the site's name, or the name alone; a title that already names the site (the
+    home page's "Example - a forum", the about page's "About Example") is left as it is."""
+    name = site_name()
+    if not title:
+        return name
+    if name.casefold() in title.casefold():
+        return title
+    return f'{title}{TITLE_SEPARATOR}{name}'
+
+
+def page_description(text: str | None, context: str) -> str:
+    """The description: `text` when it is long enough, else `context` (what the page is and where, from one of the
+    `*_context` functions below) followed by whatever text there is; cut at DESCRIPTION_CUT either way."""
+    text = (text or '').strip()
+    if len(text) >= DESCRIPTION_MIN:
+        return shorten_string(text, DESCRIPTION_CUT)
+    return shorten_string(f'{context} {text}' if text else context, DESCRIPTION_CUT)
+
+
+def community_context(title: str) -> str:
+    return _('%(name)s, a community on %(site)s.', name=title, site=site_name())
+
+
+def profile_context(name: str) -> str:
+    return _("%(name)s's profile on %(site)s.", name=name, site=site_name())
+
+
+def post_context(title: str, community_title: str) -> str:
+    """A post with no title (a microblog post, say) is "A post in ..." rather than ", a post in ..."."""
+    if not title:
+        return _('A post in %(community)s on %(site)s.', community=community_title, site=site_name())
+    return _('%(name)s, a post in %(community)s on %(site)s.', name=title, community=community_title,
+             site=site_name())
+
+
+def tag_context(display_as: str) -> str:
+    return _('#%(name)s, a tag on %(site)s.', name=display_as, site=site_name())
+
+
+def topic_context(name: str) -> str:
+    return _('%(name)s, a topic on %(site)s.', name=name, site=site_name())

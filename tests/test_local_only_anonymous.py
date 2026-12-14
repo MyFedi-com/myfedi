@@ -174,7 +174,8 @@ def test_a_public_posts_cross_posts_omit_a_local_only_one(app, scene):
 
 def test_a_public_posts_link_preview_tags_are_unchanged(app, scene):
     page = _text(_anon(app, f'/post/{scene.public.id}'))
-    assert '<meta name="description" content="PUBLICPOST body" />' in page
+    # Under search engines' 25 characters, the body follows what the post is and where (app/page_meta.py)
+    assert re.search(r'<meta name="description" content="PUBLICPOST, a post in [^"]* PUBLICPOST body" />', page)
     assert f'/post/{scene.public.id}/oembed' in page
     assert 'rel="alternate" type="application/activity+json"' in page
 

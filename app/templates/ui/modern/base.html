@@ -12,7 +12,7 @@
         <meta name="color-scheme" content="light dark">
         <meta name="csrf-token" content="{{ cs }}">
         {% block page_meta %}<meta name="pf-ui" content="modern">{% endblock %}
-        <title>{% if title %}{{ title }}{% else %}{{ branding.name or _('PieFed') }}{% endif %}</title>
+        <title>{{ page_title(title) }}</title>
         <link rel="preload" href="{{ url_for('static', filename='fonts/inter/InterVariable.woff2') }}" as="font" type="font/woff2" crossorigin>
         {#- modern.css first: it declares the cascade layers' order, which the first sheet to name a layer fixes. Inline,
             so each sheet it imports carries its own version: static files are cached immutable (app.ui.versioned_imports) #}

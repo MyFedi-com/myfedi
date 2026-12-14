@@ -18,7 +18,7 @@
                 <link href="{{ url_for('static', filename='themes/' + theme() + '/styles.css') }}" type="text/css" rel="stylesheet" />
             {% endif -%}
         {% endblock -%}
-        <title>{% if title %}{{ title }}{% else %}{{ _('PieFed') }}{% endif %}</title>
+        <title>{{ page_title(title) }}</title>
         {% if description -%}
             <meta name="description" content="{{ description }}" />
         {% endif -%}

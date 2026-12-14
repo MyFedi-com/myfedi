@@ -206,7 +206,11 @@ def test_link_preview_of_a_warned_post_is_the_warning_and_no_image(app, communit
 
     head = page_meta(app, post)
 
-    assert '<meta name="description" content="look away" />' in head
+    # The warning, under search engines' 25 characters, follows what the post is and where (app/page_meta.py);
+    # still no word of the body
+    description = re.search(r'<meta name="description" content="([^"]*)" />', head).group(1)
+    assert description.endswith(' look away') and ', a post in ' in description
+    assert 'the secret body' not in description
     assert 'https://m.example/preview.jpg' not in head
 
 

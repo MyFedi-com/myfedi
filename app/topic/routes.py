@@ -17,6 +17,7 @@ from app.email import mail_name, send_topic_suggestion
 from app.inoculation import inoculation
 from app.models import Topic, Community, NotificationSubscription, PostReply, utcnow
 from app.federation_urls import domain_site_name
+from app.page_meta import page_description, topic_context
 from app.storefront import current_storefront, storefront_link, storefront_query_cache_key, storefront_url
 from app.topic import bp
 from app.topic.forms import SuggestTopicsForm
@@ -205,6 +206,7 @@ def show_topic(topic_path):
 
         return render_template('topic/show_topic.html', title=_(current_topic.name), posts=posts, topic=current_topic,
                                sort=sort, canonical=canonical,
+                               description=page_description('', topic_context(current_topic.name)),
                                page=page, post_layout=post_layout, next_url=next_url, prev_url=prev_url,
                                comments=comments,
                                topic_communities=topic_communities, content_filters=user_filters_posts(current_user.id) if current_user.is_authenticated else {},

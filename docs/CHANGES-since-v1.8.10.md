@@ -578,7 +578,14 @@ machine names, keeping only the page (and, for a topic, the comments listing),
 so each sort, category, layout and flair option is no longer reported as a
 duplicate without a user-selected canonical. robots.txt disallows
 `/post/*/cross_posts`, the cross-posts dropdown's HTML fragment, which search
-engines fetched and filed as a soft 404.
+engines fetched and filed as a soft 404. Every page's `<title>` ends with the
+domain's name ("Memes – Example") unless it already names the site, and a page
+with no title is the name alone; `og:title` stays the page's own title. A
+community, profile, post, tag or topic page whose description is missing or
+under 25 characters (Bing Webmaster Tools' minimum) starts with what the page
+is and where ("Memes, a community on Example. You know what to do."); the cut
+at 150 characters is unchanged, and a post its author deleted still has none
+(`app/page_meta.py`).
 
 **Private instances.** A private instance serves no sitemap, and a public
 instance's sitemap omits posts from private and local-only communities

@@ -63,6 +63,7 @@ from app.user.utils import unsubscribe_from_community, search_for_user, _get_use
     _get_user_archived_replies, _get_user_posts_and_replies, _get_user_same_ip, insert_or_update_user_note, \
     _get_user_same_name, user_for_actor
 from app.ui_actions import fragment_or_back, to_user
+from app.page_meta import page_description, profile_context
 from app.utils import recipients_for
 from app.utils import instance_allowed, instance_banned, actor_contains_blocked_words
 from app.storefront import is_hosted_server
@@ -194,7 +195,7 @@ def show_profile(user):
 
     # profile info
     canonical = user.ap_public_url if user.ap_public_url else None
-    description = shorten_string(markdown_to_text(user.about), 150) if user.about else None
+    description = page_description(markdown_to_text(user.about) if user.about else '', profile_context(user.display_name()))
 
     # find all user feeds marked as public
     user_has_public_feeds = False

@@ -307,14 +307,14 @@ def test_a_profiles_bio_becomes_its_description(app, env):
     assert len(description) <= 160
 
 
-def test_a_profile_without_a_bio_has_no_description(app, env):
+def test_a_profile_without_a_bio_is_described_by_whose_it_is(app, env):
     client, viewer, subject = env
     subject.about = None
     db.session.commit()
 
     _response, render = show(app, client)
 
-    assert render.call_args.kwargs['description'] is None
+    assert render.call_args.kwargs['description'].startswith(f"{subject.display_name()}'s profile on ")
 
 
 def test_a_profile_is_reachable_by_id(app, env):

@@ -20,6 +20,7 @@ from app.referral import referral_page_available, referrals_available
 from app.connections import service_label
 from app.connections.apps import connections_offered
 from app.branding import DERIVED_FIELDS, Branding, current_branding
+from app.page_meta import page_title
 from app.project_links import footer_invitation, project_links
 from app.sidebar import shows_box, sidebar_boxes
 from app.activitypub.entitlement import secure_mode_cache_headers, signed_fetch_refusal
@@ -217,6 +218,7 @@ def register_request_hooks(app):
     app.jinja_env.globals['theme_label'] = theme_label
     app.jinja_env.globals['theme_preview_name'] = theme_preview_name
     app.jinja_env.globals['current_branding'] = current_branding   # for macro files, which see no context values
+    app.jinja_env.globals['page_title'] = page_title               # <title>: the page's title and the site's name
     app.jinja_env.globals['file_exists'] = os.path.exists
     app.jinja_env.globals['first_paragraph'] = first_paragraph
     app.jinja_env.globals['ngettext'] = ngettext

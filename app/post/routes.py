@@ -73,6 +73,7 @@ import app.variants as variants
 from app.storefront import current_storefront, storefront_url
 from app.ui_actions import fragment_or_back, to_comment, to_post, to_reply
 from app.emoji_favourites import favourite_emoji
+from app.page_meta import page_description, post_context
 from app.utils import can_moderate_at_all, etag_stamp, max_album_images, may_see_removed, post_labels, record_label_change, quoted_etag
 from app.utils import clean_ap_url, can_moderate, is_local_microblogs, render_template, markdown_to_html, validation_required, \
     shorten_string, markdown_to_text, ap_datetime, return_304, \
@@ -323,6 +324,9 @@ def show_post(post_id: int, sort, low_bandwidth, autoplay):
                 is_moderator or community.is_owner() or user_access('administer all communities', current_user.get_id(), on=post)):
             page_title = _('deleted by author')
             og_image = description = None
+        else:
+            # Search engines want 25 characters or more: a short or missing text starts with what the post is and where
+            description = page_description(description, post_context(page_title, community.title))
 
         # Breadcrumbs
         breadcrumbs = []

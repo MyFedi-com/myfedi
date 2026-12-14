@@ -1105,10 +1105,19 @@ def test_the_description_is_the_body_shortened(app, env):
                return_value=rendered(app)) as render:
         anon.get(f'/post/{post.id}')
 
-    assert render.call_args.kwargs['description'] == 'the body in markdown'
+    # The body is under search engines' 25 characters, so it follows what the post is and where (app/page_meta.py)
+    description = render.call_args.kwargs['description']
+    assert description.endswith(' the body in markdown')
+    assert f'a post in {community.title} on ' in description
 
 
-def test_a_post_with_no_body_has_no_description(app, env):
+def site_name_of(app):
+    from app.page_meta import site_name
+    with app.test_request_context():
+        return site_name()
+
+
+def test_a_post_with_no_body_is_described_by_what_it_is(app, env):
     anon, community, post, mod, author, outsider = env
     post.body = None
     db.session.commit()
@@ -1117,7 +1126,7 @@ def test_a_post_with_no_body_has_no_description(app, env):
                return_value=rendered(app)) as render:
         anon.get(f'/post/{post.id}')
 
-    assert render.call_args.kwargs['description'] is None
+    assert render.call_args.kwargs['description'].endswith(f'a post in {community.title} on {site_name_of(app)}.')
 
 
 # --------------------------------------------------------------------------

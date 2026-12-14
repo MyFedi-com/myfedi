@@ -24,6 +24,7 @@ from app.tag import bp
 import app.topic.routes as topic_routes
 from app.local_only import local_only_visible_rss, without_local_only
 from app.visibility import listable_clause
+from app.page_meta import page_description, tag_context
 from app.utils import render_template, permission_required, user_filters_posts, blocked_or_banned_instances, \
     blocked_users, \
     blocked_domains, feed_entry_body, \
@@ -182,6 +183,7 @@ def show_tag(tag):
         canonical = storefront_url() + url_for('tag.show_tag', tag=tag.name, page=page if page > 1 else None)
 
         return render_template('tag/tag.html', tag=tag, title=tag.name, posts=posts, canonical=canonical,
+                               description=page_description('', tag_context(tag.display_as or tag.name)),
                                POST_TYPE_IMAGE=constants.POST_TYPE_IMAGE, POST_TYPE_LINK=constants.POST_TYPE_LINK,
                                POST_TYPE_VIDEO=constants.POST_TYPE_VIDEO,
                                next_url=next_url, prev_url=prev_url, sort=sort, live=live, live_cursor=live_cursor,
