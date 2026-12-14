@@ -20,11 +20,13 @@ Six defects, measured first, all of them a key read without a membership test
 * `licence['name']` a `KeyError`;
 * and `language['identifier']` a `KeyError`.
 """
+import warnings
 from unittest.mock import patch
 
 import httpx
 import pytest
 from flask import current_app, g
+from sqlalchemy.exc import SAWarning
 
 from app import db
 from app.constants import (POST_TYPE_ARTICLE, POST_TYPE_IMAGE, POST_TYPE_LINK,
@@ -323,6 +325,44 @@ class TestTheTagsAPeerSends:
         post = new(env, tag=[{'name': 'no type here'},
                              {'type': 'Hashtag', 'name': '#news'}])
         assert [tag.name for tag in post.tags] == ['news']
+
+    def test_hashtags_on_an_autoflushing_session_raise_no_warning(self, env):
+        """A Celery task's session (app.utils.get_task_session) autoflushes, so
+        the lookup of the second hashtag flushed the post while it was still
+        out of the session. The first tag already existed, so its `posts`
+        backref held the unsaved post: SAWarning "Object of type <Post> not in
+        session, add operation along 'Tag.posts' won't proceed" on every such
+        post. Both tags must still be linked once the post is saved."""
+        db.session.add(Tag(name='news', display_as='news', post_count=1))
+        db.session.commit()
+        session = db.session()
+        autoflush, session.autoflush = session.autoflush, True
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter('error', SAWarning)
+                post = new(env, tag=[{'type': 'Hashtag', 'name': '#news'},
+                                     {'type': 'Hashtag', 'name': '#sport'}])
+                db.session.commit()
+        finally:
+            session.autoflush = autoflush
+        db.session.expire_all()
+        assert sorted(tag.name for tag in db.session.get(Post, post.id).tags) == ['news', 'sport']
+
+    @pytest.mark.parametrize('autoflush', [False, True])
+    def test_two_spellings_of_a_new_hashtag_make_one_tag(self, env, autoflush):
+        """No lookup in the loop flushes, so the second spelling cannot find
+        the Tag the first one made: it is skipped by name, not made twice
+        (Tag.name is indexed but not unique)."""
+        session = db.session()
+        before, session.autoflush = session.autoflush, autoflush
+        try:
+            post = new(env, tag=[{'type': 'Hashtag', 'name': '#Sport'},
+                                 {'type': 'Hashtag', 'name': ' #sport'}])
+            db.session.commit()
+        finally:
+            session.autoflush = before
+        assert [tag.display_as for tag in post.tags] == ['Sport']
+        assert db.session.query(Tag).filter(Tag.name == 'sport').count() == 1
 
     def test_a_tag_list_that_is_not_a_list(self, env):
         post = new(env, tag={'type': 'Hashtag', 'name': '#news'})

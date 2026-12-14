@@ -3979,21 +3979,32 @@ class Post(db.Model):
                 licence = find_licence_or_create(request_json['object']['licence']['name'])
                 post.licence = licence
             if 'tag' in request_json['object'] and isinstance(request_json['object']['tag'], list):
-                for json_tag in request_json['object']['tag']:
-                    # A tag that is not an object was `TypeError: string
-                    # indices must be integers`, and one with no `type` a
-                    # KeyError -- either killed the whole post.
-                    if not isinstance(json_tag, dict) or 'type' not in json_tag:
-                        continue
-                    if json_tag['type'] == 'Hashtag' and 'name' in json_tag:
-                        if json_tag['name'][1:].lower() != community.name.lower():  # Lemmy adds the community slug as a hashtag on every post in the community, which we want to ignore
-                            hashtag = find_hashtag_or_create(json_tag['name'])
-                            if hashtag:
-                                post.tags.append(hashtag)
-                    if json_tag['type'] == 'lemmy:CommunityTag':
-                        flair = find_flair_or_create(json_tag, post.community_id)
-                        if flair:
-                            post.flair.append(flair)
+                # A Celery task's session autoflushes (app.utils.get_task_session), and `post` is not in the session
+                # until it is added below: each tag lookup flushed an existing Tag whose `posts` backref already held
+                # the unsaved post (SAWarning "not in session, add operation along 'Tag.posts'").
+                # Without a flush, a lookup cannot see a Tag an earlier one just made, so a second spelling of a new
+                # tag (`#Sport`, `#sport`) is skipped by name here rather than made a second time.
+                tag_names = set()
+                with db.session.no_autoflush:
+                    for json_tag in request_json['object']['tag']:
+                        # A tag that is not an object was `TypeError: string
+                        # indices must be integers`, and one with no `type` a
+                        # KeyError -- either killed the whole post.
+                        if not isinstance(json_tag, dict) or 'type' not in json_tag:
+                            continue
+                        if json_tag['type'] == 'Hashtag' and 'name' in json_tag:
+                            if json_tag['name'][1:].lower() != community.name.lower():  # Lemmy adds the community slug as a hashtag on every post in the community, which we want to ignore
+                                tag_name = json_tag['name'].strip().removeprefix('#').lower()
+                                if tag_name in tag_names:
+                                    continue
+                                tag_names.add(tag_name)
+                                hashtag = find_hashtag_or_create(json_tag['name'])
+                                if hashtag:
+                                    post.tags.append(hashtag)
+                        if json_tag['type'] == 'lemmy:CommunityTag':
+                            flair = find_flair_or_create(json_tag, post.community_id)
+                            if flair:
+                                post.flair.append(flair)
             if 'searchableBy' in request_json['object'] and request_json['object']['searchableBy'] != 'https://www.w3.org/ns/activitystreams#Public':
                 post.indexable = False
 

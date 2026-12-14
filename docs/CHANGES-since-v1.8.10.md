@@ -1885,6 +1885,15 @@ Residues of earlier fixes, found after the register was closed:
   rewritten to "unspecified" before decoding (the `h264_metadata` bitstream
   filter), as newer ffmpeg reads them. Only after that failure, so a correct
   label is never dropped.
+- **Hashtags on a peer's new post, in a Celery worker.** A task's session
+  autoflushes, so each hashtag lookup in `Post.new` flushed the post before it
+  was in the session, and an existing tag's `posts` backref then logged
+  SAWarning "Object of type <Post> not in session, add operation along
+  'Tag.posts' won't proceed" for every post with two or more hashtags. No link
+  was lost (the post's own side wrote it at commit). The tag loop runs under
+  `no_autoflush` now, and skips a second spelling of a hashtag (`#Sport`,
+  `#sport`) by name, as without a flush its lookup could not find the tag the
+  first one just made and would make it twice. No migration.
 
 ### Fixes in the feature tracks
 
