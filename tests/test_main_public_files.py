@@ -165,6 +165,16 @@ class TestWhatACrawlerIsGiven:
         assert 'Disallow: /anoobis' in body
         assert [line for line in body.splitlines() if line[:1].isspace()] == []
 
+    def test_robots_txt_keeps_crawlers_off_the_cross_posts_fragment(self, env):
+        # /post/N/cross_posts is the cross-posts dropdown's HTML fragment, not a page: search engines that fetched it
+        # filed it as a soft 404. The post itself stays open to them.
+        from app.anoobis import disallowed_by, parse_robots
+        groups = parse_robots(env.client.get('/robots.txt').data.decode())
+        agent = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'
+        assert disallowed_by(groups, agent, '/post/123/cross_posts')
+        assert not disallowed_by(groups, agent, '/post/123')
+        assert not disallowed_by(groups, agent, '/c/probeland/p/123/a-post')
+
     def test_robots_txt_names_the_sitemap(self, env):
         body = env.client.get('/robots.txt').data.decode()
         assert '\nSitemap: ' in body and body.rstrip().endswith('/sitemap.xml')

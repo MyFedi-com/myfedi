@@ -12,6 +12,7 @@ Disallow: /u/
 Disallow: /d/
 Disallow: /static/media/users/
 Disallow: /post/*/options
+Disallow: /post/*/cross_posts
 Disallow: /comment/
 Disallow: /post/*/comment/*
 Disallow: /honey
