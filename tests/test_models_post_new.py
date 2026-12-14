@@ -378,6 +378,17 @@ class TestTheTagsAPeerSends:
                               'display_name': 'Discussion'}])
         assert [flair.flair for flair in post.flair] == ['Discussion']
 
+    def test_community_flair_with_no_name(self, env):
+        """An unknown flair is made from its name: one with none is dropped."""
+        post = new(env, tag=[{'type': 'lemmy:CommunityTag',
+                              'id': 'https://remote.test/flair/9'}])
+        assert post.flair == []
+
+    def test_a_hashtag_with_an_empty_name_beside_a_good_one(self, env):
+        post = new(env, tag=[{'type': 'Hashtag', 'name': ''},
+                             {'type': 'Hashtag', 'name': '#news'}])
+        assert [tag.name for tag in post.tags] == ['news']
+
 
 class TestTheLicenceAndTheLanguage:
     def test_a_licence_that_is_named(self, env):
