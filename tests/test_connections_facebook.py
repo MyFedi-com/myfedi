@@ -164,8 +164,8 @@ def test_a_chosen_page_the_list_leaves_out_is_read_by_its_id(app, fb, http_mock)
     accounts = fb.finish(None, {'code': 'c'}, 'https://test.piefed.local/cb', {})
     assert [(a.remote_id, a.remote_name, a.tokens['page_token']) for a in accounts] == [
         ('1', 'Mine', 'pt1'), ('2', 'The firm', 'pt2')]
-    assert sent(debug)['input_token'] == 'long' and sent(debug)['access_token'] == f'app-1|{SECRET}'
-    assert sent(page)['access_token'] == 'long' and 'tasks' not in sent(page)['fields']
+    assert sent(debug)['input_token'] == 'long' and sent(debug)['access_token'] == f'app-1|{SECRET}'  # noqa: S105 -- a made-up token
+    assert sent(page)['access_token'] == 'long' and 'tasks' not in sent(page)['fields']  # noqa: S105 -- a made-up token
 
 
 @pytest.mark.parametrize('granted', [{}, {'data': {}}, {'data': {'granular_scopes': [{'scope': 'pages_manage_posts'}]}}])
