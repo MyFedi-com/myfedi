@@ -177,8 +177,8 @@ def test_a_members_only_domain_asks_for_a_login_for_any_other_profile(app, membe
 
 def test_a_members_only_domain_keeps_what_an_opted_in_profile_links_to_closed(app, members_only):
     opted_in(members_only, 'alice')
-    assert fetch(app, '/sitemap.xml').status_code == 404
     assert fetch(app, '/u/alice/feed').status_code == 404   # the profile's RSS feed refuses a logged-out reader
+    assert fetch(app, '/communities').status_code == 302   # and the pages it links to ask for a login
 
 
 def test_a_content_warning_still_comes_first(app, members_only, monkeypatch):
@@ -194,6 +194,93 @@ def test_a_member_sees_any_profile_on_a_members_only_domain(app, members_only):
     db.session.commit()
     g.pop('_login_user', None)
     assert as_user(app, member).get('/u/carol', base_url=f'https://{HOST}').status_code == 200
+
+
+@pytest.fixture
+def connected(members_only):
+    """Alice lists her profile; the members around her did not: one she follows, one following her, one she
+    endorses, a community she moderates, and another member's post she commented on."""
+    from app.models import Endorsement
+    from tests.factories import make_community, make_community_member, make_follow, make_post, make_post_reply
+    alice = opted_in(members_only, 'alice', profile_comments=True, profile_community_posts=True,
+                     show_subscribed_communities=True)
+    followed = make_user(members_only, 'followedmember', local=True)
+    follower = make_user(members_only, 'followingmember', local=True)
+    endorsed = make_user(members_only, 'endorsedmember', local=True)
+    poster = make_user(members_only, 'postermember', local=True)
+    club = make_community('secretclub')
+    db.session.commit()
+    make_follow(alice, followed)
+    make_follow(alice, follower, is_inward=True)
+    db.session.add(Endorsement(user_id=alice.id, target_id=endorsed.id))
+    make_community_member(alice, club, is_moderator=True)
+    thread = make_post(club, poster, f'https://{HOST}/post/950', title='a thread among members')
+    thread.instance_id = 1
+    make_post_reply(thread, alice, body='my reply among members')
+    db.session.commit()
+    return alice
+
+
+OTHER_MEMBERS = ('followedmember', 'followingmember', 'endorsedmember', 'postermember', 'secretclub',
+                 'a thread among members', 'my reply among members')
+
+
+def test_a_signed_out_reader_is_shown_no_other_member(app, connected):
+    page = fetch(app, '/u/alice').get_data(as_text=True)
+    assert 'Posts by alice' in page
+    assert [name for name in OTHER_MEMBERS if name in page] == []
+
+
+def test_a_member_still_sees_who_a_listed_profile_names(app, members_only, connected):
+    member = make_user(members_only, 'member', local=True)
+    db.session.commit()
+    g.pop('_login_user', None)
+    cache.clear()
+    page = as_user(app, member).get('/u/alice', base_url=f'https://{HOST}').get_data(as_text=True)
+    assert 'followedmember' in page and 'my reply among members' in page
+
+
+def test_the_privacy_rules_for_a_signed_out_reader_on_a_members_only_domain(app, connected):
+    import app.profile_privacy as profile_privacy
+    with app.test_request_context('/', base_url=f'https://{HOST}'):
+        assert profile_privacy.members_only_outsider(None) is False   # no site loaded: not a page request
+        g.site = db.session.get(Site, 1)
+        assert profile_privacy.members_only_outsider(None) is True
+        assert profile_privacy.members_only_outsider(connected.id) is False
+        assert profile_privacy.shows_comments(connected, None) is False
+        assert profile_privacy.followers_shown(connected, None) == profile_privacy.FOLLOWERS_COUNT
+        connected.profile_followers = profile_privacy.FOLLOWERS_NONE
+        assert profile_privacy.followers_shown(connected, None) == profile_privacy.FOLLOWERS_NONE
+        g.site.private_instance = False
+        assert profile_privacy.shows_comments(connected, None) is True   # a public domain: the person's own choice
+        assert profile_privacy.members_only_outsider(None) is False
+
+
+def test_a_members_only_sitemap_lists_only_what_a_signed_out_reader_may_open(app, connected):
+    body = fetch(app, '/sitemap.xml').get_data(as_text=True)
+    assert sorted(line.strip() for line in body.splitlines() if '<loc>' in line) == [
+        f'<loc>https://{HOST}/about</loc>', f'<loc>https://{HOST}/u/alice</loc>']
+
+
+def test_a_members_only_about_page_is_left_out_of_the_sitemap(app, members_only):
+    from app.models import CmsPage
+    opted_in(members_only, 'alice')
+    db.session.add(CmsPage(url='/about', title='About', body='', body_html='', members_only=True))
+    db.session.commit()
+    body = fetch(app, '/sitemap.xml').get_data(as_text=True)
+    assert '/about<' not in body and '/u/alice<' in body
+
+
+def test_the_sitemap_answers_for_the_domains_state_at_once(app, local, monkeypatch):
+    from cachelib import SimpleCache
+    monkeypatch.setitem(app.extensions['cache'], cache, SimpleCache())   # the suite's NullCache caches nothing
+    opted_in(local, 'alice')
+    client = app.test_client()
+    assert '/communities</loc>' in client.get('/sitemap.xml', base_url=f'https://{HOST}').get_data(as_text=True)
+    db.session.get(Site, 1).private_instance = True
+    db.session.commit()
+    g.pop('_login_user', None)
+    assert '/communities</loc>' not in client.get('/sitemap.xml', base_url=f'https://{HOST}').get_data(as_text=True)
 
 
 def test_listed_here_refuses_what_is_not_a_listed_account(app, local):

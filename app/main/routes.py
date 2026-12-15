@@ -993,10 +993,26 @@ def security():
     return resp
 
 
+def sitemap_cache_key() -> str:
+    """The sitemap's cache key: its storefront's, and whether that domain requires login to browse, so a domain made
+    members-only (or open again) is answered for its new state at once, never from a copy cached for the old one."""
+    return storefront_cache_key() + ('#members-only' if login_required_here() else '')
+
+
 @bp.route('/sitemap.xml')
-@refuse_if_private_instance
-@cache.cached(timeout=6000, key_prefix=storefront_cache_key)
+@cache.cached(timeout=6000, key_prefix=sitemap_cache_key)
 def sitemap():
+    if login_required_here():
+        # Only what a logged-out reader may open (owner, 2026-12-14): the profiles members list in search
+        # (app.profile_search) and the About page, unless an admin made it members-only. Its posts, communities and
+        # home page ask for a login, so a crawler is not sent to them.
+        about = CmsPage.query.filter(CmsPage.url == '/about').first()
+        pages = [] if about is not None and about.members_only else ['/about']
+        resp = make_response(render_template('sitemap.xml', posts=[], communities=[], pages=pages,
+                                             profile_names=listed_profile_names(), current_app=current_app))
+        resp.mimetype = 'text/xml'
+        return resp
+
     posts = Post.query.join(Community, Post.community_id == Community.id).filter(
         Post.from_bot == False, Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
         Post.instance_id == current_instance_id(), Post.indexable == True, Community.private == False, Community.local_only == False,

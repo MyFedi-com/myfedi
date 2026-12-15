@@ -229,6 +229,10 @@ def show_profile(user):
     featured_tags = [db.session.get(Tag, row.tag_id) for row in featured.featured_tags_of(user.id)]
     endorsed_people = featured.endorsed_people(user)
     reader_endorses = current_user.is_authenticated and featured.endorsed(current_user.id, user.id)
+    if profile_privacy.members_only_outsider(viewer_id):
+        # a listed profile on a members-only domain, signed out: none of the other members it would name chose to be
+        # public (app.profile_privacy); comments and the followers list are already left out
+        moderates, subscribed, following, endorsed_people, archived_post_replies = [], [], [], [], []
 
     # pagination urls
     post_next_url = url_for('activitypub.user_profile', actor=user.link(),

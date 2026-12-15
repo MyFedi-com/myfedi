@@ -31,6 +31,7 @@ OPEN = frozenset({
     'auth.validation_required', 'auth.permission_denied', 'auth.passkey_options', 'auth.passkey_verification',
     'auth.google_login', 'auth.google_authorize', 'auth.mastodon_login', 'auth.mastodon_authorize', 'auth.discord_login',
     'auth.discord_authorize', 'auth.onboarding_instance_chooser',
+    'main.sitemap',   # on a members-only domain it lists only what a logged-out reader may open
     'main.login', 'main.about_page', 'main.privacy', 'main.robots', 'main.security', 'main.rsl', 'main.health', 'main.health2',
     'main.honey_pot', 'main.content_warning', 'main.anoobis', 'main.anoobis_pass', 'main.usage_script', 'main.bot_challenge_result', 'main.service_worker',
     'main.static_manifest', 'main.receive_webhook',

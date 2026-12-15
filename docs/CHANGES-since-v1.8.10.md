@@ -601,11 +601,18 @@ owner also lets their posts appear in search (otherwise the page carries
 has characters other than letters, digits and underscore
 (`app/profile_search.py`). On a domain that requires login to browse, a
 listed profile page is public: a signed-out reader (and so a search engine)
-may open it, and sees what the member's privacy settings show anyone, never a
-private (local-only) post. Everything it links to still asks for a login, and
-that domain's sitemap stays closed
-(`login_required_if_private_instance_unless`, on `show_profile`). The setting's
-hint says anyone can open the profile without signing in. The bot challenge now keeps its parsed robots.txt
+may open it, and sees the member's own posts as their privacy settings show
+anyone, never a private (local-only) post. Nothing on it names or quotes the
+domain's other members, who never chose to be public: no comments (each shows
+the post it answers), at most a count of followers, and no lists of who the
+member follows or endorses or which communities they moderate or have joined
+(`profile_privacy.members_only_outsider`). Everything it links to still asks
+for a login (`login_required_if_private_instance_unless`, on `show_profile`).
+That domain's sitemap, which used to 404, now lists only what a signed-out
+reader may open: the listed profiles and the About page, unless an admin made
+it members-only; its cache is keyed by whether the domain requires login, so a
+switch either way is answered at once. The setting's hint says anyone can
+open the profile without signing in. The bot challenge now keeps its parsed robots.txt
 per domain, because the files differ from domain to domain.
 
 **Private instances.** A private instance serves no sitemap, and a public

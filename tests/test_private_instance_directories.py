@@ -29,7 +29,9 @@ All seven get `login_required_if_private_instance`, the decorator D1411 and D141
 they are pages a person opens in a browser, and a member may open them.
 
 `/sitemap.xml` was left alone here deliberately; R222 later settled it the way `index_rss`
-settles feeds -- a private instance publishes no sitemap (owner ruling 2026-09-30).
+settles feeds -- a private instance publishes no sitemap (owner ruling 2026-09-30). Since
+2026-12-14 (owner) it lists only what a logged-out reader may open there: the profiles
+members list in search and the About page, never a post or a community.
 """
 import pytest
 
@@ -142,12 +144,13 @@ class TestAPublicInstance:
             '/community/general/wiki/rules').get_data(as_text=True)
 
 
-def test_a_private_instance_publishes_no_sitemap(app, seeded):
+def test_a_private_instance_s_sitemap_lists_no_post_or_community(app, seeded):
     """R222, fixed. The sitemap was left public on a private instance and listed its post
-    slugs. It now 404s, the answer `index_rss` gives for feeds (owner ruling 2026-09-30).
+    slugs. It still lists none: only what a logged-out reader may open there (owner,
+    2026-12-14), the About page here.
 
-    Fetched once while public first: the route is `@cache.cached`, and the refusal must
-    run before the cache replays the public answer.
+    Fetched once while public first: the route is `@cache.cached`, and the copy cached for
+    the public instance must not answer for the private one.
     """
     from app import cache
 
@@ -155,12 +158,17 @@ def test_a_private_instance_publishes_no_sitemap(app, seeded):
     seeded.site.private_instance = False
     db.session.commit()
     client = app.test_client()
-    assert client.get('/sitemap.xml').status_code == 200
+    public = client.get('/sitemap.xml')
+    assert public.status_code == 200 and '/c/general' in public.get_data(as_text=True)
 
     seeded.site.private_instance = True
     db.session.commit()
 
-    assert client.get('/sitemap.xml').status_code == 404
+    private = client.get('/sitemap.xml')
+    assert private.status_code == 200
+    body = private.get_data(as_text=True)
+    assert '/c/general' not in body and '/post/' not in body and SECRET not in body
+    assert body.count('<loc>') == 1 and '/about</loc>' in body
 
 
 def test_the_seven_routes_carry_the_decorator():
@@ -211,6 +219,7 @@ def test_no_get_route_outside_the_known_list_is_ungated():
     PUBLIC = {
         # served to anyone, by definition: the instance's own public documents
         ('main', 'about_page'), ('main', 'privacy'), ('main', 'robots'),
+        ('main', 'sitemap'),   # on a private instance it lists only what a logged-out reader may open
         ('main', 'security'), ('main', 'rsl'),
         ('main', 'keyboard_shortcuts'), ('main', 'content_warning'),
         ('main', 'anoobis'), ('main', 'bot_challenge_result'),

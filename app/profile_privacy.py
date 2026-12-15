@@ -7,12 +7,19 @@
 
 The person themselves and their staff (`view user details` or `administer all users` on them) see everything; so does
 everyone of a remote person, who has no such settings. Every other viewer is bound, signed in or not. These narrow what
-a profile lists: the visibility, local-only and private-community rules still apply first."""
+a profile lists: the visibility, local-only and private-community rules still apply first.
+
+On a domain that requires login to browse, a signed-out reader sees a profile only when its owner lists it in search
+(app.profile_search). Its other members never chose to be public, so that reader is shown nothing that names or quotes
+them: no comments (each shows the post it answers) and at most a count of followers (`members_only_outsider`; the
+profile page also leaves out who the person follows, endorses, moderates and has joined)."""
+from flask import g, has_request_context
 from sqlalchemy import or_
 
 from app.microblog_feed import microblog_community_ids
 from app.models import Post, PostReply, User
 from app.permissions import user_access
+from app.utils import login_required_here
 
 FOLLOWERS_LIST = 'list'
 FOLLOWERS_COUNT = 'count'
@@ -34,7 +41,14 @@ def shows_community_posts(person: User, viewer_id: int | None) -> bool:
     return bool(person.profile_community_posts) or exempt(person, viewer_id)
 
 
+def members_only_outsider(viewer_id: int | None) -> bool:
+    """Whether the viewer is signed out on a domain that requires login to browse: one shown a listed profile."""
+    return not viewer_id and has_request_context() and g.get('site') is not None and login_required_here()
+
+
 def shows_comments(person: User, viewer_id: int | None) -> bool:
+    if members_only_outsider(viewer_id):
+        return False
     return bool(person.profile_comments) or exempt(person, viewer_id)
 
 
@@ -45,7 +59,12 @@ def followers_of(person: User) -> str:
 
 def followers_shown(person: User, viewer_id: int | None) -> str:
     """How the viewer is shown `person`'s followers: FOLLOWERS_LIST, FOLLOWERS_COUNT or FOLLOWERS_NONE."""
-    return FOLLOWERS_LIST if exempt(person, viewer_id) else followers_of(person)
+    if exempt(person, viewer_id):
+        return FOLLOWERS_LIST
+    shown = followers_of(person)
+    if shown == FOLLOWERS_LIST and members_only_outsider(viewer_id):
+        return FOLLOWERS_COUNT   # who they are is for members only
+    return shown
 
 
 def follower_count_shown(person: User, viewer_id: int | None, count: int) -> int:
