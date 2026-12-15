@@ -1,7 +1,8 @@
 """Microblog mode's pages (modern UI plan P2 tasks 4 and 6), on the `ui` blueprint: the Following, Local and Federated
 timelines, and the composer. Live on each timeline: app.timeline_live.
 
-These are modern pages only. A classic viewer is sent to the classic page closest to each: Following to the home
+These are modern pages only. A classic viewer, or a script that is not a modern page's (`ui.modern_page`), is sent to
+the classic page closest to each: Following to the home
 page's Subscribed tab, Local and Federated to the microblogs community. A visitor asking for Following is sent to Local.
 """
 from __future__ import annotations
@@ -56,7 +57,8 @@ def _note_form() -> NoteForm:
 
 
 def _modern() -> bool:
-    return ui.current_ui() == ui.MODERN
+    """These routes have modern templates only: a classic viewer, or a script that is not a modern page's, gets none."""
+    return ui.modern_page()
 
 
 def _microblogs():
@@ -167,7 +169,10 @@ def timeline_write():
 def timeline_post():
     """A note from the composer, made through the shared post path as the quick post box's is (shared.post.make_post:
     plugins, filters, visibility, this-server-only and federation all as there). htmx gets the new note for the top
-    of the timeline; a plain form goes back to it."""
+    of the timeline; a plain form goes back to it. Only a modern page posts here: anything else is refused before
+    a note is made, since every answer but the redirect is a modern template."""
+    if not _modern():
+        abort(400)
     microblogs = _microblogs()
     if microblogs is None:
         abort(403)

@@ -1,6 +1,7 @@
 """Tube mode's pages (modern UI plan P3 task 3), on the `ui` blueprint: the grid's kiosks.
 
-Modern pages only: a classic viewer is sent to the home page's Videos & Podcasts filter, the closest classic page."""
+Modern pages only: a classic viewer, or a script that is not a modern page's (`ui.modern_page`), is sent to the home
+page's Videos & Podcasts filter, the closest classic page."""
 from __future__ import annotations
 
 from flask import abort, redirect, request, url_for
@@ -20,7 +21,7 @@ TITLES = {'trending': _l('Trending'), 'recent': _l('Recent'), 'subscriptions': _
 def tube_grid(kiosk: str = 'trending'):
     if kiosk not in tube.KIOSKS:
         abort(404)
-    if ui.current_ui() != ui.MODERN:
+    if not ui.modern_page():   # a classic viewer, or a script not on a modern page: no classic grid to answer with
         return redirect('/home/new/media')
     viewer = current_user if current_user.is_authenticated else None
     if kiosk == 'subscriptions' and viewer is None:

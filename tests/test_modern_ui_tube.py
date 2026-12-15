@@ -140,6 +140,18 @@ class TestGrid:
         response, _soup = fetch(app, '/tube')
         assert response.status_code == 302 and response.headers['Location'].endswith('/home/new/media')
 
+    @pytest.mark.parametrize('headers', [{'HX-Request': 'true'}, {'Sec-Fetch-Dest': 'empty'},
+                                         {'HX-Request': 'true', 'X-PF-UI': 'classic'}])
+    def test_a_script_not_on_a_modern_page_goes_to_media(self, app, world, headers):
+        # the grid has no classic template: a modern viewer's script that is not a modern page's got a 500
+        # (TemplateNotFound: tube/grid.html)
+        response, _soup = fetch(app, '/tube/recent', headers=headers)
+        assert response.status_code == 302 and response.headers['Location'].endswith('/home/new/media')
+
+    def test_a_modern_pages_script_gets_the_grid(self, app, world):
+        response, soup = fetch(app, '/tube/recent', headers={'HX-Request': 'true', 'X-PF-UI': 'modern'})
+        assert response.status_code == 200 and soup.find('nav', class_='m-tabs')
+
     def test_paging_and_a_wild_page(self, app, world):
         for number in range(26):
             world['item'](world['channel'], url=f'https://{HOST}/{number}.mp4', minutes_ago=number + 1)

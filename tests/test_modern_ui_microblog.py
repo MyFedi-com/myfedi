@@ -133,6 +133,16 @@ class TestTimelines:
         response = client.get(path)
         assert response.status_code == 302 and response.headers['Location'].endswith(classic)
 
+    @pytest.mark.parametrize('path, classic', [('/timeline', '/home/subscribed'), ('/timeline/local', '/c/microblogs'),
+                                               ('/timeline/federated', '/c/microblogs'), ('/timeline/write', '/add_post'),
+                                               ('/timeline/servers', '/timeline')])
+    @pytest.mark.parametrize('headers', [{'HX-Request': 'true'}, {'Sec-Fetch-Dest': 'empty'}])
+    def test_a_script_not_on_a_modern_page_goes_to_the_classic_page(self, app, world, path, classic, headers):
+        # these pages have no classic templates: a modern viewer's script that is not a modern page's got a 500
+        client, _token = signed_in(app, world['member'])
+        response = client.get(path, headers=headers)
+        assert response.status_code == 302 and response.headers['Location'].endswith(classic)
+
     def test_following_shows_the_people_followed_and_the_composer(self, app, world):
         mine = world['note'](world['member'], 2)
         theirs = world['note'](world['friend'], 5)
@@ -273,6 +283,19 @@ class TestComposer:
         assert response.status_code == 422 and soup_of(response).find('h1').get_text() == 'Write a post'
         soup = soup_of(self.post(app, world, {'body': '', 'visibility': 'public'}, MODERN))
         assert soup.find('textarea', attrs={'aria-invalid': 'true'})
+
+    @pytest.mark.parametrize('body', ['from a script', ''])
+    @pytest.mark.parametrize('headers', [{'HX-Request': 'true'}, {'Sec-Fetch-Dest': 'empty'}])
+    def test_a_script_not_on_a_modern_page_is_refused_and_posts_nothing(self, app, world, body, headers):
+        # the answers are modern templates only: such a script made the note, then got a 500 for timeline/_posted.html
+        response = self.post(app, world, {'body': body, 'visibility': 'public'}, headers)
+        assert response.status_code == 400
+        assert not Post.query.filter_by(user_id=world['member'].id, community_id=world['microblogs'].id).count()
+
+    def test_a_classic_viewer_is_refused(self, app, world):
+        configure(default_ui='classic')
+        assert self.post(app, world, {'body': 'hi', 'visibility': 'public'}).status_code == 400
+        assert not Post.query.filter_by(user_id=world['member'].id, community_id=world['microblogs'].id).count()
 
     def test_someone_who_may_not_post_there_is_refused(self, app, world):
         from app.models import CommunityBan

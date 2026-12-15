@@ -84,6 +84,13 @@ def is_modern() -> bool:
     return current_ui() == MODERN
 
 
+def modern_page() -> bool:
+    """Whether a modern-only route (one with no classic template) may answer this request with its page or fragment:
+    the viewer is in the modern UI and the request is a modern page's (`page_is_modern`). Anything else would render
+    a classic template that does not exist, so such a route sends it where a classic viewer goes."""
+    return is_modern() and page_is_modern()
+
+
 def ui_choices() -> list[tuple[str, str]]:
     """The user settings select: the domain's default, classic, modern."""
     return [('', _l("This site's default")), (CLASSIC, _l('Classic')), (MODERN, _l('Modern'))]
