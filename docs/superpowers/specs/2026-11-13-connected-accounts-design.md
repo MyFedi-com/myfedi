@@ -135,7 +135,8 @@ its public clearnet domain (never an onion address) as the link back.
 - **Instagram**: one image → single media container; gallery → carousel (first 10, caption notes "+N more" and the
   link). Caption = title, body, hashtags from post tags, link as text, cut at 2200. Each image is served to Meta as a
   JPEG at `/connections/media/<token>.jpg`: a signed URL on the public clearnet domain, valid one hour, for that one
-  file only. Alt text goes in `alt_text`.
+  file only. It, and Bluesky's client metadata and keys, pass the login gate and the bot challenge (2026-12-15: the
+  services fetch them with no session). Alt text goes in `alt_text`.
 - **YouTube**: resumable upload of the stored original video (not the transcodes); title = post title (100 chars;
   untitled microblog → first line of body); description = body + link (5000 chars); tags = post tags;
   `selfDeclaredMadeForKids` = false; privacy `public` (the channel's own settings can still make it private; the

@@ -38,6 +38,9 @@ OPEN = frozenset({
     'main.index_rss',   # refuses a logged-out reader itself, with the 404 a feed reader expects
     'user.user_newsletter_unsubscribe', 'user.user_email_notifs_unsubscribe',   # an emailed link, with its own token
     'payments.payment_webhook', 'payments.stripe_webhook', 'payments.result', 'payments.result_before_this_release',
+    # What a connected account's service fetches itself, with no session: a post's picture, at a signed address that
+    # lasts an hour, and the documents that name this site to Bluesky, which are public
+    'user.instagram_media', 'user.bluesky_client_metadata', 'user.bluesky_jwks',
     'activitypub.shared_inbox',
     # What an app needs to show a login form, and to log in
     'Site.get_alpha_site', 'Site.get_alpha_site_version', 'Site.get_alpha_site_instance_chooser',

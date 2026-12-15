@@ -60,6 +60,13 @@ class TestTheLeaksItWasWrittenFor:
         assert response.status_code == 302
         assert '/auth/login' in response.headers['Location']
 
+    @pytest.mark.parametrize('url', ['/connections/media/forged.jpg', '/connections/bluesky/client-metadata.json',
+                                     '/connections/bluesky/jwks.json'])
+    def test_a_connected_accounts_service_is_not_sent_to_log_in(self, app, private, url):
+        """Instagram fetches a post's picture, and Bluesky this site's documents, with no session: each view decides
+        (404 here: a forged token, and no Bluesky set up)."""
+        assert app.test_client().get(url).status_code == 404
+
     def test_an_activitypub_header_opens_no_page(self, app, private):
         """Anybody can send the header. A view that isn't federation's answered it as if it were."""
         response = app.test_client().get('/instance/peer.example/posts', headers={'Accept': 'application/activity+json'})

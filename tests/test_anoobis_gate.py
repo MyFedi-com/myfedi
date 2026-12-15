@@ -55,6 +55,9 @@ def test_an_unrouted_path_is_not_opened_by_a_header_or_a_lookalike(on, path, hea
     ('/api/v1/instance', {}), ('/static/nothing.css', {}), ('/nodeinfo/9.9', {}),
     ('/', {'Accept': AP}),   # the site actor's document for another server
     ('/index/feed', {}), ('/community/news/feed', {}), ('/u/someone', {'Accept': AP}),
+    # what a connected account's service fetches
+    ('/connections/media/token.jpg', {}), ('/connections/bluesky/client-metadata.json', {}),
+    ('/connections/bluesky/jwks.json', {}),
 ])
 def test_what_is_not_a_page_for_a_browser_is_open(on, path, headers):  # noqa: F811
     with on.test_request_context(path, headers=headers):
