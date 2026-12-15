@@ -130,13 +130,82 @@ def test_a_name_robots_txt_would_misread_is_left_out(app, local, name):
     assert 'Disallow: /\nAllow' not in body
 
 
-def test_a_members_only_instance_lists_no_one(app, local):
-    opted_in(local, 'alice')
+@pytest.fixture
+def members_only(local):
     db.session.get(Site, 1).private_instance = True
     db.session.commit()
+    return local
+
+
+def test_a_members_only_domain_still_allows_an_opted_in_profile(app, members_only):
+    opted_in(members_only, 'alice')
+    make_user(members_only, 'bob', local=True)
+    db.session.commit()
+    body = robots(app)
+    assert 'Allow: /u/alice$' in body and 'bob' not in body
+
+
+def test_a_members_only_domain_shows_an_opted_in_profile_signed_out(app, members_only):
+    opted_in(members_only, 'alice')
+    response = fetch(app, '/u/alice')
+    assert response.status_code == 200
+    assert 'Posts by alice' in response.get_data(as_text=True)
+
+
+def test_a_signed_out_reader_sees_only_what_the_member_shows_everyone(app, members_only):
+    from tests.factories import make_community, make_post
+    alice = opted_in(members_only, 'alice', profile_community_posts=True)
+    books = make_community('books')
+    shown = make_post(books, alice, f'https://{HOST}/post/901', title='an open post')
+    private = make_post(books, alice, f'https://{HOST}/post/902', title='a members only post')
+    for post in (shown, private):
+        post.instance_id = 1
+    private.local_only = True   # what a private microblog post is stamped (spec 2026-11-22-private-microblogs)
+    db.session.commit()
+    page = fetch(app, '/u/alice').get_data(as_text=True)
+    assert 'an open post' in page
+    assert 'a members only post' not in page
+
+
+@pytest.mark.parametrize('columns', [{'profile_in_search': False}, {'indexable': False}, {'verified': False}],
+                         ids=lambda columns: '-'.join(f'{k}={v}' for k, v in columns.items()))
+def test_a_members_only_domain_asks_for_a_login_for_any_other_profile(app, members_only, columns):
+    opted_in(members_only, 'carol', **columns)
+    response = fetch(app, '/u/carol')
+    assert response.status_code == 302 and '/auth/login' in response.headers['Location']
+
+
+def test_a_members_only_domain_keeps_what_an_opted_in_profile_links_to_closed(app, members_only):
+    opted_in(members_only, 'alice')
+    assert fetch(app, '/sitemap.xml').status_code == 404
+    assert fetch(app, '/u/alice/feed').status_code == 404   # the profile's RSS feed refuses a logged-out reader
+
+
+def test_a_content_warning_still_comes_first(app, members_only, monkeypatch):
+    opted_in(members_only, 'alice')
+    monkeypatch.setitem(app.config, 'CONTENT_WARNING', True)
+    response = fetch(app, '/u/alice')
+    assert response.status_code == 302 and '/content_warning' in response.headers['Location']
+
+
+def test_a_member_sees_any_profile_on_a_members_only_domain(app, members_only):
+    member = make_user(members_only, 'member', local=True)
+    make_user(members_only, 'carol', local=True)
+    db.session.commit()
+    g.pop('_login_user', None)
+    assert as_user(app, member).get('/u/carol', base_url=f'https://{HOST}').status_code == 200
+
+
+def test_listed_here_refuses_what_is_not_a_listed_account(app, local):
+    from types import SimpleNamespace
+    from app.profile_search import listed_here
+    alice = opted_in(local, 'alice')
+    odd = opted_in(local, 'odd$name')
     with app.test_request_context('/', base_url=f'https://{HOST}'):
-        g.site = db.session.get(Site, 1)
-        assert listed_profile_names() == []
+        assert listed_here(alice) is True
+        assert listed_here(None) is False
+        assert listed_here(SimpleNamespace(id=None, user_name='alice')) is False   # not saved yet
+        assert listed_here(odd) is False
 
 
 def test_outside_a_loaded_site_no_one_is_listed(app, local):
@@ -175,6 +244,14 @@ def test_each_domain_allows_only_its_own_members(app, domains):
 
 def test_a_domain_that_does_not_federate_lists_no_one(app, domains):
     assert 'Allow: /u/' not in robots(app, f'http://{ONION}')
+
+
+def test_a_domain_that_does_not_federate_opens_no_profile(app, domains):
+    from app.profile_search import listed_here
+    with app.test_request_context('/', base_url=f'http://{ONION}'):
+        from app.storefront import resolve_storefront
+        assert resolve_storefront() is None
+        assert listed_here(domains[2]) is False
 
 
 def test_the_bot_challenge_reads_each_domains_own_robots_txt(app, domains, monkeypatch):
@@ -239,7 +316,7 @@ def test_the_settings_page_renders_the_field_and_its_hint(app, local, monkeypatc
     db.session.commit()
     page = as_user(app, user).get('/user/settings').get_data(as_text=True)
     assert 'name="profile_in_search"' in page
-    assert 'Search engines may list your profile page.' in page
+    assert 'anyone can open it without signing in' in page
 
 
 # --------------------------------------------------------------------------

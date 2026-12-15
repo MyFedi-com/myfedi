@@ -25,7 +25,7 @@
       </nav>
       <section id="privacy" class="m-fieldset" aria-labelledby="privacy-heading">
         <h2 id="privacy-heading" class="m-section-title">{{ _('Privacy: who sees you') }}</h2>
-        {{ maybe('searchable') }}{{ maybe('indexable') }}{{ maybe('profile_in_search', _('Search engines may list your profile page. This needs "My posts appear in search results" too.')) }}{{ maybe('show_subscribed_communities') }}{{ maybe('profile_community_posts') }}
+        {{ maybe('searchable') }}{{ maybe('indexable') }}{{ maybe('profile_in_search', _('Search engines may list your profile page, and anyone can open it without signing in. This needs "My posts appear in search results" too.')) }}{{ maybe('show_subscribed_communities') }}{{ maybe('profile_community_posts') }}
         {{ maybe('profile_comments', _('Your microblog posts are always on your profile. Your posts in communities and your comments are shown there only if you tick these. You and the admins always see everything.')) }}
         {{ maybe('profile_followers') }}{{ maybe('manually_approves_followers') }}{{ maybe('accept_private_messages') }}
         {{ maybe('federate_votes') }}

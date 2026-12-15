@@ -3769,19 +3769,30 @@ def login_redirect():
 
 
 def login_required_if_private_instance(func):
-    @wraps(func)
-    def decorated_view(*args, **kwargs):
-        if is_activitypub_request():
-            return func(*args, **kwargs)
-        if current_app.config['CONTENT_WARNING'] and request.cookies.get('warned') is None:
-            return redirect(url_for('main.content_warning', next=request.path))   # a preview too: it shows nothing
-        if current_user.is_authenticated or not login_required_here():
-            return func(*args, **kwargs)
-        if request.environ.get(PREVIEW_ENVIRON) is not None:   # a customizer's signed preview, as nobody (P8)
-            return func(*args, **kwargs)
-        return login_redirect()
+    return login_required_if_private_instance_unless(None)(func)
 
-    return decorated_view
+
+def login_required_if_private_instance_unless(opens):
+    """`login_required_if_private_instance`, except that a logged-out reader is also let through when `opens`, given the
+    view's arguments, says so: a members-only domain's page that one member has chosen to make public (their profile,
+    app.profile_search). The content warning still comes first. None opens nothing."""
+    def decorator(func):
+        @wraps(func)
+        def decorated_view(*args, **kwargs):
+            if is_activitypub_request():
+                return func(*args, **kwargs)
+            if current_app.config['CONTENT_WARNING'] and request.cookies.get('warned') is None:
+                return redirect(url_for('main.content_warning', next=request.path))   # a preview too: it shows nothing
+            if current_user.is_authenticated or not login_required_here():
+                return func(*args, **kwargs)
+            if request.environ.get(PREVIEW_ENVIRON) is not None:   # a customizer's signed preview, as nobody (P8)
+                return func(*args, **kwargs)
+            if opens is not None and opens(*args, **kwargs):
+                return func(*args, **kwargs)
+            return login_redirect()
+
+        return decorated_view
+    return decorator
 
 
 def refuse_if_private_instance(func):

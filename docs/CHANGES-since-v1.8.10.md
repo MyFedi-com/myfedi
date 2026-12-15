@@ -597,9 +597,15 @@ lookalike names stay disallowed. The sitemap lists the profile too. A profile
 is listed only on its home domain, and only if it is local, verified, not
 deleted or banned, not waiting on a paid signup, not signed-in-only, and its
 owner also lets their posts appear in search (otherwise the page carries
-`noindex`). No profile is listed on a members-only or non-federating domain,
-or one whose name has characters other than letters, digits and underscore
-(`app/profile_search.py`). The bot challenge now keeps its parsed robots.txt
+`noindex`). No profile is listed on a non-federating domain, or one whose name
+has characters other than letters, digits and underscore
+(`app/profile_search.py`). On a domain that requires login to browse, a
+listed profile page is public: a signed-out reader (and so a search engine)
+may open it, and sees what the member's privacy settings show anyone, never a
+private (local-only) post. Everything it links to still asks for a login, and
+that domain's sitemap stays closed
+(`login_required_if_private_instance_unless`, on `show_profile`). The setting's
+hint says anyone can open the profile without signing in. The bot challenge now keeps its parsed robots.txt
 per domain, because the files differ from domain to domain.
 
 **Private instances.** A private instance serves no sitemap, and a public

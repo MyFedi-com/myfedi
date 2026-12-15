@@ -27,6 +27,7 @@ import app.auth.util as auth_util
 from app.community.util import retrieve_mods_and_backfill, search_for_community
 from app.instance.util import mastodon_csv_handles
 from app.user.profile_images import remove_avatar_of, remove_cover_of, replace_avatar, replace_cover
+from app.profile_search import listed_here
 from app.user.profile_text import set_indexable
 from app.constants import *
 from app.email import send_verification_email
@@ -75,7 +76,7 @@ from app.utils import render_template, markdown_to_html, user_access, markdown_t
     blocked_users, add_to_modlog, \
     blocked_communities, piefed_markdown_to_lemmy_markdown, \
     read_language_choices, request_etag_matches, return_304, notif_id_to_string, \
-    login_required_if_private_instance, recently_upvoted_posts, recently_downvoted_posts, recently_upvoted_post_replies, \
+    login_required_if_private_instance, login_required_if_private_instance_unless, recently_upvoted_posts, recently_downvoted_posts, recently_upvoted_post_replies, \
     recently_downvoted_post_replies, reported_posts, user_notes, login_required, get_setting, filtered_out_communities, \
     moderating_communities_ids, blocked_or_banned_instances, blocked_domains, get_task_session, \
     patch_db_session, user_in_restricted_country, referrer, user_pronouns, \
@@ -166,7 +167,7 @@ def show_profile_by_id(user_id):
     return show_profile(user)
 
 
-@login_required_if_private_instance
+@login_required_if_private_instance_unless(listed_here)   # a member who lists their profile in search shows it to all
 @check_anoobis
 def show_profile(user):
     if (user.deleted or user.banned) and current_user.is_anonymous:
