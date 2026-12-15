@@ -115,9 +115,13 @@ def test_connecting_through_facebook_offers_the_linked_accounts(app, ig, http_mo
         {'id': 'p2', 'access_token': 'pt2'},
         {'id': 'p3', 'access_token': 'pt3', 'instagram_business_account': {'id': 'ig-8'}},
         {'id': 'p4', 'instagram_business_account': {'id': 'ig-7'}}, 'junk']})
+    http_mock.post(f'{FB}/debug_token').respond(200, json={'data': {'granular_scopes': [
+        {'scope': 'pages_show_list', 'target_ids': ['p1', 'p5']}]}})
+    http_mock.post(f'{FB}/p5').respond(200, json={   # chosen, but left out of the list
+        'id': 'p5', 'access_token': 'pt5', 'instagram_business_account': {'id': 'ig-5', 'username': 'firm'}})
     accounts = ig.finish(VIA_FACEBOOK, {'code': 'c'}, 'https://x/cb', {})
     assert [(a.remote_id, a.remote_name, a.variant) for a in accounts] == [
-        ('ig-9', '@shop', VIA_FACEBOOK), ('ig-8', '@ig-8', VIA_FACEBOOK)]
+        ('ig-9', '@shop', VIA_FACEBOOK), ('ig-8', '@ig-8', VIA_FACEBOOK), ('ig-5', '@firm', VIA_FACEBOOK)]
     assert accounts[0].tokens == {'token': 'pt1', 'user_token': 'long', 'user_id': 'user-1', 'expires_at': None}
     assert 'instagram_business_account' in fields(pages)['fields']
 
@@ -130,6 +134,7 @@ def test_connecting_through_facebook_says_what_is_missing(app, ig, http_mock, pa
     http_mock.post(f'{FB}/oauth/access_token').respond(200, json={'access_token': 'token'})
     http_mock.post(f'{FB}/me').respond(200, json={'id': 'user-1'})
     http_mock.post(f'{FB}/me/accounts').respond(200, json={'data': pages})
+    http_mock.post(f'{FB}/debug_token').respond(200, json={'data': {}})
     with pytest.raises(Permanent) as refused:
         ig.finish(VIA_FACEBOOK, {'code': 'c'}, 'https://x/cb', {})
     assert refused.value.message.startswith(said)
@@ -141,6 +146,7 @@ def test_a_linked_page_the_member_may_not_post_to_is_no_account(app, ig, http_mo
     http_mock.post(f'{FB}/me').respond(200, json={'id': 'user-1'})
     http_mock.post(f'{FB}/me/accounts').respond(200, json={'data': [
         {'id': 'p1', 'instagram_business_account': {'id': 'ig-7'}}]})
+    http_mock.post(f'{FB}/debug_token').respond(200, json={'data': {}})
     assert ig.finish(VIA_FACEBOOK, {'code': 'c'}, 'https://x/cb', {}) == []
 
 

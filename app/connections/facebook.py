@@ -21,7 +21,8 @@ from flask import current_app
 from flask_babel import _
 
 import app as app_pkg
-from app.connections import Account, AuthFailed, Permanent, Sent, Service, Transient, publishing, register
+from app.connections import (Account, AuthFailed, Permanent, Sent, Service, ServiceError, Transient, publishing,
+                             register)
 from app.connections.apps import App, current
 from app.connections.content import StoredVideo, as_jpeg, cut, image_bytes, plain_text
 from app.connections.eligibility import image_files, uploaded_video
@@ -157,6 +158,40 @@ def answer_of(response, who: str) -> dict:
     raise Permanent(message)
 
 
+def _granted_pages(user_token: str, scope: str) -> list[str]:
+    """The Pages the member chose for `scope` in Facebook's dialog, as the token itself records them. Empty when the
+    grant covers every Page: Graph then names none."""
+    app = meta_app()
+    answer = graph('GET', 'debug_token', None, {'input_token': user_token,
+                                                'access_token': f"{app.client_id}|{app.get('client_secret')}"})
+    data = answer.get('data')
+    scopes = data.get('granular_scopes') if isinstance(data, dict) else None
+    return [str(target) for granted in scopes or [] if isinstance(granted, dict) and granted.get('scope') == scope
+            for target in granted.get('target_ids') or []]
+
+
+def pages_of(user_token: str, fields: str, scope: str) -> list[dict]:
+    """The Pages a sign-in gave access to. `/me/accounts` can leave out a Page the member chose (Pages a business
+    portfolio owns are reported missing from it), so each Page granted for `scope` that it does not list is read by its
+    id, and marked `granted`: it has no `tasks`, which only the list gives. A failure here keeps what the list gave."""
+    listed = graph('GET', 'me/accounts', user_token, {'fields': f'{fields},tasks', 'limit': 100})
+    pages = [page for page in listed.get('data') or [] if isinstance(page, dict)]
+    known = {str(page.get('id')) for page in pages}
+    try:
+        missing = [page_id for page_id in _granted_pages(user_token, scope) if page_id not in known]
+    except ServiceError as failure:
+        current_app.logger.warning('Facebook sign-in: the granted Pages could not be read: %s', failure.message)
+        missing = []
+    for page_id in missing:
+        try:
+            pages.append({**graph('GET', page_id, user_token, {'fields': fields}), 'granted': True})
+        except ServiceError as failure:
+            current_app.logger.warning('Facebook sign-in: a granted Page could not be read: %s', failure.message)
+    if not pages:
+        current_app.logger.warning('Facebook sign-in: no Page listed, and %d granted by id', len(missing))
+    return pages
+
+
 def message_of(post) -> str:
     link = post.ap_id
     if post.content_warning:
@@ -198,10 +233,10 @@ class FacebookService(Service):
         if not user_token:
             raise Permanent(_('Facebook gave no token.'))
         me = graph('GET', 'me', user_token, {'fields': 'id'})
-        pages = graph('GET', 'me/accounts', user_token, {'fields': 'id,name,access_token,tasks', 'limit': 100})
         accounts = []
-        for page in pages.get('data') or []:
-            if isinstance(page, dict) and page.get('access_token') and 'CREATE_CONTENT' in (page.get('tasks') or []):
+        for page in pages_of(user_token, 'id,name,access_token', 'pages_manage_posts'):
+            may_post = page.get('granted') or 'CREATE_CONTENT' in (page.get('tasks') or [])
+            if page.get('access_token') and may_post:
                 accounts.append(Account(remote_id=str(page['id']), remote_name=str(page.get('name') or page['id']),
                                         tokens={'page_token': page['access_token'], 'user_token': user_token,
                                                 'user_id': str(me.get('id', '')), 'expires_at': None}))

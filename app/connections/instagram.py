@@ -27,7 +27,7 @@ from app.connections import (Account, AuthFailed, Pending, Permanent, Sent, Serv
 from app.connections.content import as_jpeg, cut, image_bytes, plain_text
 from app.connections.eligibility import image_files, uploaded_video
 from app.connections.apps import current
-from app.connections.facebook import answer_of, graph, meta_app, paused_until
+from app.connections.facebook import answer_of, graph, meta_app, pages_of, paused_until
 from app.connections.http import fetch
 from app.constants import POST_TYPE_GALLERY, POST_TYPE_IMAGE
 
@@ -195,9 +195,8 @@ class InstagramService(Service):
         if not user_token:
             raise Permanent(_('Facebook gave no token.'))
         me = graph('GET', 'me', user_token, {'fields': 'id'})
-        pages = graph('GET', 'me/accounts', user_token, {
-            'fields': 'id,name,access_token,instagram_business_account{id,username}', 'limit': 100})
-        shared = [page for page in pages.get('data') or [] if isinstance(page, dict)]
+        shared = pages_of(user_token, 'id,name,access_token,instagram_business_account{id,username}',
+                          'pages_show_list')
         if not shared:
             raise Permanent(_('Facebook shared no Pages. Sign in as someone who manages the Page your Instagram account '
                               'is linked to, and choose that Page when Facebook asks.'))

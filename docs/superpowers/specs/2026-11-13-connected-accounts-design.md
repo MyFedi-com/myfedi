@@ -271,7 +271,9 @@ off). `flask connections-bluesky-key` prints a new `BLUESKY_OAUTH_KEY`.
 
 - **Connecting**: Facebook Login for Business (`/dialog/oauth`, scopes `pages_show_list`, `pages_manage_posts`,
   `pages_read_engagement`). The code is swapped for a user token, lengthened (`fb_exchange_token`), and
-  `/me/accounts` lists the Pages; only Pages whose tasks include `CREATE_CONTENT` are offered, and a sign-in with
+  `/me/accounts` lists the Pages; only Pages whose tasks include `CREATE_CONTENT` are offered (2026-12-15: that list
+  can leave out a Page the member chose, reported for Pages a business portfolio owns, so Pages the token names in
+  `debug_token`'s `granular_scopes` for `pages_manage_posts`, or for Instagram `pages_show_list`, are also read by id), and a sign-in with
   several asks which (the chooser built in P1). The connection keeps the Page token (no expiry when made from a
   long-lived user token) and the user token, which only the revoke uses.
 - **Every Graph call** is a POST with Graph's `method` override, so tokens, the app secret and `appsecret_proof` stay

@@ -136,6 +136,8 @@ def test_the_callback_offers_the_pages_the_member_may_post_to(app, fb, http_mock
         {'id': 'p2', 'name': 'Read only', 'access_token': 'pt2', 'tasks': ['ANALYZE']},
         {'id': 'p3', 'access_token': 'pt3', 'tasks': ['CREATE_CONTENT']},
         {'id': 'p4', 'name': 'No token', 'tasks': ['CREATE_CONTENT']}, 'junk']})
+    http_mock.post(f'{GRAPH}/debug_token').respond(200, json={'data': {'granular_scopes': [
+        {'scope': 'pages_manage_posts', 'target_ids': ['p1', 'p2']}]}})   # all listed: nothing more is read
     accounts = fb.finish(None, {'code': 'c-1'}, 'https://test.piefed.local/cb', {})
     assert [(a.remote_id, a.remote_name) for a in accounts] == [('p1', 'My shop'), ('p3', 'p3')]
     assert accounts[0].tokens == {'page_token': 'pt1', 'user_token': 'long', 'user_id': 'user-1', 'expires_at': None}
@@ -143,6 +145,39 @@ def test_the_callback_offers_the_pages_the_member_may_post_to(app, fb, http_mock
     assert first['code'] == ['c-1'] and first['client_secret'] == [SECRET] and first['method'] == ['get']
     assert second['grant_type'] == ['fb_exchange_token'] and second['fb_exchange_token'] == ['short']
     assert sent(pages)['access_token'] == 'long'
+
+
+def signed_in(http_mock, listed, granted):
+    http_mock.post(f'{GRAPH}/oauth/access_token').respond(200, json={'access_token': 'long'})
+    http_mock.post(f'{GRAPH}/me').respond(200, json={'id': 'user-1'})
+    http_mock.post(f'{GRAPH}/me/accounts').respond(200, json={'data': listed})
+    return http_mock.post(f'{GRAPH}/debug_token').respond(200, json=granted)
+
+
+def test_a_chosen_page_the_list_leaves_out_is_read_by_its_id(app, fb, http_mock):
+    debug = signed_in(http_mock, [{'id': '1', 'name': 'Mine', 'access_token': 'pt1', 'tasks': ['CREATE_CONTENT']}],
+                      {'data': {'granular_scopes': [
+                          {'scope': 'pages_show_list', 'target_ids': ['1', '2', '3', '9']}, 'junk',
+                          {'scope': 'pages_manage_posts', 'target_ids': ['1', '2', '3']}]}})
+    page = http_mock.post(f'{GRAPH}/2').respond(200, json={'id': '2', 'name': 'The firm', 'access_token': 'pt2'})
+    http_mock.post(f'{GRAPH}/3').respond(400, json={'error': {'code': 100, 'message': 'no such object'}})
+    accounts = fb.finish(None, {'code': 'c'}, 'https://test.piefed.local/cb', {})
+    assert [(a.remote_id, a.remote_name, a.tokens['page_token']) for a in accounts] == [
+        ('1', 'Mine', 'pt1'), ('2', 'The firm', 'pt2')]
+    assert sent(debug)['input_token'] == 'long' and sent(debug)['access_token'] == f'app-1|{SECRET}'
+    assert sent(page)['access_token'] == 'long' and 'tasks' not in sent(page)['fields']
+
+
+@pytest.mark.parametrize('granted', [{}, {'data': {}}, {'data': {'granular_scopes': [{'scope': 'pages_manage_posts'}]}}])
+def test_a_sign_in_that_names_no_page_connects_nothing(app, fb, http_mock, granted):
+    signed_in(http_mock, [], granted)
+    assert fb.finish(None, {'code': 'c'}, 'https://test.piefed.local/cb', {}) == []
+
+
+def test_the_listed_pages_are_kept_when_the_grant_cannot_be_read(app, fb, http_mock):
+    signed_in(http_mock, [{'id': '1', 'access_token': 'pt1', 'tasks': ['CREATE_CONTENT']}], {})
+    http_mock.post(f'{GRAPH}/debug_token').respond(400, json={'error': {'code': 100, 'message': 'no'}})
+    assert [a.remote_id for a in fb.finish(None, {'code': 'c'}, 'https://test.piefed.local/cb', {})] == ['1']
 
 
 def test_a_callback_with_no_token_connects_nothing(app, fb, http_mock):
