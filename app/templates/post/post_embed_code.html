@@ -7,7 +7,7 @@
 {% from "_macros.html" import render_username, render_communityname, render_feedname -%}
 
 {% block app_content %}
-<script src="/static/js/embed_listener.js" type="text/javascript"></script>
+<script nonce="{{ nonce }}" src="/static/js/embed_listener.js" type="text/javascript"></script>
 <div class="row">
     <main class="col-12 col-lg-8 position-relative main_pane">
         <div class="row position-relative post_full">

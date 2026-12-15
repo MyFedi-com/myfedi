@@ -32,6 +32,7 @@ from flask.globals import app_ctx as app_ctx_proxy
 from sqlalchemy import text
 
 from app import db, request_hooks
+from app.request_hooks import PERMISSIONS_POLICY
 from app.models import Role, Settings, Site
 from app.rsa_keys import RsaKeys
 from app.utils import etag_stamp, site_last_active, get_site_as_dict, set_setting
@@ -295,6 +296,46 @@ def test_embed_path_does_not_get_x_frame_options(app, db_session, site):
     assert response.headers['X-Content-Type-Options'] == 'nosniff'
 
 
+def test_the_embed_code_page_may_not_be_framed(app, db_session, site):
+    """Only the embed is framed by other sites. The exemption was a path test (`'/embed' in path`), which also
+    matched `/post/<id>/embed_code`, the page a reader copies the code from."""
+    site.private_instance = False
+    db.session.commit()
+    instance = make_instance('test.piefed.local', software='piefed')
+    user = make_user(instance, 'embedcodeauthor', local=True)
+    community = make_community('embedcodecomm')
+    post = make_post(community, user, 'https://test.piefed.local/p/2', title='embed my code')
+
+    with app.test_client() as client:
+        response = client.get(f'/post/{post.id}/embed_code')
+
+    assert response.status_code == 200
+    assert response.headers['X-Frame-Options'] == 'DENY'
+
+
+@pytest.mark.parametrize('suffix', ['embed', 'embed_code'])
+def test_the_embed_pages_scripts_carry_the_nonce(app, db_session, site, suffix):
+    """Both pages loaded their scripts without a nonce, so under the policy (a signed-in reader's before, everyone's
+    now) the copy button and the theme script were blocked."""
+    site.private_instance = False
+    db.session.commit()
+    instance = make_instance('test.piefed.local', software='piefed')
+    user = make_user(instance, f'nonce{suffix}', local=True)
+    community = make_community(f'nonce{suffix}comm')
+    post = make_post(community, user, f'https://test.piefed.local/p/{suffix}', title='scripts')
+
+    with app.test_client() as client:
+        response = client.get(f'/post/{post.id}/{suffix}')
+
+    assert response.status_code == 200
+    assert f"'nonce-{g.nonce}'" in response.headers['Content-Security-Policy']
+    # the embed code page shows the code to copy, a script tag included, as text in a textarea
+    body = re.sub(r'<textarea\b.*?</textarea>', '', response.get_data(as_text=True), flags=re.S)
+    tags = re.findall(r'<script\b[^>]*>', body)
+    assert tags
+    assert all(f'nonce="{g.nonce}"' in tag for tag in tags), tags
+
+
 def test_auth_register_path_skips_csp_hsts_and_frame_headers(app, db_session, monkeypatch):
     """The whole CSP/HSTS/X-Content-Type-Options/X-Frame-Options block is skipped
     for any path containing 'auth/register' -- registration pages redirect through
@@ -329,6 +370,48 @@ def test_csp_header_present_for_authenticated_non_htmx_request(app, db_session):
 
     assert response.headers['Content-Security-Policy'] == \
         f"script-src 'self' 'nonce-{g.nonce}' 'strict-dynamic'; object-src 'none'; base-uri 'none';"
+
+
+def test_csp_header_present_for_a_signed_out_reader(app, db_session):
+    """Signed-out pages had no policy at all (an external baseline scan's finding): they get the same nonce policy
+    as signed-in ones, and the page's scripts carry that nonce."""
+    with app.test_client() as client:
+        response = client.get('/auth/please_wait')
+
+    assert response.headers['Content-Security-Policy'] == \
+        f"script-src 'self' 'nonce-{g.nonce}' 'strict-dynamic'; object-src 'none'; base-uri 'none';"
+    body = response.get_data(as_text=True)
+    assert f'nonce="{g.nonce}"' in body
+
+
+def test_no_csp_header_on_a_signed_out_readers_json(app, db_session):
+    with app.test_client() as client:
+        response = client.get('/nodeinfo/2.0')
+
+    assert response.status_code == 200
+    assert 'Content-Security-Policy' not in response.headers
+
+
+def test_html_response_gets_the_permissions_and_opener_policies(app, db_session):
+    with app.test_client() as client:
+        response = client.get('/auth/please_wait')
+
+    assert response.headers['Permissions-Policy'] == PERMISSIONS_POLICY
+    for feature in ('camera=()', 'microphone=()', 'geolocation=()', 'payment=()'):
+        assert feature in response.headers['Permissions-Policy']
+    # the lightbox and video embeds go fullscreen, copy buttons write the clipboard
+    assert 'fullscreen' not in PERMISSIONS_POLICY and 'clipboard' not in PERMISSIONS_POLICY
+    assert response.headers['Cross-Origin-Opener-Policy'] == 'same-origin'
+
+
+def test_a_non_html_response_gets_no_opener_policy(app, db_session):
+    with app.test_client() as client:
+        response = client.get('/nodeinfo/2.0')
+
+    assert response.status_code == 200
+    assert not response.content_type.startswith('text/html')
+    assert 'Cross-Origin-Opener-Policy' not in response.headers
+    assert response.headers['Permissions-Policy'] == PERMISSIONS_POLICY
 
 
 def test_no_csp_header_for_htmx_request(app, db_session):

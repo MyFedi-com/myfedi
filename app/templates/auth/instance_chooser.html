@@ -166,6 +166,13 @@
 
 {% block end_scripts -%}
 <script nonce="{{ nonce }}">
+    // a logo that does not load is hidden. Listened for here, not in an onerror attribute: the page's
+    // Content-Security-Policy runs no inline handler. error does not bubble, so it is caught on the way down.
+    document.addEventListener('error', function (event) {
+        if (event.target.classList && event.target.classList.contains('instance-logo')) {
+            event.target.style.display = 'none';
+        }
+    }, true);
     window.pingResults = {};
 
     async function pingServers() {
@@ -332,7 +339,7 @@
                         <table class="w-100">
                         <tr>
                         <td><a href="https://${instance.domain}" title="${instance.domain}" target="_blank" rel="noopener">
-                            <img src="${instance.logo_url}" width="50" height="50" class="me-2" onerror="this.style.display='none'"></a></td>
+                            <img src="${instance.logo_url}" width="50" height="50" class="me-2 instance-logo"></a></td>
                         <td class="instance_name">
                         <a href="https://${instance.domain}" title="${instance.domain}" target="_blank" rel="noopener">
                         ${instance.name} <span class="fe fe-external"></span><br>

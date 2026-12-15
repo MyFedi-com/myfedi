@@ -1735,6 +1735,24 @@ noted:
 - A story's self-expire took its id under a name the hidden-row gate did not check
   (`979c7107`).
 
+### 3.3 From an external baseline scan
+
+A passive web scan of a test instance found:
+- **No Content-Security-Policy for signed-out readers.** The nonce policy was set
+  only for signed-in ones. Every page now has it. The embed and embed-code pages
+  loaded their scripts without the nonce, so under the policy their theme script
+  and copy button were blocked (for signed-in readers before this, too). The
+  instance chooser's inline `onerror` became a listener.
+- **The embed code page could be framed.** The `X-Frame-Options` exemption tested
+  for `/embed` anywhere in the path, which also matched `/post/<id>/embed_code`.
+  It now names the embed route.
+- **The Mastodon share.** The post title went into the share URL unencoded, so an
+  `&` or `#` cut it short. The `mastodon_share` cookie is now `HttpOnly` and
+  `SameSite=Lax`.
+- **New headers.** `Permissions-Policy` turns off camera, microphone, geolocation,
+  payment and device APIs (fullscreen and the clipboard stay on), and
+  `Cross-Origin-Opener-Policy: same-origin` on pages.
+
 ---
 
 ## 4. Other fixes by area

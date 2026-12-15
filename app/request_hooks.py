@@ -74,6 +74,12 @@ ONION_POLICY = "default-src 'self'; " + SCRIPT_POLICY + _ONION_LOADS
 # require_onion_session's answers, OPTIONS)
 ONION_POLICY_WITHOUT_NONCE = "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none';" + _ONION_LOADS
 
+# Browser features no page uses, off for the page and every frame in it. Fullscreen (the lightbox, video embeds) and
+# the clipboard (copy buttons) stay on.
+PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), ' \
+                     'bluetooth=(), browsing-topics=()'
+
+
 def viewer_can_view(obj) -> bool:
     """can_view for the request's viewer, for templates that show one object inside another (R1)."""
     return can_view(obj, current_user.get_id())
@@ -393,16 +399,25 @@ def register_request_hooks(app):
                         if onion:
                             response.headers.setdefault('Content-Security-Policy', ONION_POLICY.format(nonce=nonce)
                                                         if nonce else ONION_POLICY_WITHOUT_NONCE)
-                        elif nonce and current_user.is_authenticated:
+                        # a signed-out reader's pages too (every template's scripts carry the nonce), but not
+                        # their API answers: a policy does nothing there, and its nonce would tell a refused
+                        # object's answer from a missing one's
+                        elif nonce and (current_user.is_authenticated or
+                                        response.content_type.startswith('text/html')):
                             response.headers.setdefault('Content-Security-Policy', SCRIPT_POLICY.format(nonce=nonce))
                 if current_app.config['HTTP_PROTOCOL'] == 'https':
                     response.headers['Strict-Transport-Security'] = 'max-age=63072000; includeSubDomains; preload'
                 response.headers['X-Content-Type-Options'] = 'nosniff'
+                response.headers.setdefault('Permissions-Policy', PERMISSIONS_POLICY)
+                if response.content_type.startswith('text/html'):
+                    response.headers.setdefault('Cross-Origin-Opener-Policy', 'same-origin')
                 # a customizer's preview is framed by the customizer alone: its own frame-ancestors says so (P6)
                 # (its error pages, and every other path under it, are not: security review)
                 previewed = request.endpoint == 'tokens.preview' and \
                     'frame-ancestors' in response.headers.get('Content-Security-Policy', '')
-                if '/embed' not in request.path and not previewed:
+                # only the embed itself is framed by other sites: its embed code page is not (a path test also
+                # matched /embed_code)
+                if request.endpoint != 'post.post_embed' and not previewed:
                     response.headers['X-Frame-Options'] = 'DENY'
 
         # API responses must never be cached by proxies

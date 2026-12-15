@@ -309,11 +309,11 @@ def test_onion_csp_keeps_proxied_remote_media_working(app, onion_site, tmp_path)
     assert media.headers['Content-Security-Policy'] == SANDBOX
 
 
-def test_clearnet_csp_unchanged(app, onion_site):
+def test_clearnet_csp_is_the_script_policy_signed_in_or_not(app, onion_site):
     domains, _post = onion_site
     anonymous = visit(app, '/', onion=False)
     assert anonymous.status_code == 200
-    assert 'Content-Security-Policy' not in anonymous.headers
+    assert anonymous.headers['Content-Security-Policy'] == SCRIPT_POLICY.format(nonce=g.nonce)
     reader = domains.local_user('clearreader', domains.domains[0])
     signed_in = visit(app, '/', onion=False, user=reader)
     assert signed_in.status_code == 200

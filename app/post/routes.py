@@ -3396,8 +3396,11 @@ def post_share_mastodon(post_id):
         # four characters "None".
         post_url = post.slug if post.slug else url_for('activitypub.post_ap',
                                                        post_id=post.id)
-        resp = make_response(redirect(f"https://{domain}/share?text={post.title}&url=https://{current_app.config['SERVER_NAME']}{post_url}"))
-        resp.set_cookie('mastodon_share', domain, expires=datetime(year=2099, month=12, day=30))
+        # encoded: a title with & or # in it would otherwise end the text early or start the fragment
+        query = urlencode({'text': post.title, 'url': f"https://{current_app.config['SERVER_NAME']}{post_url}"})
+        resp = make_response(redirect(f"https://{domain}/share?{query}"))
+        resp.set_cookie('mastodon_share', domain, expires=datetime(year=2099, month=12, day=30),
+                        httponly=True, samesite='Lax')
         return resp
 
     form.domain.data = request.cookies.get('mastodon_share', 'mastodon.social')

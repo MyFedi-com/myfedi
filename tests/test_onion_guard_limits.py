@@ -38,7 +38,7 @@ from app.onion_guard import (ACCOUNT_FAILURE_KEY, COOKIE_CHECK, LOGIN_FAILURE_TT
                              ONION_SESSION_EXEMPT, TYPED_FAILURE_KEY, clear_onion_login_failures,
                              onion_session_missing, OnionLoginGate, reserve_onion_login_attempt,
                              resolve_onion_api_rate_key, same_url)
-from app.request_hooks import ONION_POLICY, ONION_POLICY_WITHOUT_NONCE
+from app.request_hooks import ONION_POLICY, ONION_POLICY_WITHOUT_NONCE, SCRIPT_POLICY
 from app.storefront import clear_domain_cache
 from tests.conftest import TestConfig
 from tests.factories import make_instance, make_user
@@ -1065,7 +1065,9 @@ def test_an_onion_429_has_the_onion_policy_and_is_an_onion_response(limits):
     clearnet = limits.test_client()
     refused = [fresh(lambda: clearnet.get('/auth/login', base_url=CLEARNET_URL)) for _ in range(11)][10]
     assert refused.status_code == 429
-    assert 'Content-Security-Policy' not in refused.headers
+    # the clearnet's own policy, the script policy every page has, signed in or not
+    nonce = re.search(r"'nonce-([^']+)'", refused.headers['Content-Security-Policy'])[1]
+    assert refused.headers['Content-Security-Policy'] == SCRIPT_POLICY.format(nonce=nonce)
 
 
 @pytest.fixture

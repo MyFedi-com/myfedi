@@ -20,6 +20,8 @@ taken in this round. Six defects, all measured:
 from datetime import datetime
 from unittest.mock import patch
 
+from urllib.parse import parse_qs, urlsplit
+
 import pytest
 from flask import get_template_attribute, render_template
 from flask_login import login_user
@@ -413,8 +415,41 @@ def test_sharing_sends_the_reader_to_that_instance(app, env):
     assert response.status_code == 302
     assert response.headers['Location'].startswith(
         'https://fosstodon.org/share?')
-    assert post.slug in response.headers['Location']
+    assert parse_qs(urlsplit(response.headers['Location']).query)['url'][0].endswith(post.slug)
     assert 'mastodon_share=fosstodon.org' in response.headers['Set-Cookie']
+
+
+def test_the_share_url_encodes_the_title(app, env):
+    """The title went into the query string as it was: an & ended the text early and a # started the fragment."""
+    anon, community, post, mod, author, outsider = env
+    post.title = 'Fish & chips #1?'
+    post.slug = f'/c/general/p/{post.id}/fish'
+    db.session.commit()
+    client = as_user(app, author)
+    token = csrf(app, client)
+
+    response = client.post(f'/post/{post.id}/share_mastodon',
+                           data={'domain': 'fosstodon.org', 'submit': 'Share', 'csrf_token': token})
+
+    location = urlsplit(response.headers['Location'])
+    assert (location.scheme, location.netloc, location.path, location.fragment) == \
+        ('https', 'fosstodon.org', '/share', '')
+    query = parse_qs(location.query)
+    assert query['text'] == ['Fish & chips #1?']
+    assert query['url'][0].endswith(post.slug)
+
+
+def test_the_share_cookie_is_http_only_and_same_site(app, env):
+    anon, community, post, mod, author, outsider = env
+    client = as_user(app, author)
+    token = csrf(app, client)
+
+    response = client.post(f'/post/{post.id}/share_mastodon',
+                           data={'domain': 'fosstodon.org', 'submit': 'Share', 'csrf_token': token})
+
+    cookie = response.headers['Set-Cookie']
+    assert cookie.startswith('mastodon_share=fosstodon.org;')
+    assert 'HttpOnly' in cookie and 'SameSite=Lax' in cookie
 
 
 @pytest.mark.parametrize('domain', [
@@ -456,8 +491,9 @@ def test_a_post_with_no_slug_is_still_shareable(app, env):
                            data={'domain': 'fosstodon.org',
                                  'submit': 'Share', 'csrf_token': token})
 
-    assert 'None' not in response.headers['Location']
-    assert f'/post/{post.id}' in response.headers['Location']
+    shared = parse_qs(urlsplit(response.headers['Location']).query)['url'][0]
+    assert 'None' not in shared
+    assert shared.endswith(f'/post/{post.id}')
 
 
 def test_an_unknown_post_cannot_be_shared(app, env):

@@ -43,6 +43,8 @@ ALLOWED = {
     ('app/api/alpha/views.py', 'private_message_view'): {RENDERED: 1},
     ('app/api/alpha/views.py', 'reply_removal_ack_view'): {RENDERED: 1},
     ('app/models.py', 'Post.new'): {RENDERED: 1},
+    # the link a reader shares to their own Mastodon server, in that server's share form
+    ('app/post/routes.py', 'post_share_mastodon'): {RENDERED: 1},
     ('app/shared/post.py', 'report_post'): {RENDERED: 1},
     ('app/shared/reply.py', 'report_reply'): {RENDERED: 1},
     ('app/shared/tasks/notes.py', 'send_reply'): {RENDERED: 1},
