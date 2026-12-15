@@ -24,6 +24,7 @@ from datetime import datetime
 
 import logging
 import re
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -245,6 +246,38 @@ def test_static_path_gets_long_lived_cache_control(app, db_session):
         response = client.get('/static/browserconfig.xml')
 
     assert response.headers['Cache-Control'] == 'public, max-age=31536000, immutable'
+
+
+@pytest.mark.parametrize('path, status', [
+    ('/static/browserconfig.xml', 200),
+    ('/static/images/favicon-32x32.png', 200),
+    ('/bootstrap/static/css/bootstrap.min.css', 200),
+    ('/static/media/users/no-such-upload.png', 404),
+])
+def test_static_paths_get_nosniff(app, db_session, path, status):
+    """Every security header was skipped for static files, uploads under /static/media included, so a browser could
+    take an upload for another type than the one it is served as."""
+    with app.test_client() as client:
+        response = client.get(path)
+
+    assert response.status_code == status
+    assert response.headers['X-Content-Type-Options'] == 'nosniff'
+
+
+def test_every_static_script_and_stylesheet_has_the_type_nosniff_requires(app, db_session):
+    """Under nosniff a browser refuses a script or stylesheet served as any other type."""
+    allowed = {'.js': {'text/javascript', 'application/javascript'}, '.mjs': {'text/javascript'}, '.css': {'text/css'}}
+    root = Path(app.static_folder)
+    files = [path for path in root.rglob('*') if path.suffix in allowed and 'media' not in path.relative_to(root).parts]
+    assert {'.js', '.css'} <= {path.suffix for path in files}
+
+    wrong = {}
+    with app.test_client() as client:
+        for path in files:
+            with client.get(f'/static/{path.relative_to(root).as_posix()}') as response:
+                if response.status_code != 200 or response.mimetype not in allowed[path.suffix]:
+                    wrong[path.name] = (response.status_code, response.mimetype)
+    assert wrong == {}
 
 
 def test_activity_json_response_does_not_set_a_session_cookie(app, db_session):

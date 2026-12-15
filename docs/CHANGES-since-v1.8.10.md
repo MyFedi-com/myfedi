@@ -1752,6 +1752,8 @@ A passive web scan of a test instance found:
 - **New headers.** `Permissions-Policy` turns off camera, microphone, geolocation,
   payment and device APIs (fullscreen and the clipboard stay on), and
   `Cross-Origin-Opener-Policy: same-origin` on pages.
+- **Static files had no `X-Content-Type-Options`.** Every security header was
+  skipped under `/static/`, uploads included. They are now sent with `nosniff`.
 
 ---
 

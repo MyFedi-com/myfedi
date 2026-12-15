@@ -363,6 +363,10 @@ def register_request_hooks(app):
             # condition is therefore provably unreachable, not merely unlikely.
             if 'session' in dir(flask):  # pragma: no branch
                 session.modified = False
+            # A static file, an upload under /static/media included, is what its type says, never what a browser
+            # guesses from its bytes
+            if request.path.startswith(('/static/', '/bootstrap/static/')):
+                response.headers['X-Content-Type-Options'] = 'nosniff'
             # Cache headers for static resources
             # Skip manifest.json as it varies by User-Agent and has its own cache headers
             if (request.path.startswith('/static/') or request.path.startswith('/bootstrap/static/') or request.path.startswith('/service_worker.js')) and '/manifest.json' not in request.path:
