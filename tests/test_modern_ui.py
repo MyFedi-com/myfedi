@@ -503,7 +503,10 @@ class TestChrome:
         member.unread_notifications = 3
         db.session.commit()
         rail = page(client_for(app, member)).find('nav', class_='m-rail')
-        assert ' '.join(rail.find('a', href='/notifications').find(class_='m-badge').stripped_strings) == ', 3 unread'
+        badge = rail.find('a', href='/notifications').find(class_='m-badge')
+        # the number is what fits beside the word; "unread" is said, not shown
+        assert badge.find(attrs={'aria-hidden': 'true'}).get_text() == '3'
+        assert badge.find(class_='m-visually-hidden').get_text() == ', 3 unread'
         assert rail.find('a', href='/user/settings') and rail.find('a', href='/bookmarks')
         assert not rail.find('a', href='/admin/')
 

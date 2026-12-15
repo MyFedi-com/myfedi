@@ -18,9 +18,13 @@ from app.models import (Community, CommunityMember, MediaCaption, Notification, 
                         UserExtraField, UserFollower, default_config)
 from tests.factories import make_community, make_instance, make_post, make_post_reply, make_site, make_user
 
+# Dates a page prints as dates. Never for anything whose age matters: a fixed day grows older, and the page changes
+# with it (a member is "New here" for a week, and their website stays hidden).
 FIXED = datetime(2026, 11, 30, 9, 12)
-CUSTOMIZER_TOKEN = 'ui-checks-customizer-token-not-a-secret'   # tests/ui/customizer.spec.mjs's   # dates pages show as dates
+CUSTOMIZER_TOKEN = 'ui-checks-customizer-token-not-a-secret'   # tests/ui/customizer.spec.mjs's
 AGE = timedelta(days=3)                   # posts and replies: pages show their age, so it is the same on every run
+SEEN = timedelta(days=2)                  # when Ana last read her timeline: after every post
+ESTABLISHED = timedelta(days=45)          # members long past "New here"; "1 month ago" whatever the month's length
 UI_PASSWORD = 'ui-checks-only-not-a-secret'   # the browser checks' sign-in, in the disposable test database alone
 
 
@@ -34,12 +38,13 @@ def seed() -> None:
     founder = make_user(instance, 'founder', local=True)
     ana = make_user(instance, 'ana', local=True, with_keys=True)
     ben = make_user(instance, 'ben', local=True)
-    for user, name in ((founder, 'Site founder'), (ana, 'Ana Ruiz'), (ben, 'Ben Okafor')):
-        user.title, user.verified, user.created = name, True, FIXED
+    # Ben is new here and Ana is not, so the pages show both
+    for user, name, joined in ((founder, 'Site founder', ESTABLISHED), (ana, 'Ana Ruiz', ESTABLISHED),
+                               (ben, 'Ben Okafor', AGE)):
+        user.title, user.verified, user.created = name, True, utcnow() - joined
     community = make_community('woodworking', host='test.piefed.local')
     community.ap_id, community.title = None, 'Woodworking'
     community.description = 'Hand tools, power tools and the things we make with them. Beginners very welcome.'
-    community.created_at = FIXED
     post = make_post(community, ana, None, title='Finally finished the walnut side table')
     post.body = 'A few things I learned about drawbore pins, mostly the hard way.'
     post.body_html = '<p>' + post.body + '</p>'
@@ -87,7 +92,7 @@ def seed() -> None:
     ana_reply.posted_at = ana_reply.created_at = utcnow() - AGE
     notes[0].reply_count = notes[1].reply_count = 1
     db.session.add(PostBoost(user_id=ben.id, post_id=post.id, created_at=utcnow() - AGE))
-    ana.timeline_seen_at = utcnow()
+    ana.timeline_seen_at = utcnow() - SEEN
     # Tube mode (plan P3): Ana's video channel with a ready upload (chapters and English captions), and a podcast show
     # with an episode. Local addresses only: the checks reach nothing outside the test network.
     channel = make_community('carpentry', host='test.piefed.local', kind=COMMUNITY_KIND_VIDEO_CHANNEL)
@@ -171,7 +176,8 @@ def seed() -> None:
                                subscriptions_count=1, local_only=False, nsfw=False)
     db.session.add(remote_turning)
     db.session.flush()
-    make_post(turning, ana, None, title='A first bowl from green ash')
+    bowl = make_post(turning, ana, None, title='A first bowl from green ash')
+    bowl.posted_at = bowl.created_at = utcnow() - AGE
     # Every community's ages: shown as "3 days ago", the same on every run
     for each in Community.query.all():
         each.last_active = each.created_at = utcnow() - AGE

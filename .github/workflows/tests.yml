@@ -1,14 +1,14 @@
 # The whole quality bar on every push: lint, the JavaScript tests, the full suite in disposable containers
-# (run_tests.sh), and the per-module coverage floors.
+# (run_tests.sh), the browser checks (run_ui_tests.sh), and the per-module coverage floors.
 #
 # The suite is split over four machines that run at once (`--shard=I/4`, tests/sharding.py): each takes a quarter of
 # the test modules, its own serial phase included, and keeps its raw coverage data. The final job, `tests`, fails
-# unless every shard passed, then combines their coverage and checks the floors. A split run takes about a quarter of
+# unless every shard and the browser checks passed, then combines their coverage and checks the floors. A split run takes about a quarter of
 # the 30 minutes one machine needed.
 #
 # The final job's check run is named "tests". A deployment can require that check run to have passed on a commit
 # before it takes that commit (GitHub's check-runs API: /repos/{owner}/{repo}/commits/{sha}/check-runs?check_name=tests).
-# Keep its name stable for that reason, and give no other job that name. It runs even when a shard failed, so the check
+# Keep its name stable for that reason, and give no other job that name. It runs even when one of them failed, so the check
 # run concludes "failure" rather than "skipped", and only a run cancelled by hand leaves it out.
 #
 # Push only, no pull_request: a pull_request run tests the merge with the base branch but reports on the head commit,
@@ -139,17 +139,76 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # The modern UI in a real browser (run_ui_tests.sh): WCAG 2.2 AA, the keyboard order, what fits where, and the
+  # screenshots. A change that means to alter a page re-records them in the same push (tests/README.md).
+  ui:
+    name: browser checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: podman-compose
+        run: pipx install podman-compose
+
+      - name: Test image cache key
+        id: image
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the test image
+        id: restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ env.TEST_IMAGE_ARCHIVE }}
+          key: test-image-v2-${{ hashFiles('Dockerfile', 'requirements.lock', 'requirements-test.lock', 'requirements-test.txt') }}-${{ steps.image.outputs.week }}
+
+      - name: Load or build the test image
+        run: |
+          if [ "${{ steps.restore.outputs.cache-hit }}" = true ]; then
+            zstd -dc "$TEST_IMAGE_ARCHIVE" | podman load
+          else
+            podman-compose -f compose.test.yaml build test-runner
+            podman save "$TEST_IMAGE" | zstd -T0 -3 -q -o "$TEST_IMAGE_ARCHIVE"
+          fi
+
+      # Several shards may build it at once; the first save wins and the rest warn and go on.
+      - name: Save the test image
+        if: steps.restore.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ env.TEST_IMAGE_ARCHIVE }}
+          key: test-image-v2-${{ hashFiles('Dockerfile', 'requirements.lock', 'requirements-test.lock', 'requirements-test.txt') }}-${{ steps.image.outputs.week }}
+
+      - name: Browser checks
+        run: ./scripts/run_ui_tests.sh
+
+      # For each screenshot that differs: the one expected, the one taken, and the two compared.
+      - name: Upload what differs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: browser-checks
+          # not .auth/, which holds the checks' session; hidden files are left out by default
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
   tests:
     name: tests
-    needs: shard
+    needs: [shard, ui]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - name: Every shard passed
+      - name: Every shard and the browser checks passed
         run: |
-          echo "shards: ${{ needs.shard.result }}"
+          echo "shards: ${{ needs.shard.result }}, browser checks: ${{ needs.ui.result }}"
           test "${{ needs.shard.result }}" = success
+          test "${{ needs.ui.result }}" = success
 
       # Full history, so the changed-line gate below can diff against the commit this push replaced.
       - name: Checkout

@@ -3,7 +3,7 @@
 # containers, as run_tests.sh: started here, removed on exit.
 #
 #   ./scripts/run_ui_tests.sh                     # every check
-#   ./scripts/run_ui_tests.sh --update-snapshots  # passed to `playwright test`: re-record the screenshots (commit them alone)
+#   ./scripts/run_ui_tests.sh visual --update-snapshots   # re-record every screenshot (look at them, then commit them alone)
 #   ./scripts/run_ui_tests.sh --down              # remove a stack left by a killed run
 #
 # REMOTE_PODMAN=<connection> runs it on another podman connection, as run_tests_remote.sh does for pytest.
@@ -26,6 +26,14 @@ if [ "${1:-}" = "--down" ]; then
     $COMPOSE down
     exit 0
 fi
+
+# Playwright's own --update-snapshots leaves alone a screenshot that still passes, so a change too small to fail (a moved
+# search box) stays recorded as it was, and its leftovers add to the next change's. Re-record them all.
+args=()
+for arg in "$@"; do
+    if [ "$arg" = "--update-snapshots" ]; then arg="--update-snapshots=all"; fi
+    args+=("$arg")
+done
 
 if command -v flock >/dev/null 2>&1; then
     exec 9>"$(git rev-parse --git-dir)/run_ui_tests.lock"
@@ -67,4 +75,4 @@ done
 printf '\n'
 
 $COMPOSE exec -T ui-browser npm ci --no-audit --no-fund --loglevel=error
-$COMPOSE exec -T ui-browser npx playwright test --config tests/ui/playwright.config.mjs "$@"
+$COMPOSE exec -T ui-browser npx playwright test --config tests/ui/playwright.config.mjs ${args[@]+"${args[@]}"}

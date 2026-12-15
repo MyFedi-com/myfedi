@@ -2202,6 +2202,11 @@ Residues of earlier fixes, found after the register was closed:
   An existing database is fixed by hand: rewrite the reported rows' `ap_profile_id`, `ap_public_url` and
   `ap_inbox_url` to the domain they are homed on.
 
+- **Modern UI, what fits where.** The menu's unread badge was cut off at the rail's
+  edge; it shows the number alone, and screen readers still hear "unread". A long
+  community name no longer runs out of its box among a profile's favourites. On a
+  phone the post editor scrolls under the tab bar, not over it.
+
 ### Fixes in the feature tracks
 
 The feature tracks after 2026-10-01 were built test-first, so most of their
@@ -2910,6 +2915,13 @@ and lifted deferrals. The companion
 `docs/superpowers/specs/2026-08-25-permission-callsite-audit.md` records the
 inverse permission audit; its Status section records the resolution of
 PERM-1 to PERM-5.
+
+**Browser checks in CI.** `run_ui_tests.sh` runs on every push, and the final
+`tests` check needs it. The screenshots had gone out of date unseen: pages had
+changed, and the seeded members' fixed join date had passed the week of "New
+here". The seed's ages are now relative to the day it runs
+(`tests/test_ui_seed.py`), `--update-snapshots` re-records every screenshot and
+not only those that fail, and `tests/ui/layout.spec.mjs` checks what fits where.
 
 ---
 

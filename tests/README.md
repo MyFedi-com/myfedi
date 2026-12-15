@@ -287,6 +287,25 @@ test_no_csp_header_on_a_304_response in tests/test_request_hooks.py -- listed
 here as an example of the kind of gap this paragraph is warning about, and of
 what closing one looks like.)
 
+## The browser checks (`run_ui_tests.sh`)
+
+`./scripts/run_ui_tests.sh` drives the modern UI in a real browser, on a seeded world (`tests/ui/seed.py`): WCAG 2.2 AA with
+axe, the keyboard order, what fits where (`layout.spec.mjs`), and a screenshot of every page in `tests/ui/pages.mjs` on
+a wide and a narrow screen in light, dark, forced colours and reduced motion. CI runs it on every push, and its `tests`
+check fails with it.
+
+A change that means to alter a page re-records the screenshots in the same push:
+
+    ./scripts/run_ui_tests.sh visual --update-snapshots
+
+That re-records all of them, those that still pass included: one may pass with a small change in it (`maxDiffPixelRatio`
+in `tests/ui/playwright.config.mjs`). Look at what changed before committing them, on their own. A screenshot records
+whatever is there, faults included, so a fault in how something fits gets a check in `layout.spec.mjs` instead.
+When a run fails, `test-results/` (in CI, the `browser-checks` artifact) has each expected, actual and compared image.
+
+The seed's ages are relative to now, never fixed dates: a fixed date grows older, and the page changes by itself.
+`tests/test_ui_seed.py` holds it to that.
+
 ## Splitting the suite over machines (`--shard`)
 
 `--shard=I/N` (tests/sharding.py) runs the I-th of N shares of the collected tests. CI runs the suite as four shards

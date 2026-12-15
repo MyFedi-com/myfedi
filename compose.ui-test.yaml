@@ -17,6 +17,9 @@ services:
       CI: "1"
     volumes:
       - ./:/work:z
+    # One browser per worker, half the machine's cores of them, each with its own processes and threads: 16 at once
+    # come close to podman's default of 2048, past which a browser cannot start a thread and crashes.
+    pids_limit: 16384
     command: ["sleep", "infinity"]
     networks:
       - pf_test_network
