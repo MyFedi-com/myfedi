@@ -7,8 +7,9 @@ the build instead of installing.
     python tests/lock_requirements.py            # recompile after editing a requirements file (keeps versions)
     python tests/lock_requirements.py --upgrade  # take the newest release of everything (the periodic refresh)
 
-It needs uv (https://docs.astral.sh/uv/) and the network. Resolution is universal (every platform and the image's
-Python, 3.14), so the lock serves any architecture the image is built for.
+It needs uv (https://docs.astral.sh/uv/) and the network. It resolves for the image's platform and Python (PLATFORM,
+PYTHON below); the hashes cover every file of each chosen release, so an image for another architecture installs
+from the same lock when the release has a wheel for it.
 
   requirements.lock       requirements.txt, and gunicorn (which the image runs and the app does not import)
   requirements-test.lock  requirements-test.txt, constrained to the versions in requirements.lock
@@ -25,6 +26,9 @@ import sys
 import tempfile
 
 PYTHON = '3.14'
+# The image's platform: python:3.14-slim is Debian trixie (glibc 2.41). Universal resolution was tried and refused: it
+# chose a release that had published only macOS wheels so far (c2pa-python 0.38.2), which the image cannot install.
+PLATFORM = 'x86_64-manylinux_2_40'
 STAMP = '# locked from {name} sha256:{digest} by tests/lock_requirements.py; do not edit by hand\n'
 LOCKS = [
     # (lock, input, extra requirements, constraint)
@@ -61,7 +65,7 @@ def compile_lock(lock, source, extra, constraint, upgrade):
     with tempfile.NamedTemporaryFile('w', suffix='.in', delete=False) as extra_file:
         extra_file.write(''.join(f'{name}\n' for name in extra))
     try:
-        command = ['uv', 'pip', 'compile', source, extra_file.name, '--generate-hashes', '--universal',
+        command = ['uv', 'pip', 'compile', source, extra_file.name, '--generate-hashes', '--python-platform', PLATFORM,
                    '--python-version', PYTHON, '--no-header', '--quiet', '--output-file', lock]
         if constraint:
             command += ['--constraint', constraint]
