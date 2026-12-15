@@ -81,6 +81,8 @@ also published, reshaped for each service, to the connected accounts it fits:
   `PAYMENT_SECRETS_KEY`.
 - **Admin site settings** gain one switch per service, offered only when that service's credentials are set.
   A service switched off hides its Connect button and stops sending; existing connections are kept.
+- **Help** (2026-12-15): under "Connect an account" the page says what Facebook and Instagram need of the member, and links
+  `/help/connected-accounts` when the site has a CMS page at that address; what it says is the site's own.
 - **Member**: `/user/settings/connections` lists the services the admin enabled, with Connect / Disconnect and,
   per connection, the default-on switch, the account's name, and its state ("working" or "needs reconnecting").
   Facebook asks which Page after login when the person manages more than one.

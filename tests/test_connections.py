@@ -30,7 +30,7 @@ from app.connections.eligibility import DROP, image_files, refusal, uploaded_vid
 from app.connections.http import _BoundedInflater, call, check
 from app.connections.tokens import needs_reconnecting, open_tokens, seal_tokens, usable_tokens
 from app.constants import POST_STATUS_SCHEDULED, POST_TYPE_ARTICLE, SRC_WEB
-from app.models import File, Notification, Post, Site, SocialConnection, SocialCrosspost, User, post_file
+from app.models import CmsPage, File, Notification, Post, Site, SocialConnection, SocialCrosspost, User, post_file
 from app.shared.post import delete_post, restore_post
 from app.sealing import SealUnavailable, generate_key, keyring, seal_with, unseal_with
 from app.utils import set_setting, user_agent
@@ -1098,6 +1098,21 @@ def test_the_connections_page(connections_world, monkeypatch):
                         lambda: SimpleNamespace(domain='elsewhere.example', id=None, is_primary=False))
     page = connections_world.client.get('/user/settings/connections')
     assert b'Accounts are connected on' in page.data and b'Connect Fake' not in page.data
+
+
+def test_the_connect_buttons_say_what_a_service_needs_and_link_the_sites_guide(connections_world, app, monkeypatch):
+    def page():
+        return connections_world.client.get('/user/settings/connections').data
+    assert b'/help/connected-accounts' not in page() and b'Facebook needs a Page' not in page()
+    db.session.add(CmsPage(url='/help/connected-accounts', title='Help', body='x', body_html='<p>x</p>'))
+    db.session.commit()
+    assert b'href="/help/connected-accounts"' in page() and b'Facebook needs a Page' not in page()
+    monkeypatch.setitem(app.config, 'FACEBOOK_APP_ID', 'f')
+    monkeypatch.setitem(app.config, 'FACEBOOK_APP_SECRET', 's')
+    set_setting(setting_name('facebook'), True)
+    assert b'Facebook needs a Page' in page() and b'Instagram needs a professional' not in page()
+    set_setting(setting_name('instagram'), True)
+    assert b'Instagram needs a professional' in page()
 
 
 def _connect(connections_world, http_mock, variant=''):

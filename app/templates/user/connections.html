@@ -154,6 +154,14 @@
 
         {% if on_main_domain and offers -%}
             <h2 class="fs-5">{{ _('Connect an account') }}</h2>
+            {% set offered = offers | map(attribute='0.name') | list -%}
+            {% if 'facebook' in offered or 'instagram' in offered or help_url -%}
+            <p class="small text-muted">
+                {% if 'facebook' in offered %}{{ _('Facebook needs a Page you manage: it takes no posts for a personal profile.') }}{% endif %}
+                {% if 'instagram' in offered %}{{ _('Instagram needs a professional (Business or Creator) account; through Facebook, it must also be linked to a Page you manage.') }}{% endif %}
+                {% if help_url %}<a href="{{ help_url }}">{{ _('How to connect an account, and what each service needs') }}</a>{% endif %}
+            </p>
+            {% endif -%}
             <div class="d-flex flex-wrap gap-2">
             {% for service, variant in offers -%}
                 <form method="post" action="{{ url_for('user.user_connection_connect', service_name=service.name) }}">

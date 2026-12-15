@@ -12,6 +12,7 @@ from flask_babel import _
 from flask_login import current_user
 
 from app import db, storefront
+from app.cms import connections_help_url
 from app.connections import KEY, SERVICES, Account, ServiceError, sealing_available
 from app.connections.apps import current, enabled, enabled_services, for_domain
 from app.connections import bluesky, facebook, instagram, youtube  # noqa: F401 (registers the services)
@@ -122,7 +123,7 @@ def user_connections():
     return render_template('user/connections.html', title=_('Connected accounts'), user=current_user,
                            connections=connections, offers=offers, main_domain=_home().domain,
                            on_main_domain=_at_home(), create=create, place=place, hosted=hosted,
-                           identity=identity_of_member())
+                           identity=identity_of_member(), help_url=connections_help_url())
 
 
 @bp.route('/user/settings/connections/<service_name>/connect', methods=['POST'])

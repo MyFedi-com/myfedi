@@ -2282,7 +2282,9 @@ choice, the owner ruled.
   service off, or on only when it has an app. A different app, or going back to the
   instance's, asks the members who connected with the old one to connect again; a new secret
   for the same app does not. Admin > Connected accounts lists the redirect addresses each
-  domain needs registered in the instance's apps (`a960a103`).
+  domain needs registered in the instance's apps (`a960a103`). The settings page says what
+  Facebook and Instagram need of the member, and links the site's own guide when it has a
+  CMS page at `/help/connected-accounts`.
   From Postiz's posting engine (ruling C13): a copy is never sent twice because an answer was
   lost. A network failure after a request went out is told apart from one before it; Bluesky
   copies are made under a record key chosen first, which a retry looks up, and YouTube uploads

@@ -46,6 +46,14 @@ def cms_nav_links_changed() -> None:
     cache.delete_memoized(_plans_page)
 
 
+CONNECTIONS_HELP_URL = '/help/connected-accounts'
+
+
+def connections_help_url() -> str | None:
+    """The site's own guide to connecting accounts, when it has a page at this address (spec 2026-11-13 §3)."""
+    return CONNECTIONS_HELP_URL if CmsPage.query.filter_by(url=CONNECTIONS_HELP_URL).first() else None
+
+
 PLANS_SHORTCODE = '[checkout '
 
 
