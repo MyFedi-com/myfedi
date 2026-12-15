@@ -1,0 +1,12 @@
+# Known gitleaks findings that are not secrets of ours, one fingerprint each (commit:file:rule:line).
+# A new finding is never added here to make CI pass: a real secret is rotated first, then removed.
+#
+# A PEM header the test asserts on (the CLI must refuse a private key pasted where a public one belongs); no key.
+d8bd83b23049140f7bc554b598936bddcea9f921:tests/test_cli_admin_commands.py:private-key:64
+# A made-up Stripe key the masking test hides; it was never a real key.
+4696f953d012594ece80e9e6b722af24abea8134:tests/test_payments_stripe_adapter.py:stripe-access-token:184
+# The RFC 8291 (Web Push encryption) published test vectors.
+f90e5c0e52b96efa4e33b435b08b9931a1aa44aa:tests/test_webpush.py:generic-api-key:18
+# An example Backblaze B2 key ID and application key in upstream's guide, by its author; not ours, and public
+# upstream since that commit.
+8d8858fe386e32b4d1406251684ab4dc2bac782e:docs/Using Backblaze B2 with PieFed.md:generic-api-key:160

@@ -78,7 +78,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ${{ env.TEST_IMAGE_ARCHIVE }}
-          key: test-image-${{ hashFiles('Dockerfile', 'requirements.txt', 'requirements-test.txt') }}-${{ steps.image.outputs.week }}
+          key: test-image-${{ hashFiles('Dockerfile', 'requirements.lock', 'requirements-test.lock', 'requirements-test.txt') }}-${{ steps.image.outputs.week }}
 
       - name: Load or build the test image
         run: |
@@ -96,7 +96,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ${{ env.TEST_IMAGE_ARCHIVE }}
-          key: test-image-${{ hashFiles('Dockerfile', 'requirements.txt', 'requirements-test.txt') }}-${{ steps.image.outputs.week }}
+          key: test-image-${{ hashFiles('Dockerfile', 'requirements.lock', 'requirements-test.lock', 'requirements-test.txt') }}-${{ steps.image.outputs.week }}
 
       # run_tests.sh fails the job on any test failure, error or warning. `--cov-report=` writes no report: a quarter
       # of the suite's coverage means nothing alone; the data file (.coverage) is what the final job combines.
@@ -160,7 +160,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ${{ env.TEST_IMAGE_ARCHIVE }}
-          key: test-image-${{ hashFiles('Dockerfile', 'requirements.txt', 'requirements-test.txt') }}-${{ steps.image.outputs.week }}
+          key: test-image-${{ hashFiles('Dockerfile', 'requirements.lock', 'requirements-test.lock', 'requirements-test.txt') }}-${{ steps.image.outputs.week }}
 
       - name: Load or build the test image
         run: |
@@ -193,7 +193,10 @@ jobs:
       # push (all zeros), a run started by hand, or a force push whose old tip is not in the fetched history -- a
       # branch other than the default one is compared with where it left the default branch; the default branch
       # itself has nothing to compare with, and the gate says so and passes.
-      - name: Changed-line coverage
+      # The commit this push is judged against, for the changed-line gates below: the one it replaced, else (a new
+      # branch) where it left the default branch. Empty when there is neither.
+      - name: Base commit
+        id: base
         env:
           BEFORE: ${{ github.event.before }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -207,11 +210,47 @@ jobs:
             base="$(git merge-base HEAD "origin/$DEFAULT_BRANCH")"
           fi
           if [ -z "$base" ]; then
-            echo "::notice::No earlier commit to compare with (before: ${BEFORE:-none}); changed-line coverage not checked."
-            exit 0
+            echo "::notice::No earlier commit to compare with (before: ${BEFORE:-none}); the changed-line gates are not checked."
+          else
+            echo "Comparing with $base"
           fi
-          echo "Comparing with $base"
-          python3 tests/check_changed_line_coverage.py coverage.json "$base" --branches
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+
+      - name: Changed-line coverage
+        if: steps.base.outputs.base != ''
+        env:
+          BASE: ${{ steps.base.outputs.base }}
+        run: python3 tests/check_changed_line_coverage.py coverage.json "$BASE" --branches
+
+      # ruff's security rules (S, flake8-bandit) on the lines this push added; the findings in older code, most of it
+      # upstream's, are worked off separately (tests/check_new_lint_findings.py).
+      - name: Security lint on added lines
+        if: steps.base.outputs.base != ''
+        env:
+          BASE: ${{ steps.base.outputs.base }}
+          RUFF: ruff
+        run: |
+          pipx install ruff
+          python3 tests/check_new_lint_findings.py "$BASE"
+
+      # Secrets in the commits this push brought (all history when there is no base). The release is pinned and its
+      # checksum checked; .gitleaksignore names the known false positives, each with its reason.
+      - name: Secret scan
+        env:
+          BASE: ${{ steps.base.outputs.base }}
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL -o "/tmp/$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archive"
+          echo "$GITLEAKS_SHA256  /tmp/$archive" | sha256sum -c -
+          tar -xzf "/tmp/$archive" -C /tmp gitleaks
+          if [ -n "$BASE" ]; then
+            /tmp/gitleaks git --no-banner --redact --log-opts="$BASE..HEAD" .
+          else
+            /tmp/gitleaks git --no-banner --redact .
+          fi
 
       # Not a gate: the four shards' module times as one tests/shard_times.json, to commit when the shards drift apart
       # (tests/README.md). A missing shard's file only leaves its modules out.

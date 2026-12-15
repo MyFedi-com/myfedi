@@ -51,6 +51,17 @@ else
     echo "run_tests.sh: node not found; the JavaScript tests did not run." >&2
 fi
 
+# Security lint (ruff's S rules) on the lines this branch added, on the host like the JavaScript tests: against
+# LINT_BASE if set, else where the branch left its upstream. CI runs the same gate against the pushed range.
+if [ -z "$shard" ] && command -v ruff >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
+    lint_base="${LINT_BASE:-$(git merge-base HEAD '@{upstream}' 2>/dev/null || true)}"
+    if [ -n "$lint_base" ]; then
+        python3 tests/check_new_lint_findings.py "$lint_base"
+    else
+        echo "run_tests.sh: no upstream branch and no LINT_BASE; the security lint on added lines did not run." >&2
+    fi
+fi
+
 # Waits for Postgres to accept connections. Returns non-zero if it never does.
 # Called once, at the only place the stack is started. (It used to be called
 # twice -- the second call followed the staleness reset described below, which

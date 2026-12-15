@@ -19,9 +19,14 @@ ENV PATH="/venv/bin:$PATH"
 # COPY, not RUN --mount=source: podman (which builds the production image, .woodpecker.yaml) leaves a mounted file
 # out of the layer's cache key, so an edited requirements file reused the old install. A COPY keys the install on
 # the file's contents. The same holds for requirements-test.txt in `test` below.
-COPY requirements.txt /tmp/requirements.txt
+#
+# The install is from requirements.lock, not requirements.txt: every package pinned and hash-checked
+# (--require-hashes), so a package whose published file changed fails the build instead of installing, and --no-deps
+# installs nothing the lock does not name. tests/lock_requirements.py compiles it from requirements.txt (and gunicorn);
+# tests/test_requirements_lock.py fails when requirements.txt changed and the lock did not.
+COPY requirements.lock /tmp/requirements.lock
 RUN --mount=type=cache,target=/root/.cache/pip,id=pip-py314-slim \
-    pip install -r /tmp/requirements.txt gunicorn
+    pip install --require-hashes --no-deps -r /tmp/requirements.lock
 
 # Test dependencies go here and NOWHERE ELSE. This stage is what
 # compose.test.yaml builds; `runtime` below copies /venv from `builder`, which
@@ -40,11 +45,15 @@ RUN --mount=type=cache,target=/root/.cache/pip,id=pip-py314-slim \
 FROM builder AS test
 
 # git: FediTest installs from a git commit, and some tests ask git which files are tracked.
-COPY requirements-test.txt /tmp/requirements-test.txt
+# From requirements-test.lock, hash-checked as above. A VCS requirement (feditest, pinned to a commit) carries no hash
+# and is not in the lock: the second install, of requirements-test.txt with --no-deps, adds only it, as everything
+# else that file names is installed by then.
+COPY requirements-test.lock requirements-test.txt /tmp/
 RUN --mount=type=cache,target=/root/.cache/pip,id=pip-py314-slim \
     apt-get update && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/* \
-    && pip install -r /tmp/requirements-test.txt
+    && pip install --require-hashes --no-deps -r /tmp/requirements-test.lock \
+    && pip install --no-deps -r /tmp/requirements-test.txt
 
 FROM python:3.14-slim AS runtime
 
