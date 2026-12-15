@@ -115,7 +115,7 @@ def test_a_change_to_a_requirements_file_rebuilds_its_layer(stage, files, lock):
     body = dockerfile.split(stage, 1)[1].split('\nFROM ', 1)[0]
     copies = [line.split()[1:-1] for line in body.splitlines() if line.startswith('COPY ') and line.endswith(' /tmp/')]
     copies += [[line.split()[1]] for line in body.splitlines()
-               if line.startswith('COPY ') and len(line.split()) == 3 and line.split()[2] == f'/tmp/{line.split()[1]}']
+               if line.startswith('COPY ') and len(line.split()) == 3 and line.split()[2] == f'/tmp/{line.split()[1]}']  # noqa: S108 the Dockerfile's path, not a temp file this test makes
     copied = {name for group in copies for name in group}
     assert set(files) <= copied, f'{stage}: not COPYed into /tmp: {set(files) - copied}'
     assert f'pip install --require-hashes --no-deps -r /tmp/{lock}' in body
