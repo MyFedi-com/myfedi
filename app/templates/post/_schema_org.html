@@ -18,6 +18,20 @@
   {% if post.image and post.type == POST_TYPE_LINK and not (post.content_warning or post.nsfw or post.nsfl) -%}
   "image": {{ post.image.source_url|storefront_link|tojson }},
   {% endif -%}
+  {#- A video file the page plays, with a thumbnail of our own (File.poster_url): search engines index the video only
+      with one. None for a warned, nsfw or nsfl post, as no image. -#}
+  {% set videos = [] if (post.content_warning or post.nsfw or post.nsfl) else video_sources(post) -%}
+  {% set poster = post.video_poster() if videos else '' -%}
+  {% if poster -%}
+  "video": {
+    "@type": "VideoObject",
+    "name": {{ post.title|tojson }},
+    "description": {{ post.title|tojson }},
+    "thumbnailUrl": {{ poster|storefront_link|tojson }},
+    "contentUrl": {{ videos[0][0]|storefront_link|tojson }},
+    "uploadDate": {{ (post.posted_at.isoformat() ~ ('Z' if post.posted_at.tzinfo is none else ''))|tojson }}
+  },
+  {% endif -%}
   "datePublished": {{ post.posted_at.isoformat()|tojson }},
   {% if post.edited_at -%}
   "dateModified": {{ post.edited_at.isoformat()|tojson }},

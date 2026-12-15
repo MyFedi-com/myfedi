@@ -27,7 +27,7 @@
   {% if post.url.endswith(('.mp3', '.m4a', '.ogg', '.oga', '.opus', '.wav', '.aac', '.flac')) or (post.extensions or {}).get('media_type') == 'audio' -%}
   <audio class="m-audio" controls preload="{{ 'none' if low_bandwidth else 'metadata' }}" src="{{ post.url }}"><a href="{{ post.url }}">{{ _('Download the audio') }}</a></audio>
   {% elif post.url.endswith(('.mp4', '.webm', '.mov')) -%}
-  <video class="m-video" controls preload="metadata"{{ ' loop' if post.community.loop_videos() }}><source src="{{ post.url }}" type="video/{{ 'webm' if post.url.endswith('.webm') else 'mp4' }}"></video>
+  <video class="m-video" controls preload="metadata"{{ ' loop' if post.community.loop_videos() }}{% if post.video_poster() %} poster="{{ post.video_poster() }}"{% endif %}><source src="{{ post.url }}" type="video/{{ 'webm' if post.url.endswith('.webm') else 'mp4' }}"></video>
   {% elif post.url.startswith('https://streamable.com') -%}
   {{ embed(post.url.replace('streamable.com/', 'streamable.com/e/'), _('Video: %(title)s', title=post.title)) }}
   {% elif post.url.startswith('https://www.redgifs.com/watch/') -%}
@@ -39,7 +39,7 @@
   <p class="m-post-url"><a href="{{ post.url }}" rel="nofollow ugc">{{ post.url }}</a></p>
   {% set direct = post.url.endswith(('.mp4', '.webm', '.mov')) or '.mp4?' in post.url or '.webm?' in post.url or '.mov?' in post.url -%}
   {% if direct -%}
-  <video class="m-video{{ blur }}" controls preload="{{ 'none' if low_bandwidth else 'metadata' }}"{{ ' autoplay muted' if autoplay }}{{ ' loop' if post.community.loop_videos() }}{% if post.image_id %} poster="{{ post.image.medium_url() }}"{% endif %}><source src="{{ post.url }}" type="video/{{ 'webm' if '.webm' in post.url else 'mp4' }}"><a href="{{ post.url }}">{{ _('Download the video') }}</a></video>
+  <video class="m-video{{ blur }}" controls preload="{{ 'none' if low_bandwidth else 'metadata' }}"{{ ' autoplay muted' if autoplay }}{{ ' loop' if post.community.loop_videos() }}{% if post.video_poster() %} poster="{{ post.video_poster() }}"{% endif %}><source src="{{ post.url }}" type="video/{{ 'webm' if '.webm' in post.url else 'mp4' }}"><a href="{{ post.url }}">{{ _('Download the video') }}</a></video>
   {% elif post.url.startswith('https://vimeo.com') -%}
   {{ embed(post.url.replace('vimeo.com/', 'player.vimeo.com/video/'), _('Video: %(title)s', title=post.title)) }}
   {% elif post.url.startswith('https://streamable.com') -%}
@@ -47,7 +47,7 @@
   {% elif post.url.startswith('https://www.redgifs.com/watch/') -%}
   {{ embed(post.url.replace('redgifs.com/watch/', 'redgifs.com/ifr/'), _('Video: %(title)s', title=post.title)) }}
   {% elif post.url.startswith('https://loops.video/') and post.image and post.image.source_url and post.image.source_url.endswith(('.mp4', '.webm', '.mov')) -%}
-  <video class="m-video{{ blur }}" controls preload="{{ 'none' if low_bandwidth else 'metadata' }}"{{ ' autoplay muted' if autoplay }}{{ ' loop' if post.community.loop_videos() }}><source src="{{ post.image.source_url }}" type="video/{{ 'webm' if post.image.source_url.endswith('.webm') else 'mp4' }}"></video>
+  <video class="m-video{{ blur }}" controls preload="{{ 'none' if low_bandwidth else 'metadata' }}"{{ ' autoplay muted' if autoplay }}{{ ' loop' if post.community.loop_videos() }}{% if post.video_poster() %} poster="{{ post.video_poster() }}"{% endif %}><source src="{{ post.image.source_url }}" type="video/{{ 'webm' if post.image.source_url.endswith('.webm') else 'mp4' }}"></video>
   {% endif -%}
   {% if post.youtube_can_embed() %}{{ embed('https://www.youtube-nocookie.com/embed/' ~ post.youtube_embed(), _('Video: %(title)s', title=post.title)) }}{% endif %}
   {% if 'videos/watch' in post.url %}{{ embed(post.peertube_embed(), _('Video: %(title)s', title=post.title)) }}{% endif %}

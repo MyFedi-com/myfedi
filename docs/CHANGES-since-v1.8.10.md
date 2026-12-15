@@ -588,6 +588,15 @@ at 150 characters is unchanged, and a post its author deleted still has none
 (`app/page_meta.py`). A community's page and RSS feed describe it with its
 description's text, read from the rendered HTML, so Markdown such as `*art*`
 or a link's `[text](url)` no longer shows as markup.
+A video's poster, wherever it plays (post page, Tube player, feeds, both UIs
+and the dillo theme), is its picture only when we hold a copy of it
+(`File.poster_url`): a peer's address, which the poster fell back to, and an
+empty poster are left out, since search engines report such videos as
+unindexable ("thumbnail could not be reached", "could not be crawled due to
+hostload", "no thumbnail URL provided"). A post page that plays a video file
+with such a poster adds a `VideoObject` (name, description, thumbnail, content
+URL, upload date) to its JSON-LD; not for an embedded player, or a warned, nsfw
+or nsfl post.
 A member can tick **Allow my profile in search** (settings, "Privacy: who sees
 you"; off by default, new column `user.profile_in_search`, migration
 `e5d2a7c41b93`). robots.txt still disallows `/u/` for every crawler, but each

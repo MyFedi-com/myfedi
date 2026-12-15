@@ -144,7 +144,7 @@
                 </p>
             {% elif post.url.endswith('.mp4') or post.url.endswith('.webm') or post.url.endswith('.mov') -%}
                 <p>
-                    <video class="responsive-video" controls preload="{{ 'metadata' if low_bandwidth else 'auto' }}" {{ 'loop' if post.community.loop_videos() }}>
+                    <video class="responsive-video" controls preload="{{ 'metadata' if low_bandwidth else 'auto' }}" {{ 'loop' if post.community.loop_videos() }}{% if post.video_poster() %} poster="{{ post.video_poster() }}"{% endif %}>
                         {% if post.url.endswith('.mp4') or post.url.endswith('.mov') -%}
                             <source src="{{ post.url }}" type="video/mp4" />
                         {% elif post.url.endswith('.webm') -%}
@@ -183,7 +183,7 @@
             </p>
             {% if post.url.endswith('.mp4') or post.url.endswith('.webm') or post.url.endswith('.mov') or '.mp4?' in post.url or '.webm?' in post.url or '.mov?' in post.url -%}
                 <p>
-                    <video class="responsive-video" controls preload="{{ 'none' if low_bandwidth else 'auto' }}" {{ 'autoplay muted' if autoplay }} {{ 'loop' if post.community.loop_videos() }}>
+                    <video class="responsive-video" controls preload="{{ 'none' if low_bandwidth else 'auto' }}" {{ 'autoplay muted' if autoplay }} {{ 'loop' if post.community.loop_videos() }}{% if post.video_poster() %} poster="{{ post.video_poster() }}"{% endif %}>
                         {% if post.url.endswith('.mp4') or '.mp4?' in post.url or post.url.endswith('.mov') or '.mov?' in post.url -%}
                             <source src="{{ post.url }}" type="video/mp4" />
                         {% elif post.url.endswith('.webm') or '.webm?' in post.url -%}
@@ -205,7 +205,7 @@
                 </div>
             {% elif post.url.startswith('https://loops.video/') and post.image and (post.image.source_url.endswith('.mp4') or post.image.source_url.endswith('.webm') or post.image.source_url.endswith('.mov')) -%}
                 <p>
-                    <video class="responsive-video" controls preload="{{ 'none' if low_bandwidth else 'auto' }}" {{ 'autoplay muted' if autoplay }} {{ 'loop' if post.community.loop_videos() }}>
+                    <video class="responsive-video" controls preload="{{ 'none' if low_bandwidth else 'auto' }}" {{ 'autoplay muted' if autoplay }} {{ 'loop' if post.community.loop_videos() }}{% if post.video_poster() %} poster="{{ post.video_poster() }}"{% endif %}>
                         {% if post.image.source_url.endswith('.mp4') or post.image.source_url.endswith('.mov') -%}
                             <source src="{{ post.image.source_url }}" type="video/mp4" />
                         {% elif post.image.source_url.endswith('.webm') -%}

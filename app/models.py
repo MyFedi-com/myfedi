@@ -633,6 +633,9 @@ def media_of(post) -> dict | None:
 # W2.1b (V3): the smaller copies of a video upload, by their short side, largest first
 RENDITION_SIDES = (480, 360)
 
+# What a file's name ends in when it is a video, lower case
+VIDEO_FILE_EXTENSIONS = ('.mp4', '.webm', '.mov', '.m4v')
+
 
 def rendition_name(source: str, side: int) -> str:
     """The rendition at `side` of the upload at `source` (a path, a URL or an S3 key): beside it, `<name>_<side>p.mp4`.
@@ -1414,6 +1417,21 @@ class File(db.Model):
         parts = urlsplit(self.source_url)
         return parts.path.startswith('/static/media/') and '..' not in parts.path and not parts.query and \
             not parts.fragment
+
+    def poster_url(self, canonical=False, base=None) -> str:
+        """The picture a <video> shows before it plays, and a search engine's thumbnail of it: our own copy only, else
+        ''. A peer's address is left out: a crawler that cannot reach the peer, or is told to fetch less from it,
+        reports the video as unindexable, and a reader's browser would ask the peer for it. A picture that is itself a
+        video file (a Loops post) is no picture."""
+        if self.file_path:
+            url = self.medium_url(canonical, base)
+        elif self.thumbnail_path and self.thumbnail_written_by_us:
+            url = self.thumbnail_url(canonical, base)
+        elif self.stored_here():
+            url = self.source_url
+        else:
+            return ''
+        return '' if urlsplit(url).path.lower().endswith(VIDEO_FILE_EXTENSIONS) else url
 
     def view_url(self, resize=False, canonical=False, base=None):
         if self.source_url:
@@ -4441,6 +4459,10 @@ class Post(db.Model):
 
     def has_been_reported(self):
         return self.reports > 0 and current_user.is_authenticated and self.community.is_moderator()
+
+    def video_poster(self) -> str:
+        """The poster of the post's video, its picture when we hold a copy of it (File.poster_url), else ''."""
+        return self.image.poster_url() if self.image_id else ''
 
     def youtube_can_embed(self) -> bool:
         if not self.url:

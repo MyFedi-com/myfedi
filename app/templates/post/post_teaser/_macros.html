@@ -430,7 +430,7 @@
                 {% if post.url -%}
                     {% if post.url.endswith('.mp4') or post.url.endswith('.webm') or post.url.endswith('.mov') or '.mp4?' in post.url or '.webm?' in post.url or '.mov?' in post.url -%}
                         <p>
-                            <video class="responsive-video {{ 'blur' if blur_content }}{{ ' needs_dimensions' if current_user.is_authenticated and post.image_id and (post.image.width == none or post.image.height == none) }}" controls preload="{{ 'none' if low_bandwidth else 'metadata' }}" {{ 'autoplay muted' if autoplay }} {{ 'loop' if post.community.loop_videos() }} {% if current_user.is_authenticated and post.image_id and (post.image.width == none or post.image.height == none) %}data-fid="{{ post.image_id }}"{% endif %}>
+                            <video class="responsive-video {{ 'blur' if blur_content }}{{ ' needs_dimensions' if current_user.is_authenticated and post.image_id and (post.image.width == none or post.image.height == none) }}" controls preload="{{ 'none' if low_bandwidth else 'metadata' }}" {{ 'autoplay muted' if autoplay }} {{ 'loop' if post.community.loop_videos() }} {% if current_user.is_authenticated and post.image_id and (post.image.width == none or post.image.height == none) %}data-fid="{{ post.image_id }}"{% endif %}{% if post.video_poster() %} poster="{{ post.video_poster() }}"{% endif %}>
                             {% if post.url.endswith('.mp4') or '.mp4?' in post.url or post.url.endswith('.mov') or '.mov?' in post.url -%}
                                 <source src="{{ post.url }}" type="video/mp4" />
                             {% elif post.url.endswith('.webm') or '.webm?' in post.url -%}
@@ -446,7 +446,7 @@
                     {% elif post.url.startswith('https://loops.video/') -%}
                         {% if post.image -%}
                         <p>
-                            <video class="responsive-video {{ 'blur' if blur_content }}{{ ' needs_dimensions' if current_user.is_authenticated and post.image_id and (post.image.width == none or post.image.height == none) }}" controls preload="{{ 'none' if low_bandwidth else 'metadata' }}" {{ 'autoplay muted' if autoplay }} {{ 'loop' if post.community.loop_videos() }} {% if current_user.is_authenticated and post.image_id and (post.image.width == none or post.image.height == none) %}data-fid="{{ post.image_id }}"{% endif %}>
+                            <video class="responsive-video {{ 'blur' if blur_content }}{{ ' needs_dimensions' if current_user.is_authenticated and post.image_id and (post.image.width == none or post.image.height == none) }}" controls preload="{{ 'none' if low_bandwidth else 'metadata' }}" {{ 'autoplay muted' if autoplay }} {{ 'loop' if post.community.loop_videos() }} {% if current_user.is_authenticated and post.image_id and (post.image.width == none or post.image.height == none) %}data-fid="{{ post.image_id }}"{% endif %}{% if post.video_poster() %} poster="{{ post.video_poster() }}"{% endif %}>
                             {% if post.image.source_url.endswith('.mp4') or '.mp4?' in post.url or post.image.source_url.endswith('.mov') or '.mov?' in post.url -%}
                                 <source src="{{ post.image.source_url }}" type="video/mp4" />
                             {% elif post.image.source_url.endswith('.webm') or '.webm?' in post.url -%}

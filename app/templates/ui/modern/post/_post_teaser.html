@@ -59,7 +59,7 @@
   {%- set has_picture = post.image_id and post.image.preview_available() and not low_bandwidth %}
   {%- if blur_content %}<details class="m-blur"><summary>{{ _('Show sensitive content') }}</summary>{% endif %}
   {%- if post.type == POST_TYPE_VIDEO and post.url and not low_bandwidth and (post.url.endswith('.mp4') or post.url.endswith('.webm') or '.mp4?' in post.url or '.webm?' in post.url) %}
-  <video class="m-post-media" controls preload="metadata"{{ ' loop' if post.community.loop_videos() }}{% if has_picture %} poster="{{ post.image.medium_url() }}"{% endif %}><source src="{{ post.url }}" type="video/{{ 'webm' if 'webm' in post.url else 'mp4' }}"><a href="{{ post.url }}">{{ _('Download the video') }}</a></video>
+  <video class="m-post-media" controls preload="metadata"{{ ' loop' if post.community.loop_videos() }}{% if post.video_poster() %} poster="{{ post.video_poster() }}"{% endif %}><source src="{{ post.url }}" type="video/{{ 'webm' if 'webm' in post.url else 'mp4' }}"><a href="{{ post.url }}">{{ _('Download the video') }}</a></video>
   {%- elif has_picture %}
   <a class="m-post-media" href="{{ post.url if post.type == POST_TYPE_LINK else (post.image.view_url() if post.type == POST_TYPE_IMAGE else href) }}"{% if post.type in (POST_TYPE_LINK, POST_TYPE_IMAGE) %} rel="nofollow ugc"{% endif %} tabindex="-1" aria-hidden="true">
     <img src="{{ post.image.medium_url() if post.type in (POST_TYPE_IMAGE, POST_TYPE_GALLERY) else post.image.thumbnail_url() }}" alt="{{ post.image.alt_text or '' }}" loading="lazy" decoding="async" referrerpolicy="no-referrer"{% if post.image.width %} width="{{ post.image.width }}" height="{{ post.image.height }}"{% endif %}>

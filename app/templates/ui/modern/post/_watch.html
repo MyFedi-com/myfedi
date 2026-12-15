@@ -29,7 +29,7 @@
       {%- for caption in captions %}<track kind="captions" src="{{ url_for('ui.caption_track', post_id=post.id, caption_id=caption.id) }}" srclang="{{ caption.language }}" label="{{ caption.label }}"{% if caption == chosen %} default{% endif %}>{% endfor -%}
       <a href="{{ post.url }}">{{ _('Download the audio') }}</a></audio>
     {%- elif sources %}
-    <video id="m-player" controls playsinline preload="{{ 'none' if low_bandwidth else 'metadata' }}"{% if post.image_id %} poster="{{ post.image.medium_url() }}"{% endif %}{{ ' class="m-blurred"'|safe if blur_images }}>
+    <video id="m-player" controls playsinline preload="{{ 'none' if low_bandwidth else 'metadata' }}"{% if post.video_poster() %} poster="{{ post.video_poster() }}"{% endif %}{{ ' class="m-blurred"'|safe if blur_images }}>
       {%- for url, mime in sources %}<source src="{{ url }}{{ fragment }}" type="{{ mime }}">{% endfor -%}
       {%- for caption in captions %}<track kind="captions" src="{{ url_for('ui.caption_track', post_id=post.id, caption_id=caption.id) }}" srclang="{{ caption.language }}" label="{{ caption.label }}"{% if caption == chosen %} default{% endif %}>{% endfor -%}
       <a href="{{ sources[0][0] }}">{{ _('Download the video') }}</a></video>
