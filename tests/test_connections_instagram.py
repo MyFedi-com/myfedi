@@ -122,6 +122,28 @@ def test_connecting_through_facebook_offers_the_linked_accounts(app, ig, http_mo
     assert 'instagram_business_account' in fields(pages)['fields']
 
 
+@pytest.mark.parametrize('pages, said', [
+    ([], 'Facebook shared no Pages.'),
+    (['junk'], 'Facebook shared no Pages.'),
+    ([{'id': 'p1', 'access_token': 'pt1'}], 'Facebook shared a Page, but no Instagram account linked to it.')])
+def test_connecting_through_facebook_says_what_is_missing(app, ig, http_mock, pages, said):
+    http_mock.post(f'{FB}/oauth/access_token').respond(200, json={'access_token': 'token'})
+    http_mock.post(f'{FB}/me').respond(200, json={'id': 'user-1'})
+    http_mock.post(f'{FB}/me/accounts').respond(200, json={'data': pages})
+    with pytest.raises(Permanent) as refused:
+        ig.finish(VIA_FACEBOOK, {'code': 'c'}, 'https://x/cb', {})
+    assert refused.value.message.startswith(said)
+    assert refused.value.message.endswith('when Facebook asks.')   # not cut at ServiceError's 255 characters
+
+
+def test_a_linked_page_the_member_may_not_post_to_is_no_account(app, ig, http_mock):
+    http_mock.post(f'{FB}/oauth/access_token').respond(200, json={'access_token': 'token'})
+    http_mock.post(f'{FB}/me').respond(200, json={'id': 'user-1'})
+    http_mock.post(f'{FB}/me/accounts').respond(200, json={'data': [
+        {'id': 'p1', 'instagram_business_account': {'id': 'ig-7'}}]})
+    assert ig.finish(VIA_FACEBOOK, {'code': 'c'}, 'https://x/cb', {}) == []
+
+
 def test_connecting_through_facebook_with_no_token(app, ig, http_mock):
     http_mock.post(f'{FB}/oauth/access_token').respond(200, json={})
     with pytest.raises(Permanent):

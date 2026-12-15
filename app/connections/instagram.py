@@ -197,9 +197,16 @@ class InstagramService(Service):
         me = graph('GET', 'me', user_token, {'fields': 'id'})
         pages = graph('GET', 'me/accounts', user_token, {
             'fields': 'id,name,access_token,instagram_business_account{id,username}', 'limit': 100})
+        shared = [page for page in pages.get('data') or [] if isinstance(page, dict)]
+        if not shared:
+            raise Permanent(_('Facebook shared no Pages. Sign in as someone who manages the Page your Instagram account '
+                              'is linked to, and choose that Page when Facebook asks.'))
+        if not any(page.get('instagram_business_account') for page in shared):
+            raise Permanent(_('Facebook shared a Page, but no Instagram account linked to it. The Instagram account must '
+                              'be professional (Business or Creator), linked to the Page, and chosen when Facebook asks.'))
         accounts = []
-        for page in pages.get('data') or []:
-            linked = page.get('instagram_business_account') if isinstance(page, dict) else None
+        for page in shared:
+            linked = page.get('instagram_business_account')
             if isinstance(linked, dict) and linked.get('id') and page.get('access_token'):
                 accounts.append(Account(
                     remote_id=str(linked['id']), remote_name=f"@{linked.get('username') or linked['id']}",
