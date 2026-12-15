@@ -102,20 +102,24 @@ def test_the_dockerfile_installs_the_test_requirements_in_a_stage_of_its_own():
         '`test` would put atheris and pytest into production.')
 
 
-@pytest.mark.parametrize('stage, requirements', [
-    ('FROM python:3.14-slim AS builder', 'requirements.txt'),
-    ('FROM builder AS test', 'requirements-test.txt'),
+@pytest.mark.parametrize('stage, files, lock', [
+    ('FROM python:3.14-slim AS builder', ['requirements.lock'], 'requirements.lock'),
+    ('FROM builder AS test', ['requirements-test.lock', 'requirements-test.txt'], 'requirements-test.lock'),
 ])
-def test_a_change_to_a_requirements_file_rebuilds_its_layer(stage, requirements):
+def test_a_change_to_a_requirements_file_rebuilds_its_layer(stage, files, lock):
     """podman (.woodpecker.yaml builds the production image with it) leaves the files a RUN --mount=source reads out
     of its cache key, so with a requirements file mounted an edit to it reused the old layer: the pins changed and
     the image did not. A COPY puts the file's contents in the key, so the install after it runs again whenever the
-    file changes."""
+    file changes. Each stage installs from its hash-locked file (tests/lock_requirements.py), hash-checked."""
     dockerfile = (REPO_ROOT / 'Dockerfile').read_text()
     body = dockerfile.split(stage, 1)[1].split('\nFROM ', 1)[0]
-    assert f'COPY {requirements} /tmp/{requirements}' in body
-    assert f'pip install -r /tmp/{requirements}' in body
-    assert f'source={requirements}' not in body
+    copies = [line.split()[1:-1] for line in body.splitlines() if line.startswith('COPY ') and line.endswith(' /tmp/')]
+    copies += [[line.split()[1]] for line in body.splitlines()
+               if line.startswith('COPY ') and len(line.split()) == 3 and line.split()[2] == f'/tmp/{line.split()[1]}']
+    copied = {name for group in copies for name in group}
+    assert set(files) <= copied, f'{stage}: not COPYed into /tmp: {set(files) - copied}'
+    assert f'pip install --require-hashes --no-deps -r /tmp/{lock}' in body
+    assert not any(f'source={name}' in body for name in files)
 
 
 def test_the_test_container_builds_the_test_stage():
