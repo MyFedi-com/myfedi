@@ -88,6 +88,7 @@
         {% if registrations -%}
             <h2 class="fs-5 mt-4">{{ _('Addresses to register in the instance apps') }}</h2>
             <p class="small">{{ _("Each domain whose members use the instance's apps signs in on its own address. Add these to each app's allowed redirect addresses (Meta: Valid OAuth Redirect URIs, and Instagram business login's redirect URIs; Google: Authorized redirect URIs). A domain with its own app lists its addresses on its own page.") }}</p>
+            <p class="small">{{ _("In the Meta app, also add each domain to App Domains (App settings, Basic), without https://. Facebook refuses the sign-in from a domain that is not listed there.") }}</p>
             <table class="table table-sm">
                 <thead><tr><th>{{ _('Domain') }}</th><th>{{ _('App') }}</th><th>{{ _('Redirect addresses') }}</th></tr></thead>
                 <tbody>
