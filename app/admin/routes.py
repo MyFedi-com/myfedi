@@ -1419,6 +1419,7 @@ def admin_federation():
         site.require_signed_fetch = form.require_signed_fetch.data
         set_setting('actor_blocked_words', form.blocked_actors.data)
         set_setting('actor_bio_blocked_words', form.blocked_bio.data)
+        set_setting('block_pages_dev', form.block_pages_dev.data)
         set_setting('hosted_inbox_hosts', form.hosted_inbox_hosts.data)
         set_setting('auto_add_remote_communities', form.auto_add_remote_communities.data)
         set_setting('cross_origin_delete_delay', form.cross_origin_delete_delay.data)
@@ -1441,6 +1442,7 @@ def admin_federation():
         form.blocked_phrases.data = g.site.blocked_phrases
         form.blocked_actors.data = get_setting('actor_blocked_words', '')
         form.blocked_bio.data = get_setting('actor_bio_blocked_words', '')
+        form.block_pages_dev.data = get_setting('block_pages_dev', True)
         form.hosted_inbox_hosts.data = '\n'.join(sorted(hosted_inbox_hosts()))
         form.auto_add_remote_communities.data = get_setting('auto_add_remote_communities', False)
         form.require_signed_fetch.data = g.site.require_signed_fetch

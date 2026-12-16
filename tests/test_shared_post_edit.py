@@ -1587,8 +1587,8 @@ def test_a_banned_domain_raises_before_anything_is_notified(db_session):
 
 
 def test_a_pages_dev_domain_raises_even_when_it_is_not_banned(db_session):
-    """:568, second conjunct. `.pages.dev` is hardcoded, so a domain nobody has
-    banned still raises -- the two conjuncts are separately load-bearing.
+    """domain_refused's second operand. `block_pages_dev` is on until an admin turns it off, so a domain nobody has
+    banned still raises.
 
     DEVIATION FROM THE BRIEF: no `http_mock` fixture, for the same reason as
     the sibling banned-domain test above -- the raise at :569 precedes any

@@ -1101,6 +1101,29 @@ def test_an_out_of_range_cross_origin_delete_delay_saves_nothing(admin_client, v
     assert render.call_args.kwargs['form'].cross_origin_delete_delay.errors
 
 
+@pytest.mark.parametrize('sent, stored', [({'block_pages_dev': 'y'}, True), ({}, False)])
+def test_the_pages_dev_rule_is_stored(admin_client, sent, stored):
+    client, token = admin_client
+
+    _post(client, token, **sent)
+
+    assert get_setting('block_pages_dev', None) is stored
+
+
+@pytest.mark.parametrize('stored, shown', [(None, True), (False, False), (True, True)])
+def test_the_form_shows_the_pages_dev_rule_on_until_it_is_turned_off(admin_client, stored, shown):
+    from app.utils import set_setting
+
+    client, _token = admin_client
+    if stored is not None:
+        set_setting('block_pages_dev', stored)
+
+    with patch('app.admin.routes.render_template', return_value='rendered') as render:
+        client.get('/admin/federation')
+
+    assert render.call_args.kwargs['form'].block_pages_dev.data is shown
+
+
 @pytest.mark.parametrize('stored, shown', [(None, 90), (120, 120)])
 def test_the_form_shows_the_current_cross_origin_delete_delay(admin_client, stored, shown):
     from app.utils import set_setting

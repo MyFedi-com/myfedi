@@ -3231,6 +3231,12 @@ def domain_from_url(url: str, create=True) -> Domain:
     return domain
 
 
+def domain_refused(domain: Domain) -> bool:
+    """Whether no post may link to `domain`: an admin banned it, or it is a Cloudflare Pages site (*.pages.dev) while
+    the `block_pages_dev` setting is on, which it is until an admin turns it off."""
+    return bool(domain.banned) or (domain.name.endswith('.pages.dev') and bool(get_setting('block_pages_dev', True)))
+
+
 def domain_from_email(email: str) -> str:
     if email is None or email.strip() == '':
         return ''

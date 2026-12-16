@@ -43,7 +43,7 @@ from app.visibility import is_open, post_title_for
 from app.utils import post_labels, recipients_for, record_label_change, user_banned_from_community, microblog_title
 from app.utils import build_gallery_thumbnail, render_template, mark_site_active, authorise_api_user, shorten_string, gibberish, ensure_directory_exists, \
     max_album_images, \
-    piefed_markdown_to_lemmy_markdown, markdown_to_html, fixup_url, domain_from_url, \
+    piefed_markdown_to_lemmy_markdown, markdown_to_html, fixup_url, domain_from_url, domain_refused, \
     opengraph_parse, url_to_thumbnail_file, can_create_post, is_video_hosting_site, recently_upvoted_posts, \
     is_image_url, add_to_modlog, store_files_in_s3, guess_mime_type, retrieve_image_hash, \
     hash_matches_blocked_image, can_upvote, can_downvote, get_recipient_language, to_srgb, \
@@ -381,7 +381,7 @@ def make_post(input, community, type, src, auth=None, uploaded_file=None, album=
         url = url.strip()
         domain = domain_from_url(url)
         if domain:
-            if domain.banned or domain.name.endswith('.pages.dev'):
+            if domain_refused(domain):
                 raise Exception(domain.name + ' is blocked by admin')
 
     media_upload = media_upload_kind(user, community, type, uploaded_file) is not None
@@ -997,7 +997,7 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
         if type != POST_TYPE_GALLERY:
             domain = domain_from_url(url)
             if domain:
-                if domain.banned or domain.name.endswith('.pages.dev'):
+                if domain_refused(domain):
                     raise Exception(domain.name + ' is blocked by admin')
                 post.domain = domain
                 domain.post_count += 1

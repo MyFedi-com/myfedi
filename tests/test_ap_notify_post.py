@@ -216,7 +216,7 @@ def test_a_post_on_an_admin_blocked_domain_is_swallowed_by_the_tail_except(app, 
     to the next method definition, `def calculate_cross_posts(...)` -- there is
     exactly ONE explicit `raise` in it:
 
-        if domain.banned or domain.name.endswith('.pages.dev'):
+        if domain_refused(domain):
             raise Exception(domain.name + ' is blocked by admin')
 
     so the plan's count of one is right. It sits inside `if domain:`, which

@@ -3578,7 +3578,7 @@ class Post(db.Model):
             microblog_content_to_link, tagged_hrefs, strip_quote_fallback, blocked_phrases, get_setting, \
             is_image_url, is_video_url, domain_from_url, opengraph_parse, shorten_string, fixup_url, \
             is_video_hosting_site, communities_banned_from, recently_upvoted_posts, blocked_users, \
-            url_is_storable, blocked_or_banned_instances
+            url_is_storable, blocked_or_banned_instances, domain_refused
 
         object_type = request_json['object'].get('type')
         microblog = False
@@ -3925,7 +3925,7 @@ class Post(db.Model):
                                                   subtype='post_from_suspicious_domain',
                                                   targets=targets_data)
                             db.session.add(notify)
-                if domain.banned or domain.name.endswith('.pages.dev'):
+                if domain_refused(domain):
                     raise Exception(domain.name + ' is blocked by admin')
                 else:
                     domain.post_count += 1

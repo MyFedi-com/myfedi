@@ -270,6 +270,11 @@ class FederationForm(FlaskForm):
     blocked_phrases = TextAreaField(_l('Discard all posts, comments and PMs with these phrases (one per line)'))
     blocked_actors = TextAreaField(_l('Discard all posts and comments by users with these words in their name (one per line)'))
     blocked_bio = TextAreaField(_l('Discard all posts and comments by users with these phrases in their bio (one per line)'))
+    block_pages_dev = BooleanField(
+        _l('Refuse posts that link to pages.dev sites'),
+        description=_l('Anyone can put a site on Cloudflare Pages (something.pages.dev) for free, which spammers use too. '
+                       'Applies to posts made here and to posts from other servers. A single site can still be banned '
+                       'on its domain page when this is off.'))
     hosted_inbox_hosts = TextAreaField(
         _l('Hosting platforms whose inboxes are trusted for any actor (one per line)'),
         description=_l('An actor whose inbox is on another host is refused, unless that host is listed here. '
