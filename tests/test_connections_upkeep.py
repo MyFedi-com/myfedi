@@ -93,6 +93,14 @@ def test_a_connection_is_deleted_in_time(channel, connections_world, http_mock):
     assert db.session.get(SocialConnection, connections_world.connection.id) is not None
 
 
+def test_without_the_sites_key_nothing_is_checked_but_the_due_one_is_deleted(channel, connections_world, monkeypatch):
+    working = channel()
+    due = channel(remote_id='UC2', state='reauth', reauth_at=utcnow() - timedelta(days=29))
+    monkeypatch.setitem(connections_world.app.config, 'CONNECTIONS_SECRETS_KEY', '')
+    assert after_the_check(working).state == 'ok'   # its tokens cannot be opened: no call made
+    assert db.session.get(SocialConnection, due) is None
+
+
 def test_until_then_it_waits_and_the_member_is_told(channel, connections_world):
     assert after_the_check(channel(state='reauth', reauth_at=utcnow() - timedelta(days=27))) is not None
     assert b'removed from here after 28 days' in connections_world.client.get('/user/settings/connections').data
