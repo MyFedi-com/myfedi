@@ -119,12 +119,13 @@ UNPARSEABLE = 'https://[oops/u/mallory'
 NO_HOST = 'the object URI has no host'
 ACTOR_MISMATCH = 'the announcing actor is on a different host than the object URI'
 FETCH_FAILED = 'the object could not be fetched'
-NOT_JSON = 'the object response was not JSON'
+NOT_JSON = f'the object response was not JSON: {URI} answered with 8 bytes of something else'
 NOT_AN_OBJECT = 'the fetched object is not a JSON object'
 # Nested deeper than the JSON decoder goes on an 8 MiB C stack (see test_a_deeply_nested_body_refuses_rather_than_raising).
 DEEP = b'[' * 100000 + b']' * 100000
+DEEP_NOT_JSON = NOT_JSON.replace('8 bytes', '200000 bytes')
 SIGNED_FETCH_FAILED = 'the object could not be fetched with a signed request'
-SIGNED_NOT_JSON = 'the signed object response was not JSON'
+SIGNED_NOT_JSON = f'the signed object response was not JSON: {URI} answered with 8 bytes of something else'
 NO_SIGNING_SITE = 'the object needs a signed fetch and there is no instance key to sign it'
 MISSING_KEYS = 'the fetched object has no id, type or attributedTo'
 UNUSABLE_ATTRIBUTED_TO = 'the fetched object has an attributedTo of an unusable type'
@@ -677,7 +678,7 @@ class TestCappedFetch:
         unlimited one it decodes to a list. It is refused either way, and never raises."""
         http_mock.get(URI).respond(200, content=DEEP)
 
-        assert verify_object_from_source(announce_activity()) in ((None, NOT_JSON), (None, NOT_AN_OBJECT))
+        assert verify_object_from_source(announce_activity()) in ((None, DEEP_NOT_JSON), (None, NOT_AN_OBJECT))
 
     def test_a_body_the_decoder_runs_out_of_stack_on_refuses(self, app, db_session, http_mock, monkeypatch):
         """The RecursionError branch whatever the stack: the decoder runs out of it on this body."""
@@ -691,9 +692,9 @@ class TestCappedFetch:
         monkeypatch.setattr(json, 'loads', loads)
         http_mock.get(URI).respond(200, content=DEEP)
 
-        assert verify_object_from_source(announce_activity()) == (None, NOT_JSON)
+        assert verify_object_from_source(announce_activity()) == (None, DEEP_NOT_JSON)
 
     def test_a_body_that_is_not_utf8_refuses(self, app, db_session, http_mock):
         http_mock.get(URI).respond(200, content=b'\xff\xfe{}')
 
-        assert verify_object_from_source(announce_activity()) == (None, NOT_JSON)
+        assert verify_object_from_source(announce_activity()) == (None, NOT_JSON.replace('8 bytes', '4 bytes'))

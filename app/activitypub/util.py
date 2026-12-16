@@ -6796,6 +6796,21 @@ def ensure_domains_match(activity: dict) -> bool:
 OBJECT_MAX_BYTES = FETCH_MAX_BYTES
 
 
+def _not_json_answer(body: bytes) -> str:
+    """What a body that is not JSON looks like, for the incoming-activity log: a web page (by its title, which tells a
+    bot check from a post that is gone), nothing, or so many bytes. The title is the peer's: the first 100 printable
+    characters of it, since PostgreSQL refuses a NUL."""
+    start = body[:20000].removeprefix(b'\xef\xbb\xbf').lstrip()
+    if not start:
+        return 'an empty body'
+    if not start.startswith(b'<'):
+        return f'{len(body)} bytes of something else'
+    title = re.search(rb'<title(?:\s[^<>]{0,200})?>([^<]{0,1000})', start, re.IGNORECASE)
+    words = ' '.join(title.group(1).decode('utf-8', 'replace').split()) if title else ''
+    shown = ''.join(character for character in words if character.isprintable())[:100]
+    return f'a web page titled "{shown}"' if shown else 'a web page without a title'
+
+
 def fetch_object_capped(uri: str, retry_delay: float = 0) -> Tuple[Union[dict, None], Union[str, None]]:
     """GET the ActivityPub object at `uri`: unsigned first, then signed (signed_get_capped) when the origin answers
     401. Every attempt goes through get_request_capped -- at most OBJECT_MAX_BYTES of body, a wall-clock deadline,
@@ -6842,7 +6857,7 @@ def fetch_object_capped(uri: str, retry_delay: float = 0) -> Tuple[Union[dict, N
     try:
         object = json.loads(body)
     except (ValueError, RecursionError):   # JSONDecodeError, UnicodeDecodeError; RecursionError: deep nesting
-        return None, f'{prefix} response was not JSON'
+        return None, f'{prefix} response was not JSON: {uri[:500]} answered with {_not_json_answer(body)}'
     if not isinstance(object, dict):
         return None, 'the fetched object is not a JSON object'
     return object, None

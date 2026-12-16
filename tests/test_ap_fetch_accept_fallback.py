@@ -56,7 +56,8 @@ def test_the_status_alone_is_asked_for_again_too(app, db_session, http_mock):
 def test_a_peer_that_only_has_a_web_page_is_asked_twice_and_no_more(app, db_session, http_mock):
     route = http_mock.get(URI).mock(side_effect=lambda request: _page())
 
-    assert fetch_object_capped(URI) == (None, 'the object response was not JSON')
+    assert fetch_object_capped(URI) == (
+        None, f'the object response was not JSON: {URI} answered with a web page without a title')
     assert get_request(URI, headers={'Accept': AP_FETCH_ACCEPT}).text == PAGE
     assert _accepts(route) == [AP_FETCH_ACCEPT, AP_MEDIA_TYPE] * 2
 
