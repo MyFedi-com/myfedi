@@ -351,9 +351,7 @@ apps' credentials are set ("Instagram, through Facebook" and "Instagram").
     removing access; the post forms repeat that the video is public and carries the link.
   - *Google's side.* While the consent screen's publishing status is "Testing", refresh tokens end after 7 days, so every
     connection needs reconnecting weekly: publish the app ("In production") before members rely on it.
-  - *Open.* After access is removed at Google, a connection waits as "needs reconnecting" with its dead tokens and the
-    channel's name kept until the member disconnects; the policies give 30 days to delete them (III.D). The site
-    owner's decision.
+  - *Access removed at Google*: §20.
 
 ## 18. Amendment: per-domain apps, and what was taken from Mixpost (2026-11-14)
 
@@ -508,3 +506,16 @@ attempt, like a pause (§18.3). Kinds not in the table (none today) have no cap.
 Also from the review of Q2 (`fe0187c31`): each send and resume checks the post again first, and outcomes are
 recorded under a row lock against the state the row was claimed in, so a copy made for a post deleted meanwhile is
 deleted in turn.
+
+## 20. Amendment: access removed at the service (2026-12-15)
+
+**Ruling (owner, 2026-12-15): follow Google's policy.** YouTube's Developer Policies (III.D, III.E.4) want what came from
+YouTube deleted within 30 days of a member removing our access at Google, and stored data refreshed within 30 days.
+
+- A service sets `forget_after`; only YouTube does. `social_connection.reauth_at` records since when a connection needs
+  reconnecting; connecting again clears it.
+- `app/connections/upkeep.py`, a step of daily maintenance, uses each working YouTube connection once (one quota unit):
+  it reads the channel's name again, or finds the access gone and asks the member to reconnect.
+- A connection that has needed reconnecting for 28 days is deleted, tokens and name, and its member told. 28, because the
+  daily run may notice a removal a day late and delete a day late, which keeps to 30.
+- The settings page says so beside "Needs reconnecting". Copies already on YouTube stay, as for any disconnect.

@@ -49,6 +49,9 @@ MAX_THUMBNAIL_BYTES = 2_000_000   # what every kind of video takes (thumbnails.s
 MAX_THUMBNAIL_SIDE = 1920
 CATEGORY = '22'             # People & Blogs: required on update, and a neutral default
 QUOTA_REASONS = {'quotaExceeded', 'dailyLimitExceeded', 'uploadLimitExceeded', 'rateLimitExceeded'}
+# YouTube's Developer Policies III.D, III.E.4: what came from YouTube goes within 30 days of the member removing our access
+# at Google. The daily check may notice a day late, and delete a day late: 28 days after it noticed keeps to 30.
+FORGET_AFTER = timedelta(days=28)
 CHUNK = 1024 * 1024
 MAX_VIDEO_BYTES = 256 * 1024 ** 3   # what videos.insert takes
 
@@ -154,6 +157,7 @@ class YouTubeService(Service):
     name = 'youtube'
     label = 'YouTube'
     can_edit = True
+    forget_after = FORGET_AFTER
 
     def configured(self) -> bool:
         return current('youtube') is not None
@@ -180,15 +184,23 @@ class YouTubeService(Service):
             'grant_type': 'authorization_code', 'code_verifier': pending.get('verifier', '')}))
         if not answer.get('access_token') or not answer.get('refresh_token'):
             raise Permanent(_('Google gave no lasting access. Try again, and allow PieFed to manage your videos.'))
-        channels = api('GET', f'{API}/channels', answer['access_token'], params={'part': 'snippet', 'mine': 'true'})
-        items = channels.get('items') or []
-        if not items:
+        channel = self._channel(answer['access_token'])
+        if channel is None:
             raise Permanent(_('That Google account has no YouTube channel.'))
-        channel = items[0]
         tokens = {'access_token': answer['access_token'], 'refresh_token': answer['refresh_token'],
                   'expires_at': time.time() + int(answer.get('expires_in') or 3600)}
         return [Account(remote_id=str(channel['id']),
                         remote_name=str((channel.get('snippet') or {}).get('title') or channel['id']), tokens=tokens)]
+
+    def _channel(self, token: str) -> dict | None:
+        items = api('GET', f'{API}/channels', token, params={'part': 'snippet', 'mine': 'true'}).get('items') or []
+        return items[0] if items else None
+
+    def account_name(self, tokens):
+        channel = self._channel(tokens['access_token'])
+        if channel is None:
+            raise AuthFailed(_('That Google account has no YouTube channel.'))
+        return str((channel.get('snippet') or {}).get('title') or channel['id'])
 
     def refresh(self, tokens):
         answer = answer_of(fetch('POST', TOKEN, data={

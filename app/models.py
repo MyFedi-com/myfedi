@@ -8374,6 +8374,7 @@ class SocialConnection(db.Model):
     sealed_tokens = db.Column(db.Text, nullable=False)
     default_on = db.Column(db.Boolean, nullable=False, default=True, server_default='true')
     state = db.Column(db.String(10), nullable=False, default='ok', server_default='ok')   # ok | reauth
+    reauth_at = db.Column(db.DateTime)   # since when it is `reauth`: a service may allow its data only so long after
     last_error = db.Column(db.String(255))
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
     # which app issued its tokens (spec 18, C10, C11): the domain whose own app it was (NULL: the instance's), and

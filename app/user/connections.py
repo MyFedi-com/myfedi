@@ -175,7 +175,7 @@ def _store(service, account: Account) -> SocialConnection:
         app = current(kind)
         connection.app_domain_id = app.domain_id if app is not None else None
         connection.app_client_id = bluesky.client_id() if kind == 'bluesky' else (app.client_id if app else None)
-    connection.state, connection.last_error = 'ok', None
+    connection.state, connection.last_error, connection.reauth_at = 'ok', None, None
     if account.identity and identity_of_member() is None:   # A8: the identity when they have none
         connection.is_identity = True
     db.session.commit()

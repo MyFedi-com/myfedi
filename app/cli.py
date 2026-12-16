@@ -63,6 +63,7 @@ from app.shared.tasks.maintenance import add_remote_communities, remove_old_bot_
 from app.shared.post import feature_published_post, make_post
 from app.connections.bluesky import new_key_jwk
 from app.connections.bluesky_hosted import daily as bluesky_slots, daily_task as bluesky_slots_task
+from app.connections.upkeep import daily as check_connections, daily_task as check_connections_task
 from app.connections.dispatch import post_published, sweep as sweep_crossposts
 from app.shared.tasks.media import requeue_stuck_media
 from app.shared import video_uploads
@@ -994,6 +995,7 @@ def register(app):
                 if get_setting('auto_add_remote_communities', False):
                     add_remote_communities()
                 clean_up_tmp()
+                check_connections()
                 bluesky_slots()
                 print('All maintenance tasks completed synchronously (debug mode)')
             else:
@@ -1027,6 +1029,7 @@ def register(app):
                     add_remote_communities.delay()
                 clean_up_tmp.delay()
                 expire_relayed_posts.delay()
+                check_connections_task.delay()
                 bluesky_slots_task.delay()
                 print('All maintenance tasks scheduled successfully (production mode)')
 
@@ -1070,6 +1073,7 @@ def register(app):
         run(cleanup_old_read_posts)
         checkpoint('4')
         run(cleanup_send_queue)
+        run(check_connections)   # connected accounts: YouTube's limit on data whose access ended (spec §20)
         checkpoint('5')
         run(process_expired_bans)
         checkpoint('6')

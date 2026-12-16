@@ -115,6 +115,8 @@ class Service:
     takes_nsfw = False        # NSFW/NSFL posts go here (spec §5 default: Bluesky only, with self-labels)
     can_edit = False          # copies are edited when the post is (C4)
     default_on = True         # a new connection is ticked on the post form until the member says otherwise (C3)
+    forget_after = None       # a timedelta: a connection needing reconnecting this long is deleted, and one that works
+    #                           is checked each day (account_name), where the service's rules ask it (YouTube, spec 20)
     ticks_microblog = False   # ticked on every local microblog post whatever default_on says (ATProto spec A5)
 
     def configured(self) -> bool:
@@ -150,6 +152,10 @@ class Service:
 
     def variant_label(self, variant: str | None) -> str:
         return self.label
+
+    def account_name(self, tokens: dict) -> str:
+        """The account's name now, read with its tokens: AuthFailed when they no longer work (with forget_after)."""
+        raise NotImplementedError
 
     def authorize_url(self, variant: str | None, state: str, redirect_uri: str, pending: dict, hint: str = '') -> str:
         """Where the Connect button sends the member. `pending` is kept (sealed) for the callback; `hint` is what the

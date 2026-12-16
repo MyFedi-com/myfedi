@@ -52,6 +52,7 @@
                     {% endif -%}
                     {% if connection.is_identity %}<span class="badge text-bg-primary">{{ _('Follows and replies') }}</span>{% endif %}
                     {% if connection.last_error and connection.state == 'reauth' %}<div class="small text-muted">{{ connection.last_error }}</div>{% endif %}
+                    {% if connection.state == 'reauth' and service and service.forget_after and connection.reauth_at %}<div class="small text-muted">{{ _('If you do not reconnect it, it is removed from here after %(days)s days.', days=service.forget_after.days) }}</div>{% endif %}
                     <div class="d-flex flex-wrap gap-2 mt-2">
                         <form method="post" action="{{ url_for('user.user_connection_default', connection_id=connection.id) }}">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

@@ -7,6 +7,7 @@ the lock, since another worker may have refreshed them already, and commits the 
 from flask_babel import _
 
 from app import db
+from app.clock import utcnow
 from app.connections import KEY, AuthFailed, Service
 from app.constants import NOTIF_DEFAULT
 from app.models import Notification, SocialConnection
@@ -29,7 +30,7 @@ def needs_reconnecting(connection: SocialConnection, service: Service, message: 
     connection.last_error = message[:255]
     if connection.state == REAUTH:
         return
-    connection.state = REAUTH
+    connection.state, connection.reauth_at = REAUTH, utcnow()
     db.session.add(Notification(
         title=_('Reconnect your %(service)s account %(name)s to keep posting there',
                 service=service.label, name=connection.remote_name)[:150],
