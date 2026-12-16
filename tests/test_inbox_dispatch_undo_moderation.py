@@ -1,4 +1,6 @@
 """tests/test_inbox_dispatch_undo_moderation.py"""
+import logging
+
 from sqlalchemy import inspect as sa_inspect
 
 from app import db
@@ -405,7 +407,7 @@ def test_site_unban_of_an_unknown_user_is_ignored(app, db_session, monkeypatch):
     assert log.exception_message == 'Does not exist here'
 
 
-def test_site_unban_of_a_local_user_delegates_to_unban_user(app, db_session, monkeypatch):
+def test_site_unban_of_a_local_user_delegates_to_unban_user(app, db_session, monkeypatch, caplog):
     """`unblocked.is_local()` -- delegates and returns before the direct write."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, unblocker, _ = _seed_site_unban()
@@ -424,9 +426,11 @@ def test_site_unban_of_a_local_user_delegates_to_unban_user(app, db_session, mon
     assert db.session.get(User, victim_id).banned is True  # delegate was doubled
     log = ActivityPubLog.query.one()
     assert log.exception_message == 'Remote Admin in unbanning one of our users from their site'
+    assert log.activity_json  # the admin activity log holds the whole activity
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]  # nothing for an admin to act on: no error mail
 
 
-def test_site_unban_of_a_user_on_a_third_instance_is_only_monitored(app, db_session, monkeypatch):
+def test_site_unban_of_a_user_on_a_third_instance_is_only_monitored(app, db_session, monkeypatch, caplog):
     """`unblocked.instance_id != unblocker.instance_id` -- no unban at all."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, unblocker, _ = _seed_site_unban()
@@ -445,6 +449,8 @@ def test_site_unban_of_a_user_on_a_third_instance_is_only_monitored(app, db_sess
     assert db.session.get(User, victim_id).banned is True
     log = ActivityPubLog.query.one()
     assert log.exception_message == 'Remote Admin is unbanning a user of a different instance from their site'
+    assert log.activity_json  # the admin activity log holds the whole activity
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]  # nothing for an admin to act on: no error mail
 
 
 def test_community_unban_delegates_to_unban_user(app, db_session, monkeypatch):

@@ -2586,8 +2586,6 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                                 unban_user(user, unblocked, None, core_activity)
                                 log_incoming_ap(id, APLOG_USERBAN, APLOG_MONITOR, request_json,
                                                 'Remote Admin in unbanning one of our users from their site')
-                                current_app.logger.error(
-                                    'Remote Admin in unbanning one of our users from their site: ' + str(request_json))
                                 return
                             if unblocked.instance_id != unblocker.instance_id:
                                 # Only reverse the ban if it was auto-applied because of this instance (see /admin/user/auto_ban) -
@@ -2608,9 +2606,6 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                                 else:
                                     log_incoming_ap(id, APLOG_USERBAN, APLOG_MONITOR, request_json,
                                                     'Remote Admin is unbanning a user of a different instance from their site')
-                                    current_app.logger.error(
-                                        'Remote Admin is unbanning a user of a different instance from their site: ' + str(
-                                            request_json))
                                 return
 
                             unblocked.banned = False
