@@ -461,10 +461,24 @@ def _refused_hosted_fetch(uri, headers) -> bool:
     return False
 
 
+def _single_type_headers(headers, status: int, content_type: str | None) -> dict | None:
+    """The headers to send an ActivityPub GET again with, or None to take its answer. Some peers' web servers compare
+    Accept with the one string AP_MEDIA_TYPE and answer AP_FETCH_ACCEPT, which names both ActivityPub types, with their
+    web page: a 200 of text/html. Such a fetch is sent once more asking for that one type. Not a signed one: Accept is
+    among the headers its signature covers."""
+    sent = {str(name).lower(): value for name, value in (headers or {}).items()}
+    if status != 200 or sent.get('accept') != AP_FETCH_ACCEPT or 'signature' in sent or 'signature-input' in sent:
+        return None
+    if (content_type or '').partition(';')[0].strip().lower() != 'text/html':
+        return None
+    return {**{name: value for name, value in headers.items() if str(name).lower() != 'accept'}, 'Accept': AP_MEDIA_TYPE}
+
+
 # do a GET request to a uri, return the result. At most max_bytes of body within max_seconds (_capped_get), or
 # ResponseTooLarge, which is not retried. A transport error is not retried either: one attempt, no sleep, so no
 # request or inbox path can wait (D738/D775). Only a housekeeping Celery task passes retry=True, which sleeps 3-10 s
-# and tries once more with a doubled timeout.
+# and tries once more with a doubled timeout. An ActivityPub GET answered with a web page is sent once more, for one type
+# (_single_type_headers), within what is left of max_seconds; if that fails the page is the answer.
 def get_request(uri, params=None, headers=None, *, max_bytes: int = FETCH_MAX_BYTES,
                 max_seconds: float = FETCH_MAX_SECONDS, retry: bool = False) -> httpx.Response:
     if _refused_hosted_fetch(uri, headers):   # a non-200, as every caller handles a miss
@@ -485,6 +499,7 @@ def get_request(uri, params=None, headers=None, *, max_bytes: int = FETCH_MAX_BY
         return _capped_get(uri, params=payload_str, headers=headers, timeout=read_timeout, max_bytes=max_bytes,
                            max_seconds=max_seconds)
 
+    started = time.monotonic()
     try:
         response = fetch(timeout)
     except (ResponseTooLarge, RequestNotSendable):
@@ -521,6 +536,14 @@ def get_request(uri, params=None, headers=None, *, max_bytes: int = FETCH_MAX_BY
             current_app.logger.info(f"{uri} {read_timeout}")
             raise httpx.HTTPError(f"HTTPError: {str(e)}") from read_timeout
 
+    again = _single_type_headers(headers, response.status_code, response.headers.get('Content-Type'))
+    seconds_left = max_seconds - (time.monotonic() - started)
+    if again and seconds_left > 0:
+        try:
+            return _capped_get(uri, params=payload_str, headers=again, timeout=timeout, max_bytes=max_bytes,
+                               max_seconds=seconds_left)
+        except httpx.HTTPError as error:
+            current_app.logger.info(f'{uri} asked again for {AP_MEDIA_TYPE}: {error}')
     return response
 
 
@@ -534,7 +557,8 @@ def get_request_capped(uri, max_bytes: int, headers=None, max_seconds: float = 1
     left, and one past it raises httpx.ReadTimeout (or another httpx.TimeoutException). Limit: DNS resolution is a
     blocking lookup that neither httpx's timeouts nor the deadline interrupt, so a slow resolver can hold the call
     past max_seconds.
-    No retry: callers use it for optional, best-effort fetches."""
+    No retry: callers use it for optional, best-effort fetches. But an ActivityPub GET answered with a web page is
+    sent once more, for one type (_single_type_headers), under the same deadline; if that fails the page is the answer."""
     if _refused_hosted_fetch(uri, headers):
         return HOSTED_FETCH_STATUS, None
     if is_invalid_get_request_uri(uri):
@@ -544,23 +568,39 @@ def get_request_capped(uri, max_bytes: int, headers=None, max_seconds: float = 1
     headers.setdefault('User-Agent', user_agent())   # a signed GET's names its signer (HttpSignature.signed_request)
     headers['Accept-Encoding'] = 'identity'
     deadline = time.monotonic() + max_seconds
+    status, body, content_type = _read_capped(uri, max_bytes, headers, max_seconds, deadline)
+    again = _single_type_headers(headers, status, content_type)
+    if again:
+        seconds_left = deadline - time.monotonic()
+        if seconds_left > 0:
+            try:
+                status, body, _content_type = _read_capped(uri, max_bytes, again, seconds_left, deadline)
+            except httpx.HTTPError as error:
+                current_app.logger.info(f'{uri} asked again for {AP_MEDIA_TYPE}: {error}')
+    return status, body
+
+
+def _read_capped(uri, max_bytes: int, headers: dict, max_seconds: float,
+                 deadline: float) -> tuple[int, bytes | None, str | None]:
+    """One GET of get_request_capped, which see: (status_code, body, the answer's Content-Type)."""
     try:
         with fetch_deadline(max_seconds), \
                 httpx_client.stream('GET', uri, headers=headers, timeout=min(10, max_seconds),
                                     follow_redirects=False) as response:
+            status, content_type = response.status_code, response.headers.get('Content-Type')
             if response.headers.get('Content-Encoding', 'identity').strip().lower() not in ('', 'identity'):
-                return response.status_code, None
+                return status, None, content_type
             declared = response.headers.get('Content-Length', '')
             if declared.isascii() and declared.isdigit() and int(declared) > max_bytes:   # '\u00b2'.isdigit() too
-                return response.status_code, None
+                return status, None, content_type
             body = bytearray()
             for chunk in response.iter_raw():
                 body.extend(chunk)
                 if len(body) > max_bytes or time.monotonic() > deadline:
-                    return response.status_code, None
+                    return status, None, content_type
             if time.monotonic() > deadline:   # the body ended (or headers came) only after the deadline
-                return response.status_code, None
-            return response.status_code, bytes(body)
+                return status, None, content_type
+            return status, bytes(body), content_type
     except (httpx.InvalidURL, ValueError, httpx.StreamError) as error:
         raise httpx.HTTPError(f"HTTPError: {str(error)}") from None
 

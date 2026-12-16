@@ -194,7 +194,7 @@ AP_MEDIA_TYPE = 'application/activity+json'
 AS2_PROFILE = 'https://www.w3.org/ns/activitystreams'
 AS2_LD_MEDIA_TYPE = f'application/ld+json; profile="{AS2_PROFILE}"'
 AP_MEDIA_TYPES = (AP_MEDIA_TYPE, 'application/ld+json')   # compared with a mimetype, which carries no parameters
-AP_FETCH_ACCEPT = f'{AP_MEDIA_TYPE}, {AS2_LD_MEDIA_TYPE}'   # every outgoing ActivityPub GET, signed or not
+AP_FETCH_ACCEPT = f'{AP_MEDIA_TYPE}, {AS2_LD_MEDIA_TYPE}'   # every outgoing ActivityPub GET, signed or not; see app.utils._single_type_headers
 
 # D1045/D1046. Each entry of a user's import -- the settings import's lists,
 # the handles given to "Add people" -- drives one outbound actor fetch
