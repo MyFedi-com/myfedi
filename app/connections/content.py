@@ -13,7 +13,7 @@ from PIL import Image, ImageOps
 from app import httpx_client
 from app.connections import Permanent, ServiceError, Transient
 from app.connections.http import call
-from app.models import media_local_path
+from app.models import File, media_local_path
 from app.pinned_http import fetch_deadline
 
 ZERO_WIDTH_JOINERS = (chr(0x200D), chr(0xFE0F))   # a cut never ends on a joiner or an emoji presentation selector
@@ -51,8 +51,11 @@ def cut(text: str, limit: int) -> str:
 
 
 def image_bytes(file) -> bytes | None:
-    """A picture's bytes: its stored file here, or its address."""
+    """A picture's bytes: its stored file here (one our upload code wrote is named by its address alone, as a video's
+    poster is), or its address."""
     path = file.file_path
+    if not path and getattr(file, 'file_name', None):
+        path = File.local_path_for_url(file.source_url)
     if path and os.path.isfile(path):
         with open(path, 'rb') as handle:
             return handle.read()

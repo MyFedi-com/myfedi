@@ -338,6 +338,22 @@ apps' credentials are set ("Instagram, through Facebook" and "Instagram").
   `uploadLimitExceeded` or `rateLimitExceeded`, the copy waits (QuotaWait) until 00:01 Pacific.
 - **Edits** replace title, description and tags (videos.update, part=snippet); **deletes** delete.
 - **Tests**: `tests/test_connections_youtube.py`. The owner's live check is the end-to-end test.
+- **Amendment (2026-12-15)**:
+  - *The poster was never sent.* The poster made for an upload has only an address (`File.source_url`), and the
+    connector read only `file_path`. `content.image_bytes` now finds a picture our upload code wrote on this disk by its
+    address, for every service, and the poster goes as a JPEG of at most 2 MB whatever format it is stored in.
+  - *PeerTube apps.* A video uploaded through the PeerTube API goes to the uploader's YouTube channel by the
+    connection's default (§5), once processed; an internal one does not (`tests/test_peertube_upload.py` runs the
+    upload, the media pipeline and the send).
+  - *Consent.* YouTube's Developer Policies ask that a member agrees to what is published and to text added to theirs
+    (III.C.3, III.E.3.d), and to links to its terms. The settings page says before connecting what YouTube gets, that the
+    title may be shortened and the link back added, and links the terms, Google's privacy policy and Google's page for
+    removing access; the post forms repeat that the video is public and carries the link.
+  - *Google's side.* While the consent screen's publishing status is "Testing", refresh tokens end after 7 days, so every
+    connection needs reconnecting weekly: publish the app ("In production") before members rely on it.
+  - *Open.* After access is removed at Google, a connection waits as "needs reconnecting" with its dead tokens and the
+    channel's name kept until the member disconnects; the policies give 30 days to delete them (III.D). The site
+    owner's decision.
 
 ## 18. Amendment: per-domain apps, and what was taken from Mixpost (2026-11-14)
 

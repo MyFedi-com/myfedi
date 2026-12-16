@@ -29,7 +29,7 @@ from flask_babel import _
 import app as app_pkg
 from app.connections import (Account, AuthFailed, Permanent, Progress, QuotaWait, Sent, Service, Transient, register)
 from app.connections.apps import App, current
-from app.connections.content import StoredVideo, cut, plain_text
+from app.connections.content import StoredVideo, as_jpeg, cut, image_bytes, plain_text
 from app.connections.eligibility import uploaded_video
 from app.connections.http import fetch
 from app.constants import POST_TYPE_VIDEO
@@ -45,6 +45,8 @@ PACIFIC = ZoneInfo('America/Los_Angeles')
 MAX_TITLE = 100
 MAX_DESCRIPTION = 5000      # bytes, in YouTube's count; the cut below counts characters, so it keeps to 1250 x 4
 MAX_TAGS = 500              # characters of all tags together
+MAX_THUMBNAIL_BYTES = 2_000_000   # what every kind of video takes (thumbnails.set)
+MAX_THUMBNAIL_SIDE = 1920
 CATEGORY = '22'             # People & Blogs: required on update, and a neutral default
 QUOTA_REASONS = {'quotaExceeded', 'dailyLimitExceeded', 'uploadLimitExceeded', 'rateLimitExceeded'}
 CHUNK = 1024 * 1024
@@ -257,14 +259,12 @@ class YouTubeService(Service):
     def _thumbnail(self, post, token, video_id) -> None:
         """The post's poster frame as the video's thumbnail: a channel that may not set one says so, and that is
         no reason to fail the copy."""
-        image = post.image if post.image_id else None
-        path = image.file_path if image is not None else None
-        if not path or not os.path.isfile(path):
+        data = image_bytes(post.image) if post.image_id and post.image is not None else None
+        jpeg = as_jpeg(data, MAX_THUMBNAIL_BYTES, MAX_THUMBNAIL_SIDE) if data else None   # ours may be WebP or AVIF
+        if jpeg is None:
             return
-        with open(path, 'rb') as handle:
-            data = handle.read()
         try:
-            api('POST', f'{UPLOAD}/thumbnails/set', token, params={'videoId': video_id}, content=data,
+            api('POST', f'{UPLOAD}/thumbnails/set', token, params={'videoId': video_id}, content=jpeg[0],
                 headers={'Content-Type': 'image/jpeg'})
         except (Permanent, Transient, AuthFailed, QuotaWait):
             pass

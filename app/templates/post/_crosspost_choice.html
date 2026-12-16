@@ -11,5 +11,6 @@
         </div>
     {% endfor -%}
     <small class="field_hint">{{ _('Only public posts are sent. Each account gets the posts it can show.') }}
+        {% if 'youtube' in crosspost_connections | map(attribute='0.service') %}{{ _('On YouTube the video is public, and a link back to this post is added to its description.') }}{% endif %}
         <a href="{{ url_for('user.user_connections') }}">{{ _('Connected accounts') }}</a></small>
 </fieldset>

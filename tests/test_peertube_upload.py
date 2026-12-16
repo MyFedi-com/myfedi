@@ -3,21 +3,28 @@ resumable upload in parts, the post made when the details come, its privacy (pub
 local-only post; private and password refused), the web's rule for who may upload where and how much, resuming,
 cancelling, editing and deleting."""
 import io
+import json
 import os
+import time
 from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
 
 from app import db
+from app.connections import setting_name
+from app.connections.dispatch import perform
+from app.connections.tokens import seal_tokens
 from app.constants import COMMUNITY_KIND_DISCUSSION, COMMUNITY_KIND_VIDEO_CHANNEL, POST_STATUS_PROCESSING, \
     POST_STATUS_PUBLISHED, POST_TYPE_VIDEO
-from app.models import Language, Post, Site, VideoUpload, utcnow
+from app.models import Language, Post, Site, SocialConnection, SocialCrosspost, VideoUpload, utcnow
 from app.oauth_server import tokens
 from app.peertube.entities import video_uuid
+from app.sealing import generate_key
 from app.shared import video_uploads
 from app.local_only import outbound_refusal
 from app.shared.media import with_media
+from app.shared.tasks import media as media_tasks
 from app.utils import set_setting
 from tests.factories import make_community, make_community_member, make_instance, make_user
 
@@ -496,3 +503,62 @@ def test_someone_banned_from_posting_cannot_edit_chapters(env):
     refused = env.client.put(f"/api/v1/videos/{video['uuid']}/chapters", json={'chapters': [{'timecode': 0, 'title': 'a'}]},
                              headers=env.headers)
     assert refused.status_code == 403
+
+
+# a member's connected YouTube channel (spec 2026-11-13-connected-accounts-design.md §17)
+
+GOOGLE_UPLOAD = 'https://www.googleapis.com/upload/youtube/v3'
+
+
+@pytest.fixture
+def youtube_channel(env, redis_double, monkeypatch):
+    """The uploader's YouTube channel, connected, and the media pipeline run for real up to what it tells others."""
+    for name, value in (('CONNECTIONS_SECRETS_KEY', generate_key()), ('YOUTUBE_OAUTH_CLIENT_ID', 'client-1'),
+                        ('YOUTUBE_OAUTH_SECRET', 'secret-1'), ('YOUTUBE_DAILY_UPLOADS', 100),
+                        ('MEDIA_IMAGE_FORMAT', 'WEBP')):
+        monkeypatch.setitem(env.app.config, name, value)
+    set_setting(setting_name('youtube'), True)
+    connection = SocialConnection(user_id=env.mod.id, service='youtube', remote_id='UC1', remote_name='My channel',
+                                  sealed_tokens=seal_tokens({'access_token': 'at-1', 'refresh_token': 'rt-1',
+                                                             'expires_at': time.time() + 3600}))
+    db.session.add(connection)
+    db.session.commit()
+    monkeypatch.setattr(media_tasks, 'task_selector', lambda *args, **kwargs: None)
+    monkeypatch.setattr(media_tasks, 'notify_about_post', lambda post: None)
+    monkeypatch.setattr(media_tasks, 'make_image_sizes', lambda *args: None)
+    monkeypatch.setattr('app.connections.dispatch.run', perform)
+    return connection
+
+
+def test_a_video_from_a_peertube_app_goes_to_the_uploaders_youtube_channel_too(env, youtube_channel, http_mock):
+    session_url = f'{GOOGLE_UPLOAD}/videos?uploadType=resumable&upload_id=abc'
+    opened = http_mock.post(f'{GOOGLE_UPLOAD}/videos').respond(200, headers={'Location': session_url})
+    sent = http_mock.put(session_url).respond(200, json={'id': 'vid-1'})
+    poster = http_mock.post(f'{GOOGLE_UPLOAD}/thumbnails/set').respond(200, json={})
+    video = _uploaded(env, _clip())
+    assert _details(env, video['uuid'], name='Both places', description='About it', privacy=1,
+                    tags=['one']).status_code == 204
+    post = _post_of(video['upload_id'])
+    row = SocialCrosspost.query.filter_by(post_id=post.id, connection_id=youtube_channel.id).one()
+    assert row.state == 'waiting' and not opened.called   # the video is still processing
+
+    media_tasks.probe_media(False, post.id)
+
+    db.session.expire_all()
+    assert db.session.get(Post, post.id).status == POST_STATUS_PUBLISHED
+    row = SocialCrosspost.query.filter_by(post_id=post.id).one()
+    assert (row.state, row.remote_url, row.last_error) == ('sent', 'https://www.youtube.com/watch?v=vid-1', None)
+    snippet = json.loads(opened.calls.last.request.read())['snippet']
+    assert snippet['title'] == 'Both places' and snippet['tags'] == ['one']
+    assert sent.calls.last.request.read() == _clip()
+    assert poster.calls.last.request.read().startswith(b'\xff\xd8')   # our WebP poster, as a JPEG
+
+
+def test_an_internal_video_does_not_go_to_youtube(env, youtube_channel):
+    video = _uploaded(env, _clip())
+    assert _details(env, video['uuid'], privacy=4).status_code == 204
+    post = _post_of(video['upload_id'])
+    media_tasks.probe_media(False, post.id)
+    db.session.expire_all()
+    assert db.session.get(Post, post.id).status == POST_STATUS_PUBLISHED
+    assert SocialCrosspost.query.filter_by(post_id=post.id).count() == 0

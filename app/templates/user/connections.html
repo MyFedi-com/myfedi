@@ -155,11 +155,19 @@
         {% if on_main_domain and offers -%}
             <h2 class="fs-5">{{ _('Connect an account') }}</h2>
             {% set offered = offers | map(attribute='0.name') | list -%}
-            {% if 'facebook' in offered or 'instagram' in offered or help_url -%}
+            {% if 'facebook' in offered or 'instagram' in offered or 'youtube' in offered or help_url -%}
             <p class="small text-muted">
                 {% if 'facebook' in offered %}{{ _('Facebook needs a Page you manage: it takes no posts for a personal profile.') }}{% endif %}
                 {% if 'instagram' in offered %}{{ _('Instagram needs a professional (Business or Creator) account; through Facebook, it must also be linked to a Page you manage.') }}{% endif %}
                 {% if help_url %}<a href="{{ help_url }}">{{ _('How to connect an account, and what each service needs') }}</a>{% endif %}
+            </p>
+            {% endif -%}
+            {% if 'youtube' in offered -%}
+            <p class="small text-muted">
+                {{ _('YouTube gets the videos you upload here, from this site or from an app, as public videos on your channel: the title (shortened to 100 characters), the text with a link back to the post added, the tags and the picture. Editing or deleting the post changes or deletes the video there. Connecting uses YouTube API Services, under the') }}
+                <a href="https://www.youtube.com/t/terms" rel="noopener" target="_blank">{{ _('YouTube Terms of Service') }}</a>
+                · <a href="https://policies.google.com/privacy" rel="noopener" target="_blank">{{ _('Google Privacy Policy') }}</a>
+                · <a href="https://security.google.com/settings/security/permissions" rel="noopener" target="_blank">{{ _('Remove access at Google') }}</a>
             </p>
             {% endif -%}
             <div class="d-flex flex-wrap gap-2">

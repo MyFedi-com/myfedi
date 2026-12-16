@@ -11,14 +11,17 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
+import flask
 import httpx
 import pytest
+from PIL import Image
 
 from app.clock import utcnow
-from app.connections import SERVICES, AuthFailed, MaybeSent, Permanent, Progress, QuotaWait, Transient
+from app.connections import SERVICES, AuthFailed, MaybeSent, Permanent, Progress, QuotaWait, Transient, setting_name
 from app.connections import youtube
 from app.connections.youtube import (YouTubeService, answer_of, next_reset, snippet_of, take_upload)
 from app.constants import POST_TYPE_IMAGE, POST_TYPE_VIDEO
+from app.utils import set_setting
 
 API = 'https://www.googleapis.com/youtube/v3'
 UPLOAD = 'https://www.googleapis.com/upload/youtube/v3'
@@ -202,7 +205,7 @@ def test_an_upload_from_this_disk_with_its_thumbnail(app, yt, http_mock, monkeyp
     video = tmp_path / 'v.mp4'
     video.write_bytes(b'\0' * 3000)
     poster = tmp_path / 'poster.jpg'
-    poster.write_bytes(b'\xff\xd8poster')
+    Image.new('RGB', (64, 36)).save(poster, 'WEBP')   # whatever it is stored as, YouTube gets a JPEG
     monkeypatch.setattr('app.connections.content.media_local_path', lambda post: str(video))
     session = _session(http_mock)
     put = http_mock.put(SESSION).respond(200, json={'id': 'vid-1'})
@@ -218,13 +221,14 @@ def test_an_upload_from_this_disk_with_its_thumbnail(app, yt, http_mock, monkeyp
     assert request.read() == b'\0' * 3000 and request.headers['Content-Length'] == '3000'
     assert request.headers['Authorization'] == 'Bearer at-1'
     assert 'videoId=vid-1' in str(thumbnail.calls.last.request.url)
+    assert thumbnail.calls.last.request.read().startswith(b'\xff\xd8')
 
 
 def test_a_refused_thumbnail_does_not_fail_the_copy(app, yt, http_mock, monkeypatch, tmp_path):
     video = tmp_path / 'v.mp4'
     video.write_bytes(b'v')
     poster = tmp_path / 'poster.jpg'
-    poster.write_bytes(b'p')
+    Image.new('RGB', (64, 36)).save(poster, 'JPEG')
     monkeypatch.setattr('app.connections.content.media_local_path', lambda post: str(video))
     _session(http_mock)
     http_mock.put(SESSION).respond(200, json={'id': 'vid-2'})
@@ -355,3 +359,34 @@ def test_an_edit_and_a_delete(app, yt, http_mock):
     assert 'part=snippet' in str(update.calls.last.request.url)
     yt.delete(tokens(), 'vid-1')
     assert 'id=vid-1' in str(delete.calls.last.request.url)
+
+
+def test_a_poster_that_is_no_picture_is_not_sent(app, yt, http_mock, monkeypatch, tmp_path):
+    poster = tmp_path / 'poster.jpg'
+    poster.write_bytes(b'not a picture')
+    yt._thumbnail(a_post(image_id=5, image=SimpleNamespace(file_path=str(poster))), 'at-1', 'vid-1')   # no call made
+
+
+# --------------------------------------------------------------------------
+# what the member is told first
+# --------------------------------------------------------------------------
+
+def test_the_member_is_told_what_youtube_gets(connections_world, yt):
+    page = connections_world.client.get('/user/settings/connections').data
+    assert b'youtube.com/t/terms' not in page   # off: nothing to say
+    set_setting(setting_name('youtube'), True)
+    page = connections_world.client.get('/user/settings/connections').data
+    assert b'as public videos on your channel' in page
+    for link in (b'https://www.youtube.com/t/terms', b'https://policies.google.com/privacy',
+                 b'https://security.google.com/settings/security/permissions'):
+        assert link in page
+
+
+def test_the_form_says_the_video_is_public_there(app):
+    note = 'On YouTube the video is public'
+    for name, told in (('youtube', True), ('bluesky', False)):
+        connection = SimpleNamespace(id=1, service=name, variant=None, remote_name='Mine', state='ok')
+        with app.test_request_context():
+            html = flask.render_template('post/_crosspost_choice.html', crosspost_connections=[(connection, SERVICES[name])],
+                                         form=SimpleNamespace(crosspost_to=SimpleNamespace(data=[1])))
+        assert (note in html) is told
