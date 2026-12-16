@@ -7,7 +7,8 @@ Before the fix in this commit, line 1443 read
 whole URL string, before parsing, removing every occurrence rather than a
 leading host label. `awww.evil.example` was recorded as `aevil.example`.
 """
-from app.utils import canonical_host, domain_from_url, domain_name_from_url
+from app import db
+from app.utils import canonical_host, domain_from_url, domain_name_from_url, domain_refused
 from tests.factories import make_domain
 
 
@@ -97,6 +98,31 @@ class TestIpv6Literals:
         assert domain_name_from_url('') is None
         assert domain_name_from_url('https://[::1/x') is None
         assert domain_name_from_url('mailto:a@example.com') is None
+
+
+class TestTrailingDot:
+    """`banned.example.` is `banned.example` written as a fully qualified name: a browser opens the same site, so a
+    link spelled that way is filed under the same row and held to the same ban."""
+
+    def test_a_trailing_dot_is_not_part_of_the_name(self, app, db_session):
+        assert domain_name_from_url('https://example.com./a') == 'example.com'
+        assert domain_name_from_url('https://www.example.com.:8080/') == 'example.com'
+        assert domain_name_from_url('https://youtu.be./x') == 'youtube.com'
+
+    def test_a_host_of_dots_alone_is_no_host(self, app, db_session):
+        assert domain_name_from_url('https://./') is None
+        assert domain_from_url('https://./') is None
+
+    def test_a_ban_holds_for_the_dotted_spelling(self, app, db_session):
+        banned = domain_from_url('https://banned.example/')
+        banned.banned = True
+        db.session.commit()
+
+        assert domain_from_url('https://banned.example./post').id == banned.id
+        assert domain_refused(domain_from_url('https://banned.example./post'))
+
+    def test_the_pages_dev_rule_holds_for_the_dotted_spelling(self, app, db_session):
+        assert domain_refused(domain_from_url('https://pet.pages.dev./'))
 
 
 class TestCanonicalHost:

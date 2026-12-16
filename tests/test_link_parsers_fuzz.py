@@ -150,8 +150,8 @@ def _fuzzed_urls(seed: int, count: int):
 
 class TestDomainFromUrlHasNoHostConfusion:
     """The property this sub-project's Task 1 fix exists to guarantee: the
-    recorded Domain.name is the parsed hostname, at most `www.`-stripped and
-    at most youtu.be->youtube.com aliased -- never a different host, and
+    recorded Domain.name is the parsed hostname without trailing dots, at most
+    `www.`-stripped and at most youtu.be->youtube.com aliased -- never a different host, and
     never a byproduct of string-level mangling (the pre-fix defect: a
     blanket `.replace('www.', '')` over the whole URL, not just a leading
     host label -- see tests/test_domain_from_url.py)."""
@@ -180,12 +180,12 @@ class TestDomainFromUrlHasNoHostConfusion:
                 guarded += 1
                 continue
 
-            if hostname is None:
+            expected = (hostname or '').rstrip('.')   # a host of dots alone is no host
+            if not expected:
                 assert domain is None
                 checked += 1
                 continue
 
-            expected = hostname
             if expected.startswith('www.'):
                 expected = expected[4:]
             if expected == 'youtu.be':

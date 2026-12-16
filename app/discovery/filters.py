@@ -60,7 +60,7 @@ def host_is_excluded(host: str, isolated: frozenset, banned_domains: frozenset |
     canonical_host's spelling, the one Domain names hold it in."""
     if not host or is_local_host(host):
         return True
-    host = canonical_host(host.strip().lower())
+    host = canonical_host(host.strip().lower().rstrip('.'))   # 'example.com.' is example.com
     if host in isolated or instance_banned(host):
         return True
     if get_setting('use_allowlist', False) and not instance_allowed(host):

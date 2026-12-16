@@ -3226,8 +3226,8 @@ def canonical_host(host: str) -> str:
 def domain_name_from_url(url: str) -> Optional[str]:
     """The Domain.name a link to `url` is filed, blocked and banned under, or None when it has no host.
 
-    The host as urlparse reads it from the lower-cased url, an IPv6 literal in canonical_host's form, a leading
-    'www.' dropped and youtu.be read as youtube.com.
+    The host as urlparse reads it from the lower-cased url, an IPv6 literal in canonical_host's form, a trailing
+    dot and a leading 'www.' dropped and youtu.be read as youtube.com.
     """
     if not url:
         # See is_image_url for why this is a conditional. This one does not even
@@ -3247,7 +3247,9 @@ def domain_name_from_url(url: str) -> Optional[str]:
         return None
     if not parsed_url.hostname:
         return None
-    find_this = canonical_host(parsed_url.hostname.lower())
+    find_this = canonical_host(parsed_url.hostname.lower().rstrip('.'))   # 'example.com.' is example.com, to a ban too
+    if not find_this:
+        return None
     if find_this.startswith('www.'):
         find_this = find_this[4:]
     if find_this == 'youtu.be':
