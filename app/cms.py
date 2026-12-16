@@ -6,6 +6,8 @@ page goes, so nothing in a template names /donate.
 A page may be for members only (CmsPage.members_only): somebody not logged in is sent to log in instead, and is not
 shown links to it. Every place that serves a page asks members_only_refusal first.
 """
+from urllib.parse import quote
+
 from flask import current_app, url_for
 from flask_login import current_user
 
@@ -77,3 +79,13 @@ def members_only_refusal(page: CmsPage):
     if page.members_only and not current_user.is_authenticated:
         return current_app.login_manager.unauthorized()
     return None
+
+
+HELP_URL = '/help'
+
+
+def public_help_urls() -> list[str]:
+    """The help pages a logged-out reader may open, for the sitemap: /help and every page under it."""
+    pages = CmsPage.query.filter((CmsPage.url == HELP_URL) | CmsPage.url.startswith(HELP_URL + '/'),
+                                 CmsPage.members_only.is_(False))
+    return sorted({quote(page.url) for page in pages})

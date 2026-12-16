@@ -573,7 +573,9 @@ robots.txt validators warn on every line with leading spaces; the rules are
 unchanged. The home page has a canonical link (and `og:url`) naming itself on the
 domain it is served on: `/home` is `/`, and only `page` and `tag` are kept
 from the query string, so sort links and stray parameters are not seen as
-more pages. Each domain names itself, never another. Tag and topic pages
+more pages. The sitemap lists the CMS help pages a logged-out reader may open
+(`/help` and every page under it), and a CMS page's title, description and
+canonical link are its own; its `<title>` used to be the site's name alone. Each domain names itself, never another. Tag and topic pages
 have a canonical link too: the tag's lowercase name or the topic's path of
 machine names, keeping only the page (and, for a topic, the comments listing),
 so each sort, category, layout and flair option is no longer reported as a

@@ -16,7 +16,8 @@ from app import db, cache, limiter, plugins
 from app import anoobis as anoobis_challenge
 from app.cookies import cookie_secure
 from app.usage_stats import record_script_run, record_trap_hit, record_verdict
-from app.cms import members_only_refusal
+from app.cms import members_only_refusal, public_help_urls
+from app.page_meta import cms_page_head
 from app.branding import current_branding, onion_url, own_value
 from app.activitypub.util import users_total, active_month, local_posts, local_communities, \
     lemmy_site_data, is_activitypub_request, find_microblogging_community
@@ -940,7 +941,8 @@ def about_page():
 def privacy():
     cms_page = CmsPage.query.filter(CmsPage.url == '/privacy').first()
     if cms_page:
-        return members_only_refusal(cms_page) or render_template('cms_page.html', page=cms_page)
+        return members_only_refusal(cms_page) or render_template('cms_page.html', page=cms_page,
+                                                                  **cms_page_head(cms_page))
     return render_template('privacy.html')
 
 
@@ -1027,8 +1029,9 @@ def sitemap():
     communities = without_local_only_actors(communities, Community, visible=False)
     communities = communities.order_by(Community.name).limit(500)
 
-    # The pages every visitor starts from, before any post exists to list (an empty sitemap tells a crawler nothing).
-    pages = ['/', '/about', '/communities']
+    # The pages every visitor starts from, before any post exists to list (an empty sitemap tells a crawler nothing), and
+    # the site's own help pages.
+    pages = ['/', '/about', '/communities', *public_help_urls()]
 
     resp = make_response(render_template('sitemap.xml', posts=posts, communities=communities, pages=pages,
                                          profile_names=listed_profile_names(), current_app=current_app))

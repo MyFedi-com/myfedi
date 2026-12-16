@@ -15,10 +15,13 @@ og:title stays the page's own title: a link preview names the site separately (o
 from __future__ import annotations
 
 import re
+from urllib.parse import quote
 
 from flask_babel import _
 
 from app.branding import current_branding
+from app.payments.shortcodes import SHORTCODE
+from app.storefront import storefront_url
 from app.utils import html_to_text, markdown_to_html, shorten_string
 
 TITLE_SEPARATOR = ' – '
@@ -81,3 +84,11 @@ def tag_context(display_as: str) -> str:
 
 def topic_context(name: str) -> str:
     return _('%(name)s, a topic on %(site)s.', name=name, site=site_name())
+
+
+def cms_page_head(page) -> dict:
+    """What the page's <head> says of it, for search results and link previews: its own title, the start of its text,
+    without payment shortcodes, and its address on the domain it is served on."""
+    text = re.sub(r'\s+', ' ', SHORTCODE.sub('', html_to_text(page.body_html))).strip()
+    return {'title': page.title, 'description': shorten_string(text, DESCRIPTION_CUT),
+            'canonical': storefront_url() + quote(page.url)}

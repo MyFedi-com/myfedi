@@ -140,6 +140,30 @@ class TestWhatACrawlerIsGiven:
         for page in ('/</loc>', '/about</loc>', '/communities</loc>'):
             assert page in body
 
+    def a_cms_page(self, url, **flags):
+        db.session.add(CmsPage(url=url, title='A page', body='x', body_html='<p>x</p>', **flags))
+        db.session.commit()
+
+    def test_the_sitemap_lists_the_public_help_pages(self, env):
+        for url in ('/help', '/help/start', '/help/apps/an app'):
+            self.a_cms_page(url)
+        body = self.sitemap()
+        for path in ('/help</loc>', '/help/start</loc>', '/help/apps/an%20app</loc>'):
+            assert body.count(path) == 1
+
+    def test_but_not_a_members_only_one_nor_other_cms_pages(self, env):
+        self.a_cms_page('/help/inside', members_only=True)
+        self.a_cms_page('/helpers')
+        self.a_cms_page('/rules')
+        body = self.sitemap()
+        assert '/help' not in body and '/rules' not in body
+
+    def test_nor_any_on_a_domain_that_requires_login(self, env):
+        self.a_cms_page('/help')
+        db.session.get(Site, 1).private_instance = True
+        db.session.commit()
+        assert '/help' not in self.sitemap()
+
     def test_the_sitemap_lists_this_domain_s_public_communities(self, env):
         assert '/c/probeland</loc>' in self.sitemap()
 

@@ -3,6 +3,7 @@
 A page is public unless an admin ticks the box, so every page that existed before the column keeps being served to
 everybody. /about and /privacy are served from their own routes when a CMS page replaces them, and obey it the same way.
 """
+import re
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import SimpleNamespace
@@ -135,3 +136,36 @@ class TestTheMigration:
         self.migrate(before_the_migration)
         self.migrate(before_the_migration, 'downgrade')
         assert 'members_only' not in self.columns(before_the_migration)
+
+
+class TestTheHead:
+    """Search results and link previews read a page's <head>; a CMS page's used to name only the site."""
+
+    @pytest.mark.parametrize('url', ['/rules', '/privacy'])
+    @pytest.mark.parametrize('theme', ['piefed', 'dillo'])
+    def test_it_names_the_page(self, env, url, theme):
+        db.session.get(Site, 1).default_theme = theme
+        page = a_page(url=url, title='How to <behave>')
+        page.body_html = '<h2>Be\nkind</h2>\n<p>' + 'word ' * 60 + '</p>'
+        db.session.commit()
+        body = env.client.get(url).get_data(as_text=True)
+        assert re.search('<title>How to &lt;behave&gt; – [^<]+</title>', body)
+        description = re.search('<meta name="description" content="([^"]*)"', body)[1]
+        assert description.startswith('Be kind word word') and len(description) <= 150
+
+    def test_its_canonical_link_leaves_out_the_query_string(self, env):
+        a_page(url='/the rules')
+        body = env.client.get('/the%20rules?utm_source=x').get_data(as_text=True)
+        assert re.search('<link rel="canonical" href="https?://[^/"]+/the%20rules"', body)
+
+    def test_a_page_with_no_text_has_no_description(self, env):
+        a_page().body_html = None
+        db.session.commit()
+        response = env.client.get('/rules')
+        assert response.status_code == 200 and b'name="description"' not in response.data
+
+    def test_its_description_leaves_out_payment_shortcodes(self, env):
+        a_page().body_html = '<p>Join us. [checkout 3 Join now] [btcprice 3] Then post.</p>'
+        db.session.commit()
+        body = env.client.get('/rules').get_data(as_text=True)
+        assert '<meta name="description" content="Join us. Then post."' in body
