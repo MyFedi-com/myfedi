@@ -297,7 +297,7 @@ on four machines at once, then combines their coverage in its final `tests` job
 
 - Every shard collects the whole suite and keeps its share, before `-m` or `-k` deselect anything, so the shares are
   disjoint and together are the whole suite in each phase (parallel and serial).
-- A share is made of whole worker groups (a module, or the shared-static modules together), so module- and
+- A share is made of whole modules, so module- and
   class-scoped fixtures are still built once. Groups are dealt out heaviest first to the share with the least weight
   so far. A group's weight is its seconds in `tests/shard_times.json`; a group missing from it (a new module) weighs
   its test count at the measured seconds per test, and with no file every group weighs its test count. Equal counts
@@ -11695,6 +11695,9 @@ depend on another test file's rows, and if it touches `app/static/` it must be
 in the shared-static group (conftest groups it automatically if it NAMES the
 path; if it only reaches that tree through app code, add it to
 SHARED_STATIC_MODULES -- re-measure with `PYFEDI_WATCH_STATIC=1`).
+Since 2026-12-16 that group is the fallback: run_tests.sh gives each worker its
+own copy of `app/static` (tests/private_static.py) where the host allows a user
+namespace, and then every module is scheduled on its own.
 
 **671. VERIFY THE MECHANISM BEFORE TUNING ITS INPUTS.**
 Three full parallel runs were spent adding modules to an `xdist_group` that was

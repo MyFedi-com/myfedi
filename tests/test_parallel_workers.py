@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import private_static
 from tests.conftest import (MAX_XDIST_WORKERS, REDIS_DBS_PER_WORKER,
                             SHARED_STATIC_GROUP, SHARED_STATIC_MODULES, WorkerGroupScheduling,
                             is_disposable_database_url, pytest_xdist_make_scheduler, touches_shared_static,
@@ -140,7 +141,8 @@ class TestTheRedisDatabasesEachWorkerGets:
 
 class TestWhatHasToStayOnOneWorker:
     """`app/static/media`, `/tmp` and `/posts` are one directory each for the
-    whole container, so the modules that name them share a group."""
+    whole container, so the modules that name them share a group (unless each
+    worker mounts its own: tests/private_static.py)."""
 
     def test_a_module_that_writes_an_upload(self):
         assert touches_shared_static('tests/test_admin_upload_forms.py')
@@ -194,6 +196,15 @@ class TestWhatHasToStayOnOneWorker:
 
 
 class TestTheScheduler:
+    @pytest.fixture(autouse=True)
+    def one_static_tree(self, monkeypatch):
+        """As where the workers cannot have a static tree each."""
+        monkeypatch.delenv(private_static.ENVIRONMENT_FLAG, raising=False)
+
+    def test_with_a_static_tree_each_every_module_is_its_own_group(self, monkeypatch):
+        monkeypatch.setenv(private_static.ENVIRONMENT_FLAG, '1')
+        assert worker_group('tests/test_admin_federation.py::test_z') == 'tests/test_admin_federation.py'
+
     def test_a_test_runs_with_its_module_or_with_the_shared_static_modules(self):
         assert worker_group('tests/test_safe_order_by.py::TestX::test_y') == 'tests/test_safe_order_by.py'
         assert worker_group('tests/test_admin_federation.py::test_z') == SHARED_STATIC_GROUP

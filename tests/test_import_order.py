@@ -29,6 +29,11 @@ five minutes for the file. A zygote process now imports every module that
 row; the child imports the row's module with no app module loaded, which is the
 fresh-interpreter condition these rows test. Third-party packages never import
 app, so having them loaded already cannot hide a cycle.
+
+Importing any `app.x` imports the `app` package first, whatever x is, and that was
+0.87s of every 0.9s row: seven minutes. So a second zygote imports `app` itself
+before it forks, which leaves a child where a fresh interpreter importing `app.x`
+is once Python gets to x. `app` and `config` are still probed with neither loaded.
 """
 import json
 import os
@@ -75,6 +80,8 @@ for name in json.loads(sys.stdin.readline()):
         importlib.import_module(name)
     except BaseException:
         pass
+for name in json.loads(sys.stdin.readline()):
+    importlib.import_module(name)   # an error ends the zygote, and so fails its rows
 print('ready', flush=True)
 for line in sys.stdin:
     module = line.strip()
@@ -109,10 +116,11 @@ def preload_list() -> list:
 
 
 class Zygote:
-    def __init__(self, preload):
+    def __init__(self, preload, packages=()):
+        """`packages`: imported, after the preload, in the process every child is forked from."""
         self.process = subprocess.Popen([sys.executable, '-c', _ZYGOTE], stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, text=True, env=os.environ.copy())
-        self.process.stdin.write(json.dumps(preload) + '\n')
+        self.process.stdin.write(json.dumps(preload) + '\n' + json.dumps(packages) + '\n')
         self.process.stdin.flush()
         assert self.process.stdout.readline().strip() == 'ready'
 
@@ -127,14 +135,51 @@ class Zygote:
 
 
 @pytest.fixture(scope='module')
-def zygote():
-    started = Zygote(preload_list())
+def preloaded():
+    return preload_list()
+
+
+@pytest.fixture(scope='module')
+def zygote(preloaded):
+    started = Zygote(preloaded)
     yield started
     started.close()
 
 
-def test_the_zygote_preloads_nothing_of_apps_own():
-    assert not [name for name in preload_list() if name.split('.')[0] in ('app', 'config')]
+@pytest.fixture(scope='module')
+def app_zygote(preloaded):
+    started = Zygote(preloaded, ['app'])
+    yield started
+    started.close()
+
+
+def test_the_zygote_preloads_nothing_of_apps_own(preloaded):
+    assert not [name for name in preloaded if name.split('.')[0] in ('app', 'config')]
+
+
+def test_a_cycle_is_found_with_its_package_already_imported(tmp_path, monkeypatch):
+    """What app_zygote does to `app`: the package is loaded, and a cycle between its modules still fails."""
+    package = tmp_path / 'cyclic'
+    package.mkdir()
+    (package / '__init__.py').write_text('')
+    (package / 'first.py').write_text('from cyclic.second import b\na = 1\n')
+    (package / 'second.py').write_text('from cyclic.first import a\nb = 1\n')
+    (package / 'alone.py').write_text('')
+    monkeypatch.setenv('PYTHONPATH', str(tmp_path))
+    started = Zygote([], ['cyclic'])
+    try:
+        assert started.probe('cyclic.alone')['code'] == 0
+        for module in ('cyclic.first', 'cyclic.second', 'cyclic.first'):   # a child's import stays in the child
+            assert 'partially initialized module' in started.probe(module)['stderr']
+    finally:
+        started.close()
+
+
+def test_a_package_that_does_not_import_fails_the_zygote(tmp_path, monkeypatch):
+    (tmp_path / 'broken_package.py').write_text('raise RuntimeError')
+    monkeypatch.setenv('PYTHONPATH', str(tmp_path))
+    with pytest.raises(AssertionError):
+        Zygote([], ['broken_package'])
 
 
 def test_a_failing_import_is_reported_with_its_traceback(zygote):
@@ -149,7 +194,7 @@ def test_a_failing_import_is_reported_with_its_traceback(zygote):
     if module in STILL_CIRCULAR else module
     for module in MODULES
 ])
-def test_the_module_imports_first_in_a_fresh_interpreter(zygote, module):
-    result = zygote.probe(module)
+def test_the_module_imports_first_in_a_fresh_interpreter(request, module):
+    result = request.getfixturevalue('app_zygote' if module.startswith('app.') else 'zygote').probe(module)
 
     assert result['code'] == 0, result['stderr'][-2000:]

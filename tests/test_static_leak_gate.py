@@ -10,7 +10,7 @@ import types
 import pytest
 
 from tests import conftest
-from tests import static_leak_gate
+from tests import private_static, static_leak_gate
 from tests.static_leak_gate import StaticWriteTracker
 
 
@@ -97,6 +97,7 @@ def test_the_suites_tracker_is_installed_and_recording_during_a_test():
     """End to end, through the real audit hook: a file this test writes into
     app/static/tmp is recorded, and removed here so the gate passes."""
     path = os.path.join(conftest.REPO_ROOT, 'app/static/tmp', 'leak_gate_probe.txt')
+    os.makedirs(os.path.dirname(path), exist_ok=True)   # a fresh checkout has none
     with open(path, 'w') as handle:
         handle.write('probe')
     try:
@@ -180,12 +181,35 @@ def test_a_clean_session_passes_and_keeps_a_directory_it_did_not_make(tmp_path, 
 
 
 def test_a_worker_takes_no_snapshot(tmp_path, monkeypatch):
-    """Only the controller sweeps: a worker would race the others."""
+    """Only the controller sweeps a shared tree: a worker would race the others."""
+    monkeypatch.delenv(private_static.ENVIRONMENT_FLAG, raising=False)
     session = fake_session(tmp_path, monkeypatch)
     session.config.workerinput = {}
     conftest.pytest_sessionstart(session)
     conftest.pytest_sessionfinish(session, session.exitstatus)
     assert conftest.STATIC_SWEEP_BEFORE not in session.config.stash
+
+
+def test_a_worker_with_its_own_tree_sweeps_it_and_the_controller_reports(tmp_path, monkeypatch):
+    """The controller cannot see that tree, so the worker sends what it found (xdist's workeroutput)."""
+    monkeypatch.setenv(private_static.ENVIRONMENT_FLAG, '1')
+    (tmp_path / 'static').mkdir()
+    left = tmp_path / 'static' / 'left.png'
+    worker = fake_session(tmp_path, monkeypatch)
+    worker.config.workerinput, worker.config.workeroutput = {}, {}
+    controller = fake_session(tmp_path, monkeypatch)
+    conftest.pytest_sessionstart(controller)
+    conftest.pytest_sessionstart(worker)
+    left.write_bytes(b'')
+    conftest.pytest_sessionfinish(worker, worker.exitstatus)
+    assert worker.config.workeroutput == {conftest.STATIC_SWEEP_OUTPUT: [str(left)]} and not left.exists()
+
+    conftest.pytest_testnodedown(types.SimpleNamespace(config=controller.config,
+                                                       workeroutput=worker.config.workeroutput), None)
+    conftest.pytest_testnodedown(types.SimpleNamespace(config=controller.config), 'crashed')   # sent nothing
+    conftest.pytest_sessionfinish(controller, controller.exitstatus)
+    assert controller.exitstatus == pytest.ExitCode.TESTS_FAILED
+    assert controller.config.stash[conftest.STATIC_SWEEP_APPEARED] == [str(left)]
 
 
 def test_remove_files_ignores_one_already_gone(tmp_path):

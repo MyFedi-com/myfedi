@@ -224,7 +224,14 @@ fi
 
 status=0
 if [ "$WORKERS" -gt 1 ] && ! names_a_subset "$@"; then
-    $COMPOSE exec -T test-runner pytest -n "$WORKERS" --dist loadgroup --max-worker-restart 0 -m 'not serial' "$@" \
+    # Each worker mounts its own copy of app/static (tests/private_static.py), which takes a user namespace. Where the
+    # host refuses one, the modules that write there share one worker instead: slower, the same tests.
+    private_static=(env PYFEDI_PRIVATE_STATIC=1 unshare --user --map-root-user --mount)
+    if ! $COMPOSE exec -T test-runner "${private_static[@]}" mount -t tmpfs tmpfs /mnt >/dev/null 2>&1; then
+        echo "run_tests.sh: no user namespace here; the tests that write to app/static share one worker." >&2
+        private_static=()
+    fi
+    $COMPOSE exec -T test-runner "${private_static[@]}" pytest -n "$WORKERS" --dist loadgroup --max-worker-restart 0 -m 'not serial' "$@" \
         || status=$?
     serial_args=(-m serial)
     for argument in "$@"; do

@@ -2,8 +2,7 @@
 
 Every shard collects the whole suite and keeps only its share, so the shares are disjoint and together are the whole
 suite, whatever else is selected (`-m serial` and the rest are applied to the same full collection in every shard).
-A share is made of whole worker groups (tests.conftest.worker_group: a module, or the shared-static modules together),
-so a module's fixtures are still built once.
+A share is made of whole modules (tests.conftest.module_group), so a module's fixtures are still built once.
 
 The groups are dealt out by weight, heaviest first, to the share with the least weight so far. A group's weight is
 the seconds it took when last measured (tests/shard_times.json); a group with no measurement (a new module) weighs its
@@ -99,7 +98,7 @@ def pytest_addoption(parser):
     parser.addoption('--shard', default=None, metavar='I/N',
                      help='run only the I-th of N shares of the collected tests (whole modules; see tests/sharding.py)')
     parser.addoption('--shard-times', default=None, metavar='FILE',
-                     help="add each worker group's seconds to FILE (JSON), for tests/shard_times.json")
+                     help="add each module's seconds to FILE (JSON), for tests/shard_times.json")
 
 
 def pytest_configure(config):
@@ -114,9 +113,9 @@ def pytest_configure(config):
 def pytest_collection_modifyitems(config, items):
     if config.shard is None:
         return
-    from tests.conftest import worker_group
+    from tests.conftest import module_group
     index, count = config.shard
-    keep = set(kept([item.nodeid for item in items], index, count, worker_group, read_times()))
+    keep = set(kept([item.nodeid for item in items], index, count, module_group, read_times()))
     dropped = [item for item in items if item.nodeid not in keep]
     if dropped:
         config.hook.pytest_deselected(items=dropped)
@@ -126,8 +125,8 @@ def pytest_collection_modifyitems(config, items):
 def pytest_runtest_logreport(report):
     if _seconds is None:
         return
-    from tests.conftest import worker_group
-    _seconds[worker_group(report.nodeid)] += report.duration
+    from tests.conftest import module_group
+    _seconds[module_group(report.nodeid)] += report.duration
 
 
 def pytest_sessionfinish(session):

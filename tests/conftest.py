@@ -191,7 +191,7 @@ pytest_plugins = [
 from app import celery
 from app.activitypub.ld_contexts import ld_document_loader
 from config import Config
-from tests import lemmy_v4_client, static_leak_gate
+from tests import lemmy_v4_client, private_static, static_leak_gate
 from tests.factories import a_keypair
 import app.models as app_models
 from app import usage_stats
@@ -1460,6 +1460,8 @@ STATIC_WRITES = static_leak_gate.StaticWriteTracker(STATIC_TREES)
 static_leak_gate.install(STATIC_WRITES)
 STATIC_SWEEP_BEFORE = pytest.StashKey()
 STATIC_SWEEP_APPEARED = pytest.StashKey()
+STATIC_SWEEP_WORKERS = pytest.StashKey()   # what the workers' sweeps of their own trees found
+STATIC_SWEEP_OUTPUT = 'static_sweep'
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
@@ -1496,7 +1498,7 @@ def _is_xdist_worker(config):
 @pytest.hookimpl(tryfirst=True)
 def pytest_sessionstart(session):
     """`tryfirst`: before xdist's own sessionstart starts the workers."""
-    if not _is_xdist_worker(session.config):
+    if not _is_xdist_worker(session.config) or private_static.enabled():
         session.config.stash[STATIC_SWEEP_BEFORE] = static_leak_gate.tree_snapshot(STATIC_TREES)
 
 
@@ -1511,9 +1513,20 @@ def pytest_sessionfinish(session, exitstatus):
     appeared = sorted(files_after - files_before)
     static_leak_gate.remove_files(appeared)
     static_leak_gate.prune_new_empty_directories(directories_before, directories_after)
+    if _is_xdist_worker(session.config):   # its own tree, which the controller cannot see: it reports for this one
+        session.config.workeroutput[STATIC_SWEEP_OUTPUT] = appeared
+        return
+    appeared += session.config.stash.get(STATIC_SWEEP_WORKERS, [])
     session.config.stash[STATIC_SWEEP_APPEARED] = appeared
     if appeared and session.exitstatus == pytest.ExitCode.OK:
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node, error):
+    """A worker with a static tree of its own has finished: keep what its sweep found for the controller's."""
+    found = getattr(node, 'workeroutput', {}).get(STATIC_SWEEP_OUTPUT, [])
+    node.config.stash.setdefault(STATIC_SWEEP_WORKERS, []).extend(found)
 
 
 def pytest_terminal_summary(terminalreporter):
@@ -1538,7 +1551,11 @@ def pytest_configure(config):
     and saw -- and deleted -- each other's files under app/static. A `--dist`
     the caller named is left alone. `loadgroup` is scheduled by
     WorkerGroupScheduling below, in this process; a worker only runs what it is sent.
+
+    A worker takes its own copy of app/static here, before it has a session, where the run can give it one.
     """
+    if _is_xdist_worker(config) and private_static.enabled():
+        private_static.mount_private_copy(os.path.join(REPO_ROOT, 'app/static'))
     named = any(argument == '-d' or argument.startswith('--dist')
                 for argument in config.invocation_params.args)
     if named:
@@ -1547,13 +1564,19 @@ def pytest_configure(config):
         config.option.dist = 'loadgroup'
 
 
+def module_group(nodeid):
+    """The test's module: what tests/sharding.py deals out, since two machines never share a static tree."""
+    return nodeid.split('@', 1)[0].split('::', 1)[0]
+
+
 def worker_group(nodeid):
     """Which worker group a test runs in: its module's, or the shared-static modules' one.
 
     A group runs on one worker, so a module's class- and module-scoped fixtures are built once, as `--dist loadfile`
-    gives, and the static-touching modules, which loadfile cannot put together, share a group of their own."""
-    module = nodeid.split('@', 1)[0].split('::', 1)[0]
-    return SHARED_STATIC_GROUP if touches_shared_static(module) else module
+    gives. The static-touching modules, which loadfile cannot put together, share a group of their own unless each
+    worker has its own static tree (tests/private_static.py)."""
+    module = module_group(nodeid)
+    return SHARED_STATIC_GROUP if not private_static.enabled() and touches_shared_static(module) else module
 
 
 class WorkerGroupScheduling(LoadScopeScheduling):
