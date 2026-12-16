@@ -38,6 +38,6 @@ def mount_private_copy(static: str) -> None:
     os.unshare(os.CLONE_NEWNS)
     copy = tempfile.mkdtemp(prefix='worker_static_')
     # In memory, and gone with the namespace when the worker exits. The directory itself is an empty one in /tmp.
-    subprocess.run(['mount', '-t', 'tmpfs', 'tmpfs', copy], check=True)
+    subprocess.run(['/usr/bin/mount', '-t', 'tmpfs', 'tmpfs', copy], check=True)  # noqa: S603 - our own path
     copy_static(static, copy)
-    subprocess.run(['mount', '--bind', copy, static], check=True)
+    subprocess.run(['/usr/bin/mount', '--bind', copy, static], check=True)  # noqa: S603 - fixed command, our own paths

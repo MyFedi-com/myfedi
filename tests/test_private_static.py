@@ -8,7 +8,7 @@ import pytest
 
 from tests import private_static
 
-NAMESPACE = ['unshare', '--user', '--map-root-user', '--mount']
+NAMESPACE = ['/usr/bin/unshare', '--user', '--map-root-user', '--mount']
 
 
 def a_tree(root):
@@ -37,7 +37,8 @@ def test_it_is_on_only_when_the_run_says_so(monkeypatch, value, enabled):
 
 
 def test_a_write_in_the_private_copy_is_seen_by_its_process_alone(tmp_path):
-    if subprocess.run([*NAMESPACE, 'mount', '-t', 'tmpfs', 'tmpfs', '/mnt'], capture_output=True).returncode:
+    probe = [*NAMESPACE, '/usr/bin/mount', '-t', 'tmpfs', 'tmpfs', '/mnt']
+    if subprocess.run(probe, capture_output=True).returncode:  # noqa: S603 - fixed command
         pytest.skip('this host gives no user namespace')
     static = a_tree(tmp_path / 'static')
     script = ('import pathlib, subprocess, sys\n'
@@ -47,7 +48,8 @@ def test_a_write_in_the_private_copy_is_seen_by_its_process_alone(tmp_path):
               '(static / "media" / "new.png").write_text("x")\n'
               '(static / "css" / "site.css").unlink()\n'
               'print(subprocess.run(["ls", str(static / "media")], capture_output=True, text=True).stdout)\n')
-    result = subprocess.run([*NAMESPACE, sys.executable, '-c', script, str(static)], capture_output=True, text=True,
+    command = [*NAMESPACE, sys.executable, '-c', script, str(static)]
+    result = subprocess.run(command, capture_output=True, text=True,  # noqa: S603 - the script above, on tmp_path
                             cwd=Path(__file__).resolve().parent.parent)
     assert result.returncode == 0, result.stderr
     assert result.stdout.split() == ['new.png']   # a process it starts sees the same copy
