@@ -11,7 +11,7 @@
 
 **Tech Stack:** podman-compose, Python 3.12, feditest (git SHA `41cfd61d6a5640e3b2a05c8af5a79768cc15b13d`), feditest-tests-fediverse (git SHA `cdbb4672437b2e09e7c1305a91a12d1081ca811b`), Node LTS + `activitypub-testing@0.16.1`, `jq`, httpx, psycopg2, pytest.
 
-**Spec:** No separate spec doc. The evaluation and owner rulings below are the spec. Related: `docs/PYFEDI_GAPS.md`, `docs/superpowers/specs/2026-10-10-ap-gaps-roadmap.md`, `interop/README.md`.
+**Spec:** No separate spec doc. The evaluation and owner rulings below are the spec. Related: `docs/MYFEDI_GAPS.md`, `docs/superpowers/specs/2026-10-10-ap-gaps-roadmap.md`, `interop/README.md`.
 
 ## Evaluation (why these two suites)
 
@@ -28,7 +28,7 @@
 - Owner ruling 2026-10-18: the run is a **local gate with a committed expected-failure baseline**. It is not wired to CI, the same as `interop/run.sh test`.
 - Pin every external tool by exact version or SHA: the two git SHAs and the npm version above. No floating `develop` or `latest`.
 - Gate semantics: exit non-zero on (a) any test whose outcome is `failed`/`error` and that is not in the baseline, (b) any baseline entry whose test now passes, and (c) any baseline entry whose test did not run at all. `skipped` counts as a non-failure, but it must also be baselined, so new skips are noticed.
-- Every baseline entry carries a non-empty `reason` string. Reasons that cite a deliberate gap point at its `docs/PYFEDI_GAPS.md` section.
+- Every baseline entry carries a non-empty `reason` string. Reasons that cite a deliberate gap point at its `docs/MYFEDI_GAPS.md` section.
 - A real conformance failure is a defect. Fix it via the defect-fix workflow (TDD, one commit per defect). Do not baseline it unless the owner rules it out of scope.
 - Inline imports only when technically unavoidable (memory: inline-imports-rule). Gates run from the project dir with committed tools, never `/tmp` scripts (memory: gates-live-in-repo).
 - Work on a branch or worktree cut from `main`, not `feat/onion-storefront`, because another session is active there.
@@ -213,7 +213,7 @@
 ### Task 7: Docs and gate proof
 
 **Files:**
-- Modify: `interop/README.md` (add `conformance` to the Use list and a "Conformance suites" section: what runs, how to read `results/*.html` and the NDJSON with `jq 'select(.result.outcome != "passed")'`, and how to change the baseline), `docs/PYFEDI_GAPS.md` (add a §2 "External conformance suites" row listing each baselined item with its reason)
+- Modify: `interop/README.md` (add `conformance` to the Use list and a "Conformance suites" section: what runs, how to read `results/*.html` and the NDJSON with `jq 'select(.result.outcome != "passed")'`, and how to change the baseline), `docs/MYFEDI_GAPS.md` (add a §2 "External conformance suites" row listing each baselined item with its reason)
 
 - [ ] **Step 1:** Write the docs.
 - [ ] **Step 2: Clean-stack run:** `interop/run.sh down && interop/run.sh conformance`. Expected: exit 0, and `results/` holds `aptest-*.ndjson`, `webfinger.{tap,html}`, `system2-*.{tap,html,json}`.

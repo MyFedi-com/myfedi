@@ -1,39 +1,39 @@
 {
   "aptest/alice/create-then-update-modifies-object-checked-by-get": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6); the outbox POST answers 405"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6); the outbox POST answers 405"
   },
   "aptest/alice/inbox-must-be-an-orderedcollection": {
     "outcome": "inapplicable",
-    "reason": "Inapplicable: every inbox route is POST-only and answers GET with 405 (404 on a feed); PYFEDI_GAPS §1 Client-to-server API (§6)"
+    "reason": "Inapplicable: every inbox route is POST-only and answers GET with 405 (404 on a feed); MYFEDI_GAPS §1 Client-to-server API (§6)"
   },
   "aptest/alice/likes-collection-must-be-a-collection": {
     "outcome": "inapplicable",
-    "reason": "Inapplicable: no `likes` property; PYFEDI_GAPS §1 Actors and collections (§4-5) `likes`, `shares` missing"
+    "reason": "Inapplicable: no `likes` property; MYFEDI_GAPS §1 Actors and collections (§4-5): no `likes` or `shares` on an actor"
   },
   "aptest/alice/outbox-post-must-accept-non-activity-object": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6); the outbox answers POST with 405"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6); the outbox answers POST with 405"
   },
   "aptest/alice/outbox-post-server-adds-to-outbox-collection-checked-by-outbox-get": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
   },
   "aptest/alice/outbox-post-servers-must-return-a-201-created-http-code": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6)"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6)"
   },
   "aptest/alice/outbox-wraps-object-with-create-checked-using-get-location": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
   },
   "aptest/alice/post-outbox-server-overwrites-id-property": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
   },
   "aptest/alice/shares-collection-must-be-a-collection": {
     "outcome": "inapplicable",
-    "reason": "Inapplicable: no `shares` property; PYFEDI_GAPS §1 Actors and collections (§4-5) `likes`, `shares` missing"
+    "reason": "Inapplicable: no `shares` property; MYFEDI_GAPS §1 Actors and collections (§4-5): no `likes` or `shares` on an actor"
   },
   "aptest/conf-feed/actor-objects-must-have-inbox-outbox-properties": {
     "outcome": "inapplicable",
@@ -41,131 +41,131 @@
   },
   "aptest/conf-feed/create-then-update-modifies-object-checked-by-get": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6); the outbox POST answers 405"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6); the outbox POST answers 405"
   },
   "aptest/conf-feed/inbox-must-be-an-orderedcollection": {
     "outcome": "inapplicable",
-    "reason": "Inapplicable: every inbox route is POST-only and answers GET with 405 (404 on a feed); PYFEDI_GAPS §1 Client-to-server API (§6)"
+    "reason": "Inapplicable: every inbox route is POST-only and answers GET with 405 (404 on a feed); MYFEDI_GAPS §1 Client-to-server API (§6)"
   },
   "aptest/conf-feed/liked-collection-must-be-a-collection": {
     "outcome": "inapplicable",
-    "reason": "Inapplicable: no `liked` property; PYFEDI_GAPS §1 Actors and collections (§4-5) `liked` on Group, Feed and instance actor; `streams` missing"
+    "reason": "Inapplicable: no `liked` property; MYFEDI_GAPS §1 Actors and collections (§4-5): no `liked` on a Group, Feed or the instance actor"
   },
   "aptest/conf-feed/likes-collection-must-be-a-collection": {
     "outcome": "inapplicable",
-    "reason": "Inapplicable: no `likes` property; PYFEDI_GAPS §1 Actors and collections (§4-5) `likes`, `shares` missing"
+    "reason": "Inapplicable: no `likes` property; MYFEDI_GAPS §1 Actors and collections (§4-5): no `likes` or `shares` on an actor"
   },
   "aptest/conf-feed/outbox-post-must-accept-non-activity-object": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6); the outbox answers POST with 405"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6); the outbox answers POST with 405"
   },
   "aptest/conf-feed/outbox-post-server-adds-to-outbox-collection-checked-by-outbox-get": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
   },
   "aptest/conf-feed/outbox-post-servers-must-return-a-201-created-http-code": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6)"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6)"
   },
   "aptest/conf-feed/outbox-wraps-object-with-create-checked-using-get-location": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
   },
   "aptest/conf-feed/post-outbox-server-overwrites-id-property": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
   },
   "aptest/conf-feed/shares-collection-must-be-a-collection": {
     "outcome": "inapplicable",
-    "reason": "Inapplicable: no `shares` property; PYFEDI_GAPS §1 Actors and collections (§4-5) `likes`, `shares` missing"
+    "reason": "Inapplicable: no `shares` property; MYFEDI_GAPS §1 Actors and collections (§4-5): no `likes` or `shares` on an actor"
   },
   "aptest/instance/create-then-update-modifies-object-checked-by-get": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6); the outbox POST answers 405"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6); the outbox POST answers 405"
   },
   "aptest/instance/followers-collection-must-be-a-collection": {
     "outcome": "inapplicable",
-    "reason": "Inapplicable: the instance actor advertises no `followers`; PYFEDI_GAPS §1 Actors and collections (§4-5)"
+    "reason": "Inapplicable: the instance actor advertises no `followers`; MYFEDI_GAPS §1 Actors and collections (§4-5)"
   },
   "aptest/instance/following-collection-must-be-a-collection": {
     "outcome": "inapplicable",
-    "reason": "Inapplicable: the instance actor advertises no `following`; PYFEDI_GAPS §1 Actors and collections (§4-5)"
+    "reason": "Inapplicable: the instance actor advertises no `following`; MYFEDI_GAPS §1 Actors and collections (§4-5)"
   },
   "aptest/instance/inbox-must-be-an-orderedcollection": {
     "outcome": "inapplicable",
-    "reason": "Inapplicable: every inbox route is POST-only and answers GET with 405 (404 on a feed); PYFEDI_GAPS §1 Client-to-server API (§6)"
+    "reason": "Inapplicable: every inbox route is POST-only and answers GET with 405 (404 on a feed); MYFEDI_GAPS §1 Client-to-server API (§6)"
   },
   "aptest/instance/liked-collection-must-be-a-collection": {
     "outcome": "inapplicable",
-    "reason": "Inapplicable: no `liked` property; PYFEDI_GAPS §1 Actors and collections (§4-5) `liked` on Group, Feed and instance actor; `streams` missing"
+    "reason": "Inapplicable: no `liked` property; MYFEDI_GAPS §1 Actors and collections (§4-5): no `liked` on a Group, Feed or the instance actor"
   },
   "aptest/instance/likes-collection-must-be-a-collection": {
     "outcome": "inapplicable",
-    "reason": "Inapplicable: no `likes` property; PYFEDI_GAPS §1 Actors and collections (§4-5) `likes`, `shares` missing"
+    "reason": "Inapplicable: no `likes` property; MYFEDI_GAPS §1 Actors and collections (§4-5): no `likes` or `shares` on an actor"
   },
   "aptest/instance/outbox-post-must-accept-non-activity-object": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6); the outbox answers POST with 405"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6); the outbox answers POST with 405"
   },
   "aptest/instance/outbox-post-server-adds-to-outbox-collection-checked-by-outbox-get": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
   },
   "aptest/instance/outbox-post-servers-must-return-a-201-created-http-code": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6)"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6)"
   },
   "aptest/instance/outbox-wraps-object-with-create-checked-using-get-location": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
   },
   "aptest/instance/post-outbox-server-overwrites-id-property": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
   },
   "aptest/instance/shares-collection-must-be-a-collection": {
     "outcome": "inapplicable",
-    "reason": "Inapplicable: no `shares` property; PYFEDI_GAPS §1 Actors and collections (§4-5) `likes`, `shares` missing"
+    "reason": "Inapplicable: no `shares` property; MYFEDI_GAPS §1 Actors and collections (§4-5): no `likes` or `shares` on an actor"
   },
   "aptest/microblogs/create-then-update-modifies-object-checked-by-get": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6); the outbox POST answers 405"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6); the outbox POST answers 405"
   },
   "aptest/microblogs/inbox-must-be-an-orderedcollection": {
     "outcome": "inapplicable",
-    "reason": "Inapplicable: every inbox route is POST-only and answers GET with 405 (404 on a feed); PYFEDI_GAPS §1 Client-to-server API (§6)"
+    "reason": "Inapplicable: every inbox route is POST-only and answers GET with 405 (404 on a feed); MYFEDI_GAPS §1 Client-to-server API (§6)"
   },
   "aptest/microblogs/liked-collection-must-be-a-collection": {
     "outcome": "inapplicable",
-    "reason": "Inapplicable: no `liked` property; PYFEDI_GAPS §1 Actors and collections (§4-5) `liked` on Group, Feed and instance actor; `streams` missing"
+    "reason": "Inapplicable: no `liked` property; MYFEDI_GAPS §1 Actors and collections (§4-5): no `liked` on a Group, Feed or the instance actor"
   },
   "aptest/microblogs/likes-collection-must-be-a-collection": {
     "outcome": "inapplicable",
-    "reason": "Inapplicable: no `likes` property; PYFEDI_GAPS §1 Actors and collections (§4-5) `likes`, `shares` missing"
+    "reason": "Inapplicable: no `likes` property; MYFEDI_GAPS §1 Actors and collections (§4-5): no `likes` or `shares` on an actor"
   },
   "aptest/microblogs/outbox-post-must-accept-non-activity-object": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6); the outbox answers POST with 405"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6); the outbox answers POST with 405"
   },
   "aptest/microblogs/outbox-post-server-adds-to-outbox-collection-checked-by-outbox-get": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
   },
   "aptest/microblogs/outbox-post-servers-must-return-a-201-created-http-code": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6)"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6)"
   },
   "aptest/microblogs/outbox-wraps-object-with-create-checked-using-get-location": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
   },
   "aptest/microblogs/post-outbox-server-overwrites-id-property": {
     "outcome": "inapplicable",
-    "reason": "C2S not implemented: PYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
+    "reason": "C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header"
   },
   "aptest/microblogs/shares-collection-must-be-a-collection": {
     "outcome": "inapplicable",
-    "reason": "Inapplicable: no `shares` property; PYFEDI_GAPS §1 Actors and collections (§4-5) `likes`, `shares` missing"
+    "reason": "Inapplicable: no `shares` property; MYFEDI_GAPS §1 Actors and collections (§4-5): no `likes` or `shares` on an actor"
   },
   "system2-mastodon-to-piefed/system2.follow_receive::FollowReceiveTest": {
     "outcome": "error",

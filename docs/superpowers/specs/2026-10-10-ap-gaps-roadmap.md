@@ -1,6 +1,6 @@
 # ActivityPub gaps roadmap
 
-Status: approved in session (2026-10-10). Source audit: `docs/PYFEDI_GAPS.md` (written at `02dc4c10f`).
+Status: approved in session (2026-10-10). Source audit: `docs/MYFEDI_GAPS.md` (written at `02dc4c10f`).
 Items were re-checked against HEAD `914cd4c00`. "Verified" means checked against the code at that commit;
 "unverified" items must be confirmed by the sub-project that takes them before any change.
 

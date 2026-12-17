@@ -120,9 +120,9 @@ To change the baseline, edit `baseline.json`: the key is the test id as the chec
 `activitypub-testing`, and `reason` is required. A FediTest entry that is `failed` or `error` also carries `at`, the
 `<file>.py:<line>` where the test fails (the innermost stacktrace frame under the tests dir, as the transcript's
 `stacktrace` gives it, e.g. `reply_single_hop.py:76`), so a different failure of the same test is not hidden by it.
-A reason for a deliberate gap cites its section of `docs/PYFEDI_GAPS.md`; one for a bug in FediTest says `upstream:` and gives the file and line at the pinned SHA. A real
+A reason for a deliberate gap cites its section of `docs/MYFEDI_GAPS.md`; one for a bug in FediTest says `upstream:` and gives the file and line at the pinned SHA. A real
 PieFed failure is a defect to fix, not to baseline. Add the same row to the "External conformance suites" table in
-`docs/PYFEDI_GAPS.md` §2. `tests/test_conformance_baseline.py` pins the checker itself.
+`docs/MYFEDI_GAPS.md` §2. `tests/test_conformance_baseline.py` pins the checker itself.
 
 ## Needs
 

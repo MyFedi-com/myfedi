@@ -6,7 +6,7 @@ R = `app/activitypub/routes.py`, U = `app/activitypub/util.py`, S = `app/activit
 
 ## Problem
 
-The `docs/PYFEDI_GAPS.md` audit, re-checked against current code, shows the following problems:
+The `docs/MYFEDI_GAPS.md` audit, re-checked against current code, shows the following problems:
 
 - The inbox accepts some unsigned activities.
 - A route serves private activities to anyone.
