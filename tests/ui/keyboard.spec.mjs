@@ -146,3 +146,49 @@ for (const view of HELD) {
     await expect(said).toHaveText('');
   });
 }
+
+// The content languages' search box (checklist_search.js) in a real browser, modern and classic. The seed has no
+// languages, so the check gives the list three, as WTForms draws them, and runs the script again over it.
+for (const view of [{ name: 'modern' }, { name: 'classic', classic: true }]) {
+  test(`settings: languages are found, ticked and unticked by keyboard (${view.name})`, async ({ page, context }) => {
+    await visit(page, context, { path: '/user/settings', signedIn: true, classic: view.classic });
+    await page.evaluate(async () => {
+      const list = document.getElementById('read_languages');
+      list.innerHTML = ['Danish', 'English', 'Español'].map((name, i) => `<li><input id="read_languages-${i}"`
+        + ` name="read_languages" type="checkbox" value="${i + 1}"> <label for="read_languages-${i}">${name}</label></li>`).join('');
+      await import('/static/js/checklist_search.js');
+    });
+    const list = page.locator('#read_languages');
+    const box = page.locator('#read_languages-search');
+    await expect(list).toBeHidden();
+    await expect(page.locator('label[for="read_languages-search"]')).toHaveCount(1);
+    await box.focus();
+    await page.keyboard.type('espan');
+    await expect(list).toBeVisible();
+    await expect(page.locator('#read_languages li:visible')).toHaveText(['Español']);
+    await expect(page.locator('#read_languages-status')).toHaveText('1 language matches.');
+    await page.keyboard.press('Enter');   // ticks it, and the form is not sent
+    await expect(page).toHaveURL(/\/user\/settings$/);
+    await expect(page.locator('#read_languages-2')).toBeChecked();
+    await expect(box).toHaveValue('');
+    await expect(list).toBeHidden();
+    const chip = page.getByRole('button', { name: 'Remove Español' });
+    await expect(chip).toBeVisible();
+    await expect(page.locator('#read_languages-status')).toHaveText('Español added.');
+    await page.keyboard.type('d');
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('#read_languages-0')).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(page.getByRole('button', { name: 'Remove Danish' })).toBeVisible();
+    if (!view.classic && test.info().project.name.startsWith('desktop')) {   // WCAG 2.2 AA with the box in use
+      const results = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+      expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+    }
+    await chip.click();
+    await expect(page.locator('#read_languages-2')).not.toBeChecked();
+    await expect(page.getByRole('button', { name: 'Remove Danish' })).toBeFocused();
+    await page.getByRole('button', { name: 'Show all languages' }).click();
+    await expect(page.locator('#read_languages li:visible')).toHaveCount(3);
+  });
+}

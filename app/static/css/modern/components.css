@@ -672,3 +672,14 @@ details:not([open]) > summary .m-when-open, details[open] > summary .m-when-clos
 
 /* a custom emoji in text, a name or a reaction (spec 2026-12-10-mastodon-custom-emoji) */
 img.custom-emoji { height: 1.5em; width: auto; max-width: 3em; vertical-align: middle; object-fit: contain; }
+
+/* The search box over a long checkbox list (checklist_search.js): what is ticked, as buttons that untick it */
+.checklist_chosen { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; margin: 0 0 0.5rem; padding: 0; }
+.checklist_chip {
+  min-height: 1.75rem; padding: 0.25rem 0.75rem; border: 1px solid currentColor; border-radius: 999px;
+  background: transparent; color: inherit; cursor: pointer;
+}
+.checklist_row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.checklist_row input { flex: 1 1 16rem; width: auto; }
+.checklist_empty, .checklist_status { margin: 0.25rem 0; font-size: 0.875rem; }
+ul[data-checklist-search] { list-style: none; }

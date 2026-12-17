@@ -33,6 +33,7 @@
                    data-many="{{ _('%(num)s settings match.', num='{n}') }}"></p>
             </div>
             <script type="module" src="{{ url_for('static', filename='js/settings_search.js', changed=getmtime('js/settings_search.js')) }}" nonce="{{ nonce }}"></script>
+            <script type="module" src="{{ url_for('static', filename='js/checklist_search.js', changed=getmtime('js/checklist_search.js')) }}" nonce="{{ nonce }}"></script>
             <nav aria-label="{{ _('Settings sections') }}" class="mb-3 settings_sections">
                 <ul class="nav nav-pills small">
                     <li class="nav-item"><a class="nav-link" href="#privacy">{{ _('Privacy') }}</a></li>
@@ -68,7 +69,7 @@
 
             <section id="feed" aria-labelledby="feed-heading">
             <h2 class="h5" id="feed-heading">{{ _('Feed and content: what you see') }}</h2>
-            {{ render_field(form.read_languages) }}
+            {{ render_field(form.read_languages, **{'data-checklist-input-class': 'form-control', 'data-checklist-button-class': 'btn btn-outline-secondary'}) }}
             <small class="field_hint">{{ _('Only posts and replies in these selected languages will be visible. Choose none to allow all.') }}</small>
             {{ render_field(form.hide_read_posts) }}
             {{ render_field(form.home_followed_tags) }}

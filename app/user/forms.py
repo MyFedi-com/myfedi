@@ -82,8 +82,21 @@ class ProfileForm(FlaskForm):
 class SettingsForm(FlaskForm):
     interface_language = SelectField(_l('Interface language'), coerce=str, validators=[Optional()],
                                      render_kw={'class': 'form-select'})
+    # checklist_search.js turns the long list into a search box; these are the words it shows
     read_languages = MultiCheckboxField(_l('Content language'), coerce=int, validators=[Optional()],
-                                        render_kw={'class':'form-multicheck-columns'})
+                                        render_kw={'class': 'form-multicheck-columns',
+                                                   'data-checklist-search': '',
+                                                   'data-checklist-chosen': _l('Chosen languages'),
+                                                   'data-checklist-empty': _l('None chosen, so you see every language.'),
+                                                   'data-checklist-placeholder': _l('Type a language name'),
+                                                   'data-checklist-all': _l('Show all languages'),
+                                                   'data-checklist-fewer': _l('Hide the list'),
+                                                   'data-checklist-remove': _l('Remove %(name)s', name='{name}'),
+                                                   'data-checklist-added': _l('%(name)s added.', name='{name}'),
+                                                   'data-checklist-removed': _l('%(name)s removed.', name='{name}'),
+                                                   'data-checklist-none': _l('No language matches.'),
+                                                   'data-checklist-one': _l('1 language matches.'),
+                                                   'data-checklist-many': _l('%(num)s languages match.', num='{n}')})
     newsletter = BooleanField(_l('Subscribe to email newsletter'))
     email_unread = BooleanField(_l('Receive email about missed notifications'))
     ignore_bots = BooleanField(_l('Posts by bots'))

@@ -1,6 +1,6 @@
 {#- Settings (user.user_settings; plan P1 task 13): classic user/edit_settings.html's sections and fields, the
     Interface choice first in Appearance, through the modern field component. The sections are linked from the top.
-    "Find a setting" (settings_search.js, classic's) and the text size buttons (font_size.js) are drawn hidden and
+    The content languages get a search box (checklist_search.js). "Find a setting" (settings_search.js, classic's) and the text size buttons (font_size.js) are drawn hidden and
     shown by their scripts; neither has a name, so neither is sent with the form. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
@@ -34,7 +34,7 @@
       </section>
       <section id="feed" class="m-fieldset" aria-labelledby="feed-heading">
         <h2 id="feed-heading" class="m-section-title">{{ _('Feed and content: what you see') }}</h2>
-        {{ maybe('read_languages') }}{{ maybe('hide_read_posts') }}
+        {% if 'read_languages' in form %}{{ field(form.read_languages, hint=_('Only posts and replies in these selected languages will be visible. Choose none to allow all.'), **{'data-checklist-input-class': 'm-input', 'data-checklist-button-class': 'm-button m-button-secondary'}) }}{% endif %}{{ maybe('hide_read_posts') }}
         {{ maybe('home_followed_tags', hint=_('Follow a hashtag from its page or from Trending hashtags. Its posts then join your home feed and, in Microblog mode, your Following timeline.')) }}{{ maybe('default_sort') }}{{ maybe('default_comment_sort') }}
         {{ maybe('default_filter') }}{{ maybe('page_length') }}{{ maybe('feed_auto_follow') }}{{ maybe('feed_auto_leave') }}
       </section>
@@ -81,4 +81,5 @@
 {% block scripts -%}
 <script type="module" src="{{ url_for('static', filename='js/settings_search.js', changed=getmtime('js/settings_search.js')) }}" nonce="{{ nonce }}"></script>
 <script type="module" src="{{ url_for('static', filename='js/font_size.js', changed=getmtime('js/font_size.js')) }}" nonce="{{ nonce }}"></script>
+<script type="module" src="{{ url_for('static', filename='js/checklist_search.js', changed=getmtime('js/checklist_search.js')) }}" nonce="{{ nonce }}"></script>
 {% endblock %}
