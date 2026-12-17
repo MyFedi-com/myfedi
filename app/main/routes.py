@@ -61,6 +61,7 @@ from app.visibility import listable_clause, modlog_domain_clause, modlog_local_o
     visible_to_clause
 from app.federation_urls import admins_shown_on, domain_site_name, federating_storefront, instance_actor_public_key, instance_actor_url
 from app.profile_search import listed_profile_names
+from app.reading import home_caught_up
 from app.storefront import current_instance_id, current_storefront, primary_domain, domain_authority, \
     domain_base_url, hidden_instance_ids, hosted_instance_ids, local_feed_instance_ids, local_feed_instances_sql, \
     local_feed_sql, on_domain, storefront_host, storefront_cache_key, storefront_link, storefront_url
@@ -339,6 +340,11 @@ def home_page(sort, view_filter, page, result_id, low_bandwidth, tag, live=False
         ]
 
     if request.args.get('fragment'):
+        caught_up = seen_at = None   # the page marks where new ends; a refresh of its list moves nothing
+    else:
+        caught_up, seen_at = home_caught_up(posts, sort, view_filter, page, live)
+
+    if request.args.get('fragment'):
         resp = make_response(render_template('index_fragment.html', posts=posts,
                                              show_post_community=True, low_bandwidth=low_bandwidth,
                                              recently_upvoted=recently_upvoted,
@@ -385,6 +391,7 @@ def home_page(sort, view_filter, page, result_id, low_bandwidth, tag, live=False
                                live_key=home_live_key(view_filter) if live else '',
                                reload_url='' if live else reload_url(sort, view_filter),
                                tags=hashtags_recent(content_filters),
+                               caught_up=caught_up, seen_at=seen_at,
                                ))
     if current_user.is_anonymous:
         resp.headers.set('ETag', quoted_etag(current_etag))

@@ -1,9 +1,13 @@
 {#- The home feed's posts: the page's list, and what the auto-reload asks for (main.index with ?fragment=1; plan P1
-    task 6). Pinned instance posts first, then the feed; an empty feed says what to do next. -#}
+    task 6). Pinned instance posts first, then the feed; an empty feed says what to do next. Under New, a member's own
+    views mark where new ends: "You're caught up" before the first post from before their last visit (calm reading §3). -#}
 {% for post in instance_stickies -%}
   {% include 'ui/modern/post/_post_teaser.html' %}
 {% endfor -%}
 {% for post in posts -%}
+  {% if caught_up is defined and caught_up is not none and loop.index0 == caught_up -%}
+  <p class="m-caught-up" id="m-caught-up">{{ _("You're caught up") }}{% if seen_at %} · {{ _('everything since') }} <time datetime="{{ seen_at.isoformat() }}Z">{{ localize_datetime(seen_at, locale) }}</time>{% endif %}</p>
+  {%- endif %}
   {% include 'ui/modern/post/_post_teaser.html' %}
 {% else -%}
   {% if not instance_stickies -%}
