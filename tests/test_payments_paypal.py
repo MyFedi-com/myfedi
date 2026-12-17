@@ -507,7 +507,7 @@ class TestAdmin:
 
     # A sealed value is URL-safe base64, which a short secret like 'shh' can turn up in by chance (CI, 2026-12-17). The
     # space and '!' are outside that alphabet, so this secret can appear in the sealed value only if it was stored as is.
-    SECRET = 'not a secret!'
+    SECRET = 'not a secret!'  # noqa: S105 -- a made-up secret
 
     def form(self, token, **values):
         return {'client_id': 'id', 'client_secret': self.SECRET, 'webhook_id': 'wh1', 'sandbox': 'y', 'enabled': 'y', 'csrf_token': token, **values}
