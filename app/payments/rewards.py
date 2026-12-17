@@ -66,6 +66,13 @@ def _decide(user_id: int, count: int) -> tuple[str, int, int] | None:
         return _not_renewed(row, now)
     if not _stop_renewals(user, offer.offer_group):
         return None
+    # Stopping commits, which let the lock go: another run may have granted since. Lock again and look again before
+    # adding anything (security review 2026-12-17)
+    user = User.query.filter_by(id=user_id).with_for_update(of=User).first()
+    if rewarded_subscription(user) is None or \
+            held_until(user, offer.offer_group) > utcnow() + timedelta(days=REMINDER_DAYS):
+        db.session.commit()
+        return None
     reward = MemberSubscription(user_id=user.id, offer_id=offer.id, provider_kind='reward',
                                 provider_reference=f'reward:{uuid.uuid4().hex}', status='active', created_at=now,
                                 current_period_end=held_until(user, offer.offer_group)

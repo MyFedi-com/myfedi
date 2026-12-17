@@ -289,6 +289,24 @@ class TestStoppingRenewals:
             decide_rewards()
         assert len(rewards_of(world)) == 1 and card.ends_at == ends
 
+    def test_another_run_granting_while_renewals_were_stopped_is_not_doubled(self, world):
+        """Stopping a renewal commits, which lets the row lock go: a second run of the daily task may grant in between.
+        The decision is taken again under a fresh lock before anything is added (security review 2026-12-17)."""
+        held = owns(world, world.tier, 5)
+        owns(world, world.card, None, provider='stripe', reference='sub_racing')
+        ends = utcnow() + timedelta(days=5)
+
+        def the_other_run_grants(reference):
+            db.session.add(MemberSubscription(user_id=world.member.id, offer_id=world.tier.id, provider_kind='reward',
+                                              provider_reference='reward:other-run', status='active',
+                                              current_period_end=held.current_period_end + timedelta(days=30)))
+            db.session.commit()
+            return ends
+
+        with patch.object(StripeAdapter, 'cancel_at_period_end', side_effect=the_other_run_grants):
+            assert decide_rewards() == []
+        assert [row.provider_reference for row in rewards_of(world)] == ['reward:other-run']
+
     def test_one_member_failing_leaves_the_others_done(self, world):
         other = make_user(Instance.query.filter_by(id=world.member.instance_id).one(), 'organizer2', local=True)
         for number in range(2):
