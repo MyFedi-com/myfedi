@@ -19,6 +19,7 @@ from app.models import MemberSubscription, Offer, Payment, PaymentEvent, User, u
 from app.payments.adapters import adapter_for
 from app.payments.discounts import settle
 from app.payments.ending import end_at_month_end
+from app.payments.holding import held_until
 from app.payments.events import CustomerKnown, Paid, Refunded, Renewed, SubscriptionEnded, SubscriptionStarted
 from app.payments.tasks import cancel_at_provider
 from app.storefront import domain_by_id, paid_registration
@@ -188,7 +189,8 @@ def prepaid_start(user: User, offer: Offer) -> datetime:
 def remind_expiring_prepaid() -> int:
     """What the daily task does first. Nothing renews by itself, so a member is told once a day from REMINDER_DAYS
     before it runs out (spec 2026-11-24-admin-messaging MS5, D19), and never twice on one UTC day, however often the
-    task runs. A mail that fails is tried again on the next run."""
+    task runs. Not for a period another already held in its group follows: a reward period, a gift or one paid for
+    early (organizer reward D4). A mail that fails is tried again on the next run."""
     now, sent = utcnow(), 0
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     due = MemberSubscription.query.filter(MemberSubscription.status == 'active',
@@ -203,6 +205,8 @@ def remind_expiring_prepaid() -> int:
         if user.deleted or not user.email:
             continue
         offer = _row(Offer, subscription.offer_id)
+        if offer is not None and held_until(user, offer.offer_group) > subscription.current_period_end:
+            continue   # another period already follows it in its group: nothing to renew (organizer reward D4)
         days_left = (subscription.current_period_end.date() - now.date()).days
         try:
             send_prepaid_reminder(user, offer.title if offer else '', subscription.current_period_end, days_left)

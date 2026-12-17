@@ -480,6 +480,43 @@ class TestReminders:
 
         assert pay(env, 'inv2').reminded_at is None
 
+    def follow(self, env, row, provider, offer=None, days=30):
+        """Another period held after `row`, in `offer`'s group (env.plan's by default)."""
+        after = MemberSubscription(user_id=env.member.id, offer_id=(offer or env.plan).id, provider_kind=provider,
+                                   provider_reference=f'{provider}:after:{row.id}', status='active',
+                                   current_period_end=row.current_period_end + timedelta(days=days))
+        db.session.add(after)
+        db.session.commit()
+        return after
+
+    @pytest.mark.parametrize('provider', ['reward', 'gift', 'btcpay'])
+    def test_a_period_another_follows_is_not_mentioned(self, env, provider):
+        """Organizer reward D4: a reward period after this one, or any period already held after it, needs no renewing."""
+        self.due(env)
+        self.follow(env, MemberSubscription.query.filter_by(provider_reference='inv1').one(), provider)
+        with patch('app.payments.core.send_prepaid_reminder') as mail:
+            assert remind_expiring_prepaid() == 0
+        mail.assert_not_called()
+
+    def test_one_followed_in_another_group_still_is(self, env):
+        other = Offer(provider_kind='btcpay', kind='subscription', title='Other', offer_group='elsewhere',
+                      amount_minor=500, currency='usd', interval='month')
+        db.session.add(other)
+        db.session.commit()
+        row = self.due(env)
+        self.follow(env, row, 'btcpay', offer=other)
+        with patch('app.payments.core.send_prepaid_reminder') as mail:
+            assert remind_expiring_prepaid() == 1
+        mail.assert_called_once()
+
+    def test_the_period_that_follows_is_mentioned_in_its_turn(self, env):
+        row = self.due(env)
+        after = self.follow(env, row, 'reward', days=0)   # ends with it: nothing beyond, so both are due
+        after.current_period_end = row.current_period_end
+        db.session.commit()
+        with patch('app.payments.core.send_prepaid_reminder'):
+            assert remind_expiring_prepaid() == 2
+
     def test_a_failed_mail_is_tried_again(self, env):
         row = self.due(env)
         with patch('app.payments.core.send_prepaid_reminder', side_effect=OSError('down')):
