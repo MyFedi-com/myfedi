@@ -119,13 +119,18 @@ def paying_referrals(user) -> int:
 
 def _held_end(row: MemberSubscription):
     """When the time this row holds runs out, as `held_until` counts it: a prepaid end, or a renewing one's paid-through
-    date once a payment for it has settled. None for one that holds nothing yet (a deferred first charge, PM8)."""
+    date once a payment for it has settled, and never past a cancelled end (`ends_at`, which a refund sets to its month's
+    end, payments B6, and at which the sweep ends it). None for one that holds nothing yet (a deferred first charge, PM8).
+    """
     if row.current_period_end is not None:
-        return row.current_period_end
-    if not _paid_for(row):
+        end = row.current_period_end
+    elif not _paid_for(row):
         return None
-    ends = [moment for moment in (row.renews_at, row.ends_at) if moment is not None]
-    return max(ends) if ends else None
+    else:
+        end = row.renews_at or row.ends_at
+    if end is None:
+        return None
+    return min(end, row.ends_at) if row.ends_at is not None else end
 
 
 def rewarded_subscription(user) -> MemberSubscription | None:

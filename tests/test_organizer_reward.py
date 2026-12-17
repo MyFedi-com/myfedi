@@ -382,6 +382,26 @@ class TestTheRewardedSubscription:
         holds(env.member, env.organizer, ends_in_days=-1, reference='past')
         assert rewarded_subscription(env.member) is None
 
+    def test_a_cancelled_end_caps_what_is_held(self, env):
+        """A refund leaves a prepaid row active with `ends_at` at its month's end (payments B6), and the sweep ends it
+        then: what it holds runs out at `ends_at`, not at the period it was paid for (security review 2026-12-17)."""
+        reward_for(env.organizer, env.yearly)
+        refunded = holds(env.member, env.yearly, ends_in_days=300, reference='refunded')
+        refunded.ends_at = utcnow() + timedelta(days=5)
+        other = holds(env.member, env.organizer, ends_in_days=20, reference='other')
+        db.session.commit()
+        assert rewarded_subscription(env.member).id == other.id
+        refunded.ends_at = utcnow() - timedelta(minutes=1)
+        other.status = 'ended'
+        db.session.commit()
+        assert rewarded_subscription(env.member) is None
+
+    def test_a_paid_renewing_one_with_no_date_yet_holds_nothing_known(self, env):
+        """Its paid-through date not yet known (webhooks arrive in any order): held_until counts nothing for it either."""
+        reward_for(env.organizer)
+        renewing(env.member, env.organizer)
+        assert rewarded_subscription(env.member) is None
+
     def test_the_newest_on_a_tie(self, env):
         reward_for(env.organizer)
         older = holds(env.member, env.organizer, ends_in_days=30, reference='older')
