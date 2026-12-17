@@ -209,6 +209,32 @@ a.m-mode:hover { color: var(--m-color-text); }
 .m-comment-list > .m-comment-item { background: var(--m-color-surface-raised); border: var(--m-border, 1px) solid var(--m-color-border); border-radius: var(--m-radius); padding: 0.5rem var(--m-space); }
 .m-prose { overflow-wrap: anywhere; }
 .m-prose > :first-child { margin-top: 0; }
+/* Post, comment and note text (calm reading §1): reset.css zeroes paragraph and blockquote margins, so the text's own
+   flow is set here, for whatever markup the author's Markdown or a remote server made. */
+:is(.m-prose, .m-comment-body, .m-note-body) :is(p, ul, ol, blockquote, pre, details, hr, .m-table-scroll, table, figure) { margin-block: 0 0.75em; }
+:is(.m-prose, .m-comment-body, .m-note-body) > :last-child { margin-block-end: 0; }
+:is(.m-prose, .m-comment-body, .m-note-body) :is(ul, ol) { padding-inline-start: 1.5em; }
+:is(.m-prose, .m-comment-body, .m-note-body) li > :is(ul, ol, p) { margin-block: 0.25em; }
+:is(.m-prose, .m-comment-body, .m-note-body) blockquote { padding-inline-start: 0.875em; border-inline-start: 3px solid var(--m-color-control-border); color: var(--m-color-text-muted); }
+:is(.m-prose, .m-comment-body, .m-note-body) hr { border: 0; border-block-start: 1px solid var(--m-color-border); }
+:is(.m-prose, .m-comment-body, .m-note-body) :is(h1, h2, h3, h4, h5, h6) { margin-block: 1em 0.5em; font-size: 1.125em; }
+:is(.m-prose, .m-comment-body, .m-note-body) code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.875em; background: color-mix(in srgb, var(--m-color-text) 7%, transparent); border-radius: 4px; padding: 0.1em 0.3em; }
+:is(.m-prose, .m-comment-body, .m-note-body) pre { overflow-x: auto; overflow-wrap: normal; padding: 0.75em; background: color-mix(in srgb, var(--m-color-text) 7%, transparent); border-radius: var(--m-radius-small); }
+:is(.m-prose, .m-comment-body, .m-note-body) pre code { background: none; padding: 0; font-size: 0.875rem; }
+:is(.m-prose, .m-comment-body, .m-note-body) img:not(.custom-emoji) { height: auto; border-radius: var(--m-radius-small); }
+:is(.m-prose, .m-comment-body, .m-note-body) summary { cursor: pointer; font-weight: 600; }
+:is(.m-prose, .m-comment-body, .m-note-body) table { border-collapse: collapse; font-size: 0.9375em; font-variant-numeric: tabular-nums; }
+:is(.m-prose, .m-comment-body, .m-note-body) :is(th, td) { padding: 0.375em 0.625em; border: 1px solid var(--m-color-border); text-align: start; vertical-align: top; }
+:is(.m-prose, .m-comment-body, .m-note-body) th { background: color-mix(in srgb, var(--m-color-text) 5%, transparent); font-weight: 600; }
+:is(.m-prose, .m-comment-body, .m-note-body) sup { line-height: 0; }
+/* prose.js wraps a table in a region that scrolls sideways, focusable and named only while it overflows */
+.m-table-scroll { max-width: 100%; overflow-x: auto; }
+.m-table-scroll table { margin: 0; }
+.m-table-scroll :is(th, td) { overflow-wrap: normal; }
+.m-table-scroll:focus-visible { outline-offset: 0; }
+/* A footnote's text beside its reference (prose.js): a popover, in the top layer, so no box clips it */
+.m-footnote-pop { max-width: min(28rem, calc(100vw - 2rem)); margin: 0; padding: 0.75rem 1rem; border: 1px solid var(--m-color-border); border-radius: var(--m-radius-small); background: var(--m-color-surface-raised); color: var(--m-color-text); box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 0.18); inset: auto; position: fixed; }
+.m-footnote-pop > :last-child { margin-block-end: 0; }
 .m-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; margin: 0; }
 .m-stats dt { color: var(--m-color-text-muted); font-size: 0.8125rem; }
 .m-stats dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
