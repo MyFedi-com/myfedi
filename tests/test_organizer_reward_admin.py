@@ -8,10 +8,12 @@ from flask import g
 
 from app import db
 from app.complimentary import KIND as COMPLIMENTARY
-from app.models import Offer, Site
+from app.models import Offer, Role, RolePermission, Site
 from app.organizer_reward import (CODE_QUOTA_SETTING, LIFETIME_CAP_SETTING, OFFERS_SETTING, THRESHOLD_SETTING,
                                   code_quota, lifetime_cap, reward_offers, threshold)
+from app.roles import set_offer_roles
 from app.utils import get_setting, set_setting
+from tests.factories import make_admin
 from tests.test_paid_membership_codes_admin import login, post, somebody
 
 PATH = '/admin/payments/codes/organizer'
@@ -141,3 +143,39 @@ class TestSaving:
                                              'code_quota': '110', 'lifetime_cap': '110', 'save_organizer': 'Save'})
         assert answer.status_code in (200, 400)
         assert get_setting(OFFERS_SETTING, None) is None
+
+
+class TestTiersGivingARole:
+    """A manager may not make a tier that gives a role they could not attach qualify, nor stop one qualifying (T6,
+    as every other route that reaches a tier; security review 2026-12-17)."""
+
+    @pytest.fixture
+    def locked(self, env):
+        helper = Role(name='Helper')
+        helper.permissions.append(RolePermission(permission='administer all users', all_domains=True))
+        db.session.add(helper)
+        db.session.commit()
+        set_offer_roles(make_admin(somebody(env, 'boss')), env.yearly, [helper])
+        return env.yearly
+
+    def test_a_manager_may_not_make_it_qualify(self, env, admin, locked):
+        answer = save(env, offers=[env.organizer, locked])
+        assert answer.status_code == 200
+        assert 'Only an admin can do this for Organizer yearly' in answer.get_data(as_text=True)
+        assert get_setting(OFFERS_SETTING, None) is None
+
+    def test_a_manager_may_not_stop_it_qualifying(self, env, admin, locked):
+        set_setting(OFFERS_SETTING, [locked.id])
+        answer = save(env, offers=[env.organizer])
+        assert 'Only an admin can do this for Organizer yearly' in answer.get_data(as_text=True)
+        assert get_setting(OFFERS_SETTING) == [locked.id]
+
+    def test_one_an_admin_chose_does_not_stop_a_manager_changing_the_rest(self, env, admin, locked):
+        set_setting(OFFERS_SETTING, [locked.id])
+        assert save(env, offers=[locked, env.organizer], quota='150', lifetime='150').status_code == 302
+        assert reward_offers() == [locked.id, env.organizer.id] and code_quota() == 150
+
+    def test_an_admin_may(self, env, locked):
+        login(env.client, make_admin(somebody(env, 'chief')))
+        assert save(env, offers=[locked]).status_code == 302
+        assert reward_offers() == [locked.id]

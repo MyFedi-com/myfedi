@@ -549,8 +549,14 @@ def admin_payments_codes_organizer():
     form.offers.choices = _organizer_choices()
     if not form.validate_on_submit():
         return _codes_page(organizer_form=form)
-    per_code = int(get_setting('referral_max_per_code', 0) or 0)
+    # A tier whose standing changes must be one the manager could hand out (T6): a qualifying tier is free to its
+    # organizers in phase 2, so choosing one, or undoing an admin's choice of one, is handing it out.
+    changed = set(form.offers.data or []) ^ set(reward_offers())
     refused = False
+    if (refusal := _admins_alone(Offer.query.filter(Offer.id.in_(changed)).all())) is not None:
+        form.offers.errors = list(form.offers.errors) + [refusal]
+        refused = True
+    per_code = int(get_setting('referral_max_per_code', 0) or 0)
     if per_code and form.code_quota.data <= per_code:
         form.code_quota.errors = list(form.code_quota.errors) + [
             _('Make it more than the site\'s %(cap)d signups per code, or it gives nothing more.', cap=per_code)]
