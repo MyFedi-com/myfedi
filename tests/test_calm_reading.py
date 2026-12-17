@@ -59,3 +59,17 @@ class TestProse:
         ref = body.find('sup', class_='footnote-ref').find('a')
         note = body.find('li', id=ref['href'][1:])
         assert note and 'The source.' in note.get_text()
+
+
+class TestReadPosts:
+    def test_a_visited_title_is_dimmed_and_hover_still_shows_the_link(self, app):
+        sheet = css(app)
+        assert '.m-post-title a:visited, .m-tube-title a:visited { color: var(--m-color-text-muted); }' in sheet
+        # the hover rule has the same specificity, so it must come later to win over :visited
+        assert sheet.index('.m-post-title a:visited') < sheet.index('.m-post-title a:hover')
+
+    def test_a_card_title_is_a_plain_link_the_browser_can_mark_visited(self, app, world):
+        post = world['post']
+        _response, soup = fetch(app, '/home/new/all', world['member'])
+        link = soup.find('article', id=f'post_{post.id}').find('h3', class_='m-post-title').find('a')
+        assert link['href'] in (post.slug, f'/post/{post.id}')

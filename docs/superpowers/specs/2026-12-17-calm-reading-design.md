@@ -37,10 +37,12 @@ comment text (`.m-prose`, `.m-comment-body`, `.m-note-body`), and `reset.css` ze
 
 ## 2. Read posts are dimmed, not hidden
 
-A post card the signed-in viewer has opened (`read_posts`, written when the post page is viewed) gets the class
-`m-post-read`: the title in the muted text colour, and ", read" after it as visually hidden text, so the state is
-not colour alone (WCAG 1.4.1). One query per list, by `read_post_ids(posts)` (`app/reading.py`), memoised per request
-for the list it was given. `hide_read_posts` keeps working as before for those who want read posts gone.
+A post card's title link (and a Tube card's) that the browser has visited is shown in the muted text colour
+(`a:visited`). Nothing is stored on the server: `read_posts` is written only for members who turned on
+`hide_read_posts` (or by client apps through the API), and recording every member's reading history would be a new
+data-handling decision. The browser's history is the reader's own, per device, and works signed out too. Screen
+readers announce "visited link", so the state is not colour alone for them. `hide_read_posts` keeps working as before
+for those who want read posts gone.
 
 ## 3. "You're caught up" on the Community home
 
