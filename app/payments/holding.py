@@ -10,7 +10,8 @@ SAME_CHECKOUT = timedelta(hours=1)   # a first payment recorded just before its 
 
 def held_until(user: User, group: str) -> datetime:
     """When what `user` holds now in `group` runs out, or now if nothing. Only time paid for or given counts: a prepaid or
-    gift period's end, and a renewing one's next billing date or last day once a payment for it has settled. A renewing
+    gift period's end, and a renewing one's next billing date or last day once a payment for it has settled, never past a
+    cancelled end. A renewing
     one still in its free start (a deferred first charge, PM8) counts for nothing, or each new deferral could stand on
     the last and nothing would ever be paid (security review 2026-11-15)."""
     rows = db.session.execute(
@@ -20,10 +21,18 @@ def held_until(user: User, group: str) -> datetime:
     ends = []
     for row in rows:
         if row.current_period_end is not None:
-            ends.append(row.current_period_end)
+            ends.append(capped(row, row.current_period_end))
         elif _paid_for(row):
-            ends += [moment for moment in (row.renews_at, row.ends_at) if moment is not None]
+            moments = [moment for moment in (row.renews_at, row.ends_at) if moment is not None]
+            if moments:
+                ends.append(capped(row, max(moments)))
     return max([utcnow(), *ends])
+
+
+def capped(row: MemberSubscription, end: datetime) -> datetime:
+    """`end`, or the row's cancelled end if sooner: a refund or a cancellation ends it at its month's end (B6), and the
+    sweep ends it then, so it holds nothing after that, whatever it was paid for."""
+    return min(end, row.ends_at) if row.ends_at is not None else end
 
 
 def _paid_for(row: MemberSubscription) -> bool:
