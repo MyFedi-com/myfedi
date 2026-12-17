@@ -4,11 +4,12 @@ from app.payments.adapters.btcpay_adapter import BtcpayAdapter
 from app.payments.adapters.complimentary_adapter import ComplimentaryAdapter
 from app.payments.adapters.gift_adapter import GiftAdapter
 from app.payments.adapters.paypal_adapter import PaypalAdapter
+from app.payments.adapters.reward_adapter import RewardAdapter
 from app.payments.adapters.stripe_adapter import StripeAdapter
 
 _ADAPTERS: dict[str, Adapter] = {StripeAdapter.kind: StripeAdapter(), BtcpayAdapter.kind: BtcpayAdapter(),
                                 PaypalAdapter.kind: PaypalAdapter(), GiftAdapter.kind: GiftAdapter(),
-                                ComplimentaryAdapter.kind: ComplimentaryAdapter()}
+                                ComplimentaryAdapter.kind: ComplimentaryAdapter(), RewardAdapter.kind: RewardAdapter()}
 
 
 def adapter_for(kind: str) -> Adapter | None:

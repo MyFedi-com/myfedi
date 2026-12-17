@@ -7703,6 +7703,8 @@ class MemberSubscription(db.Model):
     # One that renews by itself: the provider's next billing date, so what it is paid through. Prepaid ones keep their end
     # in current_period_end, which the expiry sweep keeps to; this one ends only when the provider says so.
     renews_at = db.Column(db.DateTime)
+    # An organizer reward period: when its member was told the next one will not follow (organizer reward D4, OR13)
+    renewal_noticed_at = db.Column(db.DateTime)
 
 
 class BtcDailyRate(db.Model):

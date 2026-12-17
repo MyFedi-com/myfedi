@@ -30,7 +30,7 @@ from app.utils import get_setting, login_required, login_required_if_private_ins
     safe_redirect_target
 
 HISTORY_ROWS = 100
-NOT_CANCELLED = ('gift', COMPLIMENTARY)   # by the member: neither is a payment (B6, K6)
+NOT_CANCELLED = ('gift', COMPLIMENTARY, 'reward')   # by the member: none is a payment (B6, K6; organizer reward D4)
 
 
 @bp.route('/payments/webhook/<kind>', methods=['POST'])
@@ -226,7 +226,7 @@ def _summary_page(offer, user, discount, url, lapsed=None):
 def cancel(subscription_id):
     subscription = MemberSubscription.query.filter_by(id=subscription_id, user_id=current_user.id,
                                                       status='active').first()
-    # Gifts and complimentary membership are not payments; one already cancelled has its end
+    # Gifts, complimentary membership and reward periods are not payments; one already cancelled has its end
     if subscription is None or subscription.provider_kind in NOT_CANCELLED or subscription.ends_at is not None:
         abort(404)
     try:

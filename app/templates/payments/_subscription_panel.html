@@ -25,7 +25,7 @@ the member's membership, what they can do about it, and their payments. Its form
                     {% elif subscription.renews_at -%}
                         <p>{{ _('Renews on %(date)s.', date=subscription.renews_at.strftime('%Y-%m-%d')) }}</p>
                     {% endif -%}
-                    {% if member and subscription.provider_kind != 'gift' -%}
+                    {% if member and subscription.provider_kind not in ('gift', 'reward') -%}
                         <form method="post" action="{{ url_for('payments.cancel', subscription_id=subscription.id) }}">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <input type="hidden" name="next" value="{{ here }}">
