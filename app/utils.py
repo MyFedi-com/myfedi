@@ -1255,10 +1255,9 @@ def _embedded_media_re(extension: str) -> re.Pattern:
 _FANDOM_HOTLINK_RE = re.compile(r'<img alt="(.*?)" loading="lazy" src="https://static.wikia.nocookie.net|<img alt="[^\n]*')
 
 
-# An anchor allowlist_html itself emitted with no text. The lazy href ends at the first point the rest matches, and
-# a start that fails leaves nothing for a later start on the line, so the skip alternative ends the line: a line
-# of '<a href="' took 2.7 s per 64 KiB.
-_EMPTY_ANCHOR_RE = re.compile(r'<a href="(.*?)" rel="nofollow ugc" target="_blank"><\/a>|<a href="[^\n]*')
+# An anchor with no text whose href is not a same-page one. No part of it may hold a '<', so a start that fails stops
+# at the next tag: a line of '<a href="' stays linear.
+_EMPTY_ANCHOR_RE = re.compile(r'(<a href="((?!#)[^"<>]*+)"[^<>]*+>)</a>')
 
 
 # Lemmy's '::: spoiler title' block left in HTML. The title ends at the first newline or </p>; if no closing
@@ -1287,8 +1286,8 @@ def allowlist_html(html: str, a_target='_blank', test_env=False, link_base=None,
     # substitute out the <code> snippets so that they don't inadvertently get formatted
     code_snippets, clean_html = stash_code_html(html, code_placeholder)
 
-    # avoid returning empty anchors
-    clean_html = sub_skipping(_EMPTY_ANCHOR_RE, r'<a href="\1" rel="nofollow ugc" target="_blank">\1</a>', clean_html)
+    # avoid returning empty anchors, except a same-page one (href starting with #), which is a place, not a link
+    clean_html = _EMPTY_ANCHOR_RE.sub(r'\1\2</a>', clean_html)
 
     # replace lemmy's spoiler markdown left in HTML
     clean_html = clean_html.replace('<h2>:::</h2>',
@@ -1456,9 +1455,10 @@ def allowlist_html(html: str, a_target='_blank', test_env=False, link_base=None,
             # decides, it does not rewrite.
             if tag.attrs.get('src') is not None and has_unsafe_url_scheme(tag['src'], UNSAFE_SRC_SCHEMES):
                 tag['src'] = ''
-            # Remove some mastodon guff - spans with class "invisible"
-            if tag.name == 'span' and 'class' in tag.attrs and 'invisible' in tag.attrs['class']:
-                tag.extract()
+            # Unwrap Mastodon's hidden URL fragments: without them the link's text is not its address
+            if tag.name == 'span' and 'class' in tag.attrs and ('invisible' in tag.attrs['class'] or
+                                                                'ellipsis' in tag.attrs['class']):
+                tag.unwrap()
             # Add nofollow and target=_blank to anchors
             if tag.name == 'a' and tag.attrs.get('href') is not None:
                 if not tag.attrs.get('href', "").startswith("#"):
@@ -1908,11 +1908,12 @@ def handle_blockquotes(text: str) -> str:
         # Remove one layer of > from the contents since we are directly appending html around it
         strip_leading_angle = re.compile(r'(^[ \t]*>[ \t]?)', re.M)
         contents = strip_leading_angle.sub(r'', contents)
-        output += contents + "</blockquote>\n"
 
         # Recursively handle blockquotes to deal with more layers of quoting
         if re.search(strip_leading_angle, contents):
-            output = handle_blockquotes(output)
+            contents = handle_blockquotes(contents)
+
+        output += contents + "</blockquote>\n"
 
         return output
 
@@ -3939,6 +3940,10 @@ def auth_required_if_private(func):
     @wraps(func)
     def decorated_view(*args, **kwargs):
         if not login_required_here():
+            return func(*args, **kwargs)
+
+        # Session-authenticated web users are allowed too - the web UI calls some API endpoints (e.g. image upload from the comment editor) with cookies only
+        if current_user.is_authenticated:
             return func(*args, **kwargs)
 
         # Make sure header is present
@@ -6086,7 +6091,8 @@ MODERATION_NOTICE_ACTIONS = frozenset({'delete_post', 'restore_post', 'lock_post
 
 def add_to_modlog(action: str, actor: User, target_user: User = None, reason: str = '',
                   community: Community = None, post: Post = None, reply: PostReply = None,
-                  link: str = '', link_text: str = '', site_domain_id: int | None = None, public: bool = True):
+                  link: str = '', link_text: str = '', site_domain_id: int | None = None, public: bool = True,
+                  remove_data: bool | None = None):
     """ Adds a new entry to the Moderation Log. `site_domain_id` is the domain a scoped grant acted under (RB9).
     `public` False keeps the entry out of a public modlog whatever the setting (a private community's theme). """
     if action not in ModLog.action_map.keys():
@@ -6110,7 +6116,7 @@ def add_to_modlog(action: str, actor: User, target_user: User = None, reason: st
     modlog_item = ModLog(user_id=actor.id, type=action_type, action=action, target_user_id=target_user_id,
                          community_id=community_id, post_id=post_id, reply_id=reply_id,
                          reason=reason, link=link, link_text=link_text, public=public,
-                         site_domain_id=site_domain_id)
+                         site_domain_id=site_domain_id, remove_data=remove_data)
     db.session.add(modlog_item)
     db.session.commit()
 
@@ -6193,20 +6199,26 @@ class Authorised:
         self.user = user
 
 
+class ApiAuthError(Exception):
+    """A bearer token is missing, malformed, revoked, expired or no longer usable
+    (account unverified, banned, deleted or awaiting approval). The API error
+    handler maps this to HTTP 401 so apps know to sign in again."""
+
+
 def authorise_api_user(auth, return_type=None, id_match=None) -> User | dict | int:
     if isinstance(auth, Authorised):
         user = auth.user
         if user is None or user.ap_id is not None or not user.verified or user.banned is True or user.deleted is True \
                 or user.login_disabled or user_email_refused(user):
-            raise Exception('incorrect_login')
+            raise ApiAuthError('incorrect_login')
         if user.access_has_lapsed():
             raise Exception('access_lapsed')
         return _authorised_answer(user, return_type, id_match)
     if not auth:
-        raise Exception('incorrect_login')
+        raise ApiAuthError('incorrect_login')
     token = bearer_credentials(auth)
     if token is None:
-        raise Exception('incorrect_login')
+        raise ApiAuthError('incorrect_login')
 
     try:
         decoded = jwt.decode(token, current_app.config['SECRET_KEY'], algorithms=["HS256"])
@@ -6234,18 +6246,18 @@ def authorise_api_user(auth, return_type=None, id_match=None) -> User | dict | i
         # WHICH check its token failed narrows an attacker's search.
         current_app.logger.info('authorise_api_user: bearer token rejected by jwt.decode: %s: %s',
                                 type(e).__name__, e)
-        raise Exception('incorrect_login')
+        raise ApiAuthError('incorrect_login')
 
     if decoded:
         if RevokedToken.query.filter_by(jti=decoded.get('jti')).first():
-            raise Exception('incorrect_login')
+            raise ApiAuthError('incorrect_login')
         user_id = decoded['sub']
         user = db.session.get(User, user_id)
         if user is None:
-            raise Exception('incorrect_login')
+            raise ApiAuthError('incorrect_login')
         if user.ap_id is not None or not user.verified or user.banned is True or user.deleted is True \
                 or user.login_disabled or user_email_refused(user):
-            raise Exception('incorrect_login')
+            raise ApiAuthError('incorrect_login')
         if user.access_has_lapsed():   # M12: renewing is the web page's
             raise Exception('access_lapsed')
         if user.password_updated_at:
@@ -6253,9 +6265,9 @@ def authorise_api_user(auth, return_type=None, id_match=None) -> User | dict | i
             issued_us = decoded.get('iat_us')
             if isinstance(issued_us, int) and not isinstance(issued_us, bool):   # to the microsecond: no window
                 if issued_us < round(changed.timestamp() * 1_000_000):
-                    raise Exception('incorrect_login')
+                    raise ApiAuthError('incorrect_login')
             elif decoded['iat'] < int(changed.timestamp()):   # a token from before `iat_us`: whole seconds
-                raise Exception('incorrect_login')
+                raise ApiAuthError('incorrect_login')
         return _authorised_answer(user, return_type, id_match)
 
 
@@ -6597,10 +6609,10 @@ def create_captcha(length=4):
         code += str(random.choice(['2', '3', '4', '5', '6', '8', '9']))
 
     imagedata = ImageCaptcha().generate(code)
-    image = "data:image/jpeg;base64," + base64.encodebytes(imagedata.read()).decode()
+    image = "data:image/jpeg;base64," + base64.b64encode(imagedata.read()).decode()
 
     audiodata = AudioCaptcha().generate(code)
-    audio = "data:audio/wav;base64," + base64.encodebytes(audiodata).decode()
+    audio = "data:audio/wav;base64," + base64.b64encode(audiodata).decode()
 
     uuid = os.urandom(12).hex()
 
@@ -7086,8 +7098,13 @@ def get_deduped_post_ids(result_id: str, community_ids: List[int], sort: str, ha
     return post_ids
 
 
-def post_ids_to_models(post_ids: List[int], sort: str):
+def post_ids_to_models(post_ids: List[int], sort: str, segregate_instance_stickies: bool = False):
     posts = Post.query.filter(Post.id.in_([p for p in post_ids]))
+
+    # Put instance stickies at top if set
+    if segregate_instance_stickies:
+        posts = posts.order_by(desc(Post.instance_sticky))
+
     # Final sorting
     if sort == '' or sort == 'hot':
         posts = posts.order_by(*boosted_order_by(Post.ranking, (Post.posted_at,), by_id=False))
@@ -9430,3 +9447,8 @@ def get_notable_accounts():
         return sorted([username(url) for url in file_get_contents('notable.txt').split('\n')])
     except OSError:   # no notable.txt
         return []
+
+
+def blockquote_text(text: str) -> str:
+    """Turns a block of text into a markdown-formatted blockquote."""
+    return "\n".join(f"> {line.rstrip()}" for line in text.strip().splitlines())

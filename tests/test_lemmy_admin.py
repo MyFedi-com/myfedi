@@ -42,7 +42,7 @@ def _refused(world, method, path, body=None, headers=None, query=None):
     kwargs = {'json': body} if method != 'get' else {'query_string': query or {}}
     response = getattr(world['client'], method)(path, headers=world['headers'] if headers is None else headers,
                                                 **kwargs)
-    assert response.status_code in (400, 403, 404), response.get_data(as_text=True)
+    assert response.status_code in (400, 401, 403, 404), response.get_data(as_text=True)
     return response.get_json()['error']
 
 

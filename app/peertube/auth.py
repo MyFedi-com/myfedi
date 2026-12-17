@@ -10,6 +10,7 @@ from werkzeug.exceptions import HTTPException
 
 from app import db
 from app.models import PostReplyValidationError
+from app.utils import ApiAuthError
 from app.oauth_server import tokens
 from app.oauth_server.protect import require_oauth
 from app.oauth_server.server import server
@@ -53,7 +54,7 @@ def failure(error: Exception):
     if isinstance(error, HTTPException):
         return problem(error.code, 'forbidden' if error.code == 403 else 'invalid_request',
                        error.description or error.name)
-    if type(error) is Exception or isinstance(error, PostReplyValidationError):
+    if type(error) is Exception or isinstance(error, (ApiAuthError, PostReplyValidationError)):
         return problem(400, 'invalid_request', str(error) or 'Validation failed')
     current_app.logger.exception('peertube write failed')
     return problem(500, 'internal_error', 'Something went wrong')

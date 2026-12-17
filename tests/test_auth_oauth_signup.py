@@ -476,6 +476,7 @@ def test_an_account_that_already_has_this_provider_id_is_logged_in(app, env):
     written before the session is handed out."""
     client, person = env
     person.google_oauth_id = 'remote-1'
+    person.finished_onboarding = True
     person.last_seen = None
     db.session.commit()
 
@@ -505,6 +506,7 @@ def test_the_founder_is_not_locked_out_by_an_ip_ban(app, env):
     client, person = env
     founder = db.session.get(User, 1)
     founder.google_oauth_id = 'remote-1'
+    founder.finished_onboarding = True
     db.session.commit()
 
     with oauth_says():

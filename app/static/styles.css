@@ -875,6 +875,10 @@ fieldset legend {
   vertical-align: inherit;
 }
 
+.btn-group {
+  flex-wrap: wrap;
+}
+
 .btn-group.btn-group.me-lg-1 {
   display: flex;
   position: relative;
@@ -2814,10 +2818,16 @@ a.unread:before, div.unread:before {
   font-family: monospace;
   padding: var(--spacing-4) var(--spacing-8);
   margin-left: var(--spacing-20);
+  overflow-x: auto;
   border-style: solid;
   border-color: var(--bs-secondary-border-subtle);
   border-width: var(--border-2);
   border-radius: var(--spacing-4);
+}
+.post_body pre > code, .comment_body pre > code, #preview pre > code, .reply_preview pre > code, .accordion-body pre > code, .post_col pre > code, #about_community .card-body pre > code, .message_body pre > code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
 }
 .post_body .post_source pre, .comment_body .post_source pre, #preview .post_source pre, .reply_preview .post_source pre, .accordion-body .post_source pre, .post_col .post_source pre, #about_community .card-body .post_source pre, .message_body .post_source pre {
   padding-top: var(--spacing-16);
@@ -2835,6 +2845,9 @@ a.unread:before, div.unread:before {
 }
 .post_body code .before, .comment_body code .before, #preview code .before, .reply_preview code .before, .accordion-body code .before, .post_col code .before, #about_community .card-body code .before, .message_body code .before {
   float: right;
+  position: sticky;
+  right: 0;
+  z-index: 1;
 }
 .post_body code .btn:hover, .comment_body code .btn:hover, #preview code .btn:hover, .reply_preview code .btn:hover, .accordion-body code .btn:hover, .post_col code .btn:hover, #about_community .card-body code .btn:hover, .message_body code .btn:hover {
   background-color: var(--black-tint-02);

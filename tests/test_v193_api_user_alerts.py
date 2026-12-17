@@ -120,7 +120,7 @@ def test_user_topic_and_feed_alerts(env):
 
 
 def test_alerts_need_an_account(env):
-    assert call(env, 'get', '/user/activity_alert/list').status_code == 400
+    assert call(env, 'get', '/user/activity_alert/list').status_code == 401
 
 
 # ----- adding and removing activity alerts -----

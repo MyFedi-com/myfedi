@@ -796,7 +796,8 @@ def test_the_apis_notification_list_costs_the_same_hidden_checks_for_any_number_
                         lambda items: calls.append(len(list(items))) or real(items))
     many_notices(onion_hidden_on_clearnet_onion, 6)
     api(app, '/api/alpha/user/notifications?status=All&limit=50', onion_hidden_on_clearnet_onion.first_bob)
-    assert calls == [6]   # one batched call for the page, never one per notification
+    # one batched call for the page, never one per notification; two of the six are of kinds this API does not list
+    assert calls == [4]
 
 
 class Rows:

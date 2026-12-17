@@ -6,7 +6,7 @@ import pytest
 from bs4 import BeautifulSoup
 
 from app import utils
-from app.utils import (allowlist_html, community_link_to_href, feed_link_to_href, markdown_to_html,
+from app.utils import (allowlist_html, community_link_to_href, feed_link_to_href, html_to_text, markdown_to_html,
                        person_link_to_href, sub_skipping, url_host)
 from tests.linear_time import grows_linearly
 from tests.test_markdown_to_html import corpus_texts, random_texts
@@ -49,6 +49,32 @@ class TestAllowlistHtml(unittest.TestCase):
         result = allowlist_html(markdown_to_html(markdown, test_env={'fn_string': 'fn-test'}), test_env={'fn_string': 'fn-test'})
         self.assertEqual(result,
                          '<p>Visit <a href="https://example.com" rel="nofollow ugc" target="_blank">https://example.com</a> for more info.</p>\n')
+
+    def test_truncated_mastodon_link_keeps_hidden_url_fragments(self):
+        """See https://codeberg.org/rimu/pyfedi/issues/2026"""
+        url = 'https://www.example.org/a-long-url'
+        html = ('<a href="' + url + '"><span class="invisible">https://www.</span>'
+                '<span class="ellipsis">example.org/a-long</span>'
+                '<span class="invisible">-url</span></a>')
+
+        result = allowlist_html(html, test_env={'fn_string': 'fn-test'})
+        self.assertNotIn('<span class="invisible">', result)
+        self.assertNotIn('<span class="ellipsis">', result)
+        self.assertEqual(html_to_text(result), url)
+
+    def test_empty_markdown_link_uses_href_as_text(self):
+        """Test that empty Markdown links do not produce empty anchors"""
+        markdown = "[](https://google.com)"
+        result = markdown_to_html(markdown, test_env={'fn_string': 'fn-test'})
+        correct_html = '<p><a href="https://google.com" rel="nofollow ugc" target="_blank">https://google.com</a></p>\n'
+        self.assertEqual(result, correct_html)
+
+    def test_empty_markdown_fragment_link_stays_empty(self):
+        """Test that empty links to same-page anchors stay empty"""
+        markdown = '[](#section)'
+        correct_html = '<p><a href="#section-fn-test"></a></p>\n'
+        result = markdown_to_html(markdown, test_env={'fn_string': 'fn-test'})
+        self.assertEqual(result, correct_html)
 
     def test_angle_brackets_in_text(self):
         """Test that angle brackets in plain text are escaped"""
@@ -931,13 +957,13 @@ class TestAllowlistRegexesAreLinear:
         """fuzz: redos_allowlist_html/fandom_pump."""
         assert_linear(self, [pump('<img alt="')], lambda text: allowlist_html(text, test_env={'fn_string': 'fn-test'}))
 
-    def test_empty_anchors_match_what_they_matched(self):
-        old = re.compile(r'<a href="(.*?)" rel="nofollow ugc" target="_blank"><\/a>')
-        self.assert_same_subs(lambda text: old.sub(r'[\1]', text),
-                              lambda text: sub_skipping(utils._EMPTY_ANCHOR_RE, r'[\1]', text),
-                              ['<a href="x" rel="nofollow ugc" target="_blank"></a>', '<a href="',
-                               '" rel="nofollow ugc" target="_blank"></a>', 'a', '"', ' ', '\n'],
-                              count=3000, longest=10)
+    def test_an_empty_anchor_shows_its_address_and_any_other_is_left_alone(self):
+        def shown(text):
+            return utils._EMPTY_ANCHOR_RE.sub(r'\1\2</a>', text)
+        for rest in ('', ' rel="nofollow ugc" target="_blank"'):
+            assert shown(f'a <a href="x"{rest}></a> b') == f'a <a href="x"{rest}>x</a> b'
+        for text in ('<a href="x">y</a>', '<a href="#top"></a>', '<a href="x"', '<a href="x"></b></a>'):
+            assert shown(text) == text
 
     def test_unclosed_empty_anchors_are_read_in_linear_time(self):
         """fuzz: redos_allowlist_html/empty_anchor_one_close_pump. The one '</a>' at the end closes the whole line

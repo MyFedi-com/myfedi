@@ -275,7 +275,7 @@ def tags():
     tags = Tag.query.filter_by(banned=False)
     if search != '':
         tags = tags.filter(Tag.name.ilike(f'%{search}%'))
-    tags = tags.order_by(Tag.name)
+    tags = tags.order_by(desc(Tag.post_count).nulls_last(), Tag.name)   # the name settles ties, so no tag is on two pages or on none
     tags = tags.paginate(page=page, per_page=100, error_out=False)
 
     ban_visibility_permission = False
@@ -380,13 +380,17 @@ def tag_unban(tag):
         abort(404)
 
 
+@bp.route('/tags/cloud')
 @bp.route('/tags/cloud/<type>/<int:category_id>', methods=['GET'])
 @login_required_if_private_instance
-def tag_cloud(type, category_id: int):
+def tag_cloud(type=None, category_id=None):
+    TAG_CLOUD_MAX_TAGS = 50  # max tags in a community/topic/feed tag cloud
+    GLOBAL_TAG_CLOUD_MAX_TAGS = 100  # max tags in the global (all communities) tag cloud
     community = None
     topic = None
     feed = None
     community_ids = []
+    global_scope = type is None
     view = request.args.get('view', 'cloud')
     # type=int, as the rest of this module reads it: int() bare was a 500 on a
     # crafted page.
@@ -428,7 +432,7 @@ def tag_cloud(type, category_id: int):
         for fid in feed_ids:
             for item in FeedItem.query.filter_by(feed_id=fid).all():
                 community_ids.append(item.community_id)
-    else:
+    elif not global_scope:
         # A category this route does not understand used to fall through the
         # chain and render an empty cloud with a 200, which looks like a real
         # one. The three types it does understand each 404 on a bad id above.
@@ -441,32 +445,40 @@ def tag_cloud(type, category_id: int):
     else:
         readable_communities = Community.private == False
 
+    # the global cloud draws the last month's posts of every community
+    in_scope = Post.posted_at >= utcnow() - timedelta(days=30) if global_scope else Post.community_id.in_(community_ids)
+
     # Get tags with post counts
     # The cloud is a navigation surface, so it must count exactly the posts
     # show_tag will show: a tag whose only posts are hidden leads to an empty
     # page, and a count inflated by them draws the word at the wrong size.
-    # Joining Community here rather than filtering in the three branches above
-    # applies the access control to all three category types at once.
+    # Joining Community here rather than filtering in the branches above
+    # applies the access control to every scope at once.
     tags_query = db.session.query(Tag, db.func.count(Post.id).label('num_posts')). \
         filter(Tag.banned == False). \
         join(post_tag, post_tag.c.tag_id == Tag.id). \
         join(Post, Post.id == post_tag.c.post_id). \
         join(Community, Community.id == Post.community_id). \
-        filter(Post.community_id.in_(community_ids), Post.deleted == False,
+        filter(in_scope, Post.deleted == False,
                Post.status > POST_STATUS_REVIEWING, Post.private == False,
                listable_clause(Post), Community.banned == False). \
         filter(readable_communities)
     tags_query = without_local_only(tags_query, Post).group_by(Tag.id)   # names and counts alike (spec §3.4)
     
     tag_list_results = tags_query.paginate(page=page, per_page=50, error_out=False)
-    next_url = url_for('tag.tag_cloud', type=type, category_id=category_id, view='list',
-                        page=tag_list_results.next_num) if tag_list_results.has_next else None
-    prev_url = url_for('tag.tag_cloud', type=type, category_id=category_id, view='list',
-                        page=tag_list_results.prev_num) if tag_list_results.has_prev and page != 1 else None
+    if global_scope:
+        next_url = url_for('tag.tag_cloud', view='list',
+                           page=tag_list_results.next_num) if tag_list_results.has_next else None
+        prev_url = url_for('tag.tag_cloud', view='list',
+                           page=tag_list_results.prev_num) if tag_list_results.has_prev and page != 1 else None
+    else:
+        next_url = url_for('tag.tag_cloud', type=type, category_id=category_id, view='list',
+                           page=tag_list_results.next_num) if tag_list_results.has_next else None
+        prev_url = url_for('tag.tag_cloud', type=type, category_id=category_id, view='list',
+                           page=tag_list_results.prev_num) if tag_list_results.has_prev and page != 1 else None
 
-
-    # Limit to top 50 tags by usage for performance
-    tag_results = tags_query.order_by(db.desc('num_posts')).limit(50).all()
+    cloud_limit = GLOBAL_TAG_CLOUD_MAX_TAGS if global_scope else TAG_CLOUD_MAX_TAGS
+    tag_results = tags_query.order_by(db.desc('num_posts')).limit(cloud_limit).all()
 
     # Prepare tag data for JavaScript
     tags_data = []
@@ -489,7 +501,7 @@ def tag_cloud(type, category_id: int):
                 post_tag.c.tag_id == tag1_id
             ).join(Post, Post.id == post_tag.c.post_id). \
                 join(Community, Community.id == Post.community_id).filter(
-                Post.community_id.in_(community_ids),
+                in_scope,
                 Post.deleted == False,
                 Post.status > POST_STATUS_REVIEWING,
                 Post.private == False,
@@ -514,7 +526,7 @@ def tag_cloud(type, category_id: int):
                     tag2_id: count for tag2_id, count in cooccurrence_counts
                 }
 
-    return render_template('tag/tag_cloud.html', title=f'{type.capitalize()} tags',
+    return render_template('tag/tag_cloud.html', title=_('Tags in all communities') if global_scope else f'{type.capitalize()} tags',
                            community=community, topic=topic, feed=feed, tag_list=tag_list_results,
                            next_url=next_url, prev_url=prev_url, tags_data=tags_data, view=view,
                            tag_relationships=relationships, category=type, category_id=category_id)

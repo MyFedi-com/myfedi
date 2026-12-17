@@ -110,10 +110,12 @@ def thread_replies(post: Post, viewer: User | None, restrictions: Restrictions, 
         if viewer.reply_hide_threshold and not (user_access('moderate all communities', viewer.id, on=post) or
                                                 post.community.is_moderator(viewer)):
             if spelling.hide_threshold_spares_uncollapsible:
-                comments = comments.filter(or_(PostReply.score > viewer.reply_hide_threshold,
+                comments = comments.filter(or_(PostReply.user_id == viewer.id,   # never their own
+                                               PostReply.score > viewer.reply_hide_threshold,
                                                PostReply.collapsible == False))
             else:
-                comments = comments.filter(PostReply.score > viewer.reply_hide_threshold)
+                comments = comments.filter(or_(PostReply.user_id == viewer.id,
+                                               PostReply.score > viewer.reply_hide_threshold))
         if viewer.read_language_ids and len(viewer.read_language_ids) > 0:
             comments = comments.filter(
                 or_(PostReply.language_id.in_(tuple(viewer.read_language_ids)), PostReply.language_id == None))

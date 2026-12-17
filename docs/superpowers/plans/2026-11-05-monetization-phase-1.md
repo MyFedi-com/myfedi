@@ -256,7 +256,7 @@ retention stay; a row tied to an active subscription stays; running twice is har
 
 **Files:**
 - Modify: `INSTALL.md` (the Stripe section now describes the admin page, the key and the five events),
-  `docs/CHANGES-since-v1.8.10.md`, the deploy guide, spec status.
+  `docs/CHANGES-since-v1.9.6.md`, the deploy guide, spec status.
 
 **Steps:**
 1. Full gates, as in the global constraints.

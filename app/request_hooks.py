@@ -49,7 +49,7 @@ from app.utils import name_emoji, can_moderate, getmtime, gibberish, shorten_str
     can_upvote, can_downvote, shorten_number, ap_datetime, current_theme, \
     custom_stylesheet_url, template_theme, theme_label, theme_preview_name, theme_script_url, theme_stylesheet_url, \
     in_sorted_list, role_access, first_paragraph, person_link_to_href, feed_membership, html_to_text, remove_images, \
-    notif_id_to_string, feed_link_to_href, get_setting, set_setting, show_explore, human_filesize, can_upload_video, can_upload_audio, \
+    notif_id_to_string, feed_link_to_href, get_setting, set_setting, show_explore, human_filesize, blockquote_text, can_upload_video, can_upload_audio, \
     debug_checkpoint, compaction_level, humanize_number, round_invisible_digits, get_site_as_dict, localize_datetime, \
     display_back_button, favorite_communities, get_event_start, reply_filter_keyword, user_banned_from_community, \
     PROBE_PATH_RE, fetched_by_hand, log_probe_refused, log_register_attempt
@@ -261,6 +261,7 @@ def register_request_hooks(app):
     app.jinja_env.filters['storefront_link'] = storefront_link   # a stored URL of ours, shown on this storefront
     app.jinja_env.filters['remove_images'] = remove_images
     app.jinja_env.filters["human_filesize"] = human_filesize
+    app.jinja_env.filters["blockquote_text"] = blockquote_text
     app.jinja_env.globals['usage_beacon'] = usage_beacon   # the page frames load the usage beacon only on a visit
 
     app.before_request(resolve_storefront)   # first: an unregistered host is refused before anything else runs

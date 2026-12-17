@@ -59,6 +59,9 @@ def install_lock_only_redis(monkeypatch):
         def get(self, *args, **kwargs):
             return None
 
+        def delete(self, *args, **kwargs):   # a profile refresh lets go of its lock
+            return 1
+
     monkeypatch.setattr('app.redis_client', LockOnlyRedis())
 
 

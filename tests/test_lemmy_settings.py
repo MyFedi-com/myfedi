@@ -49,7 +49,7 @@ def test_each_default_sort_is_kept_as_its_nearest(world, lemmy, kept):
 
 def test_settings_need_a_login(world):
     response = world['client'].put('/api/v3/user/save_user_settings', json={'show_nsfw': True})
-    assert response.status_code == 400 and response.get_json() == {'error': 'incorrect_login'}
+    assert response.status_code == 401 and response.get_json() == {'error': 'incorrect_login'}
 
 
 def test_a_links_metadata(world, monkeypatch):

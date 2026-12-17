@@ -255,7 +255,7 @@ code) is out of this plan; it needs its own spec.
 **Files:**
 - Modify: `tests/test_rbac_acceptance.py` (the composed domain admin manages its domain's themes, not another's)
 - Modify: the fuzz route registry (`tests/test_fuzz_routes_registry.py` / `tests/fuzz/`) for every new route
-- Modify: `docs/CHANGES-since-v1.8.10.md`; `coverage_floors.ini` (add `app/custom_themes.py`,
+- Modify: `docs/CHANGES-since-v1.9.6.md`; `coverage_floors.ini` (add `app/custom_themes.py`,
   `app/custom_themes_routes.py` at their measured coverage)
 
 - [ ] Add tests and targets; run the full suite with `./run_tests_remote.sh` and the changed-line coverage check.

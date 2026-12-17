@@ -1607,6 +1607,10 @@ def _signed_after_401(url: str, response):
 
 
 def refresh_user_profile(user_id, activity_json=None):
+    # several activities from one actor, processed at once, start one refresh; an Update that brings the actor with it
+    # is never dropped, since the refresh under way may have read the old one
+    if activity_json is None and not app_pkg.redis_client.set(f'refreshing_user_{user_id}', 1, ex=300, nx=True):
+        return
     if current_app.debug:
         refresh_user_profile_task(user_id, activity_json)
     else:
@@ -1762,6 +1766,7 @@ def refresh_user_profile_task(user_id, activity_json=None):
         session.rollback()
         raise
     finally:
+        app_pkg.redis_client.delete(f'refreshing_user_{user_id}')
         session.close()
 
 
@@ -1796,6 +1801,9 @@ def posting_warning_from_ap(activity_json):
 
 
 def refresh_community_profile(community_id, activity_json=None):
+    # as refresh_user_profile: one refresh at a time, and an Update that brings the community with it is never dropped
+    if activity_json is None and not app_pkg.redis_client.set(f'refreshing_community_{community_id}', 1, ex=300, nx=True):
+        return
     if current_app.debug:
         refresh_community_profile_task(community_id, activity_json)
     else:
@@ -2104,10 +2112,15 @@ def refresh_community_profile_task(community_id, activity_json=None):
         session.rollback()
         raise
     finally:
+        app_pkg.redis_client.delete(f'refreshing_community_{community_id}')
         session.close()
 
 
 def refresh_feed_profile(feed_id, activity_json=None):
+    # several activities from one actor, processed at once, start one refresh; an Update that brings the actor with it
+    # is never dropped, since the refresh under way may have read the old one
+    if activity_json is None and not app_pkg.redis_client.set(f'refreshing_feed_{feed_id}', 1, ex=300, nx=True):
+        return
     if current_app.debug:
         refresh_feed_profile_task(feed_id, activity_json)
     else:
@@ -2289,6 +2302,7 @@ def refresh_feed_profile_task(feed_id, activity_json=None):
         session.rollback()
         raise
     finally:
+        app_pkg.redis_client.delete(f'refreshing_feed_{feed_id}')
         session.close()
 
 
@@ -4256,7 +4270,8 @@ def ban_user(blocker, blocked, community, core_activity):
             cache.delete_memoized(blocked_or_banned_instances, blocked.id)
 
         add_to_modlog('ban_user', actor=blocker, target_user=blocked, reason=reason,
-                      link_text=blocked.display_name(), link=f'u/{blocked.link()}')
+                      link_text=blocked.display_name(), link=f'u/{blocked.link()}',
+                      remove_data=core_activity.get('removeData'))
     else:
         existing = CommunityBan.query.filter_by(community_id=community.id, user_id=blocked.id).first()
         if not existing:
@@ -4304,7 +4319,8 @@ def ban_user(blocker, blocked, community, core_activity):
                 cache.delete_memoized(moderating_communities, blocked.id)
 
             add_to_modlog('ban_user', actor=blocker, target_user=blocked, reason=reason,
-                          community=community, link_text=blocked.display_name(), link=f'u/{blocked.link()}')
+                          community=community, link_text=blocked.display_name(), link=f'u/{blocked.link()}',
+                          remove_data=core_activity.get('removeData'))
 
 
 def unban_user(blocker, blocked, community, core_activity):
@@ -7879,6 +7895,7 @@ def process_banned_message(banned_json, instance_domain: str, session):
                 VALUES (:user_id, :instance_id, :banned_until)
                 ON CONFLICT (user_id, instance_id)
                 DO UPDATE SET banned_until = EXCLUDED.banned_until
+                WHERE instance_ban.auto_ban IS NOT TRUE
                 '''
             ), {
                 "user_id": banned_person.id,

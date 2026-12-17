@@ -146,7 +146,7 @@ def test_the_banning_instances_undo_reverses_its_auto_ban(world):
 
 def test_an_undo_without_a_summary_reverses_it_too(world, monkeypatch):
     calls = record_moderation(monkeypatch, 'add_to_modlog')
-    db.session.add(InstanceBan(user_id=world.victim.id, instance_id=world.trusted.id))
+    db.session.add(InstanceBan(user_id=world.victim.id, instance_id=world.trusted.id, auto_ban=True))
     world.victim.banned = True
     db.session.commit()
     activity = undo(world)

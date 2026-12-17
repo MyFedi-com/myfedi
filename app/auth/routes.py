@@ -274,7 +274,7 @@ def verify_email(token):
             # send_welcome_email(user) #not written yet
 
         login_user(user, remember=True)
-        if user.communities():
+        if user.finished_onboarding:
             return redirect(url_for('main.index'))
         else:
             return redirect(url_for('auth.filter_selection'))
@@ -418,7 +418,7 @@ def mastodon_authorize():
                         application_id=user.registration_application.id,
                     )
                     return redirect(url_for("auth.please_wait"))
-                return redirect_next_page() if len(user.communities()) >= 0 else redirect(url_for('auth.filter_selection'))
+                return redirect_next_page() if user.finished_onboarding else redirect(url_for('auth.filter_selection'))
         elif request.method == "POST":
             # D1141's other half. A POST that does not validate used to fall
             # through to `handle_oauth_authorize`, which asks the provider for

@@ -1157,6 +1157,7 @@ class InstanceBan(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), primary_key=True)
     instance_id = db.Column(db.Integer, db.ForeignKey('instance.id'), primary_key=True)
     banned_until = db.Column(db.DateTime)
+    auto_ban = db.Column(db.Boolean, default=False)
 
 
 class Conversation(db.Model):
@@ -6419,6 +6420,7 @@ class ModLog(db.Model):
     link = db.Column(db.String(512))
     link_text = db.Column(db.String(512))
     public = db.Column(db.Boolean, default=False)
+    remove_data = db.Column(db.Boolean, nullable=True)
     created_at = db.Column(db.DateTime, default=utcnow)
 
     author = db.relationship('User', lazy='joined', foreign_keys=[user_id], back_populates='modlog_actor')

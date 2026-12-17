@@ -131,7 +131,7 @@ server running this UI shows that shipped theme's counterpart. Federating a toke
 4. Modern settings: Theme radio cards with swatches; the own-set hint; removal of the classic drop-down.
 5. Community: the Appearance page's Theme cards; the compatibility shell's edit form without `theme`.
 6. Admin Themes page: Edit modern look / Customize / View modern look; the moderation log entries; the admin label.
-7. Docs: `docs/CHANGES-since-v1.8.10.md`, the custom themes and modern UI specs' cross-references; the customizer
+7. Docs: `docs/CHANGES-since-v1.9.6.md`, the custom themes and modern UI specs' cross-references; the customizer
    (outside this repository) learns the `theme` kind.
 
 ## 7. Owner questions

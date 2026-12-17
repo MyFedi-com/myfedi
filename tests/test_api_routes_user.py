@@ -72,7 +72,7 @@ class TestReadingAccounts:
 
     def test_my_own_account_without_an_account(self, env):
         response = env.client.get('/api/alpha/user/me')
-        assert response.status_code == 400
+        assert response.status_code == 401
 
     def test_the_media_i_have_posted(self, env):
         response = env.client.get('/api/alpha/user/media',

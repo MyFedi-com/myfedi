@@ -64,7 +64,7 @@ def test_a_blocklist_name_already_taken_is_refused(env):
 
 def test_a_banned_account_makes_no_blocklist(env, monkeypatch):
     response = call(env, 'post', '/blocklist', env.b.banned_user, json={'name': 'mine', 'title': 'Mine'})
-    assert response.status_code == 400   # refused at sign-in
+    assert response.status_code == 401   # refused at sign-in
     # and refused again by post_blocklist itself, should an authorised account be banned
     monkeypatch.setattr(api_blocklist, 'authorise_api_user', lambda auth, return_type=None: env.b.banned_user)
     with pytest.raises(Exception, match='^incorrect_login$'):

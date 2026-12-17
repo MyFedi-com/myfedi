@@ -169,7 +169,7 @@ def test_a_mistyped_body_is_refused_in_lemmys_shape(world, path, fields):
 
 def test_a_write_without_a_login_is_refused(world):
     response = world['client'].post('/api/v3/post/like', json={'post_id': world['post'].id, 'score': 1})
-    assert response.status_code == 400 and response.get_json() == {'error': 'incorrect_login'}
+    assert response.status_code == 401 and response.get_json() == {'error': 'incorrect_login'}
 
 
 def test_making_posts_shares_alphas_limit(onion_guard_limits_limited_app, api_baseline, monkeypatch):

@@ -74,7 +74,7 @@ from app.storefront import current_storefront, storefront_url
 from app.ui_actions import fragment_or_back, to_comment, to_post, to_reply
 from app.emoji_favourites import favourite_emoji
 from app.page_meta import page_description, post_context
-from app.utils import can_moderate_at_all, etag_stamp, max_album_images, may_see_removed, post_labels, record_label_change, quoted_etag
+from app.utils import can_moderate_at_all, etag_stamp, unfiltered_emoji, max_album_images, may_see_removed, post_labels, record_label_change, quoted_etag
 from app.utils import clean_ap_url, can_moderate, is_local_microblogs, render_template, markdown_to_html, validation_required, \
     shorten_string, markdown_to_text, ap_datetime, return_304, \
     request_etag_matches, ip_address, instance_banned, \
@@ -846,7 +846,7 @@ def comment_emoji_reaction(comment_id, vote_direction, federate):
     else:
         comment = db.session.get(PostReply, comment_id)
         return render_template('post/choose_emoji.html', post=comment.post, title=_('Choose an emoji'), form=form,
-                               emojis=Emoji.query.order_by(Emoji.token).all())
+                               emojis=unfiltered_emoji(Emoji.query).order_by(Emoji.token).all())
 
 
 def _emoji_list():
@@ -2600,13 +2600,12 @@ def post_reply_edit_inline(post_id: int, comment_id: int):
         if form.validate_on_submit():
             # Edit was submitted
             edit_reply(form, post_reply, post, SRC_WEB, in_line=True)
-            return render_template(
-                "post/post_reply_edit_inline.html",
-                form=form,
-                markdown_editor=current_user.markdown_editor,
-                post=post,
-                post_reply=post_reply,
-                editing=False)
+            return render_template("post/post_reply_edit_inline.html",
+                                   form=form,
+                                   markdown_editor=current_user.markdown_editor,
+                                   post=post,
+                                   post_reply=post_reply,
+                                   editing=False)
         else:
             if request.args.get('cancelled', False):
                 # Edit was cancelled
@@ -2615,20 +2614,20 @@ def post_reply_edit_inline(post_id: int, comment_id: int):
                 # Edit is requested, get the form and populate it
                 editing = True
                 form.body.data = post_reply.body
-                form.body.render_kw = {"id": f"reply_body_{post_reply.id}"}
+                # a new dict: render_kw is the form class's own, shared by every form made from it
+                form.body.render_kw = {**(form.body.render_kw or {}), 'id': f"reply_body_{post_reply.id}"}
                 form.notify_author.data = post_reply.notify_author
                 form.language_id.data = post_reply.language_id
                 form.distinguished.data = post_reply.distinguished
                 if not post.community.is_moderator() and not post.community.is_owner() and not user_access('moderate all communities', current_user.get_id(), on=post):
                     form.distinguished.render_kw = {'disabled': True}
             
-            return render_template(
-                "post/post_reply_edit_inline.html",
-                form=form,
-                markdown_editor=current_user.markdown_editor,
-                post=post,
-                post_reply=post_reply,
-                editing=editing)
+            return render_template("post/post_reply_edit_inline.html",
+                                   form=form,
+                                   markdown_editor=current_user.markdown_editor,
+                                   post=post,
+                                   post_reply=post_reply,
+                                   editing=editing)
     else:
         abort(401)
 

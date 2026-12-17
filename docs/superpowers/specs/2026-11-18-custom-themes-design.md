@@ -226,7 +226,7 @@ Outlined here; it gets its own spec before it is built.
    checks; mod log.
 3. File uploads, file route, limits, SVG handling, unlinking.
 4. Off-site checks and onion enforcement; federation in/out; API choices.
-5. Preview; RBAC acceptance test extension; fuzz targets; docs (`docs/CHANGES-since-v1.8.10.md`).
+5. Preview; RBAC acceptance test extension; fuzz targets; docs (`docs/CHANGES-since-v1.9.6.md`).
 6. Follow-on, own spec first: import/export and theme code (§3.10).
 
 ## 7. Owner questions

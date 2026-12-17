@@ -23,7 +23,7 @@ from wtforms.validators import ValidationError
 
 from app import db
 from app.auth.forms import LoginForm, RegistrationForm
-from app.models import Community, Feed, Site, User
+from app.models import Blocklist, Community, Feed, Site, User
 from tests.factories import make_community, make_instance, make_local_feed, make_user
 
 pytestmark = pytest.mark.usefixtures('site')
@@ -479,3 +479,18 @@ def test_the_repeated_character_check_does_not_depend_on_which_end_it_starts_fro
 
     assert all_same_from(0) == all_same_from(-1)
     assert (_password_error(app, password) == 'This password is not secure.') is all_same_from(0)
+
+
+@pytest.mark.parametrize('name', ['spamlist', 'SpamList', ' spamlist '])
+def test_a_local_blocklists_name_is_taken_however_it_is_typed(app, db_session, name):
+    _seed()
+    db.session.add(Blocklist(title='Spam', machine_name='spamlist'))
+    db.session.commit()
+    assert _user_name_error(app, name) == 'This name is in use already.'
+
+
+def test_a_remote_blocklists_name_is_free(app, db_session):
+    _seed()
+    db.session.add(Blocklist(title='Spam', machine_name='spamlist', ap_id='spamlist@peer.example'))
+    db.session.commit()
+    assert _user_name_error(app, 'spamlist') is None

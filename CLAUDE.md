@@ -24,7 +24,7 @@ This repo is application code only and must stay deployment agnostic:
 
 - `docs/ARCHITECTURE.md`, `docs/KEY_TERMS.md`, `docs/developer_docs/`: how PieFed works.
 - `dev_notes.md`: upstream's conventions; `FEDERATION.md`; `SECURITY.md`.
-- `docs/CHANGES-since-v1.8.10.md`: what the fork changes relative to upstream.
+- `docs/CHANGES-since-v1.9.6.md`: what the fork changes relative to upstream.
 - `docs/superpowers/specs/` and `docs/superpowers/plans/`: design specs and implementation plans for fork features.
 
 ## Quality bar: zero tolerance for bugs

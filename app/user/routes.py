@@ -777,6 +777,7 @@ def user_settings():
         ('ja', _l('Japanese')),
         ('ko', _l('Korean')),
         ('es', _l('Spanish')),
+        ('fa', _l('Persian')),
         ('pl', _l('Polish')),
         ('ru', _l('Russian')),
         ('uk', _l('Ukrainian')),

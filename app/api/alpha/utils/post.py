@@ -138,7 +138,8 @@ def get_post_list(auth, data, user_id=None, search_type='Posts') -> dict:
         # forever.
         has_next_page = len(post_ids) > page * limit
         post_ids = paginate_post_ids(post_ids, page - 1, page_length=limit)
-        posts = post_ids_to_models(post_ids, sort.lower()).all()
+        instance_stickies_first = any(column is Post.instance_sticky for column in built.sticky_columns)
+        posts = post_ids_to_models(post_ids, sort.lower(), segregate_instance_stickies=instance_stickies_first).all()
     else:
         posts = built.posts
         if built.boosted:     # past the boosted window, the plain order the index reads straight to the OFFSET

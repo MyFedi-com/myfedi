@@ -1,14 +1,22 @@
 // Tag Cloud Configuration
 const tagCloudContainer = document.getElementById('tagCloud');
-const maxFontSize = 24;
-const minFontSize = 12;
+const maxFontSize = 18;
+const minFontSize = 7;
 const cloudRadius = 180;
+const minCameraDistance = 20;   // how far you can zoom in
+const maxCameraDistance = 500;  // how far you can zoom out
+const maxScale = 4;             // cap on perspective magnification of near tags
 
 // Calculate max/min posts for font scaling
 const maxPosts = Math.max(...tags.map(tag => tag.numPosts));
 const minPosts = Math.min(...tags.map(tag => tag.numPosts));
 
 // Calculate semantic distances between tags
+// Highest co-occurrence value in the current data, computed dynamically so the
+// scaling adapts to both community-scoped and global tag clouds
+const maxCooccurrence = Math.max(1, ...Object.values(tagRelationships).flatMap(Object.values));
+const logMaxCooccurrence = Math.log1p(maxCooccurrence);
+
 function getTagDistance(tag1Id, tag2Id) {
     const relationships1 = tagRelationships[tag1Id] || {};
     const relationships2 = tagRelationships[tag2Id] || {};
@@ -21,7 +29,6 @@ function getTagDistance(tag1Id, tag2Id) {
 
     // Convert co-occurrence to distance (inverse relationship)
     // High co-occurrence = small distance, low co-occurrence = large distance
-    const maxCooccurrence = 52; // Highest value in our data
     const minDistance = 30;
     const maxDistance = 200;
 
@@ -29,8 +36,9 @@ function getTagDistance(tag1Id, tag2Id) {
         return maxDistance;
     }
 
-    // Inverse exponential scaling for more dramatic clustering
-    const normalizedCooccurrence = cooccurrence / maxCooccurrence;
+    // Log scaling keeps the wide dynamic range of global co-occurrence counts
+    // from flattening every mid-range pair to max distance
+    const normalizedCooccurrence = Math.log1p(cooccurrence) / logMaxCooccurrence;
     return minDistance + (maxDistance - minDistance) * Math.pow(1 - normalizedCooccurrence, 2);
 }
 
@@ -42,8 +50,10 @@ let tagData = tags.map((tag, index) => {
     tagEl.textContent = tag.text;
     tagEl.className = 'tag-cloud-item';
 
-    // Calculate font size based on numPosts
-    const fontSizeRatio = (tag.numPosts - minPosts) / (maxPosts - minPosts);
+    // Calculate font size based on numPosts (log scale, so the wide range of
+    // post counts in the global cloud doesn't flatten sizes to the top of the range)
+    const fontSizeRatio = maxPosts === minPosts ? 1
+        : (Math.log1p(tag.numPosts) - Math.log1p(minPosts)) / (Math.log1p(maxPosts) - Math.log1p(minPosts));
     const fontSize = minFontSize + (maxFontSize - minFontSize) * fontSizeRatio;
 
     tagEl.style.position = 'absolute';
@@ -248,6 +258,9 @@ let camera = {
     targetAngleY: 0.5,
     targetDistance: 325
 };
+// keep the initial distance within the zoom limits
+camera.distance = Math.max(minCameraDistance, Math.min(maxCameraDistance, camera.distance));
+camera.targetDistance = camera.distance;
 
 let isDragging = false;
 let lastPointerX = 0;
@@ -341,7 +354,7 @@ tagCloudContainer.addEventListener('touchmove', (e) => {
         );
 
         const scale = currentDistance / touchStartDistance;
-        camera.targetDistance = Math.max(150, Math.min(600, initialDistance / scale));
+        camera.targetDistance = Math.max(minCameraDistance, Math.min(maxCameraDistance, initialDistance / scale));
         e.preventDefault();
     }
 });
@@ -350,7 +363,7 @@ tagCloudContainer.addEventListener('touchmove', (e) => {
 tagCloudContainer.addEventListener('wheel', (e) => {
     e.preventDefault();
     const zoomFactor = e.deltaY > 0 ? 1.1 : 0.9;
-    camera.targetDistance = Math.max(150, Math.min(600, camera.targetDistance * zoomFactor));
+    camera.targetDistance = Math.max(minCameraDistance, Math.min(maxCameraDistance, camera.targetDistance * zoomFactor));
 }, { passive: false });
 
 tagCloudContainer.style.cursor = 'grab';
@@ -361,7 +374,7 @@ window.addEventListener('resize', () => {
     // Adjust camera distance for smaller screens
     const screenSize = Math.min(window.innerWidth, window.innerHeight);
     if (screenSize < 600) {
-        camera.targetDistance = Math.max(camera.targetDistance, 200);
+        camera.targetDistance = Math.max(camera.targetDistance, minCameraDistance + 120);
     }
 });
 
@@ -397,7 +410,7 @@ function updateTagCloud() {
             // Position element with CSS transforms for proper centering
             tag.element.style.left = x2d + 'px';
             tag.element.style.top = y2d + 'px';
-            tag.element.style.transform = `translate(-50%, -50%) scale(${Math.min(scale, 2)})`;
+            tag.element.style.transform = `translate(-50%, -50%) scale(${Math.min(scale, maxScale)})`;
             tag.element.style.zIndex = Math.round(1000 - z2);
 
             // Adjust opacity based on distance and z-position
