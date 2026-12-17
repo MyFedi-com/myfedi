@@ -44,8 +44,9 @@ def test_a_referral_code_is_an_invite(world):
     assert _post(world, 'verify', token=world['code']).get_json()['max_uses'] == 5
 
 
-def test_an_invites_max_uses_is_its_referrers_own_cap(world):
-    """An organizer's code reports the organizer quota (spec 2026-12-17 D3)."""
+def test_an_invites_max_uses_never_reveals_an_organizers_quota(world):
+    """Anyone holding a code may ask, so an organizer's code reports the site's cap, not the organizer quota that
+    would tell which tier they pay for (spec 2026-12-17 D3; security review 2026-12-17)."""
     set_setting('referral_max_per_code', 5)
     offer = Offer(provider_kind='btcpay', kind='subscription', title='Organizer', offer_group='tiers',
                   amount_minor=1500, currency='usd', interval='month')
@@ -57,7 +58,7 @@ def test_an_invites_max_uses_is_its_referrers_own_cap(world):
                                       provider_reference='organizer-invite', status='active',
                                       current_period_end=utcnow() + timedelta(days=30)))
     db.session.commit()
-    assert _post(world, 'verify', token=world['code']).get_json()['max_uses'] == 110
+    assert _post(world, 'verify', token=world['code']).get_json()['max_uses'] == 5
 
 
 @pytest.mark.parametrize('token', ['not-a-code', '', None, 5, '00000000-0000-0000-0000-000000000000'])
