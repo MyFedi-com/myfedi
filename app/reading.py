@@ -17,6 +17,15 @@ from app.utils import utcnow
 
 T = TypeVar('T')
 
+# The reading styles (§8): standard is as before; calm has no Live and starts the home page's side cards closed
+READING_STYLES = ('standard', 'calm')
+
+
+def calm_reading() -> bool:
+    """Whether the signed-in viewer chose the calm reading style."""
+    return current_user.is_authenticated and current_user.reading_style == 'calm'
+
+
 # The home views whose New list marks where new ends (§3): the member's own feeds, not the site-wide ones
 CAUGHT_UP_VIEWS = ('subscribed', 'quiet')
 

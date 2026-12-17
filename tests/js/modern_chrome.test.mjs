@@ -4,8 +4,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import {
-    SCHEMES, applyRail, applyScheme, nextScheme, railCollapsed, setupMenu, setupRail, setupScheme, storedScheme,
+    CARDS_KEY, SCHEMES, applyRail, applyScheme, nextScheme, railCollapsed, setupMenu, setupRail, setupScheme,
+    setupSideCards, storedCards, storedScheme,
 } from '../../app/static/js/modern_chrome.js';
+import { Document, h } from './fake_dom.mjs';
 
 function storage(values = {}) {
     const data = { ...values };
@@ -243,4 +245,62 @@ test('before paint, nothing stored, system, or anything else changes nothing', (
 
 test('before paint, blocked storage leaves the page as it is', () => {
     assert.deepEqual(runPrefs(blocked), {});
+});
+
+
+function sideCards(cards) {
+    const document = new Document();
+    for (const [id, open] of cards) {
+        const details = h(document, ['details', { class: 'm-side-fold', ...(id ? { 'data-card': id } : {}) }]);
+        details.open = open;
+        document.body.appendChild(h(document, ['section', {}])).appendChild(details);
+    }
+    return document;
+}
+
+test('side cards: the stored state is read safely', () => {
+    assert.equal(CARDS_KEY, 'm-side-cards');
+    assert.deepEqual(storedCards(storage({ [CARDS_KEY]: '{"a":false}' })), { a: false });
+    assert.deepEqual(storedCards(storage()), {});
+    assert.deepEqual(storedCards(storage({ [CARDS_KEY]: '[true]' })), {});
+    assert.deepEqual(storedCards(storage({ [CARDS_KEY]: 'null' })), {});
+    assert.deepEqual(storedCards(storage({ [CARDS_KEY]: '{nope' })), {});
+    assert.deepEqual(storedCards(blocked), {});
+    assert.deepEqual(storedCards(null), {});
+});
+
+test('side cards: a remembered state wins over what the page drew, and only booleans count', () => {
+    const document = sideCards([['about_card', true], ['tags_card', false], ['events_card', true], [null, true]]);
+    const store = storage({ [CARDS_KEY]: JSON.stringify({ about_card: false, tags_card: true, events_card: 'yes' }) });
+    assert.equal(setupSideCards(document, store), 3, 'a card without an id is left alone');
+    const [about, tags, events, bare] = document.querySelectorAll('details');
+    assert.equal(about.open, false);
+    assert.equal(tags.open, true);
+    assert.equal(events.open, true);
+    assert.equal(bare.open, true);
+});
+
+test('side cards: opening or closing one is remembered, keeping the others', () => {
+    const document = sideCards([['about_card', true], ['tags_card', true]]);
+    const store = storage({ [CARDS_KEY]: JSON.stringify({ old_card: false }) });
+    setupSideCards(document, store);
+    const [about, tags] = document.querySelectorAll('details');
+    about.open = false;
+    about.dispatch('toggle');
+    assert.deepEqual(JSON.parse(store.data[CARDS_KEY]), { old_card: false, about_card: false });
+    tags.open = false;
+    tags.dispatch('toggle');
+    about.open = true;
+    about.dispatch('toggle');
+    assert.deepEqual(JSON.parse(store.data[CARDS_KEY]), { old_card: false, about_card: true, tags_card: false });
+});
+
+test('side cards: blocked storage still lets them open and close', () => {
+    const document = sideCards([['about_card', true]]);
+    assert.equal(setupSideCards(document, blocked), 1);
+    const [about] = document.querySelectorAll('details');
+    about.open = false;
+    about.dispatch('toggle');
+    assert.equal(about.open, false);
+    assert.equal(setupSideCards(sideCards([]), null), 0);
 });

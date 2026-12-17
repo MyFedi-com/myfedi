@@ -9,10 +9,20 @@
                                    sort pills: items as tabs'; `more` is a further list in a disclosure (the Top
                                    periods), whose summary names the current one
 -#}
-{% macro side_card(title, id='') -%}
-<section class="m-card m-side-card" data-token-role="surface-raised border text"{% if id %} id="{{ id }}"{% endif %} aria-labelledby="{{ id or ('side-' ~ title|lower|replace(' ', '-')) }}-title">
-  <h2 class="m-side-title" id="{{ id or ('side-' ~ title|lower|replace(' ', '-')) }}-title">{{ title }}</h2>
+{#- collapsible: the heading opens and closes the card (a <details>, so no script is needed); modern_chrome.js
+    remembers each card's state in this browser (calm reading §8). start_closed: closed until the reader opens it. -#}
+{% macro side_card(title, id='', collapsible=false, start_closed=false) -%}
+{%- set heading_id = (id or ('side-' ~ title|lower|replace(' ', '-'))) ~ '-title' -%}
+<section class="m-card m-side-card{{ ' m-side-card-fold' if collapsible }}" data-token-role="surface-raised border text"{% if id %} id="{{ id }}"{% endif %} aria-labelledby="{{ heading_id }}">
+  {%- if collapsible %}
+  <details class="m-side-fold"{% if id %} data-card="{{ id }}"{% endif %}{% if not start_closed %} open{% endif %}>
+    <summary class="m-side-summary"><h2 class="m-side-title" id="{{ heading_id }}">{{ title }}</h2></summary>
+    {{ caller() }}
+  </details>
+  {%- else %}
+  <h2 class="m-side-title" id="{{ heading_id }}">{{ title }}</h2>
   {{ caller() }}
+  {%- endif %}
 </section>
 {%- endmacro %}
 

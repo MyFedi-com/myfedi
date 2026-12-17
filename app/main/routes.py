@@ -35,7 +35,7 @@ from app.email import send_email, send_registration_approved_email, mail_name, f
 from app.inoculation import inoculation
 from app.community import server_view_list
 from app import timeline_live
-from app.community.live import HOME_LIVE_FILTERS, LIVE_LIMIT, LIVE_WINDOW, SIDEBAR_LIVE_LIMIT, home_live_available, \
+from app.community.live import HOME_LIVE_FILTERS, LIVE_LIMIT, LIVE_WINDOW, SIDEBAR_LIVE_LIMIT, home_live_available, live_wanted, \
     home_live_key, sidebar_live_filter, sidebar_live_hidden
 from app.main import bp
 from app.onion import is_onion_request
@@ -391,7 +391,7 @@ def home_page(sort, view_filter, page, result_id, low_bandwidth, tag, live=False
                                has_topics=num_topics() > 0, time=time,
                                user_pronouns=user_pronouns(),
                                rss_feed=rss_feed, live=live,
-                               live_cursor=live_cursor, live_filters=HOME_LIVE_FILTERS,
+                               live_cursor=live_cursor, live_filters=HOME_LIVE_FILTERS if live_wanted(current_user) else (),
                                live_key=home_live_key(view_filter) if live else '',
                                reload_url='' if live else reload_url(sort, view_filter),
                                tags=hashtags_recent(content_filters),

@@ -1,5 +1,5 @@
 // The modern chrome's controls that need a script: the colour scheme button, the button that collapses the side
-// menu to icons, and closing the site menu. Both buttons are drawn hidden and shown here, so with scripts off the
+// menu to icons, closing the site menu, and remembering which side cards the reader closed. Both buttons are drawn hidden and shown here, so with scripts off the
 // page has no control that does nothing (MU1); the site menu is a <details>, which opens and closes without this.
 // The choices are kept in localStorage and applied before paint by modern_prefs.js.
 
@@ -134,6 +134,34 @@ export function setupMenu(document) {
     return true;
 }
 
+// Side cards whose heading opens and closes them (calm reading §8): each one's state, open or closed, kept in this
+// browser by the card's id, and applied over what the page drew. With scripts off the cards still open and close.
+export const CARDS_KEY = 'm-side-cards';
+
+export function storedCards(storage) {
+    try {
+        const cards = JSON.parse(storage.getItem(CARDS_KEY) || '{}');
+        return cards && typeof cards === 'object' && !Array.isArray(cards) ? cards : {};
+    } catch (e) {
+        return {};
+    }
+}
+
+export function setupSideCards(document, storage) {
+    const cards = document.querySelectorAll('details.m-side-fold[data-card]');
+    const stored = storedCards(storage);
+    for (const card of cards) {
+        const id = card.getAttribute('data-card');
+        if (typeof stored[id] === 'boolean') {
+            card.open = stored[id];
+        }
+        card.addEventListener('toggle', () => {
+            store(storage, CARDS_KEY, JSON.stringify({ ...storedCards(storage), [id]: card.open }));
+        });
+    }
+    return cards.length;
+}
+
 /* node:coverage disable */
 if (typeof window !== 'undefined') {
     let storage = null;
@@ -145,5 +173,6 @@ if (typeof window !== 'undefined') {
     setupScheme(window.document, storage);
     setupRail(window.document, storage);
     setupMenu(window.document);
+    setupSideCards(window.document, storage);
 }
 /* node:coverage enable */

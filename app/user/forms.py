@@ -170,6 +170,10 @@ class SettingsForm(FlaskForm):
     profiles_layout = SelectField(_l("Show people's profiles as"), validators=[Optional()], choices=select_choices(
         [('', _l('Each person\'s choice')), ('feed', _l('A feed')), ('grid', _l('A grid, pictures first')),
          ('media', _l('A wall of pictures and videos'))]), default='')
+    # calm reading §8: sent by the modern settings page only, as profiles_layout is
+    reading_style = SelectField(_l('Reading style'), validators=[Optional()], choices=select_choices(
+        [('standard', _l('Standard')), ('calm', _l('Calm: no Live, and the home page side cards start closed'))]),
+        default='standard')
     allow_community_themes = BooleanField(_l('Allow community themes'))
     show_instance_details = BooleanField(_l('Enable FediVerse instance details'))
     code_styles = ['autumn', 'borland', 'bw', 'colorful', 'default', 'emacs', 'friendly', 'fruity', 'manni', 'monokai',

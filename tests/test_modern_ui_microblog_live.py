@@ -480,3 +480,14 @@ def test_the_composers_new_note_carries_its_entry_id(app, world):
     post = Post.query.filter_by(user_id=world['member'].id).order_by(Post.id.desc()).first()
     item = soup_of(response).find('ol', attrs={'hx-swap-oob': 'afterbegin:#m-timeline'}).find('li')
     assert item['id'] == f'entry-post-{post.id}' and 'm-timeline-entry' in item['class']
+
+
+class TestCalmReading:
+    """Calm reading §8: the calm reading style has no Live, so the timelines offer none and a Live URL is plain."""
+
+    @pytest.mark.parametrize('tab', list(TABS))
+    def test_a_calm_reader_is_not_offered_live(self, app, world, tab):
+        world['member'].reading_style = 'calm'
+        db.session.commit()
+        _response, soup = fetch(app, TABS[tab] + '?live=1', world['member'])
+        assert not soup.find('a', id='live_link') and not live_list(soup) and not soup.find(id='live_status')

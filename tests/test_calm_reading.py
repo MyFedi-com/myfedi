@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from flask_login import login_user
+from flask_login import current_user, login_user
 from sqlalchemy import inspect, text
 
 from app import db
@@ -20,7 +20,8 @@ from app.constants import NOTIF_COMMUNITY, NOTIF_MENTION, NOTIF_REPLY, NOTIF_USE
 from app.feed_levels import FRONT_PAGE, QUIET, SAVED, feed_level, has_quiet, membership, memberships, parse_level, \
     set_level
 from app.models import CommunityMember, Notification, utcnow
-from app.reading import SUBSCRIPTION_NOTIFS, caught_up_index, notification_badge
+from app.community.live import home_live_available, live_available, live_wanted
+from app.reading import READING_STYLES, SUBSCRIPTION_NOTIFS, calm_reading, caught_up_index, notification_badge
 from app.share_target import shared_actor
 from app.utils import markdown_to_html
 from tests.conftest import forget_login
@@ -28,6 +29,7 @@ from tests.factories import make_community, make_community_member, make_feed, ma
     make_post_reply, make_user
 from tests.test_modern_ui import configure
 from tests.test_modern_ui_closeout import MODERN, signed_in, soup_of
+from tests.test_user_settings import settings_payload
 from tests.test_modern_ui_pages import build_world, fetch, is_ported
 
 pytestmark = pytest.mark.usefixtures('site')
@@ -703,3 +705,119 @@ class TestReadingPosition:
         sheet = css(app)
         assert '.m-comment-item.m-comment-new > .m-comment { border-inline-start: 3px solid var(--m-color-accent);' in sheet
         assert '.m-resume { position: fixed;' in sheet and '.m-new-comments {' in sheet
+
+
+def calm(user):
+    user.reading_style = 'calm'
+    db.session.commit()
+
+
+def side_cards(soup):
+    """{card id: open?} for the home page's side cards."""
+    return {details['data-card']: details.has_attr('open')
+            for details in soup.find('aside', class_='m-side').find_all('details', class_='m-side-fold')}
+
+
+class TestReadingStyle:
+    def test_the_choices(self, app):
+        assert READING_STYLES == ('standard', 'calm')
+
+    def test_the_modern_settings_page_offers_it_and_saves_it(self, app, world):
+        member = world['member']
+        client, token = signed_in(app, member)
+        soup = soup_of(client.get('/user/settings'))
+        select = soup.find('select', attrs={'name': 'reading_style'})
+        assert select.find_parent('section')['id'] == 'appearance'
+        assert [o['value'] for o in select.find_all('option')] == ['standard', 'calm']
+        assert select.find('option', selected=True)['value'] == 'standard'
+        response = client.post('/user/settings', data=settings_payload(token, reading_style='calm'))
+        assert response.status_code == 302
+        db.session.refresh(member)
+        assert member.reading_style == 'calm'
+        soup = soup_of(client.get('/user/settings'))
+        assert soup.find('select', attrs={'name': 'reading_style'}).find('option', selected=True)['value'] == 'calm'
+
+    @pytest.mark.parametrize('sent', [{}, {'reading_style': 'loud'}])
+    def test_a_page_without_it_or_a_bad_value_changes_nothing(self, app, world, sent):
+        member = world['member']
+        calm(member)
+        client, token = signed_in(app, member)
+        client.post('/user/settings', data=settings_payload(token, **sent))
+        db.session.refresh(member)
+        assert member.reading_style == 'calm'
+
+    def test_the_classic_settings_page_does_not_offer_it(self, app):
+        # its template lists its fields one by one (and cannot render here, with CSRF off in tests)
+        source = (Path(app.root_path) / 'templates' / 'user' / 'edit_settings.html').read_text()
+        assert 'reading_style' not in source and 'form.profiles_layout' not in source
+
+    def test_calm_reading_is_the_signed_in_viewers_choice(self, app, world):
+        with app.test_request_context():
+            assert calm_reading() is False, 'signed out'
+            login_user(world['member'])
+            assert calm_reading() is False
+            calm(world['member'])
+            assert calm_reading() is True
+
+    def test_live_is_wanted_by_a_signed_in_standard_reader_only(self, app, world):
+        member = world['member']
+        assert live_wanted(member)
+        calm(member)
+        assert not live_wanted(member)
+        assert not home_live_available(member, 'subscribed', 0, '')
+        community = world['community']
+        with patch('app.community.live.is_live_community', return_value=True):
+            assert not live_available(community, member, 'posts', 1)
+            member.reading_style = 'standard'
+            assert live_available(community, member, 'posts', 1)
+        with app.test_request_context():
+            forget_login()
+            assert not live_wanted(current_user)
+
+
+class TestCalmHome:
+    def test_a_standard_reader_gets_the_live_sort(self, app, world):
+        _response, soup = fetch(app, '/home/new/subscribed', world['member'])
+        assert soup.find('a', href='/home/live/subscribed')
+
+    def test_a_calm_reader_gets_no_live_sort_and_live_is_new(self, app, world):
+        calm(world['member'])
+        _response, soup = fetch(app, '/home/new/subscribed', world['member'])
+        assert not soup.find('a', href='/home/live/subscribed')
+        response, soup = fetch(app, '/home/live/subscribed', world['member'])
+        assert response.status_code == 200
+        assert not soup.find(id='live_feed') and not soup.find(id='live_status')
+        assert 'THE BENCH' in titles(soup)
+        configure(default_ui='classic')
+        _response, soup = fetch(app, '/home/new/subscribed', world['member'])
+        assert not soup.find('a', href='/home/live/subscribed')
+
+    def test_every_side_card_opens_and_closes_and_starts_open(self, app, world):
+        _response, soup = fetch(app, '/home/new/subscribed', world['member'])
+        cards = side_cards(soup)
+        assert {'about_card', 'active_communities_card'} <= set(cards) and all(cards.values())
+        about = soup.find('section', id='about_card')
+        summary = about.find('details').find('summary', class_='m-side-summary')
+        assert summary.find('h2', class_='m-side-title')['id'] == about['aria-labelledby'] == 'about_card-title'
+
+    def test_a_calm_reader_starts_with_them_closed_but_about(self, app, world):
+        calm(world['member'])
+        _response, soup = fetch(app, '/home/new/subscribed', world['member'])
+        cards = side_cards(soup)
+        assert cards.pop('about_card') is True
+        assert cards and not any(cards.values())
+
+    def test_a_visitor_gets_them_open(self, app, world):
+        _response, soup = fetch(app, '/')
+        assert all(side_cards(soup).values())
+
+    def test_a_card_elsewhere_is_as_before(self, app, world):
+        _response, soup = fetch(app, f"/post/{world['post'].id}", world['member'])
+        assert not soup.find('details', class_='m-side-fold')
+        assert soup.find('section', class_='m-side-card').find('h2', class_='m-side-title', recursive=False)
+
+    def test_the_cards_and_their_script_are_styled_and_loaded(self, app, world):
+        sheet = css(app)
+        assert '.m-side-summary { display: flex; align-items: center; gap: 0.5rem; min-height: var(--m-target);' in sheet
+        _response, soup = fetch(app, '/', world['member'])
+        assert soup.find('script', src=lambda v: v and 'modern_chrome.js' in v)

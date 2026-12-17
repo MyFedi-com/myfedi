@@ -124,13 +124,16 @@ dropped after 30 days and beyond the newest 500 (CR2).
 
 ## 8. Calm reading style and collapsible side cards
 
-- **Side cards on the home page** become disclosures: each card's heading is a `<summary>`, open by default, and its
-  open or closed state is remembered per browser (`localStorage` `m-side-cards`, one flag per card) by
-  `modern_chrome.js`. Hiding and ordering boxes stays on Settings → Sidebar.
+- **Side cards on the home page** become disclosures (`side_card(..., collapsible=true)`): each card's heading is a
+  `<summary>`, open by default, and its open or closed state is remembered per browser (`localStorage`
+  `m-side-cards`, one flag per card id) by `modern_chrome.js`, over what the page drew. Side cards on other pages
+  are unchanged. Hiding and ordering boxes stays on Settings → Sidebar.
 - **Reading style** (`User.reading_style`, `standard` or `calm`; Settings → Appearance; default `standard`, so nothing
   changes for anyone who does not choose it):
-  - **Calm:** no Live (the Live sort is not offered on the home page, and a Live URL is served as New; timelines show
-    no Live link), and the home page's side cards start closed except "About", until the member opens one.
+  - **Calm:** no Live anywhere (`community.live.live_wanted`: the Live sort is not offered on the home page or a
+    community, in either interface, and a Live URL is served as New; timelines show no Live link), and the home
+    page's side cards start closed except "About", until the member opens one. The setting is on the modern settings
+    page only, as "Show people's profiles as" is; the classic page leaves it as it is.
   - **Standard:** as today.
 
 ## Tests
