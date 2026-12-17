@@ -73,9 +73,10 @@ def qualifies_for_quota(user) -> bool:
 
 
 def _paying_now(now):
-    """A clause true of a `MemberSubscription` that is paid for now (D2, OR4): of a paying provider, active, and either
-    prepaid and before its end, or renewing (no end of its own) with a settled payment since it began and not past a
-    cancelled end. The renewing rule is `app.payments.holding._paid_for`'s, in SQL (a test pins the two together)."""
+    """A clause true of a `MemberSubscription` that is paid for now (D2, OR4): of a paying provider, active, not past a
+    cancelled end (`ends_at`, which a refund sets to its month's end, payments B6), and either prepaid and before its
+    end, or renewing (no end of its own) with a settled payment since it began. The renewing rule is
+    `app.payments.holding._paid_for`'s, in SQL (a test pins the two together)."""
     settled = exists().where(
         Payment.user_id == MemberSubscription.user_id,
         Payment.offer_id.is_not_distinct_from(MemberSubscription.offer_id),
@@ -83,9 +84,9 @@ def _paying_now(now):
         Payment.created_at >= MemberSubscription.created_at - SAME_CHECKOUT)
     return and_(
         MemberSubscription.status == 'active', MemberSubscription.provider_kind.in_(PAYING_PROVIDERS),
+        or_(MemberSubscription.ends_at.is_(None), MemberSubscription.ends_at > now),
         or_(MemberSubscription.current_period_end > now,
-            and_(MemberSubscription.current_period_end.is_(None),
-                 or_(MemberSubscription.ends_at.is_(None), MemberSubscription.ends_at > now), settled)))
+            and_(MemberSubscription.current_period_end.is_(None), settled)))
 
 
 def paying_referrals_by(referrer_ids: list[int]) -> dict[int, int]:

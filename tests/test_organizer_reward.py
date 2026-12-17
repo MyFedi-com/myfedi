@@ -188,6 +188,17 @@ class TestPayingReferrals:
         holds(referred(env, 'a'), env.basic, provider=provider)
         assert paying_referrals(env.member) == 0
 
+    def test_a_refunded_prepaid_one_stops_counting_at_its_cancelled_end(self, env):
+        """A refund leaves a prepaid row active with `ends_at` at its month's end (payments B6): it counts until then,
+        not until the period it was paid for would have ended (security review 2026-12-17)."""
+        row = holds(referred(env, 'a'), env.basic, ends_in_days=300)
+        row.ends_at = utcnow() - timedelta(minutes=1)
+        db.session.commit()
+        assert paying_referrals(env.member) == 0
+        row.ends_at = utcnow() + timedelta(days=3)
+        db.session.commit()
+        assert paying_referrals(env.member) == 1
+
     def test_a_prepaid_one_past_its_end_does_not_count(self, env):
         holds(referred(env, 'a'), env.basic, ends_in_days=-1)
         assert paying_referrals(env.member) == 0
