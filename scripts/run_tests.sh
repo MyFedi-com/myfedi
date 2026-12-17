@@ -2,12 +2,12 @@
 # Run the test suite against disposable containers. The stack lives only as
 # long as the run: it is started here and removed on exit, pass or fail.
 #
-#   ./run_tests.sh                      # everything
-#   ./run_tests.sh tests/test_foo.py -v # passed straight through to pytest
-#   ./run_tests.sh --down               # remove a stack left by a killed run
+#   ./scripts/run_tests.sh                      # everything
+#   ./scripts/run_tests.sh tests/test_foo.py -v # passed straight through to pytest
+#   ./scripts/run_tests.sh --down               # remove a stack left by a killed run
 set -euo pipefail
 
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
 COMPOSE="podman-compose -f compose.test.yaml"
 
@@ -100,7 +100,7 @@ teardown() {
     if [ -n "${TEST_DIAGNOSTICS_DIR:-}" ]; then
         $COMPOSE logs test-db > "$TEST_DIAGNOSTICS_DIR/postgres.log" 2>&1 || true
     fi
-    $COMPOSE down >/dev/null 2>&1 || echo "run_tests.sh: could not remove the test stack; run ./run_tests.sh --down" >&2
+    $COMPOSE down >/dev/null 2>&1 || echo "run_tests.sh: could not remove the test stack; run ./scripts/run_tests.sh --down" >&2
 }
 trap teardown EXIT
 
@@ -121,7 +121,7 @@ if ! wait_for_postgres; then
         echo "test stack. podman-compose names the project after the directory, so a"
         echo "second checkout (a git worktree, for instance) starts a SEPARATE stack."
         echo "Check with:  podman ps"
-        echo "Then stop the other one from ITS OWN directory:  ./run_tests.sh --down"
+        echo "Then stop the other one from ITS OWN directory:  ./scripts/run_tests.sh --down"
     } >&2
     exit 1
 fi
@@ -177,7 +177,7 @@ fi
 # Options that take a SEPARATE value have to consume it, or the value is read as
 # a path and the whole suite silently drops to one worker. `-p no:randomly` did
 # exactly that: `-p` was listed beside -n and --dist as if it conflicted with
-# them, so `./run_tests.sh tests/ -q -p no:randomly` ran the 12,000-test suite
+# them, so `./scripts/run_tests.sh tests/ -q -p no:randomly` ran the 12,000-test suite
 # serially -- 23 minutes instead of 8 -- and said nothing about why.
 #
 # -n and --dist stay here because they genuinely conflict: this script passes its

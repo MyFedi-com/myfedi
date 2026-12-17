@@ -180,7 +180,7 @@ services:
       ACCESS_LOG: "1"   # gunicorn access log: shows a delivery that arrives but leaves no activity_pub_log row
     build: {context: ., target: runtime}
     image: localhost/piefed-interop:latest
-    entrypoint: ["/trust_ca.sh", "/usr/bin/tini", "--", "/app/entrypoint.sh"]
+    entrypoint: ["/trust_ca.sh", "/usr/bin/tini", "--", "/app/scripts/entrypoint.sh"]
     volumes: *piefed-volumes
     depends_on: [caddy, piefed-db, piefed-redis]
 
@@ -190,7 +190,7 @@ services:
       LOG_ACTIVITYPUB_TO_DB: "1"
       DATABASE_URL: postgresql+psycopg2://piefed:piefed@piefed-db/piefed   # not in .env.interop: Mastodon reads DATABASE_URL too
     image: localhost/piefed-interop:latest
-    entrypoint: ["/trust_ca.sh", "/app/entrypoint_celery.sh"]
+    entrypoint: ["/trust_ca.sh", "/app/scripts/entrypoint_celery.sh"]
     volumes: *piefed-volumes
     depends_on: [piefed-web]
 
@@ -203,7 +203,7 @@ services:
       CELERY_QUEUES: background,onion_media
       CELERY_CONCURRENCY: "2"
     image: localhost/piefed-interop:latest
-    entrypoint: ["/trust_ca.sh", "/app/entrypoint_celery.sh"]
+    entrypoint: ["/trust_ca.sh", "/app/scripts/entrypoint_celery.sh"]
     volumes: *piefed-volumes
     depends_on: [piefed-web]
 
@@ -215,7 +215,7 @@ services:
       ATPROTO_JETSTREAM_URL: wss://jetstream.test/xrpc/network.bsky.jetstream.subscribeEvents
       ATPROTO_JETSTREAM_RECHECK: "2"   # a follow made by a test is in the filter within seconds
     image: localhost/piefed-interop:latest
-    entrypoint: ["/trust_ca.sh", "/usr/bin/tini", "--", "/app/entrypoint_jetstream.sh"]   # tini: PID 1 passes SIGTERM on
+    entrypoint: ["/trust_ca.sh", "/usr/bin/tini", "--", "/app/scripts/entrypoint_jetstream.sh"]   # tini: PID 1 passes SIGTERM on
     volumes: *piefed-volumes
     depends_on: [piefed-web]
     profiles: [bluesky]

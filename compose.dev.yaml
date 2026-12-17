@@ -33,7 +33,7 @@ services:
       - redis
     env_file:
      - ./.env.docker
-    entrypoint: ./entrypoint_celery.sh
+    entrypoint: ./scripts/entrypoint_celery.sh
     volumes:
      - ./media/:/app/app/static/media/
      - ./logs/:/app/logs/
@@ -56,7 +56,7 @@ services:
     environment:
       CELERY_QUEUES: background,onion_media
       CELERY_CONCURRENCY: 2
-    entrypoint: ./entrypoint_celery.sh
+    entrypoint: ./scripts/entrypoint_celery.sh
     volumes:
      - ./media/:/app/app/static/media/
      - ./logs/:/app/logs/

@@ -34,7 +34,7 @@ def test_the_command_runs_the_real_refresh(app, db_session, monkeypatch):
 
 
 def test_daily_sh_runs_the_refresh_after_daily_maintenance():
-    lines = [line.strip() for line in (ROOT / 'daily.sh').read_text().splitlines()]
+    lines = [line.strip() for line in (ROOT / 'scripts' / 'daily.sh').read_text().splitlines()]
 
     assert lines.index('flask refresh_discovery') > lines.index('flask daily-maintenance')
 
@@ -56,7 +56,7 @@ def test_sync_discovery_reconciles_then_queues_polls(app, db_session, monkeypatc
 
 
 def test_daily_sh_syncs_after_refreshing_the_directory():
-    lines = [line.strip() for line in (ROOT / 'daily.sh').read_text().splitlines()]
+    lines = [line.strip() for line in (ROOT / 'scripts' / 'daily.sh').read_text().splitlines()]
 
     assert lines.index('flask sync_discovery') > lines.index('flask refresh_discovery')
 
@@ -84,7 +84,7 @@ def _run_job_script(script, tmp_path, failing):
     flask.write_text(f'#!/bin/bash\necho "$1" >> {log}\n[ "$1" != "{failing}" ]\n')
     flask.chmod(0o755)
     env = {'PATH': f'{bin_dir}:/usr/bin:/bin'}
-    result = subprocess.run(['bash', str(ROOT / script)], cwd=tmp_path, env=env)
+    result = subprocess.run(['bash', str(ROOT / 'scripts' / script)], cwd=tmp_path, env=env)
     return result.returncode, log.read_text().split()
 
 

@@ -46,7 +46,7 @@ and make your changes in there.
 Do **not** skip this. Enter your sudo password when prompted.
 
 ```bash
-./docker-dirs.sh
+./scripts/docker-dirs.sh
 ```
 This will automatically create the following directories with the required permissions to continue:
 - pyfedi/pgdata/
@@ -115,12 +115,12 @@ sudo nano /etc/cron.d/piefed
 - Copy & Paste the text below
 - Replace `<USERNAME>` with account username
 ```
-5 2 * * * <USERNAME> docker exec piefed_app1 bash -c "cd /app && ./daily.sh"
-5 4 * * 1 <USERNAME> docker exec piefed_app1 bash -c "cd /app && ./remove_orphan_files.sh"
-1 */6 * * * <USERNAME> docker exec piefed_app1 bash -c "cd /app && ./email_notifs.sh"
-*/1 * * * * <USERNAME> docker exec piefed_app1 bash -c "cd /app && ./send_queue.sh"
-*/15 * * * * <USERNAME> docker exec piefed_app1 bash -c "cd /app && ./check_deliveries.sh"
-30 * * * * <USERNAME> docker exec piefed_app1 bash -c "cd /app && ./expire_old_media.sh"
+5 2 * * * <USERNAME> docker exec piefed_app1 bash -c "cd /app && ./scripts/daily.sh"
+5 4 * * 1 <USERNAME> docker exec piefed_app1 bash -c "cd /app && ./scripts/remove_orphan_files.sh"
+1 */6 * * * <USERNAME> docker exec piefed_app1 bash -c "cd /app && ./scripts/email_notifs.sh"
+*/1 * * * * <USERNAME> docker exec piefed_app1 bash -c "cd /app && ./scripts/send_queue.sh"
+*/15 * * * * <USERNAME> docker exec piefed_app1 bash -c "cd /app && ./scripts/check_deliveries.sh"
+30 * * * * <USERNAME> docker exec piefed_app1 bash -c "cd /app && ./scripts/expire_old_media.sh"
 ```
 
 #### UPDATING & RESTARTING PIEFED
@@ -134,7 +134,7 @@ sudo docker compose up -d --build
 Provided script:
 ```bash
 cd pyfedi/
-./deploy-docker2.sh
+./scripts/deploy-docker2.sh
 ```
 NOTE: Major version updates may require extra steps. Check [PieFed Meta](https://piefed.social/c/piefed_meta) for announcements and further instructions.
 

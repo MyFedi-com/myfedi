@@ -68,7 +68,7 @@ services:
     environment:
       PATH: /venv/bin:/usr/local/bin:/usr/bin:/bin
       PYTHONUNBUFFERED: "1"
-      # Opt-in heavy tests (tests/test_utils_security.py): `PIEFED_EXPENSIVE_SVG_TESTS=1 ./run_tests.sh ...` sets it on
+      # Opt-in heavy tests (tests/test_utils_security.py): `PIEFED_EXPENSIVE_SVG_TESTS=1 ./scripts/run_tests.sh ...` sets it on
       # the host, and the tests run in here, so it has to be handed through. Unset or empty, they stay skipped.
       PIEFED_EXPENSIVE_SVG_TESTS: ${PIEFED_EXPENSIVE_SVG_TESTS:-}
     working_dir: /app

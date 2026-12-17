@@ -2541,7 +2541,7 @@ class TestGenericOpengraphArm:
 
         The mistake was one of MEASUREMENT SCOPE, and it is worth stating
         plainly because the correct fact was already in this very class. The
-        baseline was taken FILE-SCOPED -- `./run_tests.sh
+        baseline was taken FILE-SCOPED -- `./scripts/run_tests.sh
         tests/test_shared_post_url.py --cov=app.shared.post` -- over 33 tests.
         The round's authoritative baseline is SUITE-SCOPED, taken at `544a7eb1`
         over every tests/test_shared_post_*.py file, and in it neither `655` nor

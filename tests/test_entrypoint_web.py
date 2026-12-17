@@ -23,7 +23,7 @@ def run(tmp_path):
             script.chmod(0o755)
         calls = tmp_path / 'calls'
         env = {'PATH': f'{bin_dir}:{os.environ["PATH"]}', 'CALLS': str(calls), 'HOME': str(tmp_path)}
-        result = subprocess.run(['bash', str(ROOT / 'entrypoint.sh')], env=env, cwd=tmp_path, capture_output=True,
+        result = subprocess.run(['bash', str(ROOT / 'scripts' / 'entrypoint.sh')], env=env, cwd=tmp_path, capture_output=True,
                                 text=True, timeout=30)
         return result, calls.read_text().splitlines() if calls.exists() else []
     return run_entrypoint

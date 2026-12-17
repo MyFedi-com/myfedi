@@ -42,7 +42,7 @@ fork: please don't take MyFedi questions or bug reports to them.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/KEY_TERMS.md](docs/KEY_TERMS.md) and `docs/developer_docs/`
   explain how the code fits together; [FEDERATION.md](FEDERATION.md) covers what goes over the wire.
 - API documentation: with `SERVE_API_DOCS` set, a server describes its API at `/api/alpha/swagger`.
-- `./run_tests.sh` runs the test suite in disposable containers ([tests/README.md](tests/README.md)).
+- `./scripts/run_tests.sh` runs the test suite in disposable containers ([tests/README.md](tests/README.md)).
 - PieFed's [codebase screencast](https://join.piefed.social/2024/01/22/an-introduction-to-the-piefed-codebase/) and
   [entity relationship diagram](https://join.piefed.social/wp-content/uploads/2024/02/PieFed-entity-relationships.png)
   still describe the foundations.

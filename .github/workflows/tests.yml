@@ -114,7 +114,7 @@ jobs:
       # merges into the shard-times artifact; committed as tests/shard_times.json, it keeps the shards even.
       - name: Test suite
         run: >-
-          ./run_tests.sh tests/ -q --shard=${{ matrix.shard }}/4 --durations=25
+          ./scripts/run_tests.sh tests/ -q --shard=${{ matrix.shard }}/4 --durations=25
           --shard-times=shard-times/shard${{ matrix.shard }}.json --cov=app --cov-branch --cov-report=
 
       - name: Keep the coverage data

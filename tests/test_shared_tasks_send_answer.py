@@ -695,7 +695,7 @@ def test_send_answer_runs_under_its_task_session(db_session, http_mock, monkeypa
 # `send_answer` (app/shared/tasks/notes.py), verified by ast.parse /
 # FunctionDef.end_lineno against the tree at the time of this record, spans
 # lines 242-310. Every mutation below was applied with one targeted
-# single-line `sed`, run against `./run_tests.sh
+# single-line `sed`, run against `./scripts/run_tests.sh
 # tests/test_shared_tasks_send_answer.py -q` alone, then reverted with
 # `git checkout -- app/` and re-verified clean (`git diff -- app/` empty,
 # `wc -l app/shared/tasks/notes.py` == 310) before the next mutation. No

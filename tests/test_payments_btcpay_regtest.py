@@ -1,6 +1,6 @@
 """The adapter against a real BTCPay Server on Bitcoin regtest, end to end. Skipped unless that server can be reached:
 
-    CONTAINER_CONNECTION=remote-gpu podman-compose -f compose.btcpay-regtest.yaml up -d
+    CONTAINER_CONNECTION=remote-gpu podman-compose -f tests/compose.btcpay-regtest.yaml up -d
 
 then the test runner joins its network, `podman network connect pf_btcpay pyfedi_test-runner_1`. Regtest coins are worth nothing.
 

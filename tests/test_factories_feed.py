@@ -20,7 +20,7 @@ covered -- see its docstring for why a single monkeypatch is enough here (every
 is re-resolved on every call). Every test below that drives get_deduped_post_ids
 requests redis_double for exactly that reason: without it, each authenticated call
 would write a real, never-expiring-in-practice key to the shared test Redis that
-only `./run_tests.sh --down` clears -- forbidden by this campaign because it
+only `./scripts/run_tests.sh --down` clears -- forbidden by this campaign because it
 replays ~269 migrations.
 """
 import json

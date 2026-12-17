@@ -2,15 +2,15 @@
 
 Run everything:
 
-    ./run_tests.sh
+    ./scripts/run_tests.sh
 
 Run a subset — arguments pass straight through to pytest:
 
-    ./run_tests.sh tests/test_boost_storage.py -v
+    ./scripts/run_tests.sh tests/test_boost_storage.py -v
 
 Dispose of the containers when you are done:
 
-    ./run_tests.sh --down
+    ./scripts/run_tests.sh --down
 
 ## How it works
 
@@ -106,7 +106,7 @@ now no automatic signal at all.
   run as a whole crawls. If you see that, this is the first thing to suspect,
   and `select pg_database_size('pyfedi_test');` is the one-line check the
   removed odometer used to do for you.
-- **The remedy is `./run_tests.sh --down`**, which destroys the tmpfs volume
+- **The remedy is `./scripts/run_tests.sh --down`**, which destroys the tmpfs volume
   and reclaims everything, at the cost of an ~8s migration replay and an image
   rebuild. **This is the exception to "`--down` is not for speed" at the top of
   this file**: that advice was written about the TRUNCATE arrangement and holds
@@ -168,7 +168,7 @@ write -- those catch more than a timeout does, including the silent case fact
 117 records -- but check them **as well as** the exit code, not instead of it.
 
 **podman-compose names the project after the directory.** A second checkout gets a
-separate stack, and `./run_tests.sh --down` only stops the stack belonging to the
+separate stack, and `./scripts/run_tests.sh --down` only stops the stack belonging to the
 directory you run it from. If a run stalls waiting for Postgres, check `podman ps`
 for another checkout's containers and stop that stack from its own directory.
 
@@ -186,7 +186,7 @@ production.
 ## Running pytest directly
 
 There is no host Python environment for this repo, so pytest always runs inside
-the `test-runner` container. `./run_tests.sh` removes the stack when it exits, so
+the `test-runner` container. `./scripts/run_tests.sh` removes the stack when it exits, so
 `exec` only works while a stack is up: start one yourself first, and take it
 down when you are done. (Postgres may need a few seconds after `up -d` before
 the upgrade connects; `run_tests.sh` waits with `pg_isready`.)
@@ -194,7 +194,7 @@ the upgrade connects; `run_tests.sh` waits with `pg_isready`.)
     podman-compose -f compose.test.yaml up -d
     podman-compose -f compose.test.yaml exec -T test-runner flask db upgrade   # the tmpfs database starts empty
     podman-compose -f compose.test.yaml exec -T test-runner pytest tests/test_microblog_announce.py -v
-    ./run_tests.sh --down
+    ./scripts/run_tests.sh --down
 
 Python that needs neither database nor Redis -- the coverage checkers below, for
 instance -- runs in a one-off container instead, with no stack at all:
@@ -255,7 +255,7 @@ does, to get the list back without printing it.
 
 `app/request_hooks.py` is held at 100% branch coverage:
 
-    ./run_tests.sh tests/ -q \
+    ./scripts/run_tests.sh tests/ -q \
         --cov=app.request_hooks --cov-branch --cov-report=term-missing --cov-fail-under=100
 
 Use the dotted module form (`--cov=app.request_hooks`), not a file path
@@ -293,7 +293,7 @@ what closing one looks like.)
 on four machines at once, then combines their coverage in its final `tests` job
 (`.github/workflows/tests.yml`):
 
-    ./run_tests.sh tests/ -q --shard=2/4 --cov=app --cov-branch --cov-report=
+    ./scripts/run_tests.sh tests/ -q --shard=2/4 --cov=app --cov-branch --cov-report=
 
 - Every shard collects the whole suite and keeps its share, before `-m` or `-k` deselect anything, so the shares are
   disjoint and together are the whole suite in each phase (parallel and serial).
@@ -334,7 +334,7 @@ inverts. `pytest`, `pytest-cov`, `pytest-timeout`, `respx`, `moto` and
 rule with exceptions is not a rule.
 
 Note that `compose.dev.yaml` still builds `builder`, so the DEV app stack no
-longer carries pytest. Tests run through `./run_tests.sh` / `compose.test.yaml`,
+longer carries pytest. Tests run through `./scripts/run_tests.sh` / `compose.test.yaml`,
 which is where they always ran.
 
 ### Structure
@@ -475,7 +475,7 @@ instrumentation or starts libFuzzer.
   reference workload, never below 1. So a busy machine does not flake the
   replay, and a regression still fails on any machine. `needs_app` cases run
   inside the suite's `app` fixture, which skips without `TEST_DATABASE_URL`, so
-  those need `./run_tests.sh`.
+  those need `./scripts/run_tests.sh`.
 - **The route targets' budget** (`tests/fuzz/routes.py`, `REQUEST_BUDGET_MS`) times one warm request alone: a
   route's first request in a process is asked once untimed (it compiles templates and queries and fills caches,
   about ten times its warm time), and the snapshot restore after each input is not counted
@@ -549,11 +549,11 @@ behind it. That is one more reason to fix rather than suppress.
 
 ### Operational warnings
 
-- **Never run `./run_tests.sh` while a campaign or smoke is running.** It takes
+- **Never run `./scripts/run_tests.sh` while a campaign or smoke is running.** It takes
   the test stack down when it exits, pass or fail, and that kills the campaign
   inside `test-runner`.
 - **Never use `-n auto`.** Each xdist worker takes two of Redis's 16 databases,
-  so 7 workers is the ceiling; `./run_tests.sh` caps `PYTEST_WORKERS` there.
+  so 7 workers is the ceiling; `./scripts/run_tests.sh` caps `PYTEST_WORKERS` there.
 - **Never run a campaign under `--cov`.** atheris installs its own bytecode
   instrumentation and coverage.py is already tracing; they must not meet. They
   do not, because a bare `import atheris` installs nothing -- only
@@ -599,13 +599,13 @@ one is a sub-project's deliverable, and lowering one to make a run pass defeats
 the ratchet. A module with no entry is ignored, so unfinished modules block
 nobody.
 
-    ./run_tests.sh tests/ -q --cov=app --cov-branch --cov-report=json:coverage.json && \
+    ./scripts/run_tests.sh tests/ -q --cov=app --cov-branch --cov-report=json:coverage.json && \
     podman-compose -f compose.test.yaml run --rm -T --no-deps test-runner \
         python tests/check_coverage_floors.py coverage.json coverage_floors.ini && \
     podman-compose -f compose.test.yaml run --rm -T --no-deps test-runner \
         python tests/check_changed_line_coverage.py coverage.json <base-ref> --branches
 
-`run --rm`, not `exec`: `./run_tests.sh` has already removed the stack by the
+`run --rm`, not `exec`: `./scripts/run_tests.sh` has already removed the stack by the
 time its `&&` passes, so an `exec` there fails with `no container with name or
 ID "pyfedi_test-runner_1" found` (exit 125). The bind mount gives the one-off
 container the same working tree, `coverage.json` included. The last command is
@@ -1288,7 +1288,7 @@ Person/Service, Group, Feed). Tests: `tests/test_ap_ensure_domains_match.py`,
 
 Eight files, 290 tests. Derived, not counted by hand:
 
-    ./run_tests.sh tests/test_ap_ensure_domains_match.py \
+    ./scripts/run_tests.sh tests/test_ap_ensure_domains_match.py \
         tests/test_ap_find_community.py tests/test_ap_remote_object_to_json.py \
         tests/test_ap_verify_object_from_source.py \
         tests/test_ap_find_flair_or_create.py tests/test_ap_actor_json_person.py \
@@ -2089,7 +2089,7 @@ narrowed.
 backends idle-in-transaction holding locks, and a later run then blocks in the
 `db_session` fixture's teardown — producing hangs and, once connections are
 cleared, failures from a half-cleaned database that look exactly like real
-regressions. Recovery is `./run_tests.sh --down` plus a rebuild, which
+regressions. Recovery is `./scripts/run_tests.sh --down` plus a rebuild, which
 replays ~269 migrations. This cost 5c a long detour.
 **THE ADVICE IS UNCHANGED BY THE 2026-09-06 TEARDOWN REWRITE; THE MECHANISM IS
 NOT, AND THE DIFFERENCE IS NOT MEASURED.** As written, this fact described the
@@ -2741,7 +2741,7 @@ number is a self-consistent number. Two mechanical defences, both cheap: `ls -l`
 the JSON and confirm its mtime is after the last commit under measurement, and
 refuse any figure from a run whose output does not end in a pytest completion
 line. When the wall is the cause, it is usually podman stack degradation -- the
-same run took 192.56s on a stack freshly torn down with `./run_tests.sh --down`
+same run took 192.56s on a stack freshly torn down with `./scripts/run_tests.sh --down`
 (fact 29 and the process notes; the teardown replays ~269 migrations, so it is
 not a casual step).
 
@@ -3461,7 +3461,7 @@ checkable forever and the sentence is checkable only by whoever happens to
 re-read it. This is fact 70's mirror image and the more expensive half.
 
 **78. A stale stack produces SHIFTING false failures -- a different test fails
-on each run -- so any surprising failure gets `./run_tests.sh --down` and a
+on each run -- so any surprising failure gets `./scripts/run_tests.sh --down` and a
 re-run before it is believed.** Distinct from fact 18, which is two concurrent
 pytest sessions; this is a **single** session against a stack that has been up
 too long. Two agents hit it independently on 2026-09-04. One saw 4 failed / 102
@@ -4594,15 +4594,15 @@ commands, all reproducible from this page:
     # -> "!!! session-timeout: 1.0 sec exceeded !!!", "1 passed", exit 1
 
     # 2. the same thing through the wrapper -- it propagates
-    ./run_tests.sh tests/test_shared_tasks_send_reply.py -q -o session_timeout=1
+    ./scripts/run_tests.sh tests/test_shared_tasks_send_reply.py -q -o session_timeout=1
     # -> exit 1
 
     # 3. control: the wrapper propagates other codes too
-    ./run_tests.sh tests/test_shared_tasks_send_reply.py -q -k no_such_test_name_exists
+    ./scripts/run_tests.sh tests/test_shared_tasks_send_reply.py -q -k no_such_test_name_exists
     # -> exit 5 (pytest's "no tests collected")
 
     # 4. the actual culprit
-    ./run_tests.sh tests/test_shared_tasks_send_reply.py -q -o session_timeout=1 2>&1 | tail -1
+    ./scripts/run_tests.sh tests/test_shared_tasks_send_reply.py -q -o session_timeout=1 2>&1 | tail -1
     # -> $? is 0, but ${PIPESTATUS[0]} is 1
 
 `pytest.ini:26-27` ("Checked BETWEEN tests, so the run stops at the first test
@@ -5782,7 +5782,7 @@ pg_stat_activity WHERE datname='<db>';"` to find the blocked/blocking
 backends, `SELECT pg_terminate_backend(<pid>), ...` for every backend
 involved (blocker and blockee both -- terminating only the blocker can
 still leave the blockee's client-side state, and the test's own
-connection, inconsistent), and `./run_tests.sh --down` before trusting
+connection, inconsistent), and `./scripts/run_tests.sh --down` before trusting
 anything the recycled stack reports next, since a forcibly-terminated
 backend can leave cascading errors (an `IntegrityError` from a skipped
 per-test teardown, observed here) in whatever test runs immediately after.
@@ -7685,7 +7685,7 @@ predicate entirely (fact 217, fact 239).
 INVOCATION, SO A NEW MIGRATION NEEDS NO MANUAL APPLICATION.** The line is
 `$COMPOSE exec -T test-runner flask db upgrade`, and `:85` is the
 `exec ... pytest "$@"` immediately after it. Add a revision under
-`migrations/versions/` and the very next `./run_tests.sh` applies it; there is
+`migrations/versions/` and the very next `./scripts/run_tests.sh` applies it; there is
 no separate step to remember and no state to clear first. This is the practical
 half of the schema note earlier in this file (the schema comes from
 `flask db upgrade`, not `db.create_all()`): it is not only where the schema
@@ -7698,7 +7698,7 @@ all is a migration error, not a collection error.
 `/tmp`.** `compose.test.yaml:67` is `- ./:/app:z` on the `test-runner` service,
 so a file written on the host with ordinary tools appears at `/app/<path>`
 inside the container immediately -- writing a probe test with `Write` and then
-running `./run_tests.sh tests/test_probe_thing.py` works, and the
+running `./scripts/run_tests.sh tests/test_probe_thing.py` works, and the
 stdin-piping-into-`python -c` dance some plans prescribe for creating files is
 unnecessary complexity that can fail for its own reasons. The rule that DOES
 hold is narrower than "the host and container do not share a filesystem", which
@@ -8693,7 +8693,7 @@ since `.coveragerc` is tracked and must not gain `dynamic_context`:** write an
 untracked `.coveragerc.ctx` with `dynamic_context = test_function` under
 `[run]` and `show_contexts = True` under `[json]`, give its `[json] output` a
 path that is **not** `coverage.json` (or it overwrites the report the floors
-check reads), run `./run_tests.sh tests/ -q --cov=app.shared.<module>
+check reads), run `./scripts/run_tests.sh tests/ -q --cov=app.shared.<module>
 --cov-context=test --cov-config=.coveragerc.ctx --cov-report=json`, and read
 `files[<path>]["contexts"]` per line. Delete the config afterwards. The tests
 that turn up incidentally are also the round's regression tripwire: run that
@@ -10464,7 +10464,7 @@ need re-investigating:
   serializing an event alarm, is filtered in `pytest.ini` rather than shown.
   Fact 451 and D1016 say why, and the filter names the module, the category and
   the message text so it cannot hide anything of ours.
-- `./run_tests.sh --down` logs `StopSignal SIGTERM failed to stop container
+- `./scripts/run_tests.sh --down` logs `StopSignal SIGTERM failed to stop container
   ...test-runner... resorting to SIGKILL`. `test-runner` idles on
   `sleep infinity`, which does not trap `SIGTERM`, so compose falls back to
   `SIGKILL` after its timeout. Cosmetic — the container still stops and no
@@ -11685,7 +11685,7 @@ state the database is left in, cause the error in the database (here by
 switching off the form check that normally prevents it) rather than in Python.
 
 **670. THE SUITE RUNS IN PARALLEL, AND WHAT THAT COSTS TO KEEP.**
-`./run_tests.sh tests/` runs on four workers (`-n 4 --dist loadgroup`); a run
+`./scripts/run_tests.sh tests/` runs on four workers (`-n 4 --dist loadgroup`); a run
 that NAMES a path stays serial, so every mutation pass keeps the old, cheap
 path. Each worker gets its own database, copied from the migrated one with
 `CREATE DATABASE ... TEMPLATE` (about a second, against eight for a migration

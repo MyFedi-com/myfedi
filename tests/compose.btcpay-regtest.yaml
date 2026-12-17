@@ -1,11 +1,14 @@
 # A real BTCPay Server on Bitcoin regtest, for checking app/payments/adapters/btcpay_adapter.py against the real API.
 # Nothing here touches real money. Nothing publishes a port but BTCPay's, and all data is thrown away with the stack.
 #
-#   CONTAINER_CONNECTION=remote-gpu podman-compose -f compose.btcpay-regtest.yaml up -d
-#   podman exec pyfedi_bitcoind_1 sh -c 'c="bitcoin-cli -regtest -rpcuser=regtest -rpcpassword=regtest -rpcport=43782"; \
+#   CONTAINER_CONNECTION=remote-gpu podman-compose -f tests/compose.btcpay-regtest.yaml up -d
+#   podman exec pyfedi-btcpay-regtest_bitcoind_1 sh -c 'c="bitcoin-cli -regtest -rpcuser=regtest -rpcpassword=regtest -rpcport=43782"; \
 #       $c createwallet miner; $c generatetoaddress 110 $($c getnewaddress)'
 #
 # tests/test_payments_btcpay_regtest.py then needs a new stack: this server allows its admin's password only at first.
+# Its own project, named here rather than after the directory, so neither stack's teardown removes the other's
+# containers (as with compose.interop.yaml).
+name: pyfedi-btcpay-regtest
 services:
   btcpay-db:
     image: docker.io/library/postgres:19.0

@@ -159,7 +159,7 @@ def test_a_token_is_hashed_once():
 
 
 def test_tracked_paths_lists_the_repository_files():
-    assert 'run_tests.sh' in tracked_paths(REPO_ROOT)
+    assert 'scripts/run_tests.sh' in tracked_paths(REPO_ROOT)
 
 
 # The primary domain's bare stem: the first STEM_LENGTH letters of a token are hashed, so a token that starts with

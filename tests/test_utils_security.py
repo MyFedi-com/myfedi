@@ -666,7 +666,7 @@ class TestFilterSvgExpansionBudgetIsExpensive:
 
     Run with:
 
-        PIEFED_EXPENSIVE_SVG_TESTS=1 ./run_tests.sh tests/test_utils_security.py -q
+        PIEFED_EXPENSIVE_SVG_TESTS=1 ./scripts/run_tests.sh tests/test_utils_security.py -q
     """
 
     EXPANSION_BUDGET = 256 * 1024 * 1024

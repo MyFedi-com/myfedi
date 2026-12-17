@@ -2989,7 +2989,7 @@ def test_edit_post_rolls_back_and_closes_when_send_post_raises(
 #
 # Protocol per mutation: dry-run the sed WITHOUT -i and read the produced
 # line; apply with one targeted single-line sed; run ONLY
-# `./run_tests.sh tests/test_shared_tasks_send_post.py -q`; restore with
+# `./scripts/run_tests.sh tests/test_shared_tasks_send_post.py -q`; restore with
 # `git checkout -- app/`; assert `git diff -- app/` empty AND
 # `wc -l app/shared/tasks/pages.py` == 435 before the next mutation.
 # All 10 mutations below were applied, tested, and reverted one at a time;

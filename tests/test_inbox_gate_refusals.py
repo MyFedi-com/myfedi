@@ -158,7 +158,7 @@ of the assertion. Reported as a finding for the register, not fixed here
 STEP 2/3 -- the four tests below
 =========================================================================
 
-Run: ./run_tests.sh tests/test_inbox_gate_refusals.py -q --no-cov
+Run: ./scripts/run_tests.sh tests/test_inbox_gate_refusals.py -q --no-cov
 Result: 4 passed.
 
 The two pause-federation tests deliberately post a body that would also fail

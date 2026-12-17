@@ -20,6 +20,11 @@ def test_the_interop_stack_is_its_own_project():
     assert _project('compose.interop.yaml') != _project('compose.test.yaml')
 
 
+def test_the_btcpay_regtest_stack_is_its_own_project():
+    assert _project('tests/compose.btcpay-regtest.yaml') == 'pyfedi-btcpay-regtest'
+    assert _project('tests/compose.btcpay-regtest.yaml') != _project('compose.test.yaml')
+
+
 def test_conformance_runner_is_in_the_interop_project():
     services = yaml.safe_load((ROOT / 'compose.interop.yaml').read_text())['services']
     runner = services['conformance-runner']

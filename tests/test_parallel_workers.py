@@ -365,7 +365,7 @@ class TestWhichRunsGetWorkers:
     An option that takes a separate value has to consume it, or the value is read
     as a path and the whole suite quietly drops to a single worker. `-p` was
     listed beside `-n` and `--dist` as if it conflicted with them, so
-    `./run_tests.sh tests/ -q -p no:randomly` ran 12,000 tests serially -- 23
+    `./scripts/run_tests.sh tests/ -q -p no:randomly` ran 12,000 tests serially -- 23
     minutes against 8 -- and printed nothing to say why. Silent loss of
     parallelism looks exactly like a slow test suite, so the decision is asserted
     here rather than left to be noticed.
@@ -374,7 +374,7 @@ class TestWhichRunsGetWorkers:
     def decide(self, *arguments):
         import subprocess
 
-        script = Path('run_tests.sh').read_text(encoding='utf8')
+        script = Path('scripts/run_tests.sh').read_text(encoding='utf8')
         start = script.index('names_a_subset() {')
         end = script.index('\n}\n', start) + 3
         harness = script[start:end] + \
@@ -434,7 +434,7 @@ class TestTheJavaScriptTestsRunOnceInASplitRun:
     def shard_and_decision(self, *arguments):
         import subprocess
 
-        script = Path('run_tests.sh').read_text(encoding='utf8')
+        script = Path('scripts/run_tests.sh').read_text(encoding='utf8')
         start = script.index('shard=""')
         end = script.index('elif command -v node', start)
         harness = script[start:end] + 'else echo run; fi\necho "shard=$shard"\n'

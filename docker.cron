@@ -1,6 +1,6 @@
-5 2 * * * cd /app && ./daily.sh 2>&1 | tee -a /tmp/daily.log
-*/1 * * * * cd /app && ./send_queue.sh 2>&1 | tee -a /tmp/send_queue.log
-*/15 * * * * cd /app && ./check_deliveries.sh 2>&1 | tee -a /tmp/check_deliveries.log
-*/30 * * * * cd /app && ./email_notifs.sh 2>&1 | tee -a /tmp/email_notifs.log
-5 4 * * 1 cd /app && ./remove_orphan_files.sh 2>&1 | tee -a /tmp/remove_orphan_files.log
-30 * * * * cd /app && ./expire_old_media.sh 2>&1 | tee -a /tmp/expire_old_media.log
+5 2 * * * cd /app && ./scripts/daily.sh 2>&1 | tee -a /tmp/daily.log
+*/1 * * * * cd /app && ./scripts/send_queue.sh 2>&1 | tee -a /tmp/send_queue.log
+*/15 * * * * cd /app && ./scripts/check_deliveries.sh 2>&1 | tee -a /tmp/check_deliveries.log
+*/30 * * * * cd /app && ./scripts/email_notifs.sh 2>&1 | tee -a /tmp/email_notifs.log
+5 4 * * 1 cd /app && ./scripts/remove_orphan_files.sh 2>&1 | tee -a /tmp/remove_orphan_files.log
+30 * * * * cd /app && ./scripts/expire_old_media.sh 2>&1 | tee -a /tmp/expire_old_media.log

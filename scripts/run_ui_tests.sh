@@ -2,14 +2,14 @@
 # The modern UI's browser checks (plan P0 task 9): axe for WCAG 2.2 AA, screenshots, keyboard order. Disposable
 # containers, as run_tests.sh: started here, removed on exit.
 #
-#   ./run_ui_tests.sh                     # every check
-#   ./run_ui_tests.sh --update-snapshots  # passed to `playwright test`: re-record the screenshots (commit them alone)
-#   ./run_ui_tests.sh --down              # remove a stack left by a killed run
+#   ./scripts/run_ui_tests.sh                     # every check
+#   ./scripts/run_ui_tests.sh --update-snapshots  # passed to `playwright test`: re-record the screenshots (commit them alone)
+#   ./scripts/run_ui_tests.sh --down              # remove a stack left by a killed run
 #
 # REMOTE_PODMAN=<connection> runs it on another podman connection, as run_tests_remote.sh does for pytest.
 set -euo pipefail
 
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
 if [ -n "${REMOTE_PODMAN:-}" ]; then
     export CONTAINER_HOST
@@ -35,7 +35,7 @@ fi
 teardown() {
     # The app's own errors, so a 500 in a check names its cause before the stack goes
     $COMPOSE exec -T test-runner sh -c 'cat /tmp/ui-app.log logs/*.log 2>/dev/null | grep -A40 Traceback | tail -120' >&2 || true
-    $COMPOSE down >/dev/null 2>&1 || echo "run_ui_tests.sh: could not remove the stack; run ./run_ui_tests.sh --down" >&2
+    $COMPOSE down >/dev/null 2>&1 || echo "run_ui_tests.sh: could not remove the stack; run ./scripts/run_ui_tests.sh --down" >&2
 }
 trap teardown EXIT
 

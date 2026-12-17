@@ -72,7 +72,7 @@ def test_mastodon_streaming_goes_to_the_streaming_process_and_covers_all_it_serv
     assert {route.path for route in built.routes} == \
         {'/api/v1/streaming/health', '/api/v1/streaming/{path:path}', '/api/v1/streaming'}
     assert all(caddy_matches('/api/v1/streaming*', route.path) for route in built.routes)
-    assert '--port 4000' in (CADDYFILE.parent / 'entrypoint_streaming.sh').read_text()
+    assert '--port 4000' in (CADDYFILE.parent / 'scripts' / 'entrypoint_streaming.sh').read_text()
 
 
 def test_no_flask_route_is_shadowed_by_a_caddy_handle_block(app):

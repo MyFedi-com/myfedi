@@ -34,7 +34,7 @@ SQL and never against mocks.
 Redis policy: every test here requests `redis_double`, which patches
 `app.redis_client` (see its docstring in tests/conftest.py). Without it each
 authenticated call would leave a real 24-hour key in the shared test Redis that
-only `./run_tests.sh --down` clears.
+only `./scripts/run_tests.sh --down` clears.
 """
 import json
 import uuid

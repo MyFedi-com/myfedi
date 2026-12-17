@@ -98,7 +98,7 @@ WORKDIR /app
 # As the owner of /app: root writing into files python owns would need CAP_DAC_OVERRIDE (see builder above).
 USER python
 RUN (pybabel compile -d app/translations || true) && \
-    chmod u+x ./entrypoint.sh ./entrypoint_celery.sh ./entrypoint_async.sh ./entrypoint_jetstream.sh
+    chmod u+x ./scripts/entrypoint.sh ./scripts/entrypoint_celery.sh ./scripts/entrypoint_async.sh ./scripts/entrypoint_jetstream.sh
 
 EXPOSE 5000
 ENV CRON="false"
@@ -110,4 +110,4 @@ LABEL org.opencontainers.image.description="A Lemmy/Mbin alternative written in 
 
 HEALTHCHECK --interval=60s --retries=2 --timeout=10s CMD curl -ILfSs http://localhost:5000/health >/dev/null || exit 1
 
-ENTRYPOINT ["/usr/bin/tini", "--", "/app/entrypoint.sh"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/app/scripts/entrypoint.sh"]

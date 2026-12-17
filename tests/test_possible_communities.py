@@ -137,7 +137,7 @@ CommunityMember and Instance tables -- confirmed by reading all three
 functions and grepping app/utils.py for redis references near them.
 
 Every mutation direction claimed in this file's class docstrings was run
-against this file with `./run_tests.sh tests/test_possible_communities.py
+against this file with `./scripts/run_tests.sh tests/test_possible_communities.py
 -q`. Results are recorded in task-7-report.md.
 """
 from flask_login import login_user
@@ -274,7 +274,7 @@ class TestDedup:
 
     Mutation performed (Step 4 of the task brief): delete
     `already_added.add(c.id)` from the MODERATING loop (app/utils.py:4364).
-    Ran `./run_tests.sh tests/test_possible_communities.py -q`: exactly one
+    Ran `./scripts/run_tests.sh tests/test_possible_communities.py -q`: exactly one
     failure, test_a_moderated_community_also_qualifies_for_others_but_
     appears_only_once below (the moderated community now appears a second
     time, under 'Others'). Restored immediately after. See task-7-report.md

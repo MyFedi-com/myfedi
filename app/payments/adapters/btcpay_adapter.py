@@ -1,5 +1,5 @@
 """A self-hosted BTCPay Server, through its Greenfield API (M4). Checked against a real server on regtest:
-compose.btcpay-regtest.yaml and tests/test_payments_btcpay_regtest.py.
+tests/compose.btcpay-regtest.yaml and tests/test_payments_btcpay_regtest.py.
 
 Nothing recurs: a crypto subscription is a period paid for in advance, which the member renews (`prepaid`). There is
 nothing to cancel at the provider, and no card to manage. An invoice that is settled is what grants anything, and its

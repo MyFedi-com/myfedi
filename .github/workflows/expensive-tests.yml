@@ -4,7 +4,7 @@
 #   * svg-budget: the exact 256 MiB expansion budget of filter_svg, measured by materialising it (about 500 MB RSS),
 #     in tests/test_utils_security.py behind PIEFED_EXPENSIVE_SVG_TESTS.
 #   * btcpay-regtest: the BTCPay adapter end to end against a real BTCPay Server on Bitcoin regtest
-#     (compose.btcpay-regtest.yaml, tests/test_payments_btcpay_regtest.py). Regtest coins are worth nothing.
+#     (tests/compose.btcpay-regtest.yaml, tests/test_payments_btcpay_regtest.py). Regtest coins are worth nothing.
 #
 # Each job fails if its tests were skipped: a run that skipped them would otherwise pass while proving nothing.
 #
@@ -67,7 +67,7 @@ jobs:
         env:
           PIEFED_EXPENSIVE_SVG_TESTS: "1"
         run: |
-          ./run_tests.sh tests/test_utils_security.py -q -rs -k TestFilterSvgExpansionBudgetIsExpensive \
+          ./scripts/run_tests.sh tests/test_utils_security.py -q -rs -k TestFilterSvgExpansionBudgetIsExpensive \
             | tee svg-budget.log
           grep -Eq '[0-9]+ passed' svg-budget.log
           if grep -Eq '[0-9]+ skipped' svg-budget.log; then
@@ -106,12 +106,12 @@ jobs:
             podman-compose -f compose.test.yaml build test-runner
           fi
 
-      # The steps compose.btcpay-regtest.yaml's header gives: start the stack, then give the miner wallet spendable
+      # The steps tests/compose.btcpay-regtest.yaml's header gives: start the stack, then give the miner wallet spendable
       # coins (110 blocks: coinbase matures after 100).
       - name: Start BTCPay Server on regtest
         run: |
-          podman-compose -f compose.btcpay-regtest.yaml up -d
-          cli() { podman-compose -f compose.btcpay-regtest.yaml exec -T bitcoind \
+          podman-compose -f tests/compose.btcpay-regtest.yaml up -d
+          cli() { podman-compose -f tests/compose.btcpay-regtest.yaml exec -T bitcoind \
             bitcoin-cli -regtest -rpcuser=regtest -rpcpassword=regtest -rpcport=43782 "$@"; }
           until cli getblockchaininfo >/dev/null 2>&1; do sleep 2; done
           cli createwallet miner
@@ -144,4 +144,4 @@ jobs:
         if: ${{ always() }}
         run: |
           podman-compose -f compose.test.yaml down || true
-          podman-compose -f compose.btcpay-regtest.yaml down || true
+          podman-compose -f tests/compose.btcpay-regtest.yaml down || true

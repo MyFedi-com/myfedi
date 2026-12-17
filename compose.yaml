@@ -67,7 +67,7 @@ services:
       - redis
     env_file:
      - ./.env.docker
-    entrypoint: ./entrypoint_celery.sh
+    entrypoint: ./scripts/entrypoint_celery.sh
     volumes:
      - ./media/:/app/app/static/media/:z
      - ./logs/:/app/logs/:z
@@ -96,7 +96,7 @@ services:
     environment:
       CELERY_QUEUES: background,onion_media
       CELERY_CONCURRENCY: 2
-    entrypoint: ./entrypoint_celery.sh
+    entrypoint: ./scripts/entrypoint_celery.sh
     volumes:
      - ./media/:/app/app/static/media/:z
      - ./logs/:/app/logs/:z
@@ -147,7 +147,7 @@ services:
       - redis
     env_file:
       - ./.env.docker
-    entrypoint: ./entrypoint_async.sh
+    entrypoint: ./scripts/entrypoint_async.sh
     ports:
       - "8040:8000"   # host:container, Piefed-Notifs runs on 8000 internally
     networks:
@@ -172,7 +172,7 @@ services:
       - redis
     env_file:
       - ./.env.docker
-    entrypoint: ./entrypoint_streaming.sh
+    entrypoint: ./scripts/entrypoint_streaming.sh
     environment:
       # Caddy reaches it over pf_network, so it listens on the container's interface, and pf_network's addresses
       # (private ranges) are the proxy whose X-Forwarded-For it believes. The host port is loopback only: a client

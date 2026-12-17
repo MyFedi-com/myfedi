@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def _script(name: str) -> str:
-    return (ROOT / name).read_text(encoding='utf8')
+    return (ROOT / 'scripts' / name).read_text(encoding='utf8')
 
 
 def test_serial_is_a_declared_marker():
@@ -54,7 +54,7 @@ def test_every_test_that_runs_a_concurrent_index_build_is_serial():
 def test_a_crashed_run_reruns_its_failed_tests_once_alone():
     script = _script('run_tests_remote.sh')
     crash = script.index('A CRASH during this run')
-    retry = script.index('PYTEST_WORKERS=1 ./run_tests.sh')
+    retry = script.index('PYTEST_WORKERS=1 ./scripts/run_tests.sh')
     assert crash < retry
     assert "grep -E '^(FAILED|ERROR) tests/'" in script and 'retry_args+=(--cov-append)' in script
     assert 'The crash stays on record' in script   # retried, never hidden
@@ -68,5 +68,5 @@ def test_a_crashed_worker_reruns_the_whole_run_never_only_what_it_listed():
     listed = script.index("grep -E '^(FAILED|ERROR) tests/'")
     assert worker < listed   # checked first: the listed failures are not the run's
     rerun = script[worker:listed]
-    assert './run_tests.sh "$@"' in rerun and 'rerun.log' in rerun
+    assert './scripts/run_tests.sh "$@"' in rerun and 'rerun.log' in rerun
     assert 'status=70' in rerun   # a crash in the rerun too fails the run

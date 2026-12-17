@@ -290,7 +290,7 @@ git pull
 flask db upgrade
 ```
 
-In production, celery and flask run as background services so they need to be restarted manually. Run the `./deploy.sh` script
+In production, celery and flask run as background services so they need to be restarted manually. Run the `./scripts/deploy.sh` script
 to easily restart services at the same time as pulling down changes from git, etc.
 
 <div id="federation-during-development"></div>
@@ -559,7 +559,7 @@ piefed.social {
 To send email reminders about unread notifications, put this in a new file under `/etc/cron.d`
 
 ```
-1 */6 * * * rimu cd /home/rimu/pyfedi && /home/rimu/pyfedi/email_notifs.sh
+1 */6 * * * rimu cd /home/rimu/pyfedi && /home/rimu/pyfedi/scripts/email_notifs.sh
 ```
 
 Change `/home/rimu/pyfedi` to the location of your installation and change `rimu` to the user that piefed runs as.
@@ -567,19 +567,19 @@ Change `/home/rimu/pyfedi` to the location of your installation and change `rimu
 Once a week or so it's good to run `remove_orphan_files.sh` to save disk space:
 
 ```
-5 4 * * 1 rimu cd /home/rimu/pyfedi && /home/rimu/pyfedi/remove_orphan_files.sh
+5 4 * * 1 rimu cd /home/rimu/pyfedi && /home/rimu/pyfedi/scripts/remove_orphan_files.sh
 ```
 
 One per day there are some maintenance tasks that PieFed needs to do (run it at a time of low usage):
 
 ```
-5 2 * * * rimu cd /home/rimu/pyfedi && /home/rimu/pyfedi/daily.sh
+5 2 * * * rimu cd /home/rimu/pyfedi && /home/rimu/pyfedi/scripts/daily.sh
 ```
 
 Every minute PieFed will retry federation sending attempts that failed previously:
 
 ```
-*/1 * * * * rimu cd /home/rimu/pyfedi && /home/rimu/pyfedi/send_queue.sh
+*/1 * * * * rimu cd /home/rimu/pyfedi && /home/rimu/pyfedi/scripts/send_queue.sh
 ```
 
 The send_queue cron job is also needed to make scheduled posts publish themselves and a few other things. 
@@ -589,7 +589,7 @@ Every 15 minutes PieFed counts how other servers answered what it sent, and tell
 mail to `ERRORS_TO` when that is set) when one kind of server, or one server that used to accept, refuses it:
 
 ```
-*/15 * * * * rimu cd /home/rimu/pyfedi && /home/rimu/pyfedi/check_deliveries.sh
+*/15 * * * * rimu cd /home/rimu/pyfedi && /home/rimu/pyfedi/scripts/check_deliveries.sh
 ```
 
 Every hour PieFed expires relayed posts past their retention, deletes local copies of remote posts' images older
@@ -597,7 +597,7 @@ than the "Keep local copies of remote posts' images" setting (Admin > Misc), and
 never became posts:
 
 ```
-30 * * * * rimu cd /home/rimu/pyfedi && /home/rimu/pyfedi/expire_old_media.sh
+30 * * * * rimu cd /home/rimu/pyfedi && /home/rimu/pyfedi/scripts/expire_old_media.sh
 ```
 
 

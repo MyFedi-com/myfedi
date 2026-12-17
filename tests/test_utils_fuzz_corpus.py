@@ -15,7 +15,7 @@ runs:
 
 * needs_app -- the case runs inside the suite's own `app` fixture (an app built
   from TestConfig with its context pushed). That fixture skips when
-  TEST_DATABASE_URL is unset, so those cases need ./run_tests.sh; the
+  TEST_DATABASE_URL is unset, so those cases need ./scripts/run_tests.sh; the
   sanitizer targets do not, and still replay from a bare checkout.
 * budget_ms -- the case also fails if one input takes longer than that, in CPU
   time of the thread running it (time.thread_time). This is the ReDoS gate: a

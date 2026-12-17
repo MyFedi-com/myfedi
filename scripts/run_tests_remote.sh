@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # run_tests.sh on another machine's podman, for when this one hasn't the memory. Arguments go straight to pytest.
 #
-#   ./run_tests_remote.sh tests/test_foo.py -v
-#   PYTEST_WORKERS=7 ./run_tests_remote.sh --cov=app --cov-branch --cov-report=json:coverage.json
+#   ./scripts/run_tests_remote.sh tests/test_foo.py -v
+#   PYTEST_WORKERS=7 ./scripts/run_tests_remote.sh --cov=app --cov-branch --cov-report=json:coverage.json
 #
 # REMOTE_PODMAN names a connection from `podman system connection list`. Its user must have this checkout's path free,
 # since compose.test.yaml's bind mount is resolved on that machine: the copy there is replaced on every run, and removed
@@ -12,7 +12,7 @@
 # if the run wrote one, and so does any file it wrote under tests/golden or tests/fuzz/corpus.
 set -euo pipefail
 
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
 REMOTE_PODMAN="${REMOTE_PODMAN:-remote-gpu}"
 IMAGE=localhost/pyfedi_test-runner:latest
@@ -50,7 +50,7 @@ mkdir -p "$diagnostics"
 crashes > "$diagnostics/kernel-before.log" || true
 
 set +e
-CONTAINER_CONNECTION="$REMOTE_PODMAN" TEST_DIAGNOSTICS_DIR="$diagnostics" ./run_tests.sh "$@" 2>&1 | tee "$diagnostics/pytest.log"
+CONTAINER_CONNECTION="$REMOTE_PODMAN" TEST_DIAGNOSTICS_DIR="$diagnostics" ./scripts/run_tests.sh "$@" 2>&1 | tee "$diagnostics/pytest.log"
 status=${PIPESTATUS[0]}
 set -e
 crashes > "$diagnostics/kernel-after.log" || true
@@ -70,7 +70,7 @@ if [ -n "$new" ] || [ -n "$postgres_crash" ] || \
         # listed as failed, so the whole run goes again, once. A crash in that run too fails it.
         echo "run_tests_remote.sh: a test worker crashed, which stopped the run: rerunning all of it once." >&2
         set +e
-        CONTAINER_CONNECTION="$REMOTE_PODMAN" TEST_DIAGNOSTICS_DIR="$diagnostics" ./run_tests.sh "$@" 2>&1 \
+        CONTAINER_CONNECTION="$REMOTE_PODMAN" TEST_DIAGNOSTICS_DIR="$diagnostics" ./scripts/run_tests.sh "$@" 2>&1 \
             | tee "$diagnostics/rerun.log"
         status=${PIPESTATUS[0]}
         set -e
@@ -98,7 +98,7 @@ if [ -n "$new" ] || [ -n "$postgres_crash" ] || \
         done
         echo "run_tests_remote.sh: rerunning the ${#failed[@]} test(s) that failed or errored in the crash, once, alone." >&2
         set +e
-        CONTAINER_CONNECTION="$REMOTE_PODMAN" PYTEST_WORKERS=1 ./run_tests.sh "${retry_args[@]}" "${failed[@]}" 2>&1 \
+        CONTAINER_CONNECTION="$REMOTE_PODMAN" PYTEST_WORKERS=1 ./scripts/run_tests.sh "${retry_args[@]}" "${failed[@]}" 2>&1 \
             | tee "$diagnostics/retry.log"
         retry_status=${PIPESTATUS[0]}
         set -e

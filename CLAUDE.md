@@ -38,9 +38,9 @@ This repo is application code only and must stay deployment agnostic:
 
 ## Tests and lint
 
-- `./run_tests.sh [pytest args]`: runs the suite in disposable podman-compose containers (`compose.test.yaml`); also
-  runs the JS tests if `node` is installed. `./run_tests.sh --down` cleans up after a killed run.
-- `./run_tests_remote.sh [pytest args]`: the same on another podman connection (`REMOTE_PODMAN`, default
+- `./scripts/run_tests.sh [pytest args]`: runs the suite in disposable podman-compose containers (`compose.test.yaml`); also
+  runs the JS tests if `node` is installed. `./scripts/run_tests.sh --down` cleans up after a killed run.
+- `./scripts/run_tests_remote.sh [pytest args]`: the same on another podman connection (`REMOTE_PODMAN`, default
   `remote-gpu`). Prefer it for full-suite or coverage runs so the laptop isn't loaded.
 - CI (`.github/workflows/tests.yml`) splits the suite over four machines (`--shard=I/4`, tests/README.md) and
   combines their coverage in its final `tests` job.
@@ -50,8 +50,9 @@ This repo is application code only and must stay deployment agnostic:
 
 ## Notes
 
-- `compose.*.yaml`, `Dockerfile`, `entrypoint*.sh` and the `*.sh` job scripts (`daily.sh`, `send_queue.sh`, …) are
-  the app's generic packaging. Deployments invoke the job scripts by name, so treat their names and arguments as an
+- `compose.*.yaml`, `Dockerfile`, and in `scripts/` the `entrypoint*.sh` and the `*.sh` job scripts (`daily.sh`,
+  `send_queue.sh`, …) are the app's generic packaging. Every shell script lives in `scripts/` (moved from the repo
+  root on 2026-12-17) and runs from the repo root. Deployments invoke the job scripts by path, so treat their names and arguments as an
   interface: don't rename or change them casually, and call out such changes to the user.
 - `pgdata/`, `media/`, `logs/`, `tmp/` are local runtime data: don't read through or commit them.
 - Git worktrees live under `.claude/worktrees/`.

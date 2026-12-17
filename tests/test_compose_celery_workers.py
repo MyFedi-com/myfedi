@@ -11,7 +11,7 @@ import pytest
 import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-ENTRYPOINT = ROOT / 'entrypoint_celery.sh'
+ENTRYPOINT = ROOT / 'scripts' / 'entrypoint_celery.sh'
 
 
 def _routed_queues():
@@ -29,7 +29,7 @@ def _workers(compose_file):
     services = yaml.safe_load((ROOT / compose_file).read_text())['services']
     workers = {}
     for name, service in services.items():
-        if service.get('entrypoint') != './entrypoint_celery.sh':
+        if service.get('entrypoint') != './scripts/entrypoint_celery.sh':
             continue
         environment = service.get('environment') or {}
         queues = environment.get('CELERY_QUEUES', _default('CELERY_QUEUES'))

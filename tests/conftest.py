@@ -314,10 +314,10 @@ def app():
     """A Flask app bound to the test database.
 
     Skips rather than fails when TEST_DATABASE_URL is unset, so a bare checkout
-    can still run the pure-function tests. Use ./run_tests.sh for the full suite.
+    can still run the pure-function tests. Use ./scripts/run_tests.sh for the full suite.
     """
     if not TEST_DATABASE_URL:
-        pytest.skip('TEST_DATABASE_URL is not set; run ./run_tests.sh instead')
+        pytest.skip('TEST_DATABASE_URL is not set; run ./scripts/run_tests.sh instead')
 
     # The db_session fixture truncates every table. Refuse to point that at a
     # database whose name does not mark it as disposable.
@@ -650,7 +650,7 @@ def disable_rate_limiter():
     """Turn Flask-Limiter off for the suite. It counts across RUNS, not tests.
 
     `limiter`'s storage is the test Redis (`CACHE_REDIS_URL`, db 1), and the
-    test Redis is only destroyed by `./run_tests.sh --down`. Its counters carry
+    test Redis is only destroyed by `./scripts/run_tests.sh --down`. Its counters carry
     a one-day TTL. So a route with a real limit -- /auth/login is "30 per day;
     10 per 5 minutes" -- accumulates hits from every run of the suite on the
     same day, and once a bucket passes 30 the route starts returning
