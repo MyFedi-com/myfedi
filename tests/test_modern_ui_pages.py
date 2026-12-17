@@ -411,7 +411,7 @@ class TestMenus:
         groups = self.groups(soup)
         assert [heading for heading, _items, _danger in groups] == ['', 'Hide and block', '']
         assert groups[0][1][:3] == ['Edit', 'Flair and labels', 'Move to another community']
-        assert groups[1][1] == ['Hide this post from me', 'Report to moderators']
+        assert groups[1][1] == ['Hide this post from me', 'Show less from woodworking', 'Report to moderators']
         # a visitor: no headings at all but the one for reporting
         _response, soup = fetch(app, f"/post/{world['post'].id}/options_menu", headers=self.HX)
         assert [heading for heading, _items, _danger in self.groups(soup)] == ['', 'Hide and block']

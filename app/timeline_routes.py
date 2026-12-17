@@ -19,6 +19,7 @@ from app.connections.dispatch import offered_connections
 from app.constants import POST_STATUS_REVIEWING, POST_TYPE_ARTICLE, SRC_WEB
 from app.main.forms import NoteForm
 from app.models import Instance, utcnow
+from app.reading import caught_up_index
 from app.reads import discovery, timeline
 from app.shared import post as shared_post
 from app.ui_routes import bp
@@ -83,16 +84,16 @@ def _page(tab: str, form: NoteForm | None = None, status: int = 200):
         result = timeline.following(viewer, before)
     else:
         result = (timeline.local if tab == 'local' else timeline.federated)(viewer, before)
-    caught_up = None
+    caught_up = seen = None
     if tab == 'following' and before is None:
         # "You're caught up" (idea 19): the entries older than the last time the viewer saw this page's top
         seen = current_user.timeline_seen_at
-        caught_up = next((index for index, entry in enumerate(result.entries) if seen and entry.at <= seen), None)
+        caught_up = caught_up_index(result.entries, seen, lambda entry: entry.at)
         current_user.timeline_seen_at = utcnow()
         db.session.commit()
     posts = [entry.post for entry in result.entries]
     context = dict(tab=tab, entries=result.entries, older=result.older, caught_up=caught_up,
-                   seen_at=viewer.timeline_seen_at if viewer and caught_up is not None else None,
+                   seen_at=seen if caught_up is not None else None,   # the last visit, not this one (calm reading §3)
                    thread_lengths=timeline.thread_lengths(posts, viewer.id if viewer else None),
                    recently_upvoted=sorted(recently_upvoted_posts(viewer.id)) if viewer else [],
                    recently_upvoted_replies=sorted(recently_upvoted_post_replies(viewer.id)) if viewer else [],

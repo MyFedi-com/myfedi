@@ -125,12 +125,17 @@ def post_community_link(post) -> str:
     return community.link()
 
 
+def live_wanted(user) -> bool:
+    """Signed in and not reading in the calm style, which has no Live (calm reading §8): a Live URL serves New."""
+    return user.is_authenticated and getattr(user, 'reading_style', 'standard') != 'calm'
+
+
 def live_available(community, user, content_type: str, page: int) -> bool:
-    return user.is_authenticated and content_type == 'posts' and page == 1 and is_live_community(community)
+    return live_wanted(user) and content_type == 'posts' and page == 1 and is_live_community(community)
 
 
 def home_live_available(user, view_filter: str, page: int, tag: str) -> bool:
-    return user.is_authenticated and view_filter in HOME_LIVE_FILTERS and page == 0 and not tag
+    return live_wanted(user) and view_filter in HOME_LIVE_FILTERS and page == 0 and not tag
 
 
 def home_live_key(view_filter: str) -> str:

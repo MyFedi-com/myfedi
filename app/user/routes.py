@@ -34,6 +34,7 @@ from app.email import send_verification_email
 from app.federation_urls import activity_id, domain_site_name, owner_base
 from app.ldap_utils import sync_user_to_ldap
 from app.feed_domains import feeds_shown_here_clause
+from app.reading import READING_STYLES
 from app.local_only import accounts_shown_here_sql, actor_hidden_from, hidden_here, local_only_visible_rss, refuses_remote_contact, \
     remote_contact_refusal_message, user_local_only, without_local_only, without_local_only_actors
 from app.visibility import OPEN_VISIBILITIES, visible_to_clause
@@ -814,6 +815,8 @@ def user_settings():
         current_user.keyboard_shortcuts = form.keyboard_shortcuts.data
         if 'profiles_layout' in request.form and form.profiles_layout.data in ('', 'feed', 'grid', 'media'):
             current_user.profiles_layout = form.profiles_layout.data   # the modern settings page's (P4)
+        if 'reading_style' in request.form and form.reading_style.data in READING_STYLES:
+            current_user.reading_style = form.reading_style.data   # the modern settings page's (calm reading §8)
         current_user.code_style = form.code_style.data
         current_user.additional_css = form.additional_css.data
         current_user.page_length = form.page_length.data
@@ -944,6 +947,7 @@ def user_settings():
         form.font.data = current_user.font
         form.keyboard_shortcuts.data = current_user.keyboard_shortcuts
         form.profiles_layout.data = current_user.profiles_layout
+        form.reading_style.data = current_user.reading_style
         form.code_style.data = current_user.code_style or 'fruity'
         form.additional_css.data = current_user.additional_css
         form.show_subscribed_communities.data = current_user.show_subscribed_communities

@@ -1,0 +1,50 @@
+{% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
+    {% extends 'themes/' + theme() + '/base.html' -%}
+{% else -%}
+    {% extends "base.html" -%}
+{% endif -%}
+{% set active_child = 'settings' %}
+{#- Settings → Your communities (calm reading spec §4): every community the member joined, with what their home feed
+    draws from it. Each community is its own form of three submit buttons, the level in use pressed, so a choice is one
+    POST and the page works with scripts off. -#}
+
+{% block app_content %}
+<div class="row">
+    <main class="col-12 col-lg-8 position-relative main_pane">
+        <nav class="mb-2" id="breadcrumb_nav" title="{{ _('Navigation') }}">
+          <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="/">{{ _('Home') }}</a></li>
+            <li class="breadcrumb-item"><a href="/u/{{ current_user.link() }}">{{ current_user.display_name() }}</a></li>
+            <li class="breadcrumb-item active" aria-current="page">{{ _('Your communities') }}</li>
+          </ol>
+        </nav>
+        <h1>{{ _('Change settings') }}</h1>
+        {% include "user/_user_nav.html" %}
+        <h2 class="h5">{{ _('Your communities') }}</h2>
+        <p>{{ _('Choose what your home feed shows from each community you joined. You stay a member at every level: you can post, comment and get notified as before.') }}</p>
+        <dl class="feed_level_legend">
+            {%- for level in levels %}
+            <dt>{{ names[level] }}</dt><dd>{{ meanings[level] }}</dd>
+            {%- endfor %}
+        </dl>
+        {% if rows -%}
+        <ul class="list-unstyled feed_level_list">
+            {%- for community, level in rows %}
+            <li class="d-flex flex-wrap align-items-center gap-2 py-2 border-bottom" id="community-{{ community.id }}">
+                <a href="/c/{{ community.link() }}" class="me-auto" id="community-{{ community.id }}-name">{{ community.display_name() }}</a>
+                <form method="post" action="{{ url_for('user.user_feed_levels') }}" class="btn-group" role="group" aria-labelledby="community-{{ community.id }}-name">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="community_id" value="{{ community.id }}">
+                    {%- for choice in levels %}
+                    <button type="submit" name="level" value="{{ choice }}" class="btn btn-sm {{ 'btn-primary' if choice == level else 'btn-outline-secondary' }}" aria-pressed="{{ 'true' if choice == level else 'false' }}">{{ names[choice] }}</button>
+                    {%- endfor %}
+                </form>
+            </li>
+            {%- endfor %}
+        </ul>
+        {%- else %}
+        <p class="text-muted">{{ _('You have not joined any communities yet.') }} <a href="/communities">{{ _('Find communities') }}</a></p>
+        {%- endif %}
+    </main>
+</div>
+{% endblock %}

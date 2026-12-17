@@ -237,6 +237,9 @@ Tasks 1-8 as planned, with these differences:
 - **Merged with `main` (upstream v1.9.6 and the rest), 2026-12-17:** the migration `a3d7f2c9e1b4` now revises
   v1.9.6's merge migration `f2b7d9a4c6e8`, which both chains had branched from `b6e1f4a8d2c7` beside, so there is one
   head; the changes file is now `docs/CHANGES-since-v1.9.6.md`, which carries the reward's row.
+- **Merged with `main` again (calm reading), 2026-12-17:** calm reading's migration `c8e4a2f6d1b9`, already deployed,
+  also revises `f2b7d9a4c6e8`, so `a3d7f2c9e1b4` now revises `c8e4a2f6d1b9`, leaving one head; the changes file's
+  migrations table gains its row (62).
 
 ## Before the reward is turned on (outside this repository)
 

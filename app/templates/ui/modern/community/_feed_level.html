@@ -1,0 +1,9 @@
+{#- What a post's More menu shows after "Show less from <community>" (calm reading §4): where the community is now,
+    said as a status, and the button that undoes it. It replaces the menu item's form, and is a form itself, so Undo
+    works the same way; without scripts the route sends the browser back with these words as a message. -#}
+{%- set url = url_for('user.community_feed_level', community_id=community_id, level=undo) -%}
+<form method="post" action="{{ url }}" hx-post="{{ url }}" hx-target="this" hx-swap="outerHTML" class="m-feed-level-note">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="1">
+  <p role="status">{{ _('%(name)s: %(level)s. %(meaning)s', name=name, level=names[level], meaning=meanings[level]) }}</p>
+  <button type="submit">{% if undo == 0 %}{{ _('Undo') }}{% else %}{{ _('Show less from %(name)s', name=name) }}{% endif %}</button>
+</form>

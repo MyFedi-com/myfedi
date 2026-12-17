@@ -132,5 +132,8 @@
 {% endblock %}
 
 {% block scripts -%}
+{#- Where the reader stopped and which comments are new, kept in this browser (calm reading §7). data-now is the
+    server's clock, so a device's wrong clock does not mark old comments new. -#}
+<script type="module" src="{{ url_for('static', filename='js/reading.js', changed=getmtime('js/reading.js')) }}" nonce="{{ nonce }}" id="m-reading-js" data-post="{{ post.id }}" data-now="{{ pendulum.now('UTC').format('YYYY-MM-DDTHH:mm:ss') }}Z" data-new="{{ _('New') }}" data-one="{{ _('1 new comment since your last visit') }}" data-many="{{ _('{n} new comments since your last visit') }}" data-jump="{{ _('Go to the first') }}" data-resume="{{ _('Continue where you left off') }}"></script>
 {% if watching %}<script type="module" src="{{ url_for('static', filename='js/player.js', changed=getmtime('js/player.js')) }}" nonce="{{ nonce }}"></script>{% endif %}
 {%- endblock %}

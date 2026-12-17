@@ -56,6 +56,9 @@
 {%- endset %}
 {% set hiding -%}
   {% if signed_in %}{{ act(url_for('post.post_hide', post_id=post.id, mode='no' if hidden else 'yes'), _('Stop hiding this post from me') if hidden else _('Hide this post from me')) }}{% endif %}
+  {% if signed_in and post.community.kind != 'microblogs' and feed_level(post.community_id) == 0 -%}
+    {{ act(url_for('user.community_feed_level', community_id=post.community_id, level=1), _('Show less from %(name)s', name=post.community.display_name()), hx=true) }}
+  {%- endif %}
   {% if signed_in and not mine -%}
     {{ act('/post/' ~ post.id ~ '/block_user', _('Block post author @%(author_name)s', author_name=post.author.user_name if not post.deleted else '')) }}
     {% if not (note_card and post.community.kind == 'microblogs') %}{{ act('/post/' ~ post.id ~ '/block_community', _('Block community %(community_name)s', community_name=post.community.display_name())) }}{% endif %}

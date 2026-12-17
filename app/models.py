@@ -2503,6 +2503,9 @@ class User(UserMixin, db.Model):
     # Single-key shortcuts (j, k, a, z, x, l, Enter, ?) can be turned off: WCAG 2.1.4, speech input types letters
     keyboard_shortcuts = db.Column(db.Boolean, nullable=False, default=True, server_default='true')
     timeline_seen_at = db.Column(db.DateTime)   # the top of the Following timeline, last seen (modern UI P2)
+    home_seen_at = db.Column(db.DateTime)   # the top of the Community home's New list, last seen (calm reading §3)
+    # 'standard' or 'calm': no Live, and the home page's side cards start closed (calm reading §8)
+    reading_style = db.Column(db.String(10), nullable=False, default='standard', server_default='standard')
     # modern UI P4: layout, avatar shape, focal points, banner alt text (app/profile_style.py reads it defensively)
     profile_style = db.Column(JSONB)
     profiles_layout = db.Column(db.String(12), nullable=False, default='', server_default='')   # '' = each owner's
@@ -5732,6 +5735,8 @@ class CommunityMember(db.Model):
     notify_new_posts = db.Column(db.Boolean, default=False)
     joined_via_feed = db.Column(db.Boolean, default=False)
     created_at = db.Column(db.DateTime, default=utcnow)
+    # What the member's home feed draws from it: 0 the Joined feed, 1 the Quiet view, 2 neither (calm reading §4)
+    feed_level = db.Column(db.SmallInteger, nullable=False, default=0, server_default='0')
 
     user = db.relationship('User', foreign_keys=[user_id], lazy='joined')
 

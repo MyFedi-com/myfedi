@@ -5,7 +5,7 @@ renewing at its provider, so a renewal the member turns back on is stopped again
 stop no reward followed is told and reminded of
 
 Revision ID: a3d7f2c9e1b4
-Revises: f2b7d9a4c6e8
+Revises: c8e4a2f6d1b9
 Create Date: 2026-12-17 12:00:00.000000
 
 """
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 
 revision = 'a3d7f2c9e1b4'
-down_revision = 'f2b7d9a4c6e8'
+down_revision = 'c8e4a2f6d1b9'
 branch_labels = None
 depends_on = None
 

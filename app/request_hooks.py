@@ -37,6 +37,8 @@ from app.models import utcnow
 from app.onion import is_onion_request, stamp_activity
 from app.onion_guard import require_onion_session, resolve_onion_api_rate_key
 from app.usage_stats import record_visit, usage_beacon
+from app.feed_levels import feed_level
+from app.reading import calm_reading, notification_badge
 from app.hidden_routes import refuse_hidden_route, unread_shown
 from app.local_names import content_hidden, content_link, hidden_note, instance_link, report_target_hidden, \
     reporter_link, stored_feed_path, target_hidden, target_link
@@ -184,6 +186,9 @@ def register_request_hooks(app):
     app.jinja_env.globals['report_target_hidden'] = report_target_hidden
     app.jinja_env.globals['reporter_link'] = reporter_link
     app.jinja_env.globals['unread_shown'] = unread_shown
+    app.jinja_env.globals['feed_level'] = feed_level
+    app.jinja_env.globals['notification_badge'] = notification_badge
+    app.jinja_env.globals['calm_reading'] = calm_reading
     app.jinja_env.globals['digits'] = digits
     app.jinja_env.globals['str'] = str
     app.jinja_env.globals['shorten_number'] = shorten_number

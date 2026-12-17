@@ -258,6 +258,8 @@ def add_remote():
     if current_user.banned or user_ip_banned():
         return show_ban_message()
     form = SearchRemoteCommunity()
+    if not form.is_submitted() and request.args.get('address'):   # from the share page (calm reading §6)
+        form.address.data = request.args.get('address', '').strip()[:512]
     new_community = None
     lookup_failed = False
     

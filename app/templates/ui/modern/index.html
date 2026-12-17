@@ -22,6 +22,7 @@
     {%- if not current_user.is_anonymous -%}
       {%- if enable_mod_filter %}{% set appended = keys.append('moderating') %}{% endif -%}
       {%- set appended = keys.append('subscribed') -%}
+      {%- if has_quiet or view_filter == 'quiet' %}{% set appended = keys.append('quiet') %}{% endif -%}
     {%- endif -%}
     {%- set appended = keys.extend(['local', 'popular', 'media', 'all']) -%}
     {%- set views = [] -%}
@@ -56,36 +57,37 @@
   </div>
 
   <aside class="m-side" aria-label="{{ _('About this site and its communities') }}">
+    {% set calm = calm_reading() -%}   {#- calm reading §8: the cards start closed, but About -#}
     {% set new_communities_box -%}
     {% if new_communities -%}
-    {% call side_card(_('New communities'), 'new_communities_card') %}
+    {% call side_card(_('New communities'), 'new_communities_card', collapsible=true, start_closed=calm) %}
       <ul class="m-list">{% for community in new_communities %}<li>{{ community_link(community) }}</li>{% endfor %}</ul>
       <p><a href="/communities?sort_by=created_at desc">{{ _('More new communities') }}</a></p>
     {% endcall %}
     {% endif -%}
     {%- endset %}
     {% set active_communities_box -%}
-    {% call side_card(_('Active communities'), 'active_communities_card') %}
+    {% call side_card(_('Active communities'), 'active_communities_card', collapsible=true, start_closed=calm) %}
       <ul class="m-list">{% for community in active_communities %}<li>{{ community_link(community) }}</li>{% endfor %}</ul>
       <p><a href="/communities">{{ _('More communities') }}</a>{% if has_topics %} · <a href="/topics">{{ _('Browse topics') }}</a>{% endif %}</p>
     {% endcall %}
     {%- endset %}
     {% set upcoming_events_box -%}
     {% if upcoming_events -%}
-    {% call side_card(_('Upcoming events'), 'upcoming_events_card') %}
+    {% call side_card(_('Upcoming events'), 'upcoming_events_card', collapsible=true, start_closed=calm) %}
       <ul class="m-list">{% for event in upcoming_events %}<li><a href="/post/{{ event[2] }}">{{ event[1] }}</a> <time class="m-hint" datetime="{{ event[0].strftime('%Y-%m-%dT%H:%M:%SZ') }}">{{ event[0].strftime('%Y-%m-%d %H:%M UTC') }}</time></li>{% endfor %}</ul>
     {% endcall %}
     {% endif -%}
     {%- endset %}
     {% set recent_tags_box -%}
     {% if tags -%}
-    {% call side_card(_('Recent tags'), 'recent_tags_card') %}
+    {% call side_card(_('Recent tags'), 'recent_tags_card', collapsible=true, start_closed=calm) %}
       <ul class="m-tag-cloud">{% for tag in tags %}<li><a href="{{ url_for('tag.show_tag', tag=tag.name) }}">#{{ tag.display_as }}</a></li>{% endfor %}</ul>
     {% endcall %}
     {% endif -%}
     {%- endset %}
     {% set about_box -%}
-    {% call side_card(_('About %(site_name)s', site_name=branding.name), 'about_card') %}
+    {% call side_card(_('About %(site_name)s', site_name=branding.name), 'about_card', collapsible=true) %}
       {% if branding.description %}<p><strong>{{ branding.description|safe }}</strong></p>{% endif %}
       {% if branding.sidebar_html %}<div>{{ branding.sidebar_html|safe }}</div>{% endif %}
       {% if rss_feed and rss_feed is not string %}<ul class="m-list">{% for name, path in rss_feed %}<li><a href="{{ path }}" rel="nofollow">{{ name }}</a></li>{% endfor %}</ul>{% endif %}
@@ -93,7 +95,7 @@
     {%- endset %}
     {% set new_instances_box -%}
     {% if new_instances -%}
-    {% call side_card(_('New instances'), 'new_instances_card') %}
+    {% call side_card(_('New instances'), 'new_instances_card', collapsible=true, start_closed=calm) %}
       <ul class="m-list">{% for instance in new_instances %}<li><a href="https://{{ instance.domain }}">{{ instance.domain }}</a></li>{% endfor %}</ul>
       <p><a href="/instances">{{ _('More instances') }}</a></p>
     {% endcall %}
@@ -103,7 +105,7 @@
                               'upcoming_events': upcoming_events_box, 'recent_tags': recent_tags_box,
                               'about': about_box, 'new_instances': new_instances_box}) }}
     {% if inoculation -%}
-    {% call side_card(_('Rational Discourse Toolkit'), 'inoculation_card') %}
+    {% call side_card(_('Rational Discourse Toolkit'), 'inoculation_card', collapsible=true, start_closed=calm) %}
       <h3>{{ inoculation['title'] }}</h3>
       {% if inoculation['description'] %}<p>{{ inoculation['description'] }}</p>{% endif %}
       {% if inoculation['links'] %}<ul class="m-list">{% for link in inoculation['links'] %}<li><a href="{{ link['href'] }}">{{ link['title'] }}</a></li>{% endfor %}</ul>{% endif %}

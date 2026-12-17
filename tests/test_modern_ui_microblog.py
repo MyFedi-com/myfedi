@@ -189,6 +189,20 @@ class TestTimelines:
         items = soup.find('ol', id='m-timeline').find_all('li', recursive=False)
         assert 'm-caught-up' in items[1]['class'] and "You're caught up" in items[1].get_text()
 
+    def test_caught_up_says_since_the_last_visit_not_this_one(self, app, world):
+        """Calm reading §3: the divider read timeline_seen_at after setting it to now, so it said "everything since"
+        the moment the page was made."""
+        world['note'](world['friend'], 30)
+        client, _token = signed_in(app, world['member'])
+        client.get('/timeline')
+        db.session.refresh(world['member'])
+        first_visit = world['member'].timeline_seen_at
+        world['note'](world['friend'], 0)
+        divider = soup_of(client.get('/timeline')).find('li', class_='m-caught-up')
+        assert divider.find('time')['datetime'] == first_visit.isoformat()
+        db.session.refresh(world['member'])
+        assert world['member'].timeline_seen_at > first_visit
+
     def test_older_posts_are_a_link_and_a_fragment(self, app, world):
         for minutes in range(25):
             world['note'](world['friend'], minutes + 1)
