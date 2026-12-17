@@ -74,8 +74,9 @@ Never an unread count on a community, a feed or the page title (law 1).
 - **Settings → Your communities** (`/user/settings/communities`): every joined community, by name, with a three-way
   choice each; one form per community, a plain POST, so no script is needed. Moderated communities are listed too.
 - **"Show less from <community>"** in a post's More menu (group "Hide and block"), for a member whose level there is
-  Front page: moves the community to Quiet. With htmx the item is replaced in place by "Moved to Quiet" and an
-  **Undo** button (back to Front page); without scripts the browser returns to the page with the same message as a
+  Front page: moves the community to Quiet. With htmx the item is replaced in place by a status line
+  ("<community>: Quiet. Its posts are in your Quiet view, not in Joined.") and an **Undo** button (back to Front
+  page), which in turn offers "Show less" again; without scripts the browser returns to the page with the same message as a
   flash, and the settings page undoes it. Route: `POST /community/<id>/feed_level` with `level` (0, 1 or 2) and
   `back=1` (`app.ui_actions`). Not offered on a microblogs community's notes.
 - Not in the API (CR3); a later API field can expose it.
@@ -96,7 +97,8 @@ unread.
 
 The PWA share target (`/share`) always offered to post the link. Now, when the shared URL names a community, feed or
 person this site already knows (`find_actor_or_create(url, create_if_not_found=False)`: a database lookup, never a
-fetch), the page leads with it: a community's name and **Join** (or "You are a member"), a feed's or person's name
+fetch; only one the reader may see here: not banned, deleted, local-only off its domain, or a private feed), the
+page leads with it: a community's name and **Join** (or "You are a member"), a feed's or person's name
 and a link to open it. "Post this link" stays below. A URL that looks like a remote community (`/c/<name>` or
 `/m/<name>`) but is unknown gets a link to Add a remote community with the address filled in (`/community/add_remote`
 now reads `?address=`).
@@ -115,7 +117,7 @@ dropped after 30 days and beyond the newest 500 (CR2).
   appears; it scrolls there, and goes away once used or once the reader scrolls. Never a jump the reader did not ask
   for.
 - **New comments:** comments (`li.m-comment-item[data-posted]`) posted after the previous visit get the class
-  `m-comment-new` and a "New" mark in their byline; a status line above the comments says how many, with a link to
+  `m-comment-new` and a "New" mark in their byline (not the reader's own comments); a status line above the comments says how many, with a link to
   the first. Comments that htmx loads later (lazy loading, "continue this thread") are marked against the same
   previous visit. The first visit marks nothing.
 - No server storage and no cross-device sync.

@@ -22,7 +22,7 @@
 {% set parent_visible = viewer_can_view(post_reply.post) -%}
 {% set v = shown(post_reply) -%}
 {% set when = post_reply.edited_at or post_reply.posted_at -%}
-<li class="m-comment-item" id="comment_{{ post_reply.id }}">
+<li class="m-comment-item" id="comment_{{ post_reply.id }}"{% if post_reply.posted_at %} data-posted="{{ post_reply.posted_at.strftime('%Y-%m-%dT%H:%M:%SZ') }}"{% endif %}>
 <article class="m-comment{{ ' m-comment-mine' if post_reply.author.id == current_user.get_id() }}{{ ' m-comment-distinguished' if post_reply.distinguished }}" aria-labelledby="comment_by_{{ post_reply.id }}"{% if v.code %} lang="{{ v.code }}"{% endif %}>
   <header class="m-comment-head" id="comment_by_{{ post_reply.id }}">
     {%- if filtered_keyword %}<span class="m-mark">{{ _('Filtered: %(keyword)s', keyword=filtered_keyword) }}</span> {% endif -%}

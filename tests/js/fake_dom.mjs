@@ -116,6 +116,7 @@ export class Element {
             yield* child.descendants();
         }
     }
+    matches(selector) { return matches(this, selector); }
     querySelectorAll(selector) { return [...this.descendants()].filter(el => matches(el, selector)); }
     querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
     closest(selector) {
@@ -163,6 +164,11 @@ export class Document {
             el.hidePopover = () => { el.popoverOpen = false; };
         }
         return el;
+    }
+    createTextNode(text) {
+        const node = new Element(this, '#text');
+        node.textContent = text;
+        return node;
     }
     getElementById(id) { return [...this.root.descendants()].find(el => el.id === id) || null; }
     querySelectorAll(selector) { return this.root.querySelectorAll(selector); }

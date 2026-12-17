@@ -6,9 +6,13 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Callable, Iterable, TypeVar
 
+from flask import request
 from flask_login import current_user
 
 from app import db
+from app.constants import NOTIF_COMMUNITY, NOTIF_FEED, NOTIF_TOPIC, NOTIF_USER
+from app.hidden_routes import hidden_unread, hides_anything_here, unread_shown
+from app.models import Notification
 from app.utils import utcnow
 
 T = TypeVar('T')
@@ -36,3 +40,27 @@ def home_caught_up(posts: list, sort: str, view_filter: str, page: int, live: bo
     current_user.home_seen_at = utcnow()
     db.session.commit()
     return index, seen if index is not None else None
+
+
+# New posts from the bells a member rang: a person's, a community's, a topic's, a feed's. Not aimed at them (§5)
+SUBSCRIPTION_NOTIFS = (NOTIF_USER, NOTIF_COMMUNITY, NOTIF_TOPIC, NOTIF_FEED)
+
+
+def notification_badge(user) -> tuple[int, bool]:
+    """The rail's Notifications badge (§5): (the number of unread notifications aimed at the member, whether unread
+    subscription notifications are waiting too). Both leave out the notifications hidden on this domain, as
+    `unread_shown` does. One count query, and only when something is unread; computed once per request."""
+    unread = unread_shown(user)
+    if not unread:
+        return 0, False
+    cache = request.__dict__.setdefault('_notification_badge', {})
+    if (user.id, unread) not in cache:
+        subscriptions = db.session.query(Notification.id).filter(
+            Notification.user_id == user.id, Notification.read.is_(False),
+            Notification.notif_type.in_(SUBSCRIPTION_NOTIFS)).count()
+        if subscriptions and hides_anything_here():
+            subscriptions -= sum(count for (notif_type, _subtype), count in hidden_unread(user.id).items()
+                                 if notif_type in SUBSCRIPTION_NOTIFS)
+        subscriptions = max(subscriptions, 0)
+        cache[(user.id, unread)] = (max(unread - subscriptions, 0), subscriptions > 0)
+    return cache[(user.id, unread)]

@@ -22,6 +22,7 @@
     {%- if not current_user.is_anonymous -%}
       {%- if enable_mod_filter %}{% set appended = keys.append('moderating') %}{% endif -%}
       {%- set appended = keys.append('subscribed') -%}
+      {%- if has_quiet or view_filter == 'quiet' %}{% set appended = keys.append('quiet') %}{% endif -%}
     {%- endif -%}
     {%- set appended = keys.extend(['local', 'popular', 'media', 'all']) -%}
     {%- set views = [] -%}

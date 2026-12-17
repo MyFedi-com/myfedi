@@ -6,6 +6,7 @@
         <option value="/u/{{ current_user.link() }}/profile" {{ 'selected' if request.path.endswith('/profile') }}>{{ _('Profile') }}</option>
         <option value="/user/settings/filters" {{ 'selected'  if request.path == '/user/settings/filters' }}>{{ _('Blocks & Filters') }}</option>
         <option value="{{ url_for('user.user_settings_sidebar') }}" {{ 'selected'  if request.path == '/user/settings/sidebar' }}>{{ _('Sidebar') }}</option>
+        <option value="{{ url_for('user.user_feed_levels') }}" {{ 'selected'  if request.path == '/user/settings/communities' }}>{{ _('Your communities') }}</option>
         <option value="/user/settings/import_export" {{ 'selected'  if request.path == '/user/settings/import_export' }}>{{ _('Import & Export') }}</option>
         <option value="{{ url_for('user.user_settings_aliases') }}" {{ 'selected'  if request.path == '/user/settings/aliases' }}>{{ _('Account aliases') }}</option>
         <option value="{{ url_for('user.user_passkey_list') }}" {{ 'selected'  if request.path == '/user/passkeys' }}>{{ _('Passkeys') }}</option>
@@ -40,6 +41,9 @@
         </a>
         <a href="{{ url_for('user.user_settings_sidebar') }}" class="btn {{ 'btn-primary' if request.path == '/user/settings/sidebar' else 'btn-outline-secondary' }}">
             {{ _('Sidebar') }}
+        </a>
+        <a href="{{ url_for('user.user_feed_levels') }}" class="btn {{ 'btn-primary' if request.path == '/user/settings/communities' else 'btn-outline-secondary' }}">
+            {{ _('Your communities') }}
         </a>
         <a href="/user/settings/import_export" class="btn {{ 'btn-primary' if request.path == '/user/settings/import_export' else 'btn-outline-secondary' }}">
             {{ _('Import & Export') }}

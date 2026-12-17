@@ -5,6 +5,7 @@
                  ('/u/' ~ current_user.link() ~ '/profile', _('Profile'), request.path.endswith('/profile')),
                  ('/user/settings/filters', _('Blocks & Filters'), request.path == '/user/settings/filters'),
                  (url_for('user.user_settings_sidebar'), _('Sidebar'), request.path == '/user/settings/sidebar'),
+                 (url_for('user.user_feed_levels'), _('Your communities'), request.path == '/user/settings/communities'),
                  ('/user/settings/import_export', _('Import & Export'), request.path == '/user/settings/import_export'),
                  (url_for('user.user_settings_aliases'), _('Account aliases'), request.path == '/user/settings/aliases'),
                  (url_for('user.user_passkey_list'), _('Security'), request.path == '/user/passkeys'),

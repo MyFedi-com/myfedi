@@ -61,7 +61,9 @@ from app.visibility import listable_clause, modlog_domain_clause, modlog_local_o
     visible_to_clause
 from app.federation_urls import admins_shown_on, domain_site_name, federating_storefront, instance_actor_public_key, instance_actor_url
 from app.profile_search import listed_profile_names
+from app.feed_levels import FRONT_PAGE, QUIET, has_quiet
 from app.reading import home_caught_up
+from app.share_target import shared_actor
 from app.storefront import current_instance_id, current_storefront, primary_domain, domain_authority, \
     domain_base_url, hidden_instance_ids, hosted_instance_ids, local_feed_instance_ids, local_feed_instances_sql, \
     local_feed_sql, on_domain, storefront_host, storefront_cache_key, storefront_link, storefront_url
@@ -216,10 +218,12 @@ def home_feed_source(view_filter: str):
         private_communities = tuple([0, 0])
 
     community_sql = None
-    if view_filter == 'subscribed' and current_user.is_authenticated:
+    if view_filter in ('subscribed', 'quiet') and current_user.is_authenticated:
+        # Joined draws from the member's Front page communities, Quiet from their Quiet ones (calm reading §4)
         community_ids = db.session.execute(text(
-            'SELECT id FROM community as c INNER JOIN community_member as cm ON cm.community_id = c.id WHERE cm.is_banned is false AND cm.user_id = :user_id'),
-                                           {'user_id': current_user.id}).scalars()
+            'SELECT id FROM community as c INNER JOIN community_member as cm ON cm.community_id = c.id WHERE cm.is_banned is false AND cm.user_id = :user_id AND cm.feed_level = :level'),
+                                           {'user_id': current_user.id,
+                                            'level': FRONT_PAGE if view_filter == 'subscribed' else QUIET}).scalars()
     elif view_filter == 'local':
         # Local is the local feed domains' own communities (this domain's, or every domain's when it says so): the
         # local test (their instance rows) and the domain test both hold, because a legacy community on the primary row
@@ -392,6 +396,7 @@ def home_page(sort, view_filter, page, result_id, low_bandwidth, tag, live=False
                                reload_url='' if live else reload_url(sort, view_filter),
                                tags=hashtags_recent(content_filters),
                                caught_up=caught_up, seen_at=seen_at,
+                               has_quiet=current_user.is_authenticated and has_quiet(current_user.id),
                                ))
     if current_user.is_anonymous:
         resp.headers.set('ETag', quoted_etag(current_etag))
@@ -1366,7 +1371,8 @@ def share():
             posts_keyed_by_community[post.community_id] = post
 
     return render_template('share.html', form=form, title=request.args.get('title'), communities=communities,
-                           posts_keyed_by_community=posts_keyed_by_community)
+                           posts_keyed_by_community=posts_keyed_by_community, url=url,
+                           shared=shared_actor(url))   # a community, feed or person: offered first (calm reading §6)
 
 
 @bp.route('/protocol_handler')

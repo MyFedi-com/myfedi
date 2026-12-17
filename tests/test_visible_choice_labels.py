@@ -24,7 +24,7 @@ pytestmark = pytest.mark.usefixtures('site')
 ROOT = Path(__file__).resolve().parent.parent
 SORTS = ['hot', 'new', 'live', 'old', 'active', 'scaled', 'top_1h', 'top_6h', 'top_12h', 'top', 'top_1w', 'top_1m',
          'top_1y', 'top_all']
-VIEWS = ['moderating', 'subscribed', 'local', 'popular', 'media', 'all']
+VIEWS = ['moderating', 'subscribed', 'quiet', 'local', 'popular', 'media', 'all']
 
 
 def tables(app):
