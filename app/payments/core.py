@@ -7,7 +7,7 @@ make one row. A provider is told to cancel only after that transaction commits.
 from datetime import datetime, timedelta
 
 from flask import current_app
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 from sqlalchemy.dialects.postgresql import insert
 
 from app import db
@@ -20,8 +20,9 @@ from app.payments.adapters import adapter_for
 from app.payments.discounts import settle
 from app.payments.ending import end_at_month_end
 from app.payments.holding import capped, held_until
-from app.payments.events import CustomerKnown, Paid, Refunded, Renewed, SubscriptionEnded, SubscriptionStarted
-from app.payments.tasks import cancel_at_provider
+from app.payments.events import (CustomerKnown, Paid, Refunded, RenewalResumed, Renewed, SubscriptionEnded,
+                                 SubscriptionStarted)
+from app.payments.tasks import cancel_at_provider, stop_renewal_again
 from app.storefront import domain_by_id, paid_registration
 from app.utils import finalize_user_setup, get_setting
 
@@ -62,13 +63,13 @@ def apply_event(provider_kind: str, event_id: str, events: list) -> bool:
         if applied is None:
             db.session.rollback()
             return False
-        to_cancel, touched, joined = [], set(), []
+        to_cancel, touched, joined, to_stop, told = [], set(), [], [], []
         mismatched = False
         for event in events:
             if isinstance(event, Paid):
                 mismatched = _paid(provider_kind, event, touched) or mismatched
             elif isinstance(event, Refunded):
-                to_cancel += _refunded(provider_kind, event, touched)
+                to_cancel += _refunded(provider_kind, event, touched, told)
             elif isinstance(event, SubscriptionStarted):
                 to_cancel += _started(provider_kind, event, mismatched, touched, joined)
             elif isinstance(event, SubscriptionEnded):
@@ -77,6 +78,8 @@ def apply_event(provider_kind: str, event_id: str, events: list) -> bool:
                 _renewed(provider_kind, event.reference, event.paid_through)
             elif isinstance(event, CustomerKnown):
                 _customer_known(event)
+            elif isinstance(event, RenewalResumed):
+                to_stop += _resumed(provider_kind, event, touched)
         db.session.flush()
         for user in touched:
             refresh_donor(user)
@@ -88,6 +91,12 @@ def apply_event(provider_kind: str, event_id: str, events: list) -> bool:
         raise
     for kind, reference in to_cancel:
         cancel_at_provider(kind, reference)
+    for kind, reference in to_stop:
+        stop_renewal_again(kind, reference)
+    if told:
+        from app.payments.rewards import tell   # rewards imports this module
+        for outcome in told:
+            tell(*outcome)
     for user in joined:
         _welcome(user)
     return True
@@ -114,9 +123,10 @@ def _paid(kind: str, event: Paid, touched: set) -> bool:
     return not matches
 
 
-def _refunded(kind: str, event: Refunded, touched: set) -> list:
+def _refunded(kind: str, event: Refunded, touched: set, told: list) -> list:
     """Mark the payment refunded. A subscription's payment also ends the subscription at the end of its month (B6),
-    and the provider is to stop charging: what it must cancel, as (kind, reference)."""
+    and the provider is to stop charging: what it must cancel, as (kind, reference). Organizer reward periods following
+    it end now, and who to tell goes in `told` (code review 2026-12-17)."""
     payment = Payment.query.filter_by(provider_kind=kind, provider_reference=event.reference).first()
     if payment is None:
         return []
@@ -131,9 +141,29 @@ def _refunded(kind: str, event: Refunded, touched: set) -> list:
         return []
     held = MemberSubscription.query.filter_by(user_id=user.id, offer_id=offer.id, provider_kind=kind, status='active') \
         .order_by((MemberSubscription.provider_reference == event.reference).desc(), MemberSubscription.id.desc()).first()
-    if held is None or not end_at_month_end(held):
+    if held is None:
+        return []
+    from app.payments.rewards import withdraw_rewards   # rewards imports this module
+    told += withdraw_rewards(held)
+    if not end_at_month_end(held):
         return []
     return [(kind, held.provider_reference)]
+
+
+def _resumed(kind: str, event: RenewalResumed, touched: set) -> list:
+    """A renewal the organizer reward stopped, turned back on by the member at the provider. While a reward period
+    follows it, it is to be stopped again, as (kind, reference); with none, the member means to pay, and it renews
+    again. One the reward did not stop is left as it is: our cancelled end (a refund's, B6) stands (code review
+    2026-12-17)."""
+    row = MemberSubscription.query.filter_by(provider_kind=kind, provider_reference=event.reference, status='active').first()
+    if row is None or row.reward_stopped_at is None:
+        return []
+    from app.payments.rewards import reward_follows   # rewards imports this module
+    if reward_follows(row):
+        return [(kind, row.provider_reference)]
+    row.ends_at = row.reward_stopped_at = None
+    touched.add(db.session.get(User, row.user_id))
+    return []
 
 
 def _started(kind: str, event: SubscriptionStarted, mismatched: bool, touched: set, joined: list) -> list:
@@ -190,26 +220,33 @@ def remind_expiring_prepaid() -> int:
     """What the daily task does first. Nothing renews by itself, so a member is told once a day from REMINDER_DAYS
     before it runs out (spec 2026-11-24-admin-messaging MS5, D19), and never twice on one UTC day, however often the
     task runs. Not for a period another already held in its group follows: a reward period, a gift or one paid for
-    early (organizer reward D4). A mail that fails is tried again on the next run."""
+    early (organizer reward D4). Also for one whose renewal the organizer reward stopped (reward_stopped_at), to its
+    cancelled end: it does not renew by itself now either (code review 2026-12-17). A mail that fails is tried again on
+    the next run."""
     now, sent = utcnow(), 0
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     due = MemberSubscription.query.filter(MemberSubscription.status == 'active',
                                           or_(MemberSubscription.reminded_at.is_(None),
                                               MemberSubscription.reminded_at < today),
-                                          MemberSubscription.ends_at.is_(None),   # cancelled: nothing to pay (B7)
-                                          MemberSubscription.current_period_end > now,
-                                          MemberSubscription.current_period_end <= now + timedelta(days=REMINDER_DAYS)) \
+                                          or_(and_(MemberSubscription.ends_at.is_(None),   # cancelled: nothing to pay (B7)
+                                                   MemberSubscription.current_period_end > now,
+                                                   MemberSubscription.current_period_end <= now + timedelta(days=REMINDER_DAYS)),
+                                              and_(MemberSubscription.reward_stopped_at.isnot(None),
+                                                   MemberSubscription.current_period_end.is_(None),
+                                                   MemberSubscription.ends_at > now,
+                                                   MemberSubscription.ends_at <= now + timedelta(days=REMINDER_DAYS)))) \
         .order_by(MemberSubscription.id).all()
     for subscription in due:
         user = db.session.get(User, subscription.user_id)
         if user.deleted or not user.email:
             continue
         offer = _row(Offer, subscription.offer_id)
-        if offer is not None and held_until(user, offer.offer_group) > subscription.current_period_end:
+        ends = subscription.current_period_end or subscription.ends_at
+        if offer is not None and held_until(user, offer.offer_group) > ends:
             continue   # another period already follows it in its group: nothing to renew (organizer reward D4)
-        days_left = (subscription.current_period_end.date() - now.date()).days
+        days_left = (ends.date() - now.date()).days
         try:
-            send_prepaid_reminder(user, offer.title if offer else '', subscription.current_period_end, days_left)
+            send_prepaid_reminder(user, offer.title if offer else '', ends, days_left)
         except Exception as error:
             current_app.logger.warning(f'prepaid reminder failed for account {user.id}: {type(error).__name__}')
             continue
@@ -233,6 +270,11 @@ def end_expired_prepaid() -> int:
         refresh_access(user)
         sync_tier_roles(user)
     db.session.commit()
+    # A renewal the organizer reward stopped is cancelled at its provider too, should it have been turned back on there
+    # unseen (a lost webhook): nothing goes on charging for a membership that has ended (code review 2026-12-17)
+    for subscription in expired:
+        if subscription.reward_stopped_at is not None and subscription.current_period_end is None:
+            cancel_at_provider(subscription.provider_kind, subscription.provider_reference)
     return len(expired)
 
 

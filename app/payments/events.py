@@ -38,6 +38,12 @@ class SubscriptionEnded:
 
 
 @dataclass(frozen=True)
+class RenewalResumed:
+    """A subscription set to end at its period end renews again: the member turned its renewal back on at the provider."""
+    reference: str
+
+
+@dataclass(frozen=True)
 class CustomerKnown:
     """The provider's id for this member, which later events with no account in them are matched by (plan, P2)."""
     user_id: int | None

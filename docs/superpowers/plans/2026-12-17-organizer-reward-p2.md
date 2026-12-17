@@ -205,6 +205,36 @@ tests in `tests/test_organizer_reward_periods.py`.
   floor met, every added line and branch covered (`tests/check_changed_line_coverage.py --branches`).
 - [ ] A code review of the branch; fix what it finds; "As built" notes here; then ask the owner before merging.
 
+## As built (2026-12-17)
+
+Tasks 1-8 as planned, with these differences:
+
+- **Refund fix first.** `held_until` and `prepaid_start` read past a cancelled end (`ends_at`); fixed on its own branch
+  and merged before the reward periods, which start where held time ends (`capped` in `app/payments/holding.py`).
+- **Security reviews during the work:** only rows holding time now are candidates; `_held_end` capped at `ends_at`
+  and, after the code review, the same rule as `held_until`; a second lock and look after renewals are stopped, so two
+  runs of the daily task cannot both grant.
+- **Admin "Referral reward" label:** no admin page names a subscription's provider, so it appears only in /admin/users'
+  "free until DATE (referral reward)".
+- **Code review of the branch, and the owner's rulings on its money findings (2026-12-17):**
+  - A Stripe renewal stopped at its period end can be turned back on in the billing portal, which nothing heard. Now
+    the adapter reads `customer.subscription.updated` (only a period-end cancel taken back, from
+    `previous_attributes`) as `RenewalResumed`; core stops it again (task `stop_renewal_again_task`) while a reward
+    period follows, telling the member (notification `organizer_reward_restopped`), and with none lets it renew. As a
+    backstop the expiry sweep cancels at its provider a renewal the reward stopped when it ends, and Stripe's `cancel`
+    takes one already cancelled as done. Marked by a new column, `member_subscription.reward_stopped_at`, in the same
+    migration. The Stripe webhook needs the event added (CHANGES, Upgrade).
+  - A stop no reward period followed (the grant failed after it, then the count fell) was neither told nor reminded:
+    such a row is now told once ("not free after", the ended notice now worded so for both cases) and reminded to its
+    cancelled end.
+  - A refund that ends a period ends the reward periods following it in its group (`withdraw_rewards`), told by
+    notification `organizer_reward_withdrawn`.
+  - Telling is guarded per member, and the reward step in the daily task cannot hold up the reminders and the sweep.
+  - A banned or deleted member is not told about referrals; they get the ordinary reminders.
+  - Tests that built states `_started` (M7) makes impossible now use a lone renewing row; a deferred first charge alone
+    earns nothing and is left to charge (PM8), as the security review decided.
+- The restopped and withdrawn notices are notifications only, not emails.
+
 ## Before the reward is turned on (outside this repository)
 
 Turning the reward on is an admin choosing its tiers. It moves real money: renewals stopped at Stripe and PayPal,

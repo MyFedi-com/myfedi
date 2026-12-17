@@ -6,6 +6,7 @@ length. No retention set means nothing happens (plan, P4).
 """
 from datetime import timedelta
 
+from flask import current_app
 from sqlalchemy import exists, func, or_
 
 from app import celery
@@ -52,7 +53,11 @@ def end_expired_subscriptions() -> int:
     session = get_task_session()
     try:
         with patch_db_session(session):
-            decide_rewards()
+            try:   # the reward step never holds up the reminders and the sweep (code review 2026-12-17)
+                decide_rewards()
+            except Exception as error:
+                session.rollback()
+                current_app.logger.error(f'organizer reward: the day\'s decisions failed: {type(error).__name__}')
             remind_expiring_prepaid()
             return end_expired_prepaid()
     except Exception:

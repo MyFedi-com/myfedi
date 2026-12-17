@@ -7,7 +7,7 @@ from sqlalchemy import and_, exists, func, or_
 
 from app import db
 from app.models import MemberSubscription, Offer, Payment, Referral, User, utcnow
-from app.payments.holding import SAME_CHECKOUT, _paid_for
+from app.payments.holding import SAME_CHECKOUT, _paid_for, capped
 from app.utils import get_setting
 
 OFFERS_SETTING = 'organizer_reward_offers'
@@ -123,14 +123,11 @@ def _held_end(row: MemberSubscription):
     end, payments B6, and at which the sweep ends it). None for one that holds nothing yet (a deferred first charge, PM8).
     """
     if row.current_period_end is not None:
-        end = row.current_period_end
-    elif not _paid_for(row):
+        return capped(row, row.current_period_end)
+    moments = [moment for moment in (row.renews_at, row.ends_at) if moment is not None]   # held_until's rule exactly
+    if not moments or not _paid_for(row):
         return None
-    else:
-        end = row.renews_at or row.ends_at
-    if end is None:
-        return None
-    return min(end, row.ends_at) if row.ends_at is not None else end
+    return capped(row, max(moments))
 
 
 def rewarded_subscription(user) -> MemberSubscription | None:

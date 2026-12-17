@@ -7705,6 +7705,7 @@ class MemberSubscription(db.Model):
     renews_at = db.Column(db.DateTime)
     # An organizer reward period: when its member was told the next one will not follow (organizer reward D4, OR13)
     renewal_noticed_at = db.Column(db.DateTime)
+    reward_stopped_at = db.Column(db.DateTime)   # the organizer reward stopped it renewing at its provider
 
 
 class BtcDailyRate(db.Model):

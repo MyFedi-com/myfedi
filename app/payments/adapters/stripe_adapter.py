@@ -18,7 +18,8 @@ from app.payments.adapters.base import InvalidWebhook, ProviderError
 from app.payments.credentials import CredentialsUnavailable, unseal
 from app.payments.discounts import discounted
 from app.payments.holding import first_charge_after
-from app.payments.events import CustomerKnown, Paid, Refunded, Renewed, SubscriptionEnded, SubscriptionStarted
+from app.payments.events import (CustomerKnown, Paid, Refunded, RenewalResumed, Renewed, SubscriptionEnded,
+                                 SubscriptionStarted)
 
 CHECKOUT_HOURS_FOR_PENDING_ACCOUNT = 23   # Stripe allows 24 at most, counted by its own clock
 PAID = ('paid', 'no_payment_required')
@@ -146,6 +147,17 @@ _HANDLERS = {
 }
 
 
+def _resumed_events(data: dict) -> list:
+    """A subscription that was to end at its period end and now renews again: its member turned the renewal back on in
+    the billing portal. Read from the change Stripe reports (previous_attributes), so no other update counts."""
+    subscription, before = _mapping(data, 'object'), _mapping(data, 'previous_attributes')
+    reference = _text(subscription, 'id')
+    was_ending = before.get('cancel_at_period_end') is True or before.get('cancel_at') is not None
+    renews = subscription.get('cancel_at_period_end') is False and subscription.get('cancel_at') is None
+    return [RenewalResumed(reference)] if reference and was_ending and renews else []
+
+
+RESUME_EVENT = 'customer.subscription.updated'
 CHECKOUT_EVENTS = ('checkout.session.completed', 'checkout.session.async_payment_succeeded')
 REFUND_EVENT = 'charge.refunded'
 REQUIRED_EVENTS = (*_HANDLERS, REFUND_EVENT)
@@ -236,6 +248,8 @@ class StripeAdapter:
             raise InvalidWebhook('not from Stripe') from None
         event = event.to_dict()   # stripe >= 13: a StripeObject is no dict (no .get)
         event_id = _text(event, 'id') or hashlib.sha256(body).hexdigest()
+        if event.get('type') == RESUME_EVENT:   # read with what changed, which is beside the object
+            return event_id, _resumed_events(_mapping(event, 'data'))
         handler = {**_HANDLERS, REFUND_EVENT: self._refund_events, **{kind: self._checkout_events for kind in CHECKOUT_EVENTS}}\
             .get(event.get('type')) \
             if isinstance(event.get('type'), str) else None
@@ -280,10 +294,20 @@ class StripeAdapter:
         try:
             stripe.Subscription.cancel(reference, api_key=key)
         except stripe.InvalidRequestError as error:
-            if error.code != 'resource_missing':   # already gone is what was asked for
+            # already gone, or already cancelled, is what was asked for
+            if error.code != 'resource_missing' and not self._cancelled(stripe, reference, key):
                 raise _refusal(error) from None
         except stripe.StripeError as error:
             raise _refusal(error) from None
+
+    @staticmethod
+    def _cancelled(stripe, reference: str, key: str) -> bool:
+        """Whether Stripe has this subscription as cancelled already. Asked when a cancel is refused, so a second one, the
+        expiry sweep's after the provider's own end, is no failure (code review 2026-12-17)."""
+        try:
+            return stripe.Subscription.retrieve(reference, api_key=key).status == 'canceled'
+        except stripe.StripeError:
+            return False
 
     def billing_portal_url(self, customer: str, return_url: str) -> str:
         key = self._key()

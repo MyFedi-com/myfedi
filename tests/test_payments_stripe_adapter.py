@@ -17,7 +17,8 @@ from app.models import MemberSubscription, Offer, Payment, PaymentProvider, Prom
 from app.payments.adapters import adapter_for
 from app.payments.adapters.base import InvalidWebhook, ProviderError
 from app.payments.credentials import seal
-from app.payments.events import CustomerKnown, Paid, Refunded, Renewed, SubscriptionEnded, SubscriptionStarted
+from app.payments.events import (CustomerKnown, Paid, Refunded, RenewalResumed, Renewed, SubscriptionEnded,
+                                 SubscriptionStarted)
 from tests.factories import make_instance, make_user
 
 SECRET = 'whsec_test'
@@ -522,6 +523,34 @@ class TestOddShapes:
         assert adapter.parse_webhook(body, headers)[0] == hashlib.sha256(body).hexdigest()
 
 
+def resumed(adapter, obj, before):
+    event = {'id': 'evt_1', 'type': 'customer.subscription.updated', 'data': {'object': obj, 'previous_attributes': before}}
+    return adapter.parse_webhook(*signed(event))
+
+
+class TestARenewalTurnedBackOn:
+    """customer.subscription.updated, read from what changed: only a period-end cancel taken back counts."""
+    RENEWS = {'id': 'sub_1', 'cancel_at_period_end': False, 'cancel_at': None}
+
+    @pytest.mark.parametrize('before', [{'cancel_at_period_end': True}, {'cancel_at': PERIOD_END},
+                                        {'cancel_at_period_end': True, 'cancel_at': PERIOD_END}])
+    def test_a_cancel_taken_back(self, adapter, before):
+        assert resumed(adapter, self.RENEWS, before) == ('evt_1', [RenewalResumed('sub_1')])
+
+    @pytest.mark.parametrize('obj, before', [
+        (RENEWS, {'default_payment_method': 'pm_1'}),                                      # another change
+        (RENEWS, {}),
+        ({'id': 'sub_1', 'cancel_at_period_end': True, 'cancel_at': PERIOD_END}, {'cancel_at_period_end': False}),
+        ({'id': 'sub_1', 'cancel_at_period_end': False, 'cancel_at': PERIOD_END}, {'cancel_at_period_end': True}),
+        ({'cancel_at_period_end': False, 'cancel_at': None}, {'cancel_at_period_end': True}),   # naming nothing
+    ], ids=['another change', 'nothing said', 'set to end', 'still ends then', 'no id'])
+    def test_nothing_else(self, adapter, obj, before):
+        assert resumed(adapter, obj, before)[1] == []
+
+    def test_no_change_said_at_all(self, adapter):
+        assert parse(adapter, 'customer.subscription.updated', self.RENEWS)[1] == []
+
+
 class TestCancelling:
     def test_it_cancels_with_the_key_it_has(self, adapter):
         with patch('stripe.Subscription.cancel') as cancel:
@@ -538,6 +567,29 @@ class TestCancelling:
         with patch('stripe.Subscription.cancel', side_effect=refused), pytest.raises(ProviderError) as caught:
             adapter.cancel('sub_1')
         assert str(caught.value) == 'Stripe refused: InvalidRequestError (code=other, param=id): Nope'
+
+    @pytest.mark.parametrize('status', ['canceled'])
+    def test_already_cancelled_is_done(self, adapter, status):
+        """The expiry sweep cancels a renewal the organizer reward stopped, which Stripe may have ended itself."""
+        refused = stripe.InvalidRequestError('This subscription is canceled', 'id', code='other')
+        with patch('stripe.Subscription.cancel', side_effect=refused), \
+                patch('stripe.Subscription.retrieve', return_value=SimpleNamespace(status=status)) as retrieve:
+            adapter.cancel('sub_1')
+        retrieve.assert_called_once_with('sub_1', api_key=KEY)
+
+    def test_a_refusal_of_one_still_running_is_a_failure(self, adapter):
+        refused = stripe.InvalidRequestError('Nope', 'id', code='other')
+        with patch('stripe.Subscription.cancel', side_effect=refused), \
+                patch('stripe.Subscription.retrieve', return_value=SimpleNamespace(status='active')), \
+                pytest.raises(ProviderError):
+            adapter.cancel('sub_1')
+
+    def test_a_refusal_that_cannot_be_looked_into_is_a_failure(self, adapter):
+        refused = stripe.InvalidRequestError('Nope', 'id', code='other')
+        with patch('stripe.Subscription.cancel', side_effect=refused), \
+                patch('stripe.Subscription.retrieve', side_effect=stripe.APIConnectionError('down')), \
+                pytest.raises(ProviderError):
+            adapter.cancel('sub_1')
 
     def test_an_outage_is_a_failure(self, adapter):
         with patch('stripe.Subscription.cancel', side_effect=stripe.APIConnectionError('down')), \

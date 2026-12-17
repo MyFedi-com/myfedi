@@ -116,7 +116,7 @@ def send_organizer_reward_email(user, event: str, plan: str, until, threshold: i
     elif granted:
         subject = _('Your membership is free until %(date)s', date=date)
     else:
-        subject = _('Your membership is no longer free after %(date)s', date=date)
+        subject = _('Your membership is not free after %(date)s', date=date)
     send_email(subject,
                sender=from_header(mail_name(user), current_app.config["MAIL_FROM"]),
                recipients=[user.email],

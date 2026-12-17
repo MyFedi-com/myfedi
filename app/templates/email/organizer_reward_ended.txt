@@ -1,6 +1,6 @@
 {{ _('Hello %(name)s,', name=user.display_name()) }}
 
-{{ _('Fewer than %(num)d of the members you referred are paying at the moment, so your subscription %(plan)s is no longer free after %(date)s.', num=threshold, plan=plan, date=date) }}
+{{ _('Fewer than %(num)d of the members you referred are paying at the moment, so your subscription %(plan)s is not free after %(date)s.', num=threshold, plan=plan, date=date) }}
 
 {{ _('Renew it before then to keep everything it gives you:') }}
 {{ renew_url }}
