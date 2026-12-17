@@ -1,6 +1,7 @@
 # Organizer referral reward: a bigger code quota and a free tier while referrals keep paying
 
-Status: APPROVED 2026-12-17 (rulings OR1-OR12). Phase 1 planned next.
+Status: APPROVED 2026-12-17 (rulings OR1-OR12; OR13 added 2026-12-17 with the phase 2 plan). Phase 1 merged
+2026-12-17 (plan `2026-12-17-organizer-reward-p1.md`); phase 2 planned (`2026-12-17-organizer-reward-p2.md`).
 
 ## Why
 
@@ -25,6 +26,7 @@ people they brought keep paying.
 | OR10 | (was Q4) The member is told when a reward period is granted and when one is not renewed, by **notification and email**. |
 | OR11 | (was Q5) The settings are **site-wide**, like the other referral settings (codes already work across storefronts, RC10). |
 | OR12 | (was Q6) The reward is **the next billing interval free**: one interval of the offer the member holds (a month for a monthly offer, a year for a yearly one), decided at each renewal while the condition is met. |
+| OR13 | (2026-12-17, with the phase 2 plan) Each reward period, **the first included**, is decided **10 days before** what the member holds runs out (the window of the renewal reminders), and on each daily run after that until it runs out. Replaces D4's first grant at once and extension the day before. |
 
 ## What exists to build on
 
@@ -82,13 +84,13 @@ coupons for subscriptions, paid membership Q3).
 - A new provider kind `reward` (adapter like `gift`: never at checkout, no webhook, prepaid). A reward period is a
   `MemberSubscription` of the member's qualifying offer, `provider_kind='reward'`, starting at
   `held_until(user, group)` and lasting **one billing period of that offer** (`period_days(offer, 1)`).
-- **Granting.** When a member first qualifies for the free tier (checked whenever D2 can change: a referred member's
-  payment settles or ends, an account is banned or deleted, and in the daily sweep), they get one reward period
-  starting when what they hold runs out. What they already paid for is kept, not refunded (PM8). A renewing provider
+- **Granting** (as amended by OR13). The daily sweep looks at members whose held time runs out within the next 10
+  days: one who qualifies for the free tier gets one reward period starting when what they hold runs out. What they already paid for is kept, not refunded (PM8). A renewing provider
   subscription to the qualifying offer is set to cancel at its period end (`cancel_at_period_end`), so it is not
   charged for time the reward period covers.
-- **Extending.** The daily sweep looks at reward periods ending within the next day: if the member still qualifies,
-  it adds the next reward period; if not, it adds nothing (OR6). That moment is "the next renewal".
+- **Extending** (as amended by OR13). The same look 10 days before a reward period ends: if the member still
+  qualifies, it adds the next reward period; if not, it adds nothing (OR6) and tells them, and the daily runs until
+  the end grant it after all if the count is back up. That window is "the next renewal".
 - **After the reward stops.** The last reward period runs out like a gift: the existing reminders, then lapsing after
   the domain's grace, then locking (PM4) until the member pays again. Paying again while a reward period is still held
   starts the paid period when it ends (PM8, deferred first charge).
