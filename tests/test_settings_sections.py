@@ -70,9 +70,10 @@ def test_every_field_of_the_form_is_in_exactly_one_section(app, member):
         fields = {field.name for field in SettingsForm(meta={'csrf': False})} - {'submit'}
     # in the form class but never drawn on this page, before the regrouping either: Blocks & Filters has its own
     # 'ui' is drawn only where the modern UI is offered, in Appearance (tests/test_modern_ui.py); 'profiles_layout'
-    # only on the modern settings page (modern UI P4: profile layouts are the modern profile's)
+    # only on the modern settings page (modern UI P4: profile layouts are the modern profile's), as is
+    # 'reading_style' (calm reading §8: its Calm style changes only the modern UI)
     never_shown = {'nsfw', 'nsfl', 'ignore_bots', 'reply_collapse_threshold', 'reply_hide_threshold', 'ui',
-                   'profiles_layout'}
+                   'profiles_layout', 'reading_style'}
     assert set().union(*SECTIONS.values()) == fields - never_shown
 
 

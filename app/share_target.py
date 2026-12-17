@@ -13,7 +13,7 @@ from app.models import Community, Feed, User
 from app.storefront import is_hosted_uri
 
 # A Lemmy or PieFed community's address (/c/<name>), or a kbin or Mbin magazine's (/m/<name>)
-COMMUNITY_PATH = re.compile(r'^/[cm]/[^/@\s]+/?$')
+COMMUNITY_PATH = re.compile(r'/[cm]/[^/@\s]+/?')   # the whole path (fullmatch)
 
 
 def shared_actor(url: str | None) -> tuple[str, object] | None:
@@ -32,6 +32,6 @@ def shared_actor(url: str | None) -> tuple[str, object] | None:
         return ('person', shown) if shown else None
     if isinstance(actor, Feed):
         return ('feed', actor) if actor.public else None
-    if actor is None and not is_hosted_uri(url) and COMMUNITY_PATH.match(urlsplit(url).path):
+    if actor is None and not is_hosted_uri(url) and COMMUNITY_PATH.fullmatch(urlsplit(url).path):
         return 'remote_community', url
     return None

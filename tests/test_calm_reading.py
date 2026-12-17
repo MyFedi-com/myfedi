@@ -615,7 +615,8 @@ class TestShareToJoin:
 
     @pytest.mark.parametrize('url', ['https://example.com/some/article', 'https://test.piefed.local/c/nosuchthing',
                                      'not a url at all', 'https://lemmy.example/c/bikes/p/3',
-                                     'https://lemmy.example/u/someone'])
+                                     'https://lemmy.example/u/someone',
+                                     'https://lemmy.example/x/c/bikes'])
     def test_anything_else_is_just_a_link_to_post(self, app, world, url):
         assert share_page(app, url, world['member']) is None
 

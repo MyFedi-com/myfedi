@@ -393,6 +393,7 @@ scan. The backfill `UPDATE`s touch only rows that are actually NULL.
 | 58 | `f7c3a9e5b1d4` per_domain_microblogs | Data only: gives each federating sister domain its own `microblogs` community, a copy of the primary domain's with its own id, keys, URLs, domain and instance row. Skips (and prints) a domain that already has a local community of that name of another kind; running it again changes nothing. The downgrade deletes the ones nothing was posted in and nobody joined. | No |
 | 59 | `a7d3e9f1c5b8` instance_server_actor_key | Adds `instance.server_actor_id`, `server_actor_public_key` and `server_actor_key_at`: a peer server's own actor and its key, learned when it signs a fetch under secure mode. | No |
 | 60 | `c3e8a1f5d9b2` delivery_count_and_alert | Creates `delivery_count` (outbound deliveries per hour, host and status, kept 21 days) and `delivery_alert` (episodes of peers refusing them). | No |
+| 61 | `c8e4a2f6d1b9` calm_reading | Adds `user.home_seen_at` (nullable: when the member last opened the Community home's New list), `user.reading_style` (NOT NULL, default `standard`) and `community_member.feed_level` (NOT NULL, default 0, Front page). Applies after `f2b7d9a4c6e8`, the v1.9.6 merge. The defaults keep every member's feeds as they were. | No |
 
 Downgrades remove defaults, constraints, columns and the new tables, but do
 not restore the NULLs, invented counters, rankings, cross-post links or
@@ -523,6 +524,14 @@ aarch64 wheel, which is why it must stay out of the production install.
   theme.
 
 ### 2.3 Behaviour changes operators and users will notice
+
+**Calm reading in the modern UI** (spec `2026-12-17-calm-reading-design.md`). Most of it is opt-in; four things
+change for everyone using the modern UI. Post text has paragraph spacing, list markers, quotes and headings, wide
+tables scroll sideways and footnotes open in place. A post the reader has opened is dimmed in feeds (the browser's
+visited-link colour, so nothing is stored). The Community home's New list marks "You're caught up" where the last
+visit's posts begin. The rail's Notifications badge counts only notifications aimed at the member: new posts from
+community, person, topic and feed bells alone show a dot, with words for screen readers. The notifications page and
+the API counts are unchanged.
 
 **The Newsletter page is now Messaging, and the expiring-subscription email is daily.** `/admin/newsletter` redirects to `/admin/messaging`, which lists every email the site sends, with when and to whom. A message is stored, can be scheduled, and is sent by a background task from `send-queue` instead of inside the request. Its body is one Markdown text where the old form had a text and an HTML body, and its test send goes to the admin writing it. A member whose prepaid subscription has ten days or less left now gets the reminder once a day until it runs out or is renewed, where before they got one, seven days before. (spec `2026-11-24-admin-messaging-design.md`)
 
@@ -1930,6 +1939,9 @@ now used, and a handler returning `None` no longer nulls the data (D811,
 
 Residues of earlier fixes, found after the register was closed:
 
+- **"You're caught up" on a Microblog timeline named the wrong time.** The divider gave the time of the current visit,
+  because the timeline recorded the visit before rendering the page. It now names the previous visit (found during
+  the calm reading work, 2026-12-17).
 - **The onion media cache's directory in the Caddyfile.** It was fixed at
   `/srv/media_proxy`. `MEDIA_PROXY_ROOT` now names another, with that as the
   default, so a deployment can mount the cache's parent and let Caddy start
@@ -2168,6 +2180,28 @@ choice, the owner ruled.
 
 ## 5. New features
 
+- **Calm reading (modern UI)** (spec `2026-12-17-calm-reading-design.md`, owner rulings CR1-CR4; migration
+  `c8e4a2f6d1b9`):
+  - **Subscription levels.** Each joined community is Front page, Quiet or Saved (`community_member.feed_level`). The
+    Joined home feed and its Live view draw only from Front page communities. A Quiet home view, in both interfaces
+    and offered only once the member has a Quiet community, shows the Quiet ones; Saved communities stay joined but
+    appear in neither. Settings -> Your communities (`/user/settings/communities`) sets each one. "Show less from
+    <community>" in a post's More menu moves a community to Quiet, with Undo. Membership, federation, the bell and
+    moderation do not change. RSS and the APIs do not change either (CR3).
+  - **Share to join.** When a link shared to the installed app (`/share`) names a community, feed or person this site
+    already knows, the page leads with it: Join, or "You are a member", or a link to open it. Finding it is a
+    database lookup, never a fetch. An unknown `/c/` or `/m/` address on another server links to Add a remote
+    community, which now reads `?address=` to fill in its form. The empty home feed mentions the share sheet, but
+    only inside the installed app.
+  - **Where you stopped, and what is new.** On a post page, `reading.js` keeps in the browser only (localStorage
+    `m-reading`, 30 days, newest 500 posts: CR2) where the reader stopped and when they last opened the post. Back on
+    the post, a "Continue where you left off" button scrolls there; it never jumps by itself. Comments posted since
+    the last visit are marked New, with a line counting them. Comments now carry `data-posted`.
+  - **Reading style.** Settings -> Appearance on the modern settings page offers Standard (as before) or Calm. Calm
+    has no Live anywhere: no Live sort or link, and a Live URL serves New. It also starts the home page's side cards
+    closed, all but About.
+  - **Home side cards fold.** Each card on the modern home page opens and closes from its heading (a `<details>`), and
+    the browser remembers each card's state (localStorage `m-side-cards`).
 - **Feedback form in settings.** A new settings page, Feedback (`/user/settings/feedback`, in the classic and modern
   settings navs), lets a signed-in member report a bug, request a feature or suggest an improvement. It is sent as a
   direct message to the longest-standing admin who is not the sender, deleted or banned, and has not blocked the
