@@ -10,7 +10,7 @@ from app import db
 from app.models import MemberSubscription, Offer, Payment, Referral, Site, utcnow
 from app.organizer_reward import (CODE_QUOTA_SETTING, LIFETIME_CAP_SETTING, OFFERS_SETTING, THRESHOLD_SETTING,
                                   code_quota, lifetime_cap, paying_referrals, paying_referrals_by, qualifies_for_quota,
-                                  reward_offers, reward_on, threshold)
+                                  qualifies_for_reward, reward_offers, reward_on, rewarded_subscription, threshold)
 from app.payments.holding import _paid_for
 from app.utils import set_setting
 from tests.factories import make_user
@@ -298,3 +298,114 @@ class TestPayingReferralsForMany:
             event.remove(db.engine, 'before_cursor_execute', record)
         assert set(counts.values()) == {1}
         assert len(seen) == 1
+
+
+# --------------------------------------------------------------------------
+# P2: who is granted a reward period, and of what (D4, OR3, OR7, OR9, OR12)
+# --------------------------------------------------------------------------
+
+def paying_referred(env, count, referrer=None):
+    for number in range(count):
+        holds(referred(env, f'payer{number}', referrer=referrer), env.basic)
+
+
+class TestTheRewardedSubscription:
+    @pytest.mark.parametrize('provider', ['btcpay', 'stripe', 'paypal', 'gift', 'reward'])
+    def test_a_paid_gift_or_reward_row_of_a_qualifying_offer_is_it(self, env, provider):
+        reward_for(env.organizer)
+        row = holds(env.member, env.organizer, provider=provider)
+        assert rewarded_subscription(env.member).id == row.id
+
+    def test_a_complimentary_row_is_never_it(self, env):
+        reward_for(env.organizer)
+        holds(env.member, env.organizer, provider='complimentary')
+        assert rewarded_subscription(env.member) is None
+
+    def test_complimentary_in_the_group_means_none(self, env):
+        reward_for(env.organizer, env.yearly)
+        holds(env.member, env.organizer, provider='gift')
+        holds(env.member, env.yearly, provider='complimentary')
+        assert rewarded_subscription(env.member) is None
+
+    def test_complimentary_in_another_group_does_not_matter(self, env):
+        other = Offer(provider_kind='complimentary', kind='subscription', title='Complimentary', offer_group='other')
+        db.session.add(other)
+        db.session.commit()
+        reward_for(env.organizer)
+        row = holds(env.member, env.organizer)
+        holds(env.member, other, provider='complimentary')
+        assert rewarded_subscription(env.member).id == row.id
+
+    @pytest.mark.parametrize('case', ['ended', 'not qualifying', 'reward off', 'nothing'])
+    def test_otherwise_there_is_none(self, env, case):
+        if case != 'reward off':
+            reward_for(env.organizer)
+        if case == 'ended':
+            holds(env.member, env.organizer, status='ended')
+        elif case == 'not qualifying':
+            holds(env.member, env.basic)
+        elif case == 'reward off':
+            holds(env.member, env.organizer)
+        assert rewarded_subscription(env.member) is None
+
+    def test_the_one_held_longest_is_it(self, env):
+        reward_for(env.organizer, env.yearly)
+        holds(env.member, env.organizer, ends_in_days=10, reference='short')
+        longer = holds(env.member, env.yearly, provider='gift', ends_in_days=200, reference='long')
+        assert rewarded_subscription(env.member).id == longer.id
+
+    def test_a_renewing_one_counts_to_its_paid_through_date(self, env):
+        reward_for(env.organizer, env.yearly)
+        holds(env.member, env.organizer, ends_in_days=10, reference='short')
+        row = renewing(env.member, env.yearly)
+        row.renews_at = utcnow() + timedelta(days=90)
+        db.session.commit()
+        assert rewarded_subscription(env.member).id == row.id
+
+    def test_an_unpaid_renewing_one_holds_nothing_yet(self, env):
+        """A deferred first charge counts for nothing until paid (PM8), as held_until has it."""
+        reward_for(env.organizer, env.yearly)
+        held = holds(env.member, env.organizer, ends_in_days=10, reference='short')
+        row = renewing(env.member, env.yearly, paid=False)
+        row.renews_at = utcnow() + timedelta(days=90)
+        db.session.commit()
+        assert rewarded_subscription(env.member).id == held.id
+
+    def test_the_newest_on_a_tie(self, env):
+        reward_for(env.organizer)
+        older = holds(env.member, env.organizer, ends_in_days=30, reference='older')
+        newer = holds(env.member, env.organizer, provider='reward', ends_in_days=30, reference='newer')
+        newer.current_period_end = older.current_period_end
+        db.session.commit()
+        assert rewarded_subscription(env.member).id == newer.id
+
+
+class TestQualifyingForTheReward:
+    def test_at_the_threshold_and_not_below(self, env):
+        reward_for(env.organizer)
+        set_setting(THRESHOLD_SETTING, 3)
+        holds(env.member, env.organizer)
+        paying_referred(env, 2)
+        assert qualifies_for_reward(env.member) is False
+        holds(referred(env, 'third'), env.basic)
+        assert qualifies_for_reward(env.member) is True
+
+    def test_a_member_on_a_gift_qualifies(self, env):
+        """OR9."""
+        reward_for(env.organizer)
+        set_setting(THRESHOLD_SETTING, 1)
+        holds(env.member, env.organizer, provider='gift')
+        paying_referred(env, 1)
+        assert qualifies_for_reward(env.member) is True
+
+    @pytest.mark.parametrize('case', ['banned', 'deleted', 'complimentary', 'not qualifying'])
+    def test_never(self, env, case):
+        reward_for(env.organizer)
+        set_setting(THRESHOLD_SETTING, 1)
+        paying_referred(env, 2)
+        holds(env.member, env.basic if case == 'not qualifying' else env.organizer,
+              provider='complimentary' if case == 'complimentary' else 'btcpay')
+        if case in ('banned', 'deleted'):
+            setattr(env.member, case, True)
+            db.session.commit()
+        assert qualifies_for_reward(env.member) is False

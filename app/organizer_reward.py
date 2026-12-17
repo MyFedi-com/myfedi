@@ -7,7 +7,7 @@ from sqlalchemy import and_, exists, func, or_
 
 from app import db
 from app.models import MemberSubscription, Offer, Payment, Referral, User, utcnow
-from app.payments.holding import SAME_CHECKOUT
+from app.payments.holding import SAME_CHECKOUT, _paid_for
 from app.utils import get_setting
 
 OFFERS_SETTING = 'organizer_reward_offers'
@@ -19,6 +19,10 @@ DEFAULT_CODE_QUOTA = 110
 # The providers that take money (OR4). Gift, complimentary and reward periods never count; a provider added later counts
 # only once it is named here.
 PAYING_PROVIDERS = ('btcpay', 'stripe', 'paypal')
+# What a reward period may follow (D4, OR9): a paid period, a gift or an earlier reward period, never complimentary
+# membership, which pays nothing to discount.
+REWARDED_PROVIDERS = PAYING_PROVIDERS + ('gift', 'reward')
+COMPLIMENTARY = 'complimentary'
 
 
 def _whole(value) -> int | None:
@@ -111,3 +115,44 @@ def paying_referrals(user) -> int:
     if user is None:
         return 0
     return paying_referrals_by([user.id])[user.id]
+
+
+def _held_end(row: MemberSubscription):
+    """When the time this row holds runs out, as `held_until` counts it: a prepaid end, or a renewing one's paid-through
+    date once a payment for it has settled. None for one that holds nothing yet (a deferred first charge, PM8)."""
+    if row.current_period_end is not None:
+        return row.current_period_end
+    if not _paid_for(row):
+        return None
+    ends = [moment for moment in (row.renews_at, row.ends_at) if moment is not None]
+    return max(ends) if ends else None
+
+
+def rewarded_subscription(user) -> MemberSubscription | None:
+    """The subscription a reward period would follow (D4): of the member's active ones to a qualifying offer, of a paying
+    provider, a gift or a reward (OR9), the one whose held time runs out last, the newest on a tie. Its offer, held now,
+    is what the next period is of (OR12). None with the reward off, with none held, or when the member holds
+    complimentary membership in its group, who pays nothing to discount."""
+    offers = reward_offers()
+    if user is None or not offers:
+        return None
+    rows = db.session.execute(
+        db.select(MemberSubscription, Offer.offer_group).join(Offer, MemberSubscription.offer_id == Offer.id)
+        .where(MemberSubscription.user_id == user.id, MemberSubscription.status == 'active')).all()
+    candidates = [(row, group) for row, group in rows
+                  if row.offer_id in offers and row.provider_kind in REWARDED_PROVIDERS]
+    if not candidates:
+        return None
+    floor = utcnow().replace(year=1)
+    row, group = max(candidates, key=lambda pair: (_held_end(pair[0]) or floor, pair[0].id))
+    if any(other.provider_kind == COMPLIMENTARY and other_group == group for other, other_group in rows):
+        return None
+    return row
+
+
+def qualifies_for_reward(user) -> bool:
+    """Whether a reward period is due to `user` when what they hold runs out (OR3, OR9): a rewarded subscription, not
+    banned or deleted, and at least the threshold of paying referred members. A banned member keeps what was given."""
+    if user is None or user.banned or user.deleted:
+        return False
+    return rewarded_subscription(user) is not None and paying_referrals(user) >= threshold()
