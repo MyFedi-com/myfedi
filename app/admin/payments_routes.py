@@ -4,6 +4,7 @@ A credential goes in through a form and never comes back out: password fields re
 is stored, and a refusal from the provider leaves the old credentials in place.
 """
 import secrets
+from fractions import Fraction
 from datetime import datetime
 
 from babel.numbers import list_currencies
@@ -24,7 +25,7 @@ from app.complimentary import KIND as COMPLIMENTARY, complimentary_offer, end_co
 from app.models import DomainConfig, MemberSubscription, Offer, OfferDomain, Payment, PaymentProvider, PromoCode, PromoCodeUse, \
     Role, SiteDomain, User, utcnow
 from app.local_names import local_named, split_local_name
-from app.organizer_reward import (CODE_QUOTA_SETTING, LIFETIME_CAP_SETTING, OFFERS_SETTING, THRESHOLD_SETTING,
+from app.organizer_reward import (PAYING_PROVIDERS, CODE_QUOTA_SETTING, LIFETIME_CAP_SETTING, OFFERS_SETTING, THRESHOLD_SETTING,
                                   code_quota, lifetime_cap, reward_offers, threshold)
 from app.payments.adapters import adapter_for
 from app.referral import MAX_PER_CODE_SETTING
@@ -41,7 +42,7 @@ from app.roles import describe_scopes, may_attach, may_manage_offer, permission_
 from app.payments.discounts import DISCOUNT_KINDS
 from app.payments.gifts import AUTO, REFERRAL_BENEFIT_SETTING, Benefit, default_referral_choice, \
     deletable as gift_deletable, delete_gift_code, referral_benefit
-from app.payments.offers import LINK, offers_changed, offers_on, period_text, tiers_on
+from app.payments.offers import LINK, money, offers_changed, offers_on, period_text, tiers_on
 from app.storefront import clear_domain_cache, domain_rows
 from app.tier_roles import offer_roles, sync_tier_roles
 from app.utils import get_setting, login_required, permission_required, render_template, roles_with, set_setting
@@ -412,9 +413,38 @@ def _codes_page(default_form=None, code_form=None, organizer_form=None):
     organizer_form = organizer_form or _organizer_form()
     return render_template('admin/payments_codes.html', title=_('Codes'), codes=codes, uses=uses, owners=owners, gives=gives,
                            tiers=tiers, default_form=default_form, code_form=code_form, organizer_form=organizer_form,
-                           currency=get_setting(CURRENCY_SETTING),
+                           currency=get_setting(CURRENCY_SETTING), price_warnings=_price_warnings(),
                            roles_with=roles_with('manage monetization'),
                            deletable={code.id for code in codes if gift_deletable(code)})
+
+
+MONTHS = {'month': 1, 'year': 12}   # D6: compared a month at a time
+
+
+def _price_warnings() -> list[str]:
+    """The organizer reward's price warning (spec 2026-12-17 D6): a member could refer accounts they pay for themselves,
+    so T referred members at the cheapest price a referral could be paying should cost more than a qualifying tier is
+    worth. One line for each qualifying tier where they do not, compared a month at a time and in one currency."""
+    chosen = reward_offers()
+    if not chosen:
+        return []
+    priced = Offer.query.filter(Offer.kind == 'subscription', Offer.active.is_(True),
+                                Offer.provider_kind.in_(PAYING_PROVIDERS), Offer.amount_minor.isnot(None),
+                                Offer.interval.in_(tuple(MONTHS))).all()
+    monthly = {offer.id: Fraction(offer.amount_minor, MONTHS[offer.interval]) for offer in priced}
+    needed, lines = threshold(), []
+    for offer in Offer.query.filter(Offer.id.in_(chosen)).order_by(Offer.id):
+        if offer.id not in monthly:   # given free, or priced by no month or year: nothing to weigh
+            continue
+        cheapest = min((other for other in priced if other.currency == offer.currency),   # itself at the dearest
+                       key=lambda other: (monthly[other.id], other.id))
+        if needed * monthly[cheapest.id] <= monthly[offer.id]:
+            lines.append(_('%(num)d referred members on %(cheapest)s, at %(each)s a month each, cost no more than '
+                           '%(tier)s at %(price)s a month: a member could pay for them and come out ahead. Make the '
+                           'threshold higher.', num=needed, cheapest=cheapest.title,
+                           each=money(round(monthly[cheapest.id]), offer.currency), tier=offer.title,
+                           price=money(round(monthly[offer.id]), offer.currency)))
+    return lines
 
 
 def _editable_offer(offer_id: int) -> Offer:

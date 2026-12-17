@@ -25,6 +25,11 @@
 
         <h3 class="mt-4">{{ _('Organizer reward') }}</h3>
         <p class="small field_hint">{{ _('Members of the tiers chosen here may bring in more people with their referral code, and their tier becomes free while enough of the members they referred keep paying.') }}</p>
+        {% if price_warnings -%}
+        <div class="alert alert-warning organizer-price-warning" role="alert">
+            {% for line in price_warnings %}<p class="mb-1">{{ line }}</p>{% endfor %}
+        </div>
+        {% endif -%}
         <form method="post" action="{{ url_for('admin.admin_payments_codes_organizer') }}">
             {{ organizer_form.hidden_tag() }}
             {{ render_field(organizer_form.offers) }}

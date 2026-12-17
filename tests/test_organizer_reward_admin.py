@@ -193,3 +193,80 @@ class TestTiersGivingARole:
         login(env.client, make_admin(somebody(env, 'chief')))
         assert save(env, offers=[locked]).status_code == 302
         assert reward_offers() == [locked.id]
+
+
+# --------------------------------------------------------------------------
+# P2 task 7: the price warning (D6)
+# --------------------------------------------------------------------------
+
+def warning_of(env):
+    page = BeautifulSoup(env.client.get('/admin/payments/codes').get_data(as_text=True), 'html.parser')
+    found = page.find(class_='organizer-price-warning')
+    return ' '.join(found.get_text(' ').split()) if found else None
+
+
+def an_offer(title, amount, interval='month', currency='usd', provider='stripe', **values):
+    offer = Offer(provider_kind=provider, kind='subscription', title=title, offer_group='tiers', amount_minor=amount,
+                  currency=currency, interval=interval, **values)
+    db.session.add(offer)
+    db.session.commit()
+    return offer
+
+
+class TestThePriceWarning:
+    """A member could refer accounts they pay for themselves: T referred members at the cheapest price should cost more
+    than the free tier is worth. Compared a month at a time, a year counting as twelve; one currency at a time."""
+
+    def chosen(self, env, offers, needed):
+        set_setting(OFFERS_SETTING, [offer.id for offer in offers])
+        set_setting(THRESHOLD_SETTING, needed)
+
+    def test_it_warns_when_the_referrals_cost_no_more_than_the_tier(self, env, admin):
+        self.chosen(env, [env.organizer], 1)   # 1 x 135/12 = 11.25 a month, the tier 15
+        text = warning_of(env)
+        assert 'Organizer' in text and '$15.00' in text and '$11.25' in text and 'Organizer yearly' in text
+
+    def test_no_warning_when_they_cost_more(self, env, admin):
+        self.chosen(env, [env.organizer], 2)   # 22.50 > 15
+        assert warning_of(env) is None
+
+    def test_equal_is_warned(self, env, admin):
+        an_offer('Half', 750)
+        self.chosen(env, [env.organizer], 2)   # 2 x 7.50 = 15
+        assert 'Half' in warning_of(env)
+
+    def test_a_year_counts_as_twelve_months(self, env, admin):
+        an_offer('Cheap yearly', 6000, interval='year')   # 5 a month
+        self.chosen(env, [env.organizer], 2)   # 10 <= 15
+        assert 'Cheap yearly' in warning_of(env) and '$5.00' in warning_of(env)
+
+    def test_a_yearly_tier_is_compared_a_month_at_a_time(self, env, admin):
+        self.chosen(env, [env.yearly], 1)   # the tier is 11.25 a month, and the cheapest is itself
+        assert 'Organizer yearly' in warning_of(env)
+
+    def test_other_currencies_are_left_out(self, env, admin):
+        an_offer('Euro', 100, currency='eur')
+        self.chosen(env, [env.organizer], 2)
+        assert warning_of(env) is None
+
+    @pytest.mark.parametrize('values', [dict(active=False), dict(provider='gift'), dict(amount=None),
+                                        dict(interval='week')])
+    def test_offers_a_referral_could_not_be_paying_are_left_out(self, env, admin, values):
+        settings = dict(title='Not counted', amount=100) | values
+        an_offer(settings.pop('title'), settings.pop('amount'), **settings)
+        self.chosen(env, [env.organizer], 2)
+        assert warning_of(env) is None
+
+    def test_a_qualifying_tier_without_a_monthly_price_is_passed_over(self, env, admin):
+        weekly = an_offer('Weekly', 100, interval='week')
+        self.chosen(env, [weekly, env.organizer], 2)
+        assert warning_of(env) is None
+
+    def test_no_warning_with_the_reward_off(self, env, admin):
+        self.chosen(env, [], 1)
+        assert warning_of(env) is None
+
+    def test_saving_is_still_allowed_and_then_warned(self, env, admin):
+        response = save(env, offers=[env.organizer], threshold_value='1')
+        assert response.status_code == 302 and threshold() == 1
+        assert 'Organizer' in warning_of(env)
