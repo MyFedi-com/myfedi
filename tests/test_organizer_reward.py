@@ -402,6 +402,19 @@ class TestTheRewardedSubscription:
         renewing(env.member, env.organizer)
         assert rewarded_subscription(env.member) is None
 
+    def test_a_later_period_of_a_tier_that_does_not_qualify_means_none(self, env):
+        """OR7: a member who moved to a tier that does not qualify gets no further reward period."""
+        reward_for(env.organizer)
+        holds(env.member, env.organizer, provider='reward', ends_in_days=3, reference='last')
+        holds(env.member, env.basic, ends_in_days=40, reference='moved')
+        assert rewarded_subscription(env.member) is None
+
+    def test_an_earlier_one_of_another_tier_does_not_matter(self, env):
+        reward_for(env.organizer)
+        holds(env.member, env.basic, ends_in_days=3, reference='before')
+        row = holds(env.member, env.organizer, ends_in_days=40, reference='now')
+        assert rewarded_subscription(env.member).id == row.id
+
     def test_the_newest_on_a_tie(self, env):
         reward_for(env.organizer)
         older = holds(env.member, env.organizer, ends_in_days=30, reference='older')

@@ -136,8 +136,9 @@ def _held_end(row: MemberSubscription):
 def rewarded_subscription(user) -> MemberSubscription | None:
     """The subscription a reward period would follow (D4): of the member's active ones to a qualifying offer, of a paying
     provider, a gift or a reward (OR9) that holds time now, the one whose held time runs out last, the newest on a tie. Its offer, held now,
-    is what the next period is of (OR12). None with the reward off, with none held, or when the member holds
-    complimentary membership in its group, who pays nothing to discount."""
+    is what the next period is of (OR12). None with the reward off, with none held, when the member holds
+    complimentary membership in its group, who pays nothing to discount, or when something else in its group runs out
+    later: they have moved to a tier that does not qualify (OR7)."""
     offers = reward_offers()
     if user is None or not offers:
         return None
@@ -152,8 +153,11 @@ def rewarded_subscription(user) -> MemberSubscription | None:
                   for end in (_held_end(row),) if end is not None and end > now]
     if not candidates:
         return None
-    _end, _id, row, group = max(candidates, key=lambda candidate: candidate[:2])
+    end, _id, row, group = max(candidates, key=lambda candidate: candidate[:2])
     if any(other.provider_kind == COMPLIMENTARY and other_group == group for other, other_group in rows):
+        return None
+    # Moved to a tier that does not qualify (OR7): something else in the group runs out later
+    if any(other_group == group and (_held_end(other) or end) > end for other, other_group in rows):
         return None
     return row
 

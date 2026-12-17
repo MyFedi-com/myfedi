@@ -3,6 +3,7 @@ plan 2026-12-17-organizer-reward-p2.md)."""
 import importlib.util
 from datetime import timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from alembic.migration import MigrationContext
@@ -10,9 +11,18 @@ from alembic.operations import Operations
 from sqlalchemy import inspect
 
 from app import db
-from app.models import utcnow
+from app.models import Instance, MemberSubscription, Offer, Payment, Referral, utcnow
+from app.organizer_reward import OFFERS_SETTING, THRESHOLD_SETTING, paying_referrals_by
 from app.payments.adapters import adapter_for
 from app.payments.adapters.base import InvalidWebhook, ProviderError
+from app.payments.adapters.paypal_adapter import PaypalAdapter
+from app.payments.adapters.stripe_adapter import StripeAdapter
+from app.payments.core import end_expired_prepaid, end_subscriptions_of
+from app.payments.holding import first_charge_after
+from app.payments.retention import end_expired_subscriptions
+from app.payments.rewards import decide_rewards
+from app.utils import set_setting
+from tests.factories import make_user
 from tests import test_donations_and_membership_pages as pages
 from tests.test_donations_and_membership_pages import get, holding, login, post
 
@@ -90,3 +100,297 @@ def test_the_migration_adds_and_drops_the_column(app, db_session):
             assert 'renewal_noticed_at' in columns()
     finally:
         db.session.rollback()
+
+
+# --------------------------------------------------------------------------
+# Task 3: deciding reward periods (D4, OR6, OR7, OR9, OR12, OR13)
+# --------------------------------------------------------------------------
+
+@pytest.fixture(autouse=True)
+def nothing_swallowed(request, caplog):
+    """decide_rewards logs and moves on when one member fails, as the daily run must; a test must not pass because of
+    it. Only the test of that failure may see one."""
+    yield
+    if 'failing' not in request.node.name:
+        assert 'not decided' not in caplog.text
+
+
+@pytest.fixture
+def world(env):
+    """env, with the reward on for its tier and a yearly one, a card tier in the same group, a threshold of 2, and the
+    member's two paying referred members."""
+    env.yearly = Offer(provider_kind='btcpay', kind='subscription', title='Furcas yearly', offer_group='tiers',
+                       amount_minor=6000, currency='usd', interval='year')
+    env.card = Offer(provider_kind='stripe', kind='subscription', title='Furcas by card', offer_group='tiers',
+                     provider_price_id='price_c', amount_minor=666, currency='usd', interval='month')
+    env.basic = Offer(provider_kind='btcpay', kind='subscription', title='Basic', offer_group='tiers',
+                      amount_minor=200, currency='usd', interval='month')
+    db.session.add_all([env.yearly, env.card, env.basic])
+    db.session.commit()
+    set_setting(OFFERS_SETTING, [env.tier.id, env.yearly.id, env.card.id])
+    set_setting(THRESHOLD_SETTING, 2)
+    env.payers = [paying(env, f'payer{number}') for number in range(2)]
+    return env
+
+
+def paying(env, name):
+    user = make_user(Instance.query.filter_by(id=env.member.instance_id).one(), name, local=True)
+    db.session.add(Referral(referrer_id=env.member.id, referred_id=user.id, code='code-1'))
+    db.session.add(MemberSubscription(user_id=user.id, offer_id=env.tier.id, provider_kind='btcpay',
+                                      provider_reference=f'paying:{name}', status='active',
+                                      current_period_end=utcnow() + timedelta(days=200)))
+    db.session.commit()
+    return user
+
+
+def owns(env, offer, days, provider='btcpay', reference=None, **values):
+    """The member holds `offer`, prepaid to `days` from now (None: renewing, see values)."""
+    row = MemberSubscription(user_id=env.member.id, offer_id=offer.id, provider_kind=provider,
+                             provider_reference=reference or f'{provider}:own:{offer.id}:{days}', status='active',
+                             created_at=utcnow() - timedelta(days=3),
+                             current_period_end=utcnow() + timedelta(days=days) if days is not None else None, **values)
+    db.session.add(row)
+    db.session.commit()
+    return row
+
+
+def rewards_of(env):
+    return MemberSubscription.query.filter_by(user_id=env.member.id, provider_kind='reward') \
+        .order_by(MemberSubscription.id).all()
+
+
+def near(moment, other):
+    return abs((moment - other).total_seconds()) < 5
+
+
+class TestTheWindow:
+    @pytest.mark.parametrize('days, granted', [(11, False), (10, True), (3, True), (0.0001, True)])
+    def test_only_inside_ten_days(self, world, days, granted):
+        owns(world, world.tier, days)
+        decide_rewards()
+        assert bool(rewards_of(world)) is granted
+
+    def test_nothing_with_the_reward_off(self, world):
+        set_setting(OFFERS_SETTING, [])
+        owns(world, world.tier, 5)
+        assert decide_rewards() == []
+        assert rewards_of(world) == []
+
+
+class TestGranting:
+    def test_it_starts_when_what_is_held_runs_out_and_lasts_one_month(self, world):
+        held = owns(world, world.tier, 5)
+        told = decide_rewards()
+        (reward,) = rewards_of(world)
+        assert reward.offer_id == world.tier.id and reward.status == 'active'
+        assert reward.provider_reference.startswith('reward:')
+        assert near(reward.current_period_end, held.current_period_end + timedelta(days=30))
+        assert held.current_period_end == db.session.get(MemberSubscription, held.id).current_period_end   # PM8
+        assert told == [('granted', world.member.id, reward.id)]
+
+    def test_a_yearly_tier_gets_a_year(self, world):
+        """OR12."""
+        held = owns(world, world.yearly, 5)
+        decide_rewards()
+        assert near(rewards_of(world)[0].current_period_end, held.current_period_end + timedelta(days=365))
+
+    def test_a_gift_is_followed_by_a_period(self, world):
+        """OR9."""
+        gift = owns(world, world.tier, 4, provider='gift')
+        decide_rewards()
+        assert near(rewards_of(world)[0].current_period_end, gift.current_period_end + timedelta(days=30))
+
+    def test_a_reward_period_is_followed_by_the_next(self, world):
+        first = owns(world, world.tier, 6, provider='reward')
+        decide_rewards()
+        (_first, second) = rewards_of(world)
+        assert near(second.current_period_end, first.current_period_end + timedelta(days=30))
+
+    def test_a_second_run_does_nothing(self, world):
+        owns(world, world.tier, 5)
+        decide_rewards()
+        assert decide_rewards() == []
+        assert len(rewards_of(world)) == 1
+
+    def test_monthly_to_yearly_takes_the_offer_held_then(self, world):
+        """OR12: a member who moved to the yearly tier gets a year at the next period."""
+        owns(world, world.tier, 2, provider='reward', reference='last-month')
+        yearly = owns(world, world.yearly, 6)
+        decide_rewards()
+        newest = rewards_of(world)[-1]
+        assert newest.offer_id == world.yearly.id
+        assert near(newest.current_period_end, yearly.current_period_end + timedelta(days=365))
+
+    def test_tier_roles_and_access_follow(self, world):
+        owns(world, world.tier, 5)
+        with patch('app.payments.rewards.sync_tier_roles') as roles, \
+                patch('app.payments.rewards.refresh_access') as access:
+            decide_rewards()
+        roles.assert_called_once_with(world.member)
+        access.assert_called_once_with(world.member)
+
+
+class TestStoppingRenewals:
+    def test_a_card_renewal_is_stopped_at_its_period_end_first(self, world):
+        renews = utcnow() + timedelta(days=7)
+        card = owns(world, world.card, None, provider='stripe', reference='sub_card', renews_at=renews)
+        db.session.add(Payment(user_id=world.member.id, offer_id=world.card.id, provider_kind='stripe',
+                               provider_reference='in_card', amount_minor=666, currency='usd', status='paid',
+                               created_at=utcnow() - timedelta(days=3)))
+        db.session.commit()
+        with patch.object(StripeAdapter, 'cancel_at_period_end', return_value=renews) as stop:
+            decide_rewards()
+        stop.assert_called_once_with('sub_card')
+        assert card.ends_at == renews and card.status == 'active'
+        assert near(rewards_of(world)[0].current_period_end, renews + timedelta(days=30))
+
+    def test_paypal_too(self, world):
+        paypal_tier = Offer(provider_kind='paypal', kind='subscription', title='Furcas by PayPal', offer_group='tiers',
+                            provider_price_id='P-1', amount_minor=666, currency='usd', interval='month')
+        db.session.add(paypal_tier)
+        db.session.commit()
+        set_setting(OFFERS_SETTING, [world.tier.id, paypal_tier.id])
+        owns(world, world.tier, 5)
+        bill = utcnow() + timedelta(days=5)
+        row = owns(world, paypal_tier, None, provider='paypal', reference='I-PAYPAL')
+        with patch.object(PaypalAdapter, 'cancel_at_period_end', return_value=bill) as stop:
+            decide_rewards()
+        stop.assert_called_once_with('I-PAYPAL')
+        assert row.ends_at == bill
+
+    def test_a_deferred_first_charge_is_stopped_too(self, world):
+        """A card tier bought while something was held, its first charge not yet made: stopped, or it would charge for
+        time the reward period covers."""
+        owns(world, world.tier, 5)
+        trial = owns(world, world.card, None, provider='stripe', reference='sub_trial')
+        ends = utcnow() + timedelta(days=5)
+        with patch.object(StripeAdapter, 'cancel_at_period_end', return_value=ends) as stop:
+            decide_rewards()
+        stop.assert_called_once_with('sub_trial')
+        assert trial.ends_at == ends and len(rewards_of(world)) == 1
+
+    def test_prepaid_and_cancelled_ones_are_left_alone(self, world):
+        owns(world, world.tier, 5)
+        owns(world, world.card, None, provider='stripe', reference='sub_done', ends_at=utcnow() + timedelta(days=4))
+        with patch.object(StripeAdapter, 'cancel_at_period_end') as stop:
+            decide_rewards()
+        stop.assert_not_called()
+        assert len(rewards_of(world)) == 1
+
+    def test_a_provider_refusing_adds_nothing_and_the_next_run_tries_again(self, world, caplog):
+        owns(world, world.tier, 5)
+        card = owns(world, world.card, None, provider='stripe', reference='sub_refuses')
+        with patch.object(StripeAdapter, 'cancel_at_period_end', side_effect=ProviderError('down')):
+            assert decide_rewards() == []
+        assert rewards_of(world) == [] and card.ends_at is None
+        assert 'organizer reward' in caplog.text
+        ends = utcnow() + timedelta(days=5)
+        with patch.object(StripeAdapter, 'cancel_at_period_end', return_value=ends):
+            decide_rewards()
+        assert len(rewards_of(world)) == 1 and card.ends_at == ends
+
+    def test_one_member_failing_leaves_the_others_done(self, world):
+        other = make_user(Instance.query.filter_by(id=world.member.instance_id).one(), 'organizer2', local=True)
+        for number in range(2):
+            payer = make_user(Instance.query.filter_by(id=other.instance_id).one(), f'theirs{number}', local=True)
+            db.session.add(Referral(referrer_id=other.id, referred_id=payer.id, code='code-2'))
+            db.session.add(MemberSubscription(user_id=payer.id, offer_id=world.tier.id, provider_kind='btcpay',
+                                              provider_reference=f'theirs:{number}', status='active',
+                                              current_period_end=utcnow() + timedelta(days=100)))
+        db.session.add(MemberSubscription(user_id=other.id, offer_id=world.tier.id, provider_kind='btcpay',
+                                          provider_reference='other:own', status='active',
+                                          current_period_end=utcnow() + timedelta(days=5)))
+        db.session.commit()
+        owns(world, world.tier, 5)
+        owns(world, world.card, None, provider='stripe', reference='sub_broken')
+        with patch.object(StripeAdapter, 'cancel_at_period_end', side_effect=RuntimeError('boom')):
+            decide_rewards()
+        assert rewards_of(world) == []
+        assert MemberSubscription.query.filter_by(user_id=other.id, provider_kind='reward').count() == 1
+
+
+class TestNotQualifying:
+    def below(self, world):
+        world.payers[0].banned = True
+        db.session.commit()
+
+    def test_no_period_and_one_notice_for_a_reward_period(self, world):
+        self.below(world)
+        last = owns(world, world.tier, 5, provider='reward')
+        assert decide_rewards() == [('not_renewed', world.member.id, last.id)]
+        assert rewards_of(world) == [last]
+        assert last.renewal_noticed_at is not None and last.reminded_at is not None
+        assert decide_rewards() == []
+
+    def test_no_notice_for_what_was_never_free(self, world):
+        self.below(world)
+        owns(world, world.tier, 5)
+        assert decide_rewards() == [] and rewards_of(world) == []
+
+    def test_back_up_before_the_end_is_granted_after_all(self, world):
+        """OR6: the next period is paid for unless the count is back up by then."""
+        self.below(world)
+        last = owns(world, world.tier, 5, provider='reward')
+        decide_rewards()
+        paying(world, 'payer-late')
+        told = decide_rewards()
+        assert len(rewards_of(world)) == 2 and told == [('granted', world.member.id, rewards_of(world)[-1].id)]
+        assert last.renewal_noticed_at is not None
+
+    @pytest.mark.parametrize('case', ['banned', 'complimentary'])
+    def test_never_for(self, world, case):
+        owns(world, world.tier, 5)
+        if case == 'banned':
+            world.member.banned = True
+            db.session.commit()
+        else:
+            comp = Offer(provider_kind='complimentary', kind='subscription', title='Complimentary', offer_group='tiers')
+            db.session.add(comp)
+            db.session.commit()
+            owns(world, comp, None, provider='complimentary')
+        decide_rewards()
+        assert rewards_of(world) == []
+
+
+class TestTierChanges:
+    def test_a_tier_that_does_not_qualify_gets_no_further_period(self, world):
+        """OR7: what they hold of it is theirs; no reward follows it."""
+        owns(world, world.tier, 2, provider='reward', reference='last')
+        owns(world, world.basic, 8)
+        decide_rewards()
+        assert len(rewards_of(world)) == 1
+
+    def test_buying_while_a_reward_is_held_defers_the_charge_to_its_end(self, world):
+        reward = owns(world, world.tier, 20, provider='reward')
+        assert near(first_charge_after(world.member, world.basic), reward.current_period_end)
+
+
+class TestTheDailyRun:
+    def test_it_decides_before_it_reminds_or_ends(self, world):
+        order = []
+        with patch('app.payments.retention.decide_rewards', side_effect=lambda: order.append('decide') or []), \
+                patch('app.payments.retention.remind_expiring_prepaid', side_effect=lambda: order.append('remind')), \
+                patch('app.payments.retention.end_expired_prepaid', side_effect=lambda: order.append('end') or 0):
+            end_expired_subscriptions()
+        assert order == ['decide', 'remind', 'end']
+
+    def test_the_last_period_running_out_lapses_like_any_other(self, world):
+        last = owns(world, world.tier, 5, provider='reward')
+        last.current_period_end = utcnow() - timedelta(minutes=1)
+        db.session.commit()
+        end_expired_prepaid()
+        assert db.session.get(MemberSubscription, last.id).status == 'ended'
+
+    def test_a_deleted_organizers_periods_end_with_the_account(self, world):
+        reward = owns(world, world.tier, 20, provider='reward')
+        with patch('app.payments.core.cancel_at_provider'):
+            end_subscriptions_of(world.member)
+        assert db.session.get(MemberSubscription, reward.id).status == 'ended'
+
+    def test_the_count_is_one_query_for_everyone(self, world):
+        owns(world, world.tier, 5)
+        with patch('app.payments.rewards.paying_referrals_by', wraps=paying_referrals_by) as counted, \
+                patch('app.payments.rewards.paying_referrals') as one_by_one:
+            decide_rewards()
+        counted.assert_called_once()
+        one_by_one.assert_not_called()
