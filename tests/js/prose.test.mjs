@@ -2,8 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    PROSE, fit, fitAll, footnoteContent, footnoteFor, place, popoverSupported, setup, setupFootnotes, showFootnote,
-    wrapTables,
+    PROSE, fit, fitAll, footnoteContent, footnoteFor, place, popover, popoverSupported, setup, setupFootnotes,
+    showFootnote, wrapTables,
 } from '../../app/static/js/prose.js';
 import { Document, fakeWindow, h } from './fake_dom.mjs';
 
@@ -100,6 +100,21 @@ test("the popover's copy drops the links back to the reference and every id", ()
     assert.equal(document.getElementById('fn-1-abc').querySelectorAll('a').length, 3, 'the page itself is untouched');
 });
 
+test("an element in a post's text with the popover's old id is never used as the popover", () => {
+    const document = new Document();
+    const planted = document.body.appendChild(h(document, ['div', { class: 'm-prose' }, ['div', { id: 'm-footnote-pop' }]]));
+    const pop = popover(document);
+    assert.notEqual(pop, planted.children[0]);
+    assert.equal(popover(document), pop, 'one per page');
+    assert.notEqual(popover(new Document()), pop, 'and one per document');
+});
+
+test("the labels come only from a <script>, not from an element in a post's text with its id", () => {
+    const document = new Document();
+    document.body.appendChild(h(document, ['div', { id: 'm-prose-js', dataset: { tableLabel: 'planted' } }]));
+    assert.deepEqual(setup(document, fakeWindow()), { tableLabel: 'Table', footnoteLabel: 'Footnote' });
+});
+
 test('popover support is detected', () => {
     const document = new Document();
     assert.equal(popoverSupported(document), true);
@@ -127,7 +142,8 @@ test('showing a footnote fills one popover, names it, places it and focuses it',
     const ref = document.querySelector('sup a');
     ref.rect = { left: 10, top: 10, bottom: 30 };
     const pop = showFootnote(document, win, ref, document.getElementById('fn-1-abc'), 'Footnote');
-    assert.equal(pop.id, 'm-footnote-pop');
+    assert.equal(pop.className, 'm-footnote-pop');
+    assert.equal(pop.parentElement, document.body);
     assert.equal(pop.getAttribute('popover'), 'auto');
     assert.equal(pop.getAttribute('aria-label'), 'Footnote');
     assert.equal(pop.popoverOpen, true);
@@ -147,7 +163,7 @@ test('a plain click on a footnote link opens it; other clicks and links are left
     const ref = document.querySelector('sup a');
     const opened = ref.dispatch('click', { button: 0 });
     assert.equal(opened.defaultPrevented, true);
-    assert.equal(document.getElementById('m-footnote-pop').popoverOpen, true);
+    assert.equal(popover(document).popoverOpen, true);
     for (const modifier of [{ button: 1 }, { metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }]) {
         assert.equal(ref.dispatch('click', { button: 0, ...modifier }).defaultPrevented, false);
     }
@@ -164,7 +180,7 @@ test('closing the popover returns focus to the link only when focus was in it', 
     setupFootnotes(document, win, 'Footnote');
     const ref = document.querySelector('sup a');
     ref.dispatch('click', { button: 0 });
-    const pop = document.getElementById('m-footnote-pop');
+    const pop = popover(document);
     pop.dispatch('toggle', { newState: 'closed' });
     assert.equal(document.activeElement, ref, 'focus back on the link');
     ref.dispatch('click', { button: 0 });

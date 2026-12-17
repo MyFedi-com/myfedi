@@ -7,7 +7,8 @@
 
 export const PROSE = '.m-prose, .m-comment-body, .m-note-body';
 const REGION = 'm-table-scroll';
-const POP_ID = 'm-footnote-pop';
+// Each page's popover, kept here rather than found by id: text from a post could carry an element with any id
+const pops = new WeakMap();
 
 // Each table in `root`'s text not yet in a region gets one. Returns the regions made.
 export function wrapTables(document, root) {
@@ -104,11 +105,11 @@ export function place(pop, rect, win) {
     return { left, top };
 }
 
-function popover(document) {
-    let pop = document.getElementById(POP_ID);
+export function popover(document) {
+    let pop = pops.get(document);
     if (!pop) {
         pop = document.createElement('div');
-        pop.id = POP_ID;
+        pops.set(document, pop);
         pop.className = 'm-footnote-pop';
         pop.setAttribute('popover', 'auto');
         pop.setAttribute('tabindex', '-1');
@@ -147,7 +148,7 @@ export function setupFootnotes(document, win, label) {
     // Closing with Escape or a click outside: focus goes back to the link, if it was in the popover
     document.addEventListener('toggle', event => {
         const pop = event.target;
-        if (pop.id === POP_ID && event.newState === 'closed' && pop.returnTo
+        if (pop === pops.get(document) && event.newState === 'closed' && pop.returnTo
                 && (document.activeElement === pop || pop.contains(document.activeElement))) {
             pop.returnTo.focus();
         }
@@ -156,7 +157,7 @@ export function setupFootnotes(document, win, label) {
 }
 
 export function setup(document, win) {
-    const script = document.getElementById('m-prose-js');
+    const script = document.querySelector('script[id="m-prose-js"]');   // a <script>, which no post's text can be
     const tableLabel = (script && script.dataset.tableLabel) || 'Table';
     const footnoteLabel = (script && script.dataset.footnoteLabel) || 'Footnote';
     wrapTables(document, document);
