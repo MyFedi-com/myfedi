@@ -10,9 +10,10 @@ from flask_wtf.csrf import generate_csrf
 
 from app import db
 from app.models import MemberSubscription, Offer, Payment, Site, utcnow
-from app.payments.core import apply_event, cancel_subscription, end_expired_prepaid, remind_expiring_prepaid
+from app.payments.core import apply_event, cancel_subscription, end_expired_prepaid, prepaid_start, remind_expiring_prepaid
 from app.payments.ending import month_end, scheduled_end
 from app.payments.events import Paid, Refunded, SubscriptionEnded
+from app.payments.holding import first_charge_after, held_until
 from tests.factories import make_user
 
 
@@ -188,3 +189,59 @@ class TestRefunds:
         self.paid(env, env.yearly, 'in_1')
         apply_event('stripe', 'evt_refund', [Refunded(reference='in_1')])
         assert row.ends_at == ends
+
+
+def settled(env, offer, reference, kind='stripe'):
+    apply_event(kind, f'evt_{reference}', [Paid(reference=reference, amount_minor=offer.amount_minor, currency='usd',
+                                                 user_id=env.member.id, offer_id=offer.id)])
+
+
+class TestWhatARefundLeavesHeld:
+    """A refunded or cancelled subscription holds time only until it ends, its month's end (B6), not until the period
+    it was paid for would have: a member who buys again is charged from then, and nothing more is given free (PM8)."""
+
+    def refunded_prepaid(self, env):
+        row = held(env, env.prepaid, 100, reference='inv_1', current_period_end=utcnow() + timedelta(days=265))
+        settled(env, env.prepaid, 'inv_1', kind='btcpay')
+        apply_event('btcpay', 'evt_invalid', [Refunded(reference='inv_1')])
+        assert utcnow() < row.ends_at < row.current_period_end
+        return row
+
+    def test_a_refunded_prepaid_period_is_held_to_its_cancelled_end(self, env):
+        row = self.refunded_prepaid(env)
+        assert held_until(env.member, 'tiers') == row.ends_at
+        assert first_charge_after(env.member, env.monthly) == row.ends_at
+        assert prepaid_start(env.member, env.prepaid) == row.ends_at
+
+    def test_a_refunded_renewing_one_holds_nothing_paid_for(self, env):
+        """Its payment refunded, nothing of it stands paid for (`_paid_for`): a new purchase is charged at once."""
+        row = held(env, env.yearly, 100, renews_at=utcnow() + timedelta(days=265))
+        settled(env, env.yearly, 'in_1')
+        apply_event('stripe', 'evt_refund', [Refunded(reference='in_1')])
+        assert utcnow() < row.ends_at < row.renews_at
+        assert held_until(env.member, 'tiers') <= utcnow()
+        assert first_charge_after(env.member, env.monthly) is None
+
+    def test_a_cancelled_renewing_one_is_held_to_its_cancelled_end(self, env):
+        """Cancelled, not refunded: paid for until its month's end (B6), not until the renewal date it will not reach."""
+        row = held(env, env.yearly, 100, renews_at=utcnow() + timedelta(days=265))
+        settled(env, env.yearly, 'in_1')
+        row.created_at = utcnow() - timedelta(minutes=5)   # its payment counts for it (SAME_CHECKOUT)
+        db.session.commit()
+        with patch('app.payments.core.adapter_for'):
+            cancel_subscription(row)
+        assert utcnow() < row.ends_at < row.renews_at
+        assert held_until(env.member, 'tiers') == row.ends_at
+        assert first_charge_after(env.member, env.monthly) == row.ends_at
+
+    def test_a_paid_renewing_one_with_no_dates_holds_nothing_known(self, env):
+        row = held(env, env.yearly, 0)
+        settled(env, env.yearly, 'in_2')
+        row.created_at = utcnow() - timedelta(minutes=5)
+        db.session.commit()
+        assert held_until(env.member, 'tiers') <= utcnow()
+
+    def test_one_not_cancelled_is_held_as_before(self, env):
+        prepaid = held(env, env.prepaid, 10, reference='inv_2', current_period_end=utcnow() + timedelta(days=200))
+        assert held_until(env.member, 'tiers') == prepaid.current_period_end
+        assert prepaid_start(env.member, env.prepaid) == prepaid.current_period_end
