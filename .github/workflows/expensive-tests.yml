@@ -23,6 +23,11 @@ env:
   FORCE_COLOR: "1"
   TEST_IMAGE: localhost/pyfedi_test-runner:latest
   TEST_IMAGE_ARCHIVE: /tmp/test-image.tar.zst
+  COMPOSE_PROJECT_NAME: pyfedi   # as in tests.yml: the image's name, whatever the repository is called
+
+defaults:
+  run:
+    shell: bash   # pipefail, as in tests.yml
 
 jobs:
   svg-budget:
