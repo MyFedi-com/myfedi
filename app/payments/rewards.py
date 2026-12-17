@@ -10,9 +10,12 @@ import uuid
 from datetime import timedelta
 
 from flask import current_app
+from flask_babel import _, force_locale
 
 from app import db
-from app.models import MemberSubscription, Offer, User, utcnow
+from app.constants import NOTIF_DEFAULT
+from app.email import send_organizer_reward_email
+from app.models import MemberSubscription, Notification, Offer, User, utcnow
 from app.organizer_reward import (REWARDED_PROVIDERS, paying_referrals, paying_referrals_by, reward_offers,
                                   rewarded_subscription, threshold)
 from app.payments.adapters import adapter_for
@@ -20,8 +23,11 @@ from app.payments.adapters.base import ProviderError
 from app.payments.core import REMINDER_DAYS, period_days, refresh_access, refresh_donor
 from app.payments.holding import held_until
 from app.tier_roles import sync_tier_roles
+from app.utils import get_recipient_language
 
 GRANTED, NOT_RENEWED = 'granted', 'not_renewed'
+SUBTYPES = {GRANTED: 'organizer_reward_granted', NOT_RENEWED: 'organizer_reward_ended'}
+SUBSCRIPTION_PAGE = '/user/settings/subscription'
 
 __all__ = ['GRANTED', 'NOT_RENEWED', 'decide_rewards', 'paying_referrals']   # paying_referrals: patched in tests
 
@@ -48,7 +54,35 @@ def decide_rewards() -> list[tuple[str, int, int]]:
             continue
         if outcome is not None:
             told.append(outcome)
+    for outcome in told:
+        _tell(*outcome)
     return told
+
+
+def _tell(event: str, user_id: int, subscription_id: int) -> None:
+    """A notification and an email, in the member's language (OR10). The period stands whatever happens here; a mail that
+    fails is logged and not sent again: the notification is the record."""
+    user = db.session.get(User, user_id)
+    row = db.session.get(MemberSubscription, subscription_id)
+    offer = db.session.get(Offer, row.offer_id)
+    until, needed = row.current_period_end, threshold()
+    with force_locale(get_recipient_language(user.id)):
+        date = until.strftime('%Y-%m-%d')
+        title = _('Your membership is free until %(date)s, because %(num)d of the members you referred are paying.',
+                  date=date, num=needed) if event == GRANTED else \
+            _('Fewer than %(num)d of the members you referred are paying, so your membership is no longer free after '
+              '%(date)s.', date=date, num=needed)
+        # author_id is the recipient, as for the delivery alerts: the API's schema requires an author
+        db.session.add(Notification(title=title[:150], url=SUBSCRIPTION_PAGE, user_id=user.id, author_id=user.id,
+                                    notif_type=NOTIF_DEFAULT, subtype=SUBTYPES[event], targets={'gen': '0'}))
+        user.unread_notifications = (user.unread_notifications or 0) + 1
+        db.session.commit()
+        if not user.email:
+            return
+        try:
+            send_organizer_reward_email(user, event, offer.title, until, needed)
+        except Exception as error:
+            current_app.logger.error(f'organizer reward: no mail for account {user.id}: {type(error).__name__}')
 
 
 def _decide(user_id: int, count: int) -> tuple[str, int, int] | None:

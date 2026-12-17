@@ -40,6 +40,14 @@ _NAME = Placeholder('name', _l("The member's display name"), 'Alex')
 _SITE_NAME = Placeholder('site_name', _l("The name of the member's domain"), 'Example')
 _SITE_URL = Placeholder('site_url', _l("The address of the member's domain"), 'https://piefed.example', 'url')
 
+# The organizer reward's two emails (spec 2026-12-17-organizer-referral-reward-design.md D5, OR10)
+_ORGANIZER_PLACEHOLDERS = (
+    _NAME, _SITE_NAME,
+    Placeholder('plan', _l('The name of the plan'), 'Supporter'),
+    Placeholder('free_until', _l('The day the free period ends (UTC)'), '2026-12-01'),
+    Placeholder('threshold', _l('How many of the members they referred must be paying'), '10'),
+    Placeholder('renew_url', _l('The page where it is renewed'), 'https://piefed.example/subscribe', 'url'))
+
 CATALOGUE = (
     BuiltIn('welcome', _l('Welcome'),
             _l('On sites that take registration applications: when an application is approved, and when an '
@@ -68,6 +76,14 @@ CATALOGUE = (
              Placeholder('expiry_date', _l('The day it runs out (UTC)'), '2026-12-01'),
              Placeholder('days_left', _l('Whole days left'), '10'),
              Placeholder('renew_url', _l('The page where it is renewed'), 'https://piefed.example/subscribe', 'url'))),
+    BuiltIn('organizer_reward_granted', _l('Organizer reward: membership free'),
+            _l('When the daily task gives a member of a tier the organizer reward covers a free period, because '
+               'enough of the members they referred are paying. Decided 10 days before what they hold runs out.'),
+            _l('The member'), ('organizer_reward_granted',), _ORGANIZER_PLACEHOLDERS),
+    BuiltIn('organizer_reward_ended', _l('Organizer reward: no longer free'),
+            _l('Once, when the daily task finds that a member\'s free period will not be followed by another, because '
+               'fewer of the members they referred are paying. Decided 10 days before it runs out.'),
+            _l('The member'), ('organizer_reward_ended',), _ORGANIZER_PLACEHOLDERS),
     BuiltIn('unread_notifications', _l('Unread notifications'),
             _l('By the email notifications job, to members who have unread notifications since their last visit '
                'and have not turned these emails off. At most once between visits.'),

@@ -1,0 +1,8 @@
+{{ _('Hello %(name)s,', name=user.display_name()) }}
+
+{{ _('Fewer than %(num)d of the members you referred are paying at the moment, so your subscription %(plan)s is no longer free after %(date)s.', num=threshold, plan=plan, date=date) }}
+
+{{ _('Renew it before then to keep everything it gives you:') }}
+{{ renew_url }}
+
+{{ _('If enough of them are paying again before %(date)s, the next period will be free after all, and we will tell you.', date=date) }}

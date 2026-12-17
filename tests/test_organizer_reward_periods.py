@@ -8,10 +8,14 @@ from unittest.mock import patch
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
+from flask_babel import force_locale
 from sqlalchemy import inspect
 
 from app import db
-from app.models import Instance, MemberSubscription, Offer, Payment, Referral, utcnow
+from app.constants import NOTIF_DEFAULT
+from app.email import send_organizer_reward_email
+from app.messaging.catalog import BY_KEY
+from app.models import EmailTemplate, Instance, MemberSubscription, Notification, Offer, Payment, Referral, utcnow
 from app.organizer_reward import OFFERS_SETTING, THRESHOLD_SETTING, paying_referrals_by
 from app.payments.adapters import adapter_for
 from app.payments.adapters.base import InvalidWebhook, ProviderError
@@ -412,3 +416,123 @@ class TestTheDailyRun:
             decide_rewards()
         counted.assert_called_once()
         one_by_one.assert_not_called()
+
+
+# --------------------------------------------------------------------------
+# Task 5: the notification and email (OR10)
+# --------------------------------------------------------------------------
+
+class TestTellingTheMember:
+    def notices(self, world):
+        return Notification.query.filter_by(user_id=world.member.id).order_by(Notification.id).all()
+
+    def test_a_granted_period_is_told_by_notification_and_email(self, world):
+        owns(world, world.tier, 5)
+        unread = world.member.unread_notifications or 0
+        with patch('app.payments.rewards.send_organizer_reward_email') as mail:
+            decide_rewards()
+        reward = rewards_of(world)[0]
+        (notice,) = self.notices(world)
+        assert notice.subtype == 'organizer_reward_granted' and notice.notif_type == NOTIF_DEFAULT
+        assert notice.author_id == world.member.id and notice.url == SETTINGS
+        assert reward.current_period_end.strftime('%Y-%m-%d') in notice.title
+        assert world.member.unread_notifications == unread + 1
+        mail.assert_called_once_with(world.member, 'granted', 'Furcas', reward.current_period_end, 2)
+
+    def test_a_period_not_renewed_is_told_once(self, world):
+        world.payers[0].banned = True
+        db.session.commit()
+        last = owns(world, world.tier, 5, provider='reward')
+        with patch('app.payments.rewards.send_organizer_reward_email') as mail:
+            decide_rewards()
+            decide_rewards()
+        (notice,) = self.notices(world)
+        assert notice.subtype == 'organizer_reward_ended'
+        assert last.current_period_end.strftime('%Y-%m-%d') in notice.title
+        mail.assert_called_once_with(world.member, 'not_renewed', 'Furcas', last.current_period_end, 2)
+
+    def test_a_mail_failing_leaves_the_notification_and_the_period(self, world, caplog):
+        owns(world, world.tier, 5)
+        with patch('app.payments.rewards.send_organizer_reward_email', side_effect=OSError('down')):
+            decide_rewards()
+        assert len(rewards_of(world)) == 1 and len(self.notices(world)) == 1
+        assert 'organizer reward: no mail' in caplog.text
+
+    def test_nobody_to_mail_still_gets_the_notification(self, world):
+        world.member.email = ''
+        db.session.commit()
+        owns(world, world.tier, 5)
+        with patch('app.payments.rewards.send_organizer_reward_email') as mail:
+            decide_rewards()
+        mail.assert_not_called()
+        assert len(self.notices(world)) == 1
+
+    def test_it_is_worded_in_the_members_language(self, world):
+        owns(world, world.tier, 5)
+        with patch('app.payments.rewards.get_recipient_language', return_value='fr') as language, \
+                patch('app.payments.rewards.force_locale', wraps=force_locale) as locale, \
+                patch('app.payments.rewards.send_organizer_reward_email'):
+            decide_rewards()
+        language.assert_called_once_with(world.member.id)
+        locale.assert_called_once_with('fr')
+
+    def test_the_notification_shows_in_the_list(self, world):
+        owns(world, world.tier, 5)
+        with patch('app.payments.rewards.send_organizer_reward_email'):
+            decide_rewards()
+        login(world)
+        body = get(world, '/notifications')
+        assert 'free until' in body
+
+
+def test_the_alpha_api_lists_notifications_without_tripping_on_it(world, monkeypatch):
+    """The alpha API passes over types it does not map, as it does the delivery alerts: no error, no item."""
+    monkeypatch.setitem(world.app.config, 'ENABLE_ALPHA_API', 'true')
+    owns(world, world.tier, 5)
+    with patch('app.payments.rewards.send_organizer_reward_email'):
+        decide_rewards()
+    for status in ('All', 'Unread'):
+        answer = world.client.get('/api/alpha/user/notifications', base_url=world.base, query_string={'status': status},
+                                  headers={'Authorization': f'Bearer {world.member.encode_jwt_token()}'})
+        assert answer.status_code == 200 and answer.get_json()['items'] == []
+
+
+class TestTheEmails:
+    def test_granted(self, env):
+        until = utcnow() + timedelta(days=30)
+        with patch('app.email.send_email') as send:
+            send_organizer_reward_email(env.member, 'granted', 'Furcas', until, 10)
+        date = until.strftime('%Y-%m-%d')
+        assert send.call_args.args[0] == f'Your membership is free until {date}'
+        text, body = send.call_args.kwargs['text_body'], send.call_args.kwargs['html_body']
+        assert 'Furcas' in text and date in text and '10 of the members you referred' in text
+        assert 'Furcas' in body and date in body
+
+    def test_not_renewed(self, env):
+        until = utcnow() + timedelta(days=5)
+        with patch('app.email.send_email') as send:
+            send_organizer_reward_email(env.member, 'not_renewed', 'Furcas', until, 10)
+        date = until.strftime('%Y-%m-%d')
+        assert send.call_args.args[0] == f'Your membership is no longer free after {date}'
+        text, body = send.call_args.kwargs['text_body'], send.call_args.kwargs['html_body']
+        assert 'fewer than 10 of the members you referred' in text.lower() and '/donations' in text   # the plans page
+        assert '/donations">Renew my subscription</a>' in body
+
+    @pytest.mark.parametrize('event, key', [('granted', 'organizer_reward_granted'),
+                                            ('not_renewed', 'organizer_reward_ended')])
+    def test_the_admins_text_is_used(self, env, event, key):
+        until = utcnow() + timedelta(days=5)
+        db.session.add(EmailTemplate(key=key, subject='{plan} until {free_until}',
+                                     body='Hi {name}: {threshold} at {site_name}. [Plans]({renew_url})'))
+        db.session.commit()
+        with patch('app.email.send_email') as send:
+            send_organizer_reward_email(env.member, event, 'Furcas', until, 7)
+        assert send.call_args.args[0] == f"Furcas until {until.strftime('%Y-%m-%d')}"
+        assert f'Hi {env.member.display_name()}: 7 at' in send.call_args.kwargs['text_body']
+
+    def test_both_are_in_the_catalogue_and_editable(self):
+        for key in ('organizer_reward_granted', 'organizer_reward_ended'):
+            entry = BY_KEY[key]
+            assert entry.editable
+            assert {placeholder.name for placeholder in entry.placeholders} == {
+                'name', 'site_name', 'plan', 'free_until', 'threshold', 'renew_url'}

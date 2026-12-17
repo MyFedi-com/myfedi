@@ -96,6 +96,34 @@ def send_prepaid_reminder(user, plan: str, ends, days_left: int) -> None:
                html_body=html_body)
 
 
+def send_organizer_reward_email(user, event: str, plan: str, until, threshold: int) -> None:
+    """The organizer reward (spec 2026-12-17-organizer-referral-reward-design.md D5, OR10): `event` 'granted', a free
+    period until `until` because `threshold` of the members they referred are paying; or 'not_renewed', no longer free
+    after `until`. The caller words it in the member's language."""
+    granted = event == 'granted'
+    key = 'organizer_reward_granted' if granted else 'organizer_reward_ended'
+    date = until.strftime('%Y-%m-%d')
+    with home_storefront(user):
+        renew_url = plans_page_url(external=True)
+        custom = overridden(key, {
+            'name': Value(user.display_name()), 'site_name': Value(mail_name(user)), 'plan': Value(plan),
+            'free_until': Value(date), 'threshold': Value(str(threshold)), 'renew_url': Value(renew_url)})
+        context = dict(user=user, plan=plan, date=date, threshold=threshold, renew_url=renew_url)
+        text_body = custom.text_body if custom else render_template(f'email/{key}.txt', **context)
+        html_body = custom.html_body if custom else render_template(f'email/{key}.html', **context)
+    if custom:
+        subject = custom.subject
+    elif granted:
+        subject = _('Your membership is free until %(date)s', date=date)
+    else:
+        subject = _('Your membership is no longer free after %(date)s', date=date)
+    send_email(subject,
+               sender=from_header(mail_name(user), current_app.config["MAIL_FROM"]),
+               recipients=[user.email],
+               text_body=text_body,
+               html_body=html_body)
+
+
 def send_registration_approved_email(user):
     subject = _('Your application has been approved - welcome to PieFed')
     body = get_setting('registration_approved_email', '')
