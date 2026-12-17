@@ -97,6 +97,20 @@ class TestSaving:
         save(env, offers=[env.organizer])
         assert get_setting(OFFERS_SETTING) == [env.organizer.id]
 
+    def test_a_qualifying_tier_no_longer_sold_is_kept_on_save(self, env, admin):
+        """A tier taken off sale still qualifies its members (OR1), so saving the rest keeps it (code review)."""
+        set_setting(OFFERS_SETTING, [env.retired.id, env.organizer.id])
+        form = section(env)
+        option = form.find('select', attrs={'name': 'offers'}).find('option', attrs={'value': str(env.retired.id)})
+        assert option.has_attr('selected') and 'no longer sold' in option.get_text()
+        assert save(env, offers=[env.retired, env.organizer], quota='150', lifetime='150').status_code == 302
+        assert reward_offers() == [env.retired.id, env.organizer.id] and code_quota() == 150
+
+    def test_a_qualifying_tier_no_longer_sold_may_be_dropped(self, env, admin):
+        set_setting(OFFERS_SETTING, [env.retired.id])
+        assert save(env, offers=[env.organizer]).status_code == 302
+        assert reward_offers() == [env.organizer.id]
+
     @pytest.mark.parametrize('offer', ['retired', 'tip', 'comp'])
     def test_an_offer_that_is_not_an_active_tier_is_refused(self, env, admin, offer):
         answer = save(env, offers=[getattr(env, offer)])

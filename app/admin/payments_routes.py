@@ -27,6 +27,7 @@ from app.local_names import local_named, split_local_name
 from app.organizer_reward import (CODE_QUOTA_SETTING, LIFETIME_CAP_SETTING, OFFERS_SETTING, THRESHOLD_SETTING,
                                   code_quota, lifetime_cap, reward_offers, threshold)
 from app.payments.adapters import adapter_for
+from app.referral import MAX_PER_CODE_SETTING
 from app.payments.adapters.base import ProviderError
 from app.payments.screening import blocked_countries
 from app.payments.adapters.btcpay_adapter import REQUIRED_EVENTS as BTCPAY_EVENTS, REQUIRED_PERMISSIONS as BTCPAY_PERMISSIONS, \
@@ -369,8 +370,13 @@ def _tier_choices(none: bool = False) -> list[tuple[int, str]]:
 
 def _organizer_choices() -> list[tuple[int, str]]:
     """The tiers the organizer reward may be for (spec 2026-12-17 OR1): the subscriptions on offer, not the hidden
-    complimentary one."""
-    return [(offer.id, offer.title) for offer in _gift_tiers() if offer.provider_kind != COMPLIMENTARY]
+    complimentary one, and those already chosen that are no longer sold, which still qualify their members and so
+    must survive a save of the rest."""
+    choices = [(offer.id, offer.title) for offer in _gift_tiers() if offer.provider_kind != COMPLIMENTARY]
+    offered = {offer_id for offer_id, _title in choices}
+    kept = [offer_id for offer_id in reward_offers() if offer_id not in offered]
+    titles = dict(db.session.execute(db.select(Offer.id, Offer.title).where(Offer.id.in_(kept))).all()) if kept else {}
+    return choices + [(offer_id, _('%(tier)s (no longer sold)', tier=titles[offer_id])) for offer_id in kept]
 
 
 def _organizer_form() -> OrganizerRewardForm:
@@ -556,7 +562,7 @@ def admin_payments_codes_organizer():
     if (refusal := _admins_alone(Offer.query.filter(Offer.id.in_(changed)).all())) is not None:
         form.offers.errors = list(form.offers.errors) + [refusal]
         refused = True
-    per_code = int(get_setting('referral_max_per_code', 0) or 0)
+    per_code = int(get_setting(MAX_PER_CODE_SETTING, 0) or 0)
     if per_code and form.code_quota.data <= per_code:
         form.code_quota.errors = list(form.code_quota.errors) + [
             _('Make it more than the site\'s %(cap)d signups per code, or it gives nothing more.', cap=per_code)]
