@@ -3,7 +3,7 @@ import glob
 import gzip
 import os
 
-import orjson
+import meteorjson as orjson
 import pytest
 
 from app import db

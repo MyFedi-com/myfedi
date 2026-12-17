@@ -23,7 +23,7 @@ import json
 from unittest.mock import patch
 
 import httpx
-import orjson
+import meteorjson as orjson
 import pytest
 from flask import g
 

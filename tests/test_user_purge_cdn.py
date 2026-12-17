@@ -530,7 +530,7 @@ class TestTheSizeOfACloudflarePurge:
         return route
 
     def sent(self, route):
-        import orjson
+        import meteorjson as orjson
 
         return [orjson.loads(call.request.content) for call in route.calls]
 

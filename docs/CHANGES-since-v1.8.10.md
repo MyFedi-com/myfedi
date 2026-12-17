@@ -1758,6 +1758,15 @@ A passive web scan of a test instance found:
 - **Static files had no `X-Content-Type-Options`.** Every security header was
   skipped under `/static/`, uploads included. They are now sent with `nosniff`.
 
+### 3.4 In a dependency
+
+- **The fast JSON library is now `meteorjson`, a fork of `orjson`.** `orjson` up to 3.13.0 has no fixed release for
+  four published bugs. Serializing a crafted list could write past the output buffer (PYSEC-2026-4404 and -4406), a
+  released memoryview was read (PYSEC-2026-4405), and an object's value could go to another key whose hash collides
+  (PYSEC-2026-4403). Here it serialized the API's responses and the archives of old posts, and parsed those archives
+  and an admin's topic import. The fork keeps `orjson`'s interface. Its makers maintain it until 2027-05-31, so it
+  must be replaced before then.
+
 ---
 
 ## 4. Other fixes by area

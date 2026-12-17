@@ -51,7 +51,9 @@ Authlib~=1.9.1   # 1.9.0: signature verification bypass (CVE-2026-96760); 1.9.1:
 webauthn~=3.0.1
 ldap3~=2.9.1
 sqlalchemy~=2.0.54
-orjson~=3.13.0
+# A drop-in fork of orjson, which has memory-safety and key-confusion bugs and no fixed release (PYSEC-2026-4403 to
+# -4406). Its makers maintain it until 2027-05-31: replace it before then.
+meteorjson~=3.13.0
 marshmallow~=4.3.1
 flask-smorest~=0.47.0
 ics~=0.7.3
