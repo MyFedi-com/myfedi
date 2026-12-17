@@ -47,6 +47,9 @@
                     <br>{{ _('Signups left with this code: %(left)s', left=code_left if code_left is not none else _('unlimited')) }}.
                     <br>{{ _('Signups left in total: %(left)s', left=lifetime_left if lifetime_left is not none else _('unlimited')) }}.
                 {% endif -%}
+                {% if paying is not none -%}
+                    <br>{{ _('Referred members paying: %(paying)d of %(goal)d.', paying=paying, goal=paying_goal) }}
+                {% endif -%}
             </p>
             <form method="post" action="{{ url_for('user.user_referrals_generate') }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

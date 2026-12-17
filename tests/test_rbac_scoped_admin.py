@@ -147,6 +147,14 @@ def test_an_instance_wide_holder_sees_both_and_the_picker_narrows(world, permiss
     assert theirs in body(world, f'{path}{"&" if "?" in path else "?"}domain=0')
 
 
+@pytest.mark.parametrize('wide', [False, True])
+def test_only_an_instance_wide_holder_sees_paying_referrals(world, wide):
+    """A referrer's paying count spans every domain, so a holder on one domain is not shown it (organizer reward,
+    spec 2026-12-17 D2)."""
+    holder(world, 'holder2', 'administer all users', domain=None if wide else world.x)
+    assert ('Paying referrals' in body(world, '/admin/referrals')) is wide
+
+
 def test_a_holder_on_one_domain_is_told_which_and_cannot_pick_another(world):
     holder(world, 'xholder', 'administer all users', domain=world.x)
     page = body(world, f'/admin/users?local_remote=local&domain={world.y.id}')

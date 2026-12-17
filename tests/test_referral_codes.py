@@ -4,12 +4,14 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
+from bs4 import BeautifulSoup
 from flask import g
+from sqlalchemy import event
 
 from app import db
 from app.models import (Instance, MemberSubscription, Offer, Referral, Role, Site, SiteDomain, User, UserRegistration,
                         role_grant, utcnow)
-from app.organizer_reward import CODE_QUOTA_SETTING, LIFETIME_CAP_SETTING, OFFERS_SETTING
+from app.organizer_reward import CODE_QUOTA_SETTING, LIFETIME_CAP_SETTING, OFFERS_SETTING, THRESHOLD_SETTING
 from app.oauth_server import admin_scopes
 from app.referral import (REFERRAL_MODE, caps, derive_code, generate_code, may_generate, open_registrations, record_referral,
                           referral_domain, referral_link, referral_namespace, referral_qr_svg, referrer_for, remaining_signups)
@@ -1030,3 +1032,65 @@ def test_admins_stay_exempt_with_the_organizer_quota(people):
     admin = people['admin']
     _organizer(admin)
     assert remaining_signups(admin) == (None, None)
+
+
+def _page(app, user, path='/user/settings/referrals'):
+    client = app.test_client()
+    login(client, user)
+    return ' '.join(client.get(path).get_data(as_text=True).split())
+
+
+def test_an_organizer_sees_how_many_of_their_referred_members_pay(app, people):
+    set_setting('referral_generators', 'all')
+    set_setting('referral_max_per_code', 10)
+    set_setting(THRESHOLD_SETTING, 4)
+    user = people['plain']
+    _organizer(user)
+    _code(user)
+    payer = _referred(user, 'payer1')
+    _referred(user, 'freeloader1')
+    _organizer(payer)
+    text = _page(app, user)
+    assert 'Referred members paying: 1 of 4' in text
+    assert 'Signups with this code: 2 / 110' in text
+    assert 'payer1' not in text and 'freeloader1' not in text   # never who (RC13)
+
+
+@pytest.mark.parametrize('qualifies', [False, True])
+def test_the_paying_line_is_only_for_an_organizer(app, people, qualifies):
+    set_setting('referral_generators', 'all')
+    user = people['plain']
+    _code(user)
+    _organizer(people['staff'])   # the reward is on, for somebody else
+    if qualifies:
+        _organizer(user)
+    assert ('Referred members paying' in _page(app, user)) is qualifies
+
+
+def test_the_paying_line_is_gone_when_the_reward_is_off(app, people):
+    set_setting('referral_generators', 'all')
+    user = people['plain']
+    _code(user)
+    _organizer(user)
+    set_setting(OFFERS_SETTING, [])
+    assert 'Referred members paying' not in _page(app, user)
+
+
+def test_the_admin_referral_list_shows_each_referrers_paying_count(app, admin_client, people):
+    admin = people['admin']
+    _code(admin)
+    payer = _referred(admin, 'listed2')
+    _referred(admin, 'listed3')
+    _organizer(payer)
+    asked = []
+    record = lambda *args: asked.append(args[2])   # noqa: E731
+    event.listen(db.engine, 'before_cursor_execute', record)
+    try:
+        page = BeautifulSoup(admin_client.get('/admin/referrals').get_data(as_text=True), 'html.parser')
+    finally:
+        event.remove(db.engine, 'before_cursor_execute', record)
+    assert 'Paying referrals' in page.get_text()
+    counts = {row.find_all('td')[1].get_text(strip=True): row.find_all('td')[4].get_text(strip=True)
+              for row in page.find_all('tr')[1:]}
+    assert counts == {'listed2': '1', 'listed3': '1'}   # the referrer's count, on each of their rows
+    assert sum('member_subscription' in statement for statement in asked) == 1   # one query for the page
