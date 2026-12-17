@@ -17,12 +17,15 @@ from app import db
 from app.admin import bp
 from app.admin.scope import scope_for
 from app.admin.forms import BtcpayCredentialsForm, BtcpayOfferForm, ComplimentaryForm, DefaultBenefitForm, GiftCodeForm, \
+    OrganizerRewardForm, \
     LinkOfferForm, MembershipForm, OfferForm, PaymentSettingsForm, PaypalCredentialsForm, PaypalOfferForm, ReferralCodeForm, \
     StripeCredentialsForm
 from app.complimentary import KIND as COMPLIMENTARY, complimentary_offer, end_complimentary, grant_complimentary
 from app.models import DomainConfig, MemberSubscription, Offer, OfferDomain, Payment, PaymentProvider, PromoCode, PromoCodeUse, \
     Role, SiteDomain, User, utcnow
 from app.local_names import local_named, split_local_name
+from app.organizer_reward import (CODE_QUOTA_SETTING, LIFETIME_CAP_SETTING, OFFERS_SETTING, THRESHOLD_SETTING,
+                                  code_quota, lifetime_cap, reward_offers, threshold)
 from app.payments.adapters import adapter_for
 from app.payments.adapters.base import ProviderError
 from app.payments.screening import blocked_countries
@@ -364,7 +367,20 @@ def _tier_choices(none: bool = False) -> list[tuple[int, str]]:
     return ([(0, _('None'))] if none else []) + [(offer.id, offer.title) for offer in _gift_tiers()]
 
 
-def _codes_page(default_form=None, code_form=None):
+def _organizer_choices() -> list[tuple[int, str]]:
+    """The tiers the organizer reward may be for (spec 2026-12-17 OR1): the subscriptions on offer, not the hidden
+    complimentary one."""
+    return [(offer.id, offer.title) for offer in _gift_tiers() if offer.provider_kind != COMPLIMENTARY]
+
+
+def _organizer_form() -> OrganizerRewardForm:
+    form = OrganizerRewardForm(offers=reward_offers(), threshold=threshold(), code_quota=code_quota(),
+                               lifetime_cap=lifetime_cap())
+    form.offers.choices = _organizer_choices()
+    return form
+
+
+def _codes_page(default_form=None, code_form=None, organizer_form=None):
     codes = PromoCode.query.order_by(PromoCode.owner_id.isnot(None), PromoCode.created_at.desc(), PromoCode.id.desc()).all()
     uses = dict(db.session.execute(db.select(PromoCodeUse.promo_code_id, func.count())
                                    .group_by(PromoCodeUse.promo_code_id)).all())
@@ -387,8 +403,10 @@ def _codes_page(default_form=None, code_form=None):
     db.session.commit()
     code_form = code_form or GiftCodeForm()
     code_form.offer_id.choices = _tier_choices(none=True)
+    organizer_form = organizer_form or _organizer_form()
     return render_template('admin/payments_codes.html', title=_('Codes'), codes=codes, uses=uses, owners=owners, gives=gives,
-                           tiers=tiers, default_form=default_form, code_form=code_form, currency=get_setting(CURRENCY_SETTING),
+                           tiers=tiers, default_form=default_form, code_form=code_form, organizer_form=organizer_form,
+                           currency=get_setting(CURRENCY_SETTING),
                            roles_with=roles_with('manage monetization'),
                            deletable={code.id for code in codes if gift_deletable(code)})
 
@@ -519,6 +537,35 @@ def admin_payments_codes_default():
         chosen['discount_id'] = int(number)
     set_setting(REFERRAL_BENEFIT_SETTING, chosen)
     flash(_('Default saved.'))
+    return redirect(url_for('admin.admin_payments_codes'))
+
+
+@bp.route('/payments/codes/organizer', methods=['POST'])
+@login_required
+@permission_required('manage monetization')
+def admin_payments_codes_organizer():
+    """The organizer referral reward's settings (spec 2026-12-17 D1, OR1, OR2, OR8)."""
+    form = OrganizerRewardForm()
+    form.offers.choices = _organizer_choices()
+    if not form.validate_on_submit():
+        return _codes_page(organizer_form=form)
+    per_code = int(get_setting('referral_max_per_code', 0) or 0)
+    refused = False
+    if per_code and form.code_quota.data <= per_code:
+        form.code_quota.errors = list(form.code_quota.errors) + [
+            _('Make it more than the site\'s %(cap)d signups per code, or it gives nothing more.', cap=per_code)]
+        refused = True
+    if form.lifetime_cap.data and form.lifetime_cap.data < form.code_quota.data:
+        form.lifetime_cap.errors = list(form.lifetime_cap.errors) + [
+            _('Make it 0 (unlimited) or at least the quota per code.')]
+        refused = True
+    if refused:
+        return _codes_page(organizer_form=form)
+    set_setting(OFFERS_SETTING, list(form.offers.data or []))
+    set_setting(THRESHOLD_SETTING, form.threshold.data)
+    set_setting(CODE_QUOTA_SETTING, form.code_quota.data)
+    set_setting(LIFETIME_CAP_SETTING, form.lifetime_cap.data)
+    flash(_('Organizer reward saved.'))
     return redirect(url_for('admin.admin_payments_codes'))
 
 
