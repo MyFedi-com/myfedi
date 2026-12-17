@@ -57,6 +57,29 @@ def test_a_blocklist_document_makes_our_copy_and_fills_it(app, world):
     assert blocklist.is_local() is False
 
 
+@pytest.mark.parametrize('endpoints', [
+    {},
+    {'proxyUrl': f'https://{PEER}/proxy'},
+    'https://elsewhere.example/b/theirs/endpoints',
+    {'sharedInbox': 'https://elsewhere.example/inbox'},
+], ids=['empty', 'no-shared-inbox', 'off-host-document', 'off-host-shared-inbox'])
+def test_endpoints_without_a_usable_shared_inbox_fall_back_to_the_own_inbox(app, world, endpoints):
+    """The spec lets `endpoints` omit sharedInbox or be a URI; neither may stop the copy being made."""
+    with app.test_request_context():
+        blocklist = ap_util.actor_json_to_model(document(world, endpoints=endpoints), '%Theirs', PEER)
+    assert isinstance(blocklist, Blocklist)
+    assert blocklist.ap_inbox_url == f'{BASE}/inbox'
+
+
+def test_an_endpoints_document_on_the_lists_host_gives_its_shared_inbox(app, world, http_mock):
+    route = http_mock.get(f'{BASE}/endpoints').respond(200, json={'sharedInbox': f'https://{PEER}/inbox'})
+    with app.test_request_context():
+        blocklist = ap_util.actor_json_to_model(document(world, endpoints=f'{BASE}/endpoints'), '%Theirs', PEER)
+    assert blocklist.ap_inbox_url == f'https://{PEER}/inbox'
+    assert blocklist.instance_id == world.peer.id
+    assert route.call_count == 1   # read once, for the inbox and the instance alike
+
+
 def test_a_known_blocklist_is_answered_as_it_is(app, world):
     with app.test_request_context():
         first = ap_util.actor_json_to_model(document(world), 'theirs', PEER)
@@ -147,12 +170,12 @@ def test_a_copy_made_meanwhile_by_another_worker_is_answered(app, world, monkeyp
     """Two workers meeting the same new list at once: the second insert is refused, and the first's row returned."""
     real_find_instance_id = ap_util.find_instance_id
 
-    def and_meanwhile(server):
+    def and_meanwhile(server, shared_inbox=None):
         other = Blocklist(user_id=world.owner.id, title='Meanwhile', machine_name='theirs', ap_id=f'theirs@{PEER}',
                           ap_profile_id=BASE.lower(), instance_id=world.peer.id)
         db.session.add(other)
         db.session.commit()
-        return real_find_instance_id(server)
+        return real_find_instance_id(server, shared_inbox=shared_inbox)
     monkeypatch.setattr(ap_util, 'find_instance_id', and_meanwhile)
     with app.test_request_context():
         blocklist = ap_util.actor_json_to_model(document(world), 'theirs', PEER)

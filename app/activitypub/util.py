@@ -3120,6 +3120,8 @@ def actor_json_to_model(activity_json, address, server):
         if owner is None or not isinstance(owner, User):
             return None
 
+        # `endpoints` may lack sharedInbox or be a URI (as for a Person, Group or Feed): read once, own inbox otherwise
+        shared_inbox = shared_inbox_of(activity_json)
         blocklist = Blocklist(user_id=owner.id,
                               title=activity_json.get('name', activity_json['preferredUsername']).strip(),
                               machine_name=activity_json['preferredUsername'].strip().lower(),
@@ -3133,13 +3135,13 @@ def actor_json_to_model(activity_json, address, server):
                               ap_preferred_username=activity_json['preferredUsername'],
                               ap_followers_url=activity_json.get('followers'),
                               ap_following_url=activity_json.get('following'),
-                              ap_inbox_url=activity_json['endpoints']['sharedInbox'] if 'endpoints' in activity_json else activity_json['inbox'],
+                              ap_inbox_url=shared_inbox or activity_json['inbox'],
                               ap_outbox_url=activity_json.get('outbox'),
                               ap_moderators_url=_id_of(activity_json.get('moderators')) or None,
                               ap_fetched_at=utcnow(),
                               ap_domain=server.lower(),
                               public_key=activity_json['publicKey']['publicKeyPem'],
-                              instance_id=find_instance_id(server)
+                              instance_id=find_instance_id(server, shared_inbox=shared_inbox)
                               )
 
         description_html = activity_json.get('summary') or ''

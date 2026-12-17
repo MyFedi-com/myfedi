@@ -169,10 +169,7 @@ are gaps in this document: each points at its §1 section.
 
 ## 3. Known bugs
 
-1. **A remote Blocklist actor without an inline `sharedInbox` cannot be created.** The Blocklist branch of
-   `actor_json_to_model` reads `activity_json['endpoints']['sharedInbox']` whenever `endpoints` is present. The spec
-   allows `endpoints` to lack `sharedInbox` or to be a URI string, and for those this raises KeyError or TypeError.
-   The Person, Group and Feed branches go through `shared_inbox_of` and are not affected.
+None known.
 
 ## 4. Closed since the 2026-10-10 audit
 
@@ -189,5 +186,5 @@ are gaps in this document: each points at its §1 section.
   `fediverse:creator` meta tag.
 - WebFinger: reverse discovery (`canonical_handle`) and host-meta as JSON (`/.well-known/host-meta.json`).
 - Quote posts: the legacy `quoteUrl`, `quoteUri` and `_misskey_quote` properties are read.
-- Bugs: a pending follow request can be withdrawn; a Person, Group or Feed whose `endpoints` lacks `sharedInbox` or is
-  a URI is created.
+- Bugs: a pending follow request can be withdrawn; a Person, Group, Feed or Blocklist whose `endpoints` lacks
+  `sharedInbox` or is a URI is created.

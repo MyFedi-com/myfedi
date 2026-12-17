@@ -1943,6 +1943,12 @@ Residues of earlier fixes, found after the register was closed:
 - **"You're caught up" on a Microblog timeline named the wrong time.** The divider gave the time of the current visit,
   because the timeline recorded the visit before rendering the page. It now names the previous visit (found during
   the calm reading work, 2026-12-17).
+- **A remote Blocklist whose `endpoints` named no inline sharedInbox could not be copied.** Its branch of
+  `actor_json_to_model` indexed `endpoints['sharedInbox']`, so an `endpoints` without one raised KeyError and a URI
+  `endpoints` raised TypeError. It now reads the shared inbox through `shared_inbox_of`, as a Person, Group or Feed
+  does: a URI on the list's own host is fetched, a shared inbox on another host is not used, and otherwise the list's
+  own inbox is. The instance row gets the same shared inbox. Found re-checking `docs/MYFEDI_GAPS.md`, 2026-12-17. No
+  migration.
 - **The onion media cache's directory in the Caddyfile.** It was fixed at
   `/srv/media_proxy`. `MEDIA_PROXY_ROOT` now names another, with that as the
   default, so a deployment can mount the cache's parent and let Caddy start
