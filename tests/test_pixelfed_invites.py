@@ -1,9 +1,13 @@
 """Pixelfed's sign-up modes mapped onto PieFed's (spec 2026-11-30-peertube-pixelfed-completion §14.8): the pre-flight
 (`iarpfc`) says whether the web form takes anyone without a code, and admin invites are PieFed's referral codes in
 referral-code mode (`invite/admin/verify`, `uc`, `ec`). The older link sign-up (iar, iarc, iarer) stays refused."""
+from datetime import timedelta
+
 import pytest
 
 from app import db
+from app.models import MemberSubscription, Offer, User, utcnow
+from app.organizer_reward import OFFERS_SETTING
 from app.shared import sign_up_blocks
 from app.referral import REFERRAL_MODE, generate_code
 from app.utils import set_setting
@@ -38,6 +42,22 @@ def test_a_referral_code_is_an_invite(world):
     assert _post(world, 'verify', token=world['code']).get_json() == {'message': None, 'max_uses': None, 'sev': False}
     set_setting('referral_max_per_code', 5)
     assert _post(world, 'verify', token=world['code']).get_json()['max_uses'] == 5
+
+
+def test_an_invites_max_uses_is_its_referrers_own_cap(world):
+    """An organizer's code reports the organizer quota (spec 2026-12-17 D3)."""
+    set_setting('referral_max_per_code', 5)
+    offer = Offer(provider_kind='btcpay', kind='subscription', title='Organizer', offer_group='tiers',
+                  amount_minor=1500, currency='usd', interval='month')
+    db.session.add(offer)
+    db.session.commit()
+    set_setting(OFFERS_SETTING, [offer.id])
+    referrer = User.query.filter_by(referral_code=world['code']).one()
+    db.session.add(MemberSubscription(user_id=referrer.id, offer_id=offer.id, provider_kind='btcpay',
+                                      provider_reference='organizer-invite', status='active',
+                                      current_period_end=utcnow() + timedelta(days=30)))
+    db.session.commit()
+    assert _post(world, 'verify', token=world['code']).get_json()['max_uses'] == 110
 
 
 @pytest.mark.parametrize('token', ['not-a-code', '', None, 5, '00000000-0000-0000-0000-000000000000'])

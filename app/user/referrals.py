@@ -42,7 +42,7 @@ def user_referrals():
         row = referral_gift_code(current_user)
         benefit = benefit_on(current_user, row, domain) if row is not None else default_referral_benefit(domain)
         db.session.commit()
-    per_code, per_user = caps()
+    per_code, per_user = caps(current_user)
     code_left, lifetime_left = remaining_signups(current_user)
     return render_template('user/referrals.html', title=_('Referral code'), user=current_user, own=True, link=link,
                            domain=domain.domain,

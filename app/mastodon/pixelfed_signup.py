@@ -199,12 +199,13 @@ INVITE_FIELDS = {'user_name': 'username', 'real_email': 'email'}
 @bp.route('/api/v1.1/auth/invite/admin/verify', methods=['POST'])
 @limiter.limit(INVITE_LIMIT, exempt_when=is_trusted_request)
 def invite_verify():
-    """AdminInviteController::apiVerifyCheck: a referral code that may be used now. `max_uses` is the site's cap per
+    """AdminInviteController::apiVerifyCheck: a referral code that may be used now. `max_uses` is the referrer's cap per
     code (None: none); `sev` false, as the address is checked as the web form checks it. A code that is not one, is
     used up or is refused here is 404, one answer for each."""
-    if _invite_referrer() is None:
+    referrer = _invite_referrer()
+    if referrer is None:
         return jsonify({'error': NO_INVITES}), 404
-    per_code, _per_user = referral_caps()
+    per_code, _per_user = referral_caps(referrer)
     return jsonify({'message': None, 'max_uses': per_code or None, 'sev': False})
 
 
