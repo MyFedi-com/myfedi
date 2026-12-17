@@ -7,9 +7,10 @@ for (const entry of [...MODERN, ...SIGNED_IN, ...SHELL]) {
     await visit(page, context, entry);
     await expect(page).toHaveScreenshot(`${entry.name}.png`, {
       fullPage: true,
-      // a player's own controls and its loading state are the browser's, and differ run to run
+      // a player's own controls and its loading state are the browser's, and differ run to run. "You're caught up"
+      // names the last visit, an earlier check's: its centred words move with the time's width, so all of it is masked.
       mask: [page.locator('img[src*="/static/media/"]'), page.locator('time'), page.locator('#timeSpent'),
-             page.locator('video'), page.locator('audio')],
+             page.locator('video'), page.locator('audio'), page.locator('.m-caught-up')],
     });
   });
 }
