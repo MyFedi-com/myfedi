@@ -50,6 +50,9 @@
                 {% if paying is not none -%}
                     <br>{{ _('Referred members paying: %(paying)d of %(goal)d.', paying=paying, goal=paying_goal) }}
                 {% endif -%}
+                {% if free_until -%}
+                    <br>{{ _('Your membership is free until %(date)s while %(goal)d of the members you referred keep paying.', date=free_until.strftime('%Y-%m-%d'), goal=paying_goal) }}
+                {% endif -%}
             </p>
             <form method="post" action="{{ url_for('user.user_referrals_generate') }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

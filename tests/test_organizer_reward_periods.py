@@ -77,6 +77,14 @@ class TestAMemberCannotCancelIt:
         body = get(env, SETTINGS)
         assert 'Furcas' in body and f'/donations/subscriptions/{row.id}/cancel' not in body
 
+    def test_the_panel_says_it_is_a_referral_reward(self, env):
+        row = reward_row(env)
+        login(env)
+        body = ' '.join(get(env, SETTINGS).split())
+        date = row.current_period_end.strftime('%Y-%m-%d')
+        assert f'Free until {date}: a referral reward, while enough of the members you referred keep paying.' in body
+        assert 'pay again before then' not in body
+
     def test_the_route_refuses(self, env):
         row = reward_row(env)
         login(env)

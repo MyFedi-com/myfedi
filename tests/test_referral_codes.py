@@ -1093,4 +1093,54 @@ def test_the_admin_referral_list_shows_each_referrers_paying_count(app, admin_cl
     counts = {row.find_all('td')[1].get_text(strip=True): row.find_all('td')[4].get_text(strip=True)
               for row in page.find_all('tr')[1:]}
     assert counts == {'listed2': '1', 'listed3': '1'}   # the referrer's count, on each of their rows
-    assert sum('member_subscription' in statement for statement in asked) == 1   # one query for the page
+    assert sum('member_subscription' in statement for statement in asked) == 2   # paying, free until: one each a page
+
+
+def _free_until(user, offer_id, days=20, status='active'):
+    until = utcnow() + timedelta(days=days)
+    db.session.add(MemberSubscription(user_id=user.id, offer_id=offer_id, provider_kind='reward',
+                                      provider_reference=f'reward:{user.id}:{days}:{status}', status=status,
+                                      current_period_end=until))
+    db.session.commit()
+    return until
+
+
+def test_a_rewarded_organizer_is_told_how_long_it_is_free(app, people):
+    set_setting('referral_generators', 'all')
+    set_setting(THRESHOLD_SETTING, 4)
+    user = people['plain']
+    offer = _organizer(user)
+    _code(user)
+    payer = _referred(user, 'payer9')
+    until = _free_until(user, offer.id)
+    text = _page(app, user)
+    assert f"Your membership is free until {until.strftime('%Y-%m-%d')} while 4 of the members you referred keep " \
+           'paying.' in text
+    assert 'payer9' not in text and payer is not None   # never who (RC13)
+
+
+@pytest.mark.parametrize('case', ['none', 'ended', 'reward off'])
+def test_no_free_line_otherwise(app, people, case):
+    set_setting('referral_generators', 'all')
+    user = people['plain']
+    offer = _organizer(user)
+    _code(user)
+    if case == 'ended':
+        _free_until(user, offer.id, status='ended')
+    elif case == 'reward off':
+        _free_until(user, offer.id)
+        set_setting(OFFERS_SETTING, [])
+    assert 'Your membership is free until' not in _page(app, user)
+
+
+def test_the_admin_referral_list_says_until_when_a_referrer_is_free(app, admin_client, people):
+    admin = people['admin']
+    offer = _organizer(people['plain'])
+    _code(admin)
+    _referred(admin, 'listed4')
+    until = _free_until(admin, offer.id)
+    page = BeautifulSoup(admin_client.get('/admin/referrals').get_data(as_text=True), 'html.parser')
+    header = [cell.get_text(strip=True) for cell in page.find('tr').find_all('th')]
+    assert header[-1] == 'Free until'
+    row = page.find_all('tr')[1].find_all('td')
+    assert row[5].get_text(strip=True) == until.strftime('%Y-%m-%d')

@@ -136,6 +136,7 @@
                     {% if show_subscriptions %}<td>{% if sub -%}
                         {%- set detail -%}
                             {%- if sub.state == 'paid_until' -%}{{ _('paid until %(date)s', date=sub.date.strftime('%Y-%m-%d')) }}
+                            {%- elif sub.state == 'reward' -%}{{ _('free until %(date)s (referral reward)', date=sub.date.strftime('%Y-%m-%d')) }}
                             {%- elif sub.state == 'renews' and sub.date -%}{{ _('renews %(date)s', date=sub.date.strftime('%Y-%m-%d')) }}
                             {%- elif sub.state == 'renews' and sub.last_paid -%}{{ _('renews, last paid %(date)s', date=sub.last_paid.strftime('%Y-%m-%d')) }}
                             {%- elif sub.state == 'renews' -%}{{ _('renews') }}

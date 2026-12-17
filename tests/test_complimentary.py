@@ -345,6 +345,19 @@ class TestAdmin:
         assert f'[checkout {offer.id}]' not in env.client.get('/admin/payments').get_data(as_text=True)
         assert env.client.get(f'/admin/payments/offers/{offer.id}/edit').status_code == 404
 
+    def test_the_users_list_shows_a_referral_reward(self, env, treasurer):
+        """Organizer reward D4."""
+        offer = Offer(provider_kind='btcpay', kind='subscription', title='Furcas', offer_group='tiers',
+                      amount_minor=666, currency='usd', interval='month')
+        db.session.add(offer)
+        db.session.commit()
+        until = utcnow() + timedelta(days=12)
+        db.session.add(MemberSubscription(user_id=env.member.id, offer_id=offer.id, provider_kind='reward',
+                                          provider_reference='reward:listed', status='active', current_period_end=until))
+        db.session.commit()
+        body = env.client.get('/admin/users?local_remote=local').get_data(as_text=True)
+        assert f"Furcas · free until {until.strftime('%Y-%m-%d')} (referral reward)" in body
+
     def test_the_users_list_shows_it(self, env, treasurer):
         given(env.member)
         body = env.client.get('/admin/users?local_remote=local').get_data(as_text=True)

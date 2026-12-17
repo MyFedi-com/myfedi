@@ -4,6 +4,7 @@ One subscription speaks for a member: one held now (the newest), else one whose 
 the one that ended last. Its key date depends on how it is paid for:
 
 * paid_until: a prepaid period (BTCPay), which ends then unless paid again (current_period_end);
+* reward: an organizer reward period, given free, which ends then unless another follows (current_period_end);
 * renews: one that renews by itself (Stripe, PayPal), paid through renews_at; before the provider first said so,
   the newest payment for it stands in (last_paid);
 * cancelled: cancelled or refunded, it runs until ends_at, the end of its month (plan 2026-11-15 B6);
@@ -27,7 +28,7 @@ _RANK = {'active': 0, 'mismatch': 1, 'ended': 2}
 @dataclass(frozen=True)
 class SubscriptionStatus:
     title: str | None   # the offer's; None for one migrated with no offer
-    state: str          # paid_until, renews, cancelled, mismatch, lapsed or complimentary
+    state: str          # paid_until, reward, renews, cancelled, mismatch, lapsed or complimentary
     date: datetime | None
     since: datetime | None
     last_paid: datetime | None = None
@@ -73,8 +74,9 @@ def _status(row: MemberSubscription, title: str | None, last_paid: dict) -> Subs
         return SubscriptionStatus(title, 'complimentary', None, since)
     if row.ends_at is not None:
         return SubscriptionStatus(title, 'cancelled', row.ends_at, since)
-    if row.current_period_end is not None:
-        return SubscriptionStatus(title, 'paid_until', row.current_period_end, since)
+    if row.current_period_end is not None:   # a reward period was given, not paid for (organizer reward D4)
+        return SubscriptionStatus(title, 'reward' if row.provider_kind == 'reward' else 'paid_until',
+                                  row.current_period_end, since)
     return SubscriptionStatus(title, 'renews', row.renews_at, since,
                               None if row.renews_at else last_paid.get((row.user_id, row.offer_id)))
 

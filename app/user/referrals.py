@@ -5,7 +5,7 @@ from flask_login import current_user
 
 from app import db
 from app.models import Offer, PromoCode, PromoCodeUse
-from app.organizer_reward import paying_referrals, qualifies_for_quota, threshold
+from app.organizer_reward import free_until, paying_referrals, qualifies_for_quota, threshold
 from app.payments.discounts import DISCOUNT_KINDS, usable as discount_usable
 from app.payments.gifts import Benefit, default_referral_benefit, deletable as gift_deletable, delete_gift_code, \
     join_domain, referral_gift_code, usable as gift_usable
@@ -56,6 +56,7 @@ def user_referrals():
                            per_code=per_code, per_user=per_user, code_left=code_left, lifetime_left=lifetime_left,
                            paying=paying_referrals(current_user) if organizer else None,
                            paying_goal=threshold() if organizer else None,
+                           free_until=free_until(current_user) if organizer else None,
                            exempt=user_access('exempt from account limits', current_user.id), charges=charges,
                            gives=_gives(benefit) if charges else None)
 

@@ -23,7 +23,7 @@
                 <th>{{ _('Referred') }}</th>
                 <th>{{ _('When') }}</th>
                 <th>{{ _('Code') }}</th>
-                {% if paying is not none -%}<th>{{ _('Paying referrals') }}</th>{% endif -%}
+                {% if paying is not none -%}<th>{{ _('Paying referrals') }}</th><th>{{ _('Free until') }}</th>{% endif -%}
             </tr>
             {% for row in referrals.items -%}
             <tr>
@@ -31,10 +31,10 @@
                 <td><a href="/u/{{ row.referred.link() }}">{{ row.referred.user_name }}</a></td>
                 <td>{{ row.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
                 <td><code>{{ row.code }}</code></td>
-                {% if paying is not none -%}<td>{{ paying.get(row.referrer_id, '') }}</td>{% endif -%}
+                {% if paying is not none -%}<td>{{ paying.get(row.referrer_id, '') }}</td><td>{{ free[row.referrer_id].strftime('%Y-%m-%d') if row.referrer_id in free }}</td>{% endif -%}
             </tr>
             {% else -%}
-            <tr><td colspan="{{ 5 if paying is not none else 4 }}">{{ _('No referrals yet.') }}</td></tr>
+            <tr><td colspan="{{ 6 if paying is not none else 4 }}">{{ _('No referrals yet.') }}</td></tr>
             {% endfor -%}
         </table>
         <nav aria-label="{{ _('Pagination') }}" class="mt-4">

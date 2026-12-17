@@ -168,3 +168,20 @@ def qualifies_for_reward(user) -> bool:
     if user is None or user.banned or user.deleted:
         return False
     return rewarded_subscription(user) is not None and paying_referrals(user) >= threshold()
+
+
+def free_until_by(user_ids) -> dict[int, object]:
+    """When each member's reward periods run out, for those who hold one now (D5), in one query."""
+    ids = list(user_ids)
+    if not ids:
+        return {}
+    return dict(db.session.execute(
+        db.select(MemberSubscription.user_id, func.max(MemberSubscription.current_period_end))
+        .where(MemberSubscription.user_id.in_(ids), MemberSubscription.provider_kind == 'reward',
+               MemberSubscription.status == 'active', MemberSubscription.current_period_end > utcnow())
+        .group_by(MemberSubscription.user_id)).all())
+
+
+def free_until(user):
+    """When `user`'s reward periods run out, or None if they hold none now."""
+    return free_until_by([user.id]).get(user.id) if user is not None else None

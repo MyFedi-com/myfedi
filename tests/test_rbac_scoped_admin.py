@@ -152,7 +152,8 @@ def test_only_an_instance_wide_holder_sees_paying_referrals(world, wide):
     """A referrer's paying count spans every domain, so a holder on one domain is not shown it (organizer reward,
     spec 2026-12-17 D2)."""
     holder(world, 'holder2', 'administer all users', domain=None if wide else world.x)
-    assert ('Paying referrals' in body(world, '/admin/referrals')) is wide
+    page = body(world, '/admin/referrals')
+    assert ('Paying referrals' in page) is wide and ('Free until' in page) is wide
 
 
 def test_a_holder_on_one_domain_is_told_which_and_cannot_pick_another(world):

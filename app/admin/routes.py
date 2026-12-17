@@ -81,7 +81,7 @@ from app.oauth_server import admin_scopes
 from app.permissions import domains_for, holds_any_grant, home_domain_id, may_act_on_user, may_ban
 from app.federation_urls import object_base
 from app.complimentary import complimentary_of
-from app.organizer_reward import paying_referrals_by
+from app.organizer_reward import free_until_by, paying_referrals_by
 from app.models import DEFAULT_DOMAIN_VALUES, TENANT_COLUMNS, CanonicalEmailBlock, EmailDomainBlock, IpBan, AllowedInstances, CommunityDeletion, BannedInstances, ActivityPubLog, CronJobLog, utcnow, Site, Community, \
     CommunityMember, \
     User, Instance, File, Report, Topic, UserRegistration, Role, Post, PostReply, Language, Domain, \
@@ -2911,10 +2911,11 @@ def admin_referrals():
     prev_url = url_for('admin.admin_referrals', page=rows.prev_num, by=referrer_name) if rows.has_prev else None
     # Each referrer's paying referred members (organizer reward, spec 2026-12-17 D2), in one query for the page. The
     # count spans every domain, so only a holder on the whole instance is shown it.
-    paying = paying_referrals_by({row.referrer_id for row in rows.items if row.referrer_id}) if scope.unfiltered \
-        else None
+    referrers = {row.referrer_id for row in rows.items if row.referrer_id}
+    paying = paying_referrals_by(referrers) if scope.unfiltered else None
+    free = free_until_by(referrers) if scope.unfiltered else None   # and until when each is free (D5)
     return render_template('admin/referrals.html', title=_('Referrals'), referrals=rows, by=referrer_name,
-                           next_url=next_url, prev_url=prev_url, paying=paying)
+                           next_url=next_url, prev_url=prev_url, paying=paying, free=free)
 
 
 @bp.route('/users', methods=['GET'])

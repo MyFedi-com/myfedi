@@ -51,6 +51,14 @@ class TestWhatItSays:
         assert (status.title, status.state, status.date, status.since) == (
             'Furcas', 'paid_until', NOW + timedelta(days=10), NOW - timedelta(days=20))
 
+    def test_a_reward_period_says_free_until_when(self, member):
+        """Organizer reward D4: nothing was paid for it, so not 'paid until'."""
+        row = holds(member, an_offer(), current_period_end=NOW + timedelta(days=10))
+        row.provider_kind = 'reward'
+        db.session.commit()
+        status = status_of(member)
+        assert (status.state, status.date) == ('reward', NOW + timedelta(days=10))
+
     def test_one_that_renews_says_when(self, member):
         holds(member, an_offer(), renews_at=NOW + timedelta(days=5))
         assert (status_of(member).state, status_of(member).date) == ('renews', NOW + timedelta(days=5))

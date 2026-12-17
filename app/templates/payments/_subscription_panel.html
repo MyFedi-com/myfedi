@@ -17,6 +17,8 @@ the member's membership, what they can do about it, and their payments. Its form
             <div class="card-body">
                 {% if subscription.provider_kind == 'complimentary' -%}
                     <p>{{ _('Complimentary, with no end date.') }}</p>
+                {% elif subscription.provider_kind == 'reward' -%}
+                    <p>{{ _('Free until %(date)s: a referral reward, while enough of the members you referred keep paying.', date=subscription.current_period_end.strftime('%Y-%m-%d')) }}</p>
                 {% elif subscription.ends_at -%}
                     <p>{{ _('Cancelled. It runs until %(date)s.', date=subscription.ends_at.strftime('%Y-%m-%d')) }}</p>
                 {% else -%}
