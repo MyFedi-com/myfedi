@@ -4,11 +4,14 @@ from types import SimpleNamespace
 
 import pytest
 from flask import g
+from sqlalchemy import event
 
 from app import db
-from app.models import MemberSubscription, Offer, Site, utcnow
+from app.models import MemberSubscription, Offer, Payment, Referral, Site, utcnow
 from app.organizer_reward import (CODE_QUOTA_SETTING, LIFETIME_CAP_SETTING, OFFERS_SETTING, THRESHOLD_SETTING,
-                                  code_quota, lifetime_cap, qualifies_for_quota, reward_offers, reward_on, threshold)
+                                  code_quota, lifetime_cap, paying_referrals, paying_referrals_by, qualifies_for_quota,
+                                  reward_offers, reward_on, threshold)
+from app.payments.holding import _paid_for
 from app.utils import set_setting
 from tests.factories import make_user
 
@@ -120,3 +123,167 @@ class TestQualifyingForTheQuota:
     def test_no_member_does_not(self, env):
         reward_for(env.organizer)
         assert qualifies_for_quota(None) is False
+
+
+# --- The count of paying referred members (D2, OR4, OR5) ---
+
+def referred(env, name, referrer=None, code='code-1'):
+    """A member `referrer` (default env.member) referred, with a code of theirs."""
+    user = make_user(env.baseline.instance_local, name, local=True)
+    db.session.add(Referral(referrer_id=(referrer or env.member).id, referred_id=user.id, code=code))
+    db.session.commit()
+    return user
+
+
+def renewing(user, offer, provider='stripe', paid=True, ends_in_days=None, reference=None, paid_before_minutes=0):
+    """A subscription that renews by itself: no current_period_end; paid for when a settled payment exists."""
+    row = MemberSubscription(user_id=user.id, offer_id=offer.id if offer else None, provider_kind=provider,
+                             provider_reference=reference or f'{provider}:renewing:{user.id}', status='active',
+                             current_period_end=None, created_at=utcnow(),
+                             ends_at=utcnow() + timedelta(days=ends_in_days) if ends_in_days is not None else None)
+    db.session.add(row)
+    if paid:
+        db.session.add(Payment(user_id=user.id, offer_id=offer.id if offer else None, provider_kind=provider,
+                               provider_reference=f'pay:{row.provider_reference}', amount_minor=1500, currency='usd',
+                               status='paid', created_at=utcnow() - timedelta(minutes=paid_before_minutes)))
+    db.session.commit()
+    return row
+
+
+class TestPayingReferrals:
+    def test_a_prepaid_paying_subscription_before_its_end_counts(self, env):
+        holds(referred(env, 'a'), env.basic)
+        assert paying_referrals(env.member) == 1
+
+    def test_a_renewing_one_with_a_settled_payment_counts(self, env):
+        renewing(referred(env, 'a'), env.basic)
+        assert paying_referrals(env.member) == 1
+
+    def test_a_payment_recorded_just_before_its_subscription_counts(self, env):
+        renewing(referred(env, 'a'), env.basic, paid_before_minutes=30)
+        assert paying_referrals(env.member) == 1
+
+    def test_referrals_made_with_an_earlier_code_count(self, env):
+        holds(referred(env, 'a', code='old-code'), env.basic)
+        holds(referred(env, 'b', code='new-code'), env.basic)
+        assert paying_referrals(env.member) == 2
+
+    def test_any_tier_counts_not_only_qualifying_ones(self, env):
+        reward_for(env.organizer)
+        holds(referred(env, 'a'), env.basic)
+        holds(referred(env, 'b'), env.organizer)
+        assert paying_referrals(env.member) == 2
+
+    @pytest.mark.parametrize('provider', ['btcpay', 'stripe', 'paypal'])
+    def test_every_paying_provider_counts(self, env, provider):
+        holds(referred(env, 'a'), env.basic, provider=provider)
+        assert paying_referrals(env.member) == 1
+
+    def test_a_migrated_subscription_counts_when_paid_for(self, env):
+        renewing(referred(env, 'a'), None)
+        assert paying_referrals(env.member) == 1
+
+    @pytest.mark.parametrize('provider', ['gift', 'complimentary', 'reward'])
+    def test_one_that_takes_no_money_does_not_count(self, env, provider):
+        holds(referred(env, 'a'), env.basic, provider=provider)
+        assert paying_referrals(env.member) == 0
+
+    def test_a_prepaid_one_past_its_end_does_not_count(self, env):
+        holds(referred(env, 'a'), env.basic, ends_in_days=-1)
+        assert paying_referrals(env.member) == 0
+
+    def test_a_renewing_one_with_no_settled_payment_does_not_count(self, env):
+        renewing(referred(env, 'a'), env.basic, paid=False)   # a deferred first charge (PM8)
+        assert paying_referrals(env.member) == 0
+
+    def test_a_payment_from_before_the_subscription_began_does_not_count(self, env):
+        renewing(referred(env, 'a'), env.basic, paid_before_minutes=24 * 60)
+        assert paying_referrals(env.member) == 0
+
+    def test_a_renewing_one_past_its_cancelled_end_does_not_count(self, env):
+        renewing(referred(env, 'a'), env.basic, ends_in_days=-1)
+        assert paying_referrals(env.member) == 0
+
+    def test_a_renewing_one_cancelled_but_still_paid_up_counts(self, env):
+        renewing(referred(env, 'a'), env.basic, ends_in_days=5)
+        assert paying_referrals(env.member) == 1
+
+    def test_an_ended_one_does_not_count(self, env):
+        holds(referred(env, 'a'), env.basic, status='ended')
+        assert paying_referrals(env.member) == 0
+
+    @pytest.mark.parametrize('flag', ['banned', 'deleted'])
+    def test_a_banned_or_deleted_referred_account_does_not_count(self, env, flag):
+        user = referred(env, 'a')
+        holds(user, env.basic)
+        setattr(user, flag, True)
+        db.session.commit()
+        assert paying_referrals(env.member) == 0
+
+    def test_another_members_referrals_do_not_count(self, env):
+        other = make_user(env.baseline.instance_local, 'other', local=True)
+        holds(referred(env, 'a', referrer=other), env.basic)
+        assert paying_referrals(env.member) == 0
+
+    def test_a_member_paying_twice_counts_once(self, env):
+        user = referred(env, 'a')
+        holds(user, env.basic, reference='first')
+        holds(user, env.organizer, reference='second')
+        assert paying_referrals(env.member) == 1
+
+    def test_nobody_referred_is_zero(self, env):
+        assert paying_referrals(env.member) == 0
+
+    def test_no_member_is_zero(self, env):
+        assert paying_referrals(None) == 0
+
+    def test_the_rule_for_renewing_ones_is_the_one_holding_uses(self, env):
+        """The SQL's answer for each renewing row is `_paid_for`'s, migrated rows (no offer) included."""
+        cases = [('paid', {}), ('unpaid', {'paid': False}), ('early', {'paid_before_minutes': 24 * 60}),
+                 ('migrated', {'offer': None}), ('migrated_unpaid', {'offer': None, 'paid': False})]
+        for name, values in cases:
+            referrer = make_user(env.baseline.instance_local, f'by_{name}', local=True)
+            offer = values.pop('offer', env.basic)
+            row = renewing(referred(env, name, referrer=referrer), offer, reference=f'r_{name}', **values)
+            assert paying_referrals(referrer) == int(_paid_for(row)), name
+
+
+class TestPayingReferralsForMany:
+    def test_each_referrers_count_matches_the_single_count(self, env):
+        other = make_user(env.baseline.instance_local, 'other', local=True)
+        holds(referred(env, 'a'), env.basic)
+        holds(referred(env, 'b'), env.basic)
+        holds(referred(env, 'c', referrer=other), env.basic)
+        nobody = make_user(env.baseline.instance_local, 'nobody', local=True)
+        counts = paying_referrals_by([env.member.id, other.id, nobody.id])
+        assert counts == {env.member.id: paying_referrals(env.member), other.id: paying_referrals(other),
+                          nobody.id: 0} == {env.member.id: 2, other.id: 1, nobody.id: 0}
+
+    def test_no_ids_is_empty_and_asks_nothing(self, env):
+        seen = []
+        def record(conn, cursor, statement, *_):
+            seen.append(statement)
+        event.listen(db.engine, 'before_cursor_execute', record)
+        try:
+            assert paying_referrals_by([]) == {}
+        finally:
+            event.remove(db.engine, 'before_cursor_execute', record)
+        assert seen == []
+
+    def test_it_is_one_query(self, env):
+        ids = []
+        for index in range(5):
+            referrer = make_user(env.baseline.instance_local, f'referrer{index}', local=True)
+            holds(referred(env, f'r{index}', referrer=referrer), env.basic)
+            ids.append(referrer.id)
+        db.session.commit()
+        seen = []
+        def record(conn, cursor, statement, *_):
+            seen.append(statement)
+        event.listen(db.engine, 'before_cursor_execute', record)
+        try:
+            counts = paying_referrals_by(ids)
+        finally:
+            event.remove(db.engine, 'before_cursor_execute', record)
+        assert set(counts.values()) == {1}
+        assert len(seen) == 1

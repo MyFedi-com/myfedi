@@ -3,8 +3,11 @@
 Members of the offers an admin chooses get a larger referral-code quota (OR2, OR8), and, from phase 2, the next billing
 interval free while enough of the members they referred keep paying (OR3). Models, settings and holding only: it must
 not import app.referral, which imports it."""
+from sqlalchemy import and_, exists, func, or_
+
 from app import db
-from app.models import MemberSubscription, Offer
+from app.models import MemberSubscription, Offer, Payment, Referral, User, utcnow
+from app.payments.holding import SAME_CHECKOUT
 from app.utils import get_setting
 
 OFFERS_SETTING = 'organizer_reward_offers'
@@ -13,6 +16,9 @@ CODE_QUOTA_SETTING = 'organizer_reward_code_quota'
 LIFETIME_CAP_SETTING = 'organizer_reward_lifetime_cap'
 DEFAULT_THRESHOLD = 10
 DEFAULT_CODE_QUOTA = 110
+# The providers that take money (OR4). Gift, complimentary and reward periods never count; a provider added later counts
+# only once it is named here.
+PAYING_PROVIDERS = ('btcpay', 'stripe', 'paypal')
 
 
 def _whole(value) -> int | None:
@@ -64,3 +70,43 @@ def qualifies_for_quota(user) -> bool:
     return db.session.execute(db.select(MemberSubscription.id).where(
         MemberSubscription.user_id == user.id, MemberSubscription.status == 'active',
         MemberSubscription.offer_id.in_(offers))).first() is not None
+
+
+def _paying_now(now):
+    """A clause true of a `MemberSubscription` that is paid for now (D2, OR4): of a paying provider, active, and either
+    prepaid and before its end, or renewing (no end of its own) with a settled payment since it began and not past a
+    cancelled end. The renewing rule is `app.payments.holding._paid_for`'s, in SQL (a test pins the two together)."""
+    settled = exists().where(
+        Payment.user_id == MemberSubscription.user_id,
+        Payment.offer_id.is_not_distinct_from(MemberSubscription.offer_id),
+        Payment.provider_kind == MemberSubscription.provider_kind, Payment.status == 'paid',
+        Payment.created_at >= MemberSubscription.created_at - SAME_CHECKOUT)
+    return and_(
+        MemberSubscription.status == 'active', MemberSubscription.provider_kind.in_(PAYING_PROVIDERS),
+        or_(MemberSubscription.current_period_end > now,
+            and_(MemberSubscription.current_period_end.is_(None),
+                 or_(MemberSubscription.ends_at.is_(None), MemberSubscription.ends_at > now), settled)))
+
+
+def paying_referrals_by(referrer_ids: list[int]) -> dict[int, int]:
+    """For each referrer, how many distinct members they referred (through any code they have had, OR5) are paying now
+    and not banned or deleted (D2). One query; a referrer with none is 0."""
+    if not referrer_ids:
+        return {}
+    now = utcnow()
+    paying = exists().where(MemberSubscription.user_id == Referral.referred_id, _paying_now(now))
+    rows = db.session.execute(
+        db.select(Referral.referrer_id, func.count(func.distinct(Referral.referred_id)))
+        .join(User, User.id == Referral.referred_id)
+        .where(Referral.referrer_id.in_(referrer_ids), User.banned.is_not(True), User.deleted.is_not(True), paying)
+        .group_by(Referral.referrer_id)).all()
+    counts = dict.fromkeys(referrer_ids, 0)
+    counts.update({referrer_id: count for referrer_id, count in rows})
+    return counts
+
+
+def paying_referrals(user) -> int:
+    """How many of the members `user` referred are paying now (D2)."""
+    if user is None:
+        return 0
+    return paying_referrals_by([user.id])[user.id]
