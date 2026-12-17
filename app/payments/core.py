@@ -19,7 +19,7 @@ from app.models import MemberSubscription, Offer, Payment, PaymentEvent, User, u
 from app.payments.adapters import adapter_for
 from app.payments.discounts import settle
 from app.payments.ending import end_at_month_end
-from app.payments.holding import held_until
+from app.payments.holding import capped, held_until
 from app.payments.events import CustomerKnown, Paid, Refunded, Renewed, SubscriptionEnded, SubscriptionStarted
 from app.payments.tasks import cancel_at_provider
 from app.storefront import domain_by_id, paid_registration
@@ -181,7 +181,7 @@ def _prepaid_until(kind: str, user: User, offer: Offer | None) -> datetime | Non
 def prepaid_start(user: User, offer: Offer) -> datetime:
     """When a period of `offer` paid for now starts: now, or when the time left in its group runs out (M4, M7). Only an
     account buys a period: a guest gives once."""
-    left = [row.current_period_end for row in active_subscriptions_of(user)
+    left = [capped(row, row.current_period_end) for row in active_subscriptions_of(user)
             if row.current_period_end is not None and _group_of(_row(Offer, row.offer_id)) == offer.offer_group]
     return max([utcnow(), *left])
 
