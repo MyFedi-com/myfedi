@@ -371,6 +371,17 @@ class TestTheRewardedSubscription:
         db.session.commit()
         assert rewarded_subscription(env.member).id == held.id
 
+    def test_one_that_holds_nothing_is_never_it(self, env):
+        """Paid or a gift (D1): a deferred first charge never paid is not, nor is a period already past its end that the
+        sweep has yet to end (security review 2026-12-17)."""
+        reward_for(env.organizer)
+        row = renewing(env.member, env.organizer, paid=False)
+        row.renews_at = utcnow() + timedelta(days=90)
+        db.session.commit()
+        assert rewarded_subscription(env.member) is None
+        holds(env.member, env.organizer, ends_in_days=-1, reference='past')
+        assert rewarded_subscription(env.member) is None
+
     def test_the_newest_on_a_tie(self, env):
         reward_for(env.organizer)
         older = holds(env.member, env.organizer, ends_in_days=30, reference='older')

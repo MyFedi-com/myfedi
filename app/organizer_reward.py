@@ -130,7 +130,7 @@ def _held_end(row: MemberSubscription):
 
 def rewarded_subscription(user) -> MemberSubscription | None:
     """The subscription a reward period would follow (D4): of the member's active ones to a qualifying offer, of a paying
-    provider, a gift or a reward (OR9), the one whose held time runs out last, the newest on a tie. Its offer, held now,
+    provider, a gift or a reward (OR9) that holds time now, the one whose held time runs out last, the newest on a tie. Its offer, held now,
     is what the next period is of (OR12). None with the reward off, with none held, or when the member holds
     complimentary membership in its group, who pays nothing to discount."""
     offers = reward_offers()
@@ -139,12 +139,15 @@ def rewarded_subscription(user) -> MemberSubscription | None:
     rows = db.session.execute(
         db.select(MemberSubscription, Offer.offer_group).join(Offer, MemberSubscription.offer_id == Offer.id)
         .where(MemberSubscription.user_id == user.id, MemberSubscription.status == 'active')).all()
-    candidates = [(row, group) for row, group in rows
-                  if row.offer_id in offers and row.provider_kind in REWARDED_PROVIDERS]
+    now = utcnow()
+    # Only one that holds time now (D1: paid or a gift): never a deferred first charge not yet paid, nor a period past
+    # its end that the sweep has yet to end (security review 2026-12-17)
+    candidates = [(end, row.id, row, group) for row, group in rows
+                  if row.offer_id in offers and row.provider_kind in REWARDED_PROVIDERS
+                  for end in (_held_end(row),) if end is not None and end > now]
     if not candidates:
         return None
-    floor = utcnow().replace(year=1)
-    row, group = max(candidates, key=lambda pair: (_held_end(pair[0]) or floor, pair[0].id))
+    _end, _id, row, group = max(candidates, key=lambda candidate: candidate[:2])
     if any(other.provider_kind == COMPLIMENTARY and other_group == group for other, other_group in rows):
         return None
     return row
