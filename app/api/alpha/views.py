@@ -24,7 +24,7 @@ from app.utils import blocked_communities, blocked_or_banned_instances, blocked_
     get_setting, \
     num_topics, moderating_communities_ids, moderating_communities, joined_communities, \
     moderating_communities_ids_all_users, community_membership_private, months_since, user_filters_replies, \
-    in_sorted_list
+    in_sorted_list, captcha_enabled
 # The module, not the names: app.shared.community reaches this file through a blueprint
 # package before they are defined (import cycle: app.shared.community)
 import app.shared.community as shared_community
@@ -1614,6 +1614,16 @@ def site_view(user) -> dict:
             "name": language.name
         })
 
+    site_response["captcha_enabled"] = captcha_enabled()
+
+    site_response["require_email_verification"] = get_setting('email_verification', True)
+
+    site_response["new_account_posts_need_approval"] = get_setting('ban_posts', False) is True
+    site_response["allow_local_image_posts"] = g.site.allow_local_image_posts is not False
+
+    if site_response["registration_mode"] == "RequireApplication" and g.site.application_question:
+        site_response["application_question"] = g.site.application_question
+
     v1 = {
         "version": current_app.config['VERSION'],
         "admins": [],
@@ -1687,6 +1697,8 @@ def site_instance_chooser_view():
         'trusts': list(set([instance.domain for instance in trusted_list])),
         'tos_url': g.site.tos_url or '',
         'registration_mode': advertised_registration_mode(),
+        'new_account_posts_need_approval': get_setting('ban_posts', False) is True,
+        'allow_local_image_posts': g.site.allow_local_image_posts is not False,
         'software': 'piefed',
         'monthsmonitored': months_since(g.site.created_at)
     }

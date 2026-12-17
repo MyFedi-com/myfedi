@@ -39,10 +39,15 @@ activity_alert_filter_list = ["All", "Mine", "Others"]
 def validate_datetime_string(text):
     try:
         # Ensures that string matches timestamp format used by lemmy/piefed api
-        datetime.strptime(text, "%Y-%m-%dT%H:%M:%S.%fZ")
+        parse_datetime_string(text)
         return True
     except ValueError:
         raise ValidationError(f"Bad datetime string: {text}")
+
+
+def parse_datetime_string(text):
+    # Parses the timestamp format used by lemmy/piefed api, e.g. 2025-06-07T02:29:07.980084Z
+    return datetime.strptime(text, "%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def validate_color_code(text):
@@ -136,6 +141,11 @@ class Site(DefaultSchema):
     sidebar = fields.String(metadata={"format": "html"})
     sidebar_md = fields.String(metadata={"format": "markdown"})
     user_count = fields.Integer()
+    captcha_enabled = fields.Boolean(required=True)
+    application_question = fields.String(metadata={"format": "markdown"})
+    require_email_verification = fields.Boolean(required=True)
+    new_account_posts_need_approval = fields.Boolean()
+    allow_local_image_posts = fields.Boolean()
 
 
 class Community(DefaultSchema):
@@ -279,6 +289,8 @@ class GetSiteInstanceChooserResponse(DefaultSchema):
     defederation = fields.List(fields.String(), required=True)
     trusts = fields.List(fields.String(), required=True)
     registration_mode = fields.String(required=True)
+    new_account_posts_need_approval = fields.Boolean(required=True)
+    allow_local_image_posts = fields.Boolean(required=True)
     software = fields.String(required=True)
     monthsmonitored = fields.Integer(required=True)
 
@@ -301,6 +313,8 @@ class GetSiteInstanceChooserSearchResponseItem(DefaultSchema):
     defederation = fields.List(fields.String(), required=True)
     trusts = fields.List(fields.String(), required=True)
     registration_mode = fields.String(required=True)
+    new_account_posts_need_approval = fields.Boolean(required=False)
+    allow_local_image_posts = fields.Boolean(required=False)
     language = fields.String(required=True)
     monthsmonitored = fields.Integer(required=False)
 
@@ -1241,6 +1255,9 @@ class UserBanRequest(DefaultSchema):
     purge_content = fields.Boolean(required=True, allow_none=True)
     reason = fields.String(required=True, allow_none=True, validate=validate.Length(max=50),
                            metadata={"description": "Note to add to modlog"})
+    expires_at = fields.String(allow_none=True, validate=validate_datetime_string,
+                               metadata={"example": "2025-06-07T02:29:07.980084Z, null=permanent ban", "format": "datetime",
+                                         "description": "When the ban expires. Omit or set to null for a permanent ban."})
 
 
 class UserUnbanRequest(DefaultSchema):
@@ -2103,6 +2120,7 @@ class ModBanFromCommunity(DefaultSchema):
     banned = fields.Boolean(required=True)
     expires = fields.String(allow_none=True, validate=validate_datetime_string, metadata={"example": "2025-06-07T02:29:07.980084Z", "format": "datetime"})
     when_ = fields.String(required=True, validate=validate_datetime_string, metadata={"example": "2025-06-07T02:29:07.980084Z", "format": "datetime"})
+    remove_data = fields.Boolean(allow_none=True)
 
 
 class ModBanFromCommunityView(DefaultSchema):
@@ -2120,6 +2138,7 @@ class ModBan(DefaultSchema):
     banned = fields.Boolean(required=True)
     expires = fields.String(allow_none=True, validate=validate_datetime_string, metadata={"example": "2025-06-07T02:29:07.980084Z", "format": "datetime"})
     when_ = fields.String(required=True, validate=validate_datetime_string, metadata={"example": "2025-06-07T02:29:07.980084Z", "format": "datetime"})
+    remove_data = fields.Boolean(allow_none=True)
 
 
 class ModBanView(DefaultSchema):
@@ -2294,11 +2313,11 @@ class UserRegistrationRequest(DefaultSchema):
     password = fields.String(required=True)
     password_verify = fields.String(required=True)
     show_nsfw = fields.Boolean()
-    email = fields.String()
+    email = fields.String()   # the form's own validators answer for it, naming the field
     captcha_uuid = fields.String()
     captcha_answer = fields.String()
     honeypot = fields.String()
-    answer = fields.String()
+    answer = fields.String(validate=validate.Length(max=512))
 
 
 class UserRegistrationResponse(DefaultSchema):

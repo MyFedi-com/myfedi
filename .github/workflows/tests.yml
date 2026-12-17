@@ -29,9 +29,19 @@ permissions:
 env:
   FORCE_COLOR: "1"
   # The test image, cached between runs (about 80 s to build, about half that to load). Keyed on what the Dockerfile's
-  # `test` target is built from, and on the ISO week, so the python:3.14-slim base still refreshes weekly.
+  # `test` target is built from, and on the ISO week, so the python:3.14-slim base still refreshes weekly. "v2": the
+  # week-51 entry of 2026 holds an empty archive (see COMPOSE_PROJECT_NAME below), so the key moved past it.
   TEST_IMAGE: localhost/pyfedi_test-runner:latest
   TEST_IMAGE_ARCHIVE: /tmp/test-image.tar.zst
+  # podman-compose names the image <project>_test-runner, and the project defaults to the checkout's directory, which
+  # is the repository's name: pinned, so TEST_IMAGE names the image built whatever the repository is called.
+  COMPOSE_PROJECT_NAME: pyfedi
+
+# GitHub's default shell is `bash -e`, which ignores a failure inside a pipe: `podman save` of a missing image then
+# cached zstd's empty archive, and every later job failed to load it. `shell: bash` adds `-o pipefail`.
+defaults:
+  run:
+    shell: bash
 
 jobs:
   shard:
@@ -78,7 +88,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ${{ env.TEST_IMAGE_ARCHIVE }}
-          key: test-image-${{ hashFiles('Dockerfile', 'requirements.lock', 'requirements-test.lock', 'requirements-test.txt') }}-${{ steps.image.outputs.week }}
+          key: test-image-v2-${{ hashFiles('Dockerfile', 'requirements.lock', 'requirements-test.lock', 'requirements-test.txt') }}-${{ steps.image.outputs.week }}
 
       - name: Load or build the test image
         run: |
@@ -96,7 +106,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ${{ env.TEST_IMAGE_ARCHIVE }}
-          key: test-image-${{ hashFiles('Dockerfile', 'requirements.lock', 'requirements-test.lock', 'requirements-test.txt') }}-${{ steps.image.outputs.week }}
+          key: test-image-v2-${{ hashFiles('Dockerfile', 'requirements.lock', 'requirements-test.lock', 'requirements-test.txt') }}-${{ steps.image.outputs.week }}
 
       # run_tests.sh fails the job on any test failure, error or warning. `--cov-report=` writes no report: a quarter
       # of the suite's coverage means nothing alone; the data file (.coverage) is what the final job combines.
@@ -160,7 +170,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ${{ env.TEST_IMAGE_ARCHIVE }}
-          key: test-image-${{ hashFiles('Dockerfile', 'requirements.lock', 'requirements-test.lock', 'requirements-test.txt') }}-${{ steps.image.outputs.week }}
+          key: test-image-v2-${{ hashFiles('Dockerfile', 'requirements.lock', 'requirements-test.lock', 'requirements-test.txt') }}-${{ steps.image.outputs.week }}
 
       - name: Load or build the test image
         run: |

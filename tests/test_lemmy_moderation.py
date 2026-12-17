@@ -35,14 +35,14 @@ def test_the_counts_are_zero_for_someone_who_moderates_nothing_and_need_a_login(
     assert response.status_code == 200 and contract.problems(body, model) == []
     assert not any(value for key, value in body.items() if key != 'community_id')
     refused = world['client'].get(path)
-    assert refused.status_code == 400 and refused.get_json() == {'error': 'incorrect_login'}
+    assert refused.status_code == 401 and refused.get_json() == {'error': 'incorrect_login'}
 
 
 def test_a_token_is_validated(world):
     response = world['client'].get('/api/v3/user/validate_auth', headers=world['headers'])
     assert response.status_code == 200 and response.get_json() == {'success': True}
     refused = world['client'].get('/api/v3/user/validate_auth', headers={'Authorization': 'Bearer nonsense'})
-    assert refused.status_code == 400 and refused.get_json() == {'error': 'incorrect_login'}
+    assert refused.status_code == 401 and refused.get_json() == {'error': 'incorrect_login'}
 
 
 @pytest.fixture
@@ -111,7 +111,7 @@ def test_only_a_moderator_moderates(moderated, path, body):
     body = {**body, key: (moderated['reply'] if key == 'comment_id' else moderated['post']).id}
     response = moderated['client'].post(path, json=body, headers=moderated['theirs'])
     assert response.status_code == 400 and moderated['post'].deleted is False and moderated['reply'].deleted is False
-    assert moderated['client'].post(path, json=body).status_code == 400   # nobody signed in
+    assert moderated['client'].post(path, json=body).status_code == 401   # nobody signed in
 
 
 def _report_both(moderated):
@@ -295,7 +295,7 @@ def test_only_who_may_ban_bans_and_lists_the_banned(moderated):
     assert response.status_code == 400 and moderated['author'].banned is False   # alpha's 403, as Lemmy's 400
     refused = moderated['client'].get('/api/v3/user/banned', headers=moderated['headers'])
     assert refused.status_code == 400 and refused.get_json() == {'error': 'not_an_admin'}
-    assert moderated['client'].get('/api/v3/user/banned').status_code == 400
+    assert moderated['client'].get('/api/v3/user/banned').status_code == 401
 
 
 def test_a_domain_holder_lists_the_banned_of_their_domains(moderated):

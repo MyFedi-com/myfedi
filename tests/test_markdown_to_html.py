@@ -168,6 +168,11 @@ class TestMarkdownToHtml(unittest.TestCase):
         correct_html = '<blockquote>\n<p>This is a quote</p>\n<details><summary>Summary</summary><div class="spoiler_block symmetric">\n<blockquote>\n<p>This is a <strong>formatted</strong> blockquote in a spoiler in a blockquote.</p>\n</blockquote>\n</div></details>\n<p>Ending the quote.</p>\n</blockquote>\n'
         self.assertEqual(correct_html, result)
 
+        markdown = "> > > first\n> > > paragraph\n> > > \n> > > second\n> > > \n> > > third"
+        result = markdown_to_html(markdown, test_env={'fn_string': 'fn-test'})
+        correct_html = "<blockquote><blockquote><blockquote>\n<p>first\nparagraph</p>\n<p>second</p>\n<p>third</p></blockquote>\n</blockquote>\n<p></p></blockquote>\n"
+        self.assertEqual(correct_html, result)
+
     def test_lists(self):
         """Test unordered and ordered lists"""
         markdown = "* Item 1\n* Item 2\n\n1. First\n2. Second"
@@ -662,15 +667,13 @@ And if you want to add your score to the database to help your fellow Bookworms 
         markdown = ('>' * 20 + 'a\n') * 2
         result = markdown_to_html(markdown, test_env={'fn_string': 'fn-test'})
         self.assertGreaterEqual(result.count('<blockquote>'), 20)
-        self.assertIn('<p>a</p>', result)
+        self.assertIn('<p>a\na</p>', result)
 
     def test_markdown_nested_past_markdown2s_recursion_renders_nothing(self):
         """The RecursionError catch stays behind the depth limit: no input found reaches it with the limit on, so
-        the limit is switched off here and 200 real levels of '>' exhaust markdown2's stack. Nothing renders, as
-        before the limit."""
-        markdown = ('>' * 200 + 'a\n') * 2
-        with mock.patch('app.utils.limit_quote_depth', lambda value: value):
-            result = markdown_to_html(markdown, test_env={'fn_string': 'fn-test'})
+        markdown2 is made to raise it. Nothing renders, as before the limit."""
+        with mock.patch('app.utils.markdown2.Markdown.convert', side_effect=RecursionError):
+            result = markdown_to_html('> a', test_env={'fn_string': 'fn-test'})
         self.assertEqual(result, '')
 
 

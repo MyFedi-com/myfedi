@@ -39,7 +39,7 @@ from app.community.live import HOME_LIVE_FILTERS, LIVE_LIMIT, LIVE_WINDOW, SIDEB
     home_live_key, sidebar_live_filter, sidebar_live_hidden
 from app.main import bp
 from app.onion import is_onion_request
-from flask import g, flash, request, current_app, url_for, redirect, make_response, jsonify, send_file, abort, session
+from flask import g, flash, request, current_app, url_for, redirect, make_response, jsonify, send_file, send_from_directory, abort, session
 from flask_login import current_user
 from flask_babel import _
 from sqlalchemy import desc, text
@@ -1646,6 +1646,15 @@ def service_worker():
     response = make_response(send_file(js_path, mimetype='text/javascript'))
     response.headers['Cache-Control'] = 'public, max-age=86400'  # cache for 1 day
     return response
+
+
+@bp.route('/favicon.ico', methods=['GET'])
+def favicon():
+    # Some browsers and a lot of bots request /favicon.ico at the root regardless of the <link rel="icon"> tags in base.html.
+    logo = current_branding().logo_16   # the storefront's own, when it is a file here; else the default favicon.ico
+    if logo and logo.startswith('/static/'):
+        return send_from_directory(current_app.static_folder, logo[len('/static/'):])
+    return send_from_directory(os.path.join(current_app.static_folder, 'images'), 'favicon.ico')
 
 
 # intercept requests for the PWA manifest.json and provide platform specific ones

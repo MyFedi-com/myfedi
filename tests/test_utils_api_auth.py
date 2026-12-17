@@ -30,14 +30,14 @@ rather than raising. Minting such a token requires this server's own
 design rather than by oversight. A caller that received `None` back from
 `authorise_api_user` instead of an exception would fail far from this cause.
 
-Every rejection raises a bare `Exception('incorrect_login')` -- `pytest.raises`
+Every rejection of a token raises `ApiAuthError('incorrect_login')`, a 401, -- `pytest.raises`
 alone would match almost anything, so every test here also asserts on the
 message, via `match=` where any 'incorrect_login' will do and via
 `str(exc_info.value) == 'incorrect_login'` where the message must be that
 string EXACTLY. The exact form matters for the jwt.decode failures:
 app/api/alpha/__init__.py's error handler logs, Sentry-captures and echoes
 back anything whose message differs, so a more descriptive message there
-turns a routine rejection into a reported incident. `type(...) is Exception`
+turns a routine rejection into a reported incident. `type(...) is ApiAuthError`
 accompanies those, because `pytest.raises(Exception)` would happily catch a
 PyJWT error that escaped uncaught.
 
@@ -86,7 +86,7 @@ from flask import current_app
 from app import app_bcrypt, db
 from app.constants import NOTIF_REPLY
 from app.models import RevokedToken, User, utcnow
-from app.utils import authorise_api_user
+from app.utils import ApiAuthError, authorise_api_user
 from tests.factories import (ban_user_from_community, make_community, make_community_member,
                              make_instance, make_notification_subscription, make_post,
                              make_post_reply, make_post_reply_bookmark, make_post_reply_vote,
@@ -173,7 +173,7 @@ class TestAuthoriseApiUserDecodeFailure:
     def test_an_undecodable_token_is_refused(self, app, db_session):
         with pytest.raises(Exception) as exc_info:
             authorise_api_user('Bearer not-a-real-jwt-token')
-        assert type(exc_info.value) is Exception
+        assert type(exc_info.value) is ApiAuthError
         assert str(exc_info.value) == 'incorrect_login'
 
 
@@ -664,7 +664,7 @@ class TestAuthoriseApiUserJwtValidationFailures:
     rejection there is, an expired token, was reported as an application
     error.
 
-    `type(...) is Exception` is the load-bearing assertion in each test:
+    `type(...) is ApiAuthError` is the load-bearing assertion in each test:
     `pytest.raises(Exception)` catches every PyJWT error too, since they all
     descend from Exception.
     """
@@ -676,7 +676,7 @@ class TestAuthoriseApiUserJwtValidationFailures:
         token = _encode_token_with_iat(user, iat=now - 7200, exp=now - 60)
         with pytest.raises(Exception) as exc_info:
             authorise_api_user(f'Bearer {token}')
-        assert type(exc_info.value) is Exception
+        assert type(exc_info.value) is ApiAuthError
         assert str(exc_info.value) == 'incorrect_login'
 
     def test_a_token_dated_in_the_future_is_refused_as_a_plain_incorrect_login(self, app, db_session):
@@ -689,7 +689,7 @@ class TestAuthoriseApiUserJwtValidationFailures:
         token = _encode_token_with_iat(user, iat=now + 3600, exp=now + 90000)
         with pytest.raises(Exception) as exc_info:
             authorise_api_user(f'Bearer {token}')
-        assert type(exc_info.value) is Exception
+        assert type(exc_info.value) is ApiAuthError
         assert str(exc_info.value) == 'incorrect_login'
 
     def test_a_token_signed_with_the_wrong_secret_is_refused(self, app, db_session):
@@ -704,7 +704,7 @@ class TestAuthoriseApiUserJwtValidationFailures:
         token = jwt.encode(payload, 'not-the-servers-secret-but-32-bytes-long', algorithm='HS256')
         with pytest.raises(Exception) as exc_info:
             authorise_api_user(f'Bearer {token}')
-        assert type(exc_info.value) is Exception
+        assert type(exc_info.value) is ApiAuthError
         assert str(exc_info.value) == 'incorrect_login'
 
 
@@ -718,7 +718,7 @@ class TestAnExpiredTokenIsNotLoggedAsAnApplicationError:
     it should produce a 400 and nothing in the error log.
     """
 
-    def test_an_expired_bearer_token_yields_a_clean_400(self, app, site, caplog, monkeypatch):
+    def test_an_expired_bearer_token_yields_a_clean_401(self, app, site, caplog, monkeypatch):
         monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
         make_instance('test.piefed.local', software='piefed')
         user = _eligible_user('apiexpired', None)
@@ -730,6 +730,6 @@ class TestAnExpiredTokenIsNotLoggedAsAnApplicationError:
             response = client.get('/api/alpha/user/unread_count',
                                   headers={'Authorization': f'Bearer {token}'})
 
-        assert response.status_code == 400
+        assert response.status_code == 401
         assert response.json['message'] == 'incorrect_login'
         assert 'API exception' not in caplog.text

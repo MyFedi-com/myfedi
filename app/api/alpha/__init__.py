@@ -8,6 +8,7 @@ from webargs.flaskparser import FlaskParser, abort
 from werkzeug.exceptions import HTTPException, UnprocessableEntity
 
 from app.models import PostReplyValidationError
+from app.utils import ApiAuthError
 
 
 
@@ -128,9 +129,18 @@ admin_bp = ApiBlueprint(
 )
 
 
+# Login/token failure messages clients are expected to match on: too routine even for the info log
+AUTH_ERROR_MESSAGES = ('incorrect_login', 'email_not_verified', 'registration_application_is_pending',
+                       'registration_denied', 'site_ban', 'deleted', 'No object found.', 'instance_is_private')
+
+
 def shared_error_handler(e):
     """Shared error handler for all API blueprints"""
-    if isinstance(e, RateLimitExceeded):
+    if isinstance(e, ApiAuthError):
+        # missing/invalid/revoked token or unusable account: tell apps to sign in again
+        response = {"code": 401, "message": str(e), "status": "Unauthorized"}
+        return jsonify(response), 401
+    elif isinstance(e, RateLimitExceeded):
         response = {"code": 429, "message": str(e), "status": "Bad Request"}
         return jsonify(response), 429
     elif isinstance(e, NoResultFound):
@@ -172,7 +182,7 @@ def shared_error_handler(e):
         # logged and sent to Sentry; the caller gets a generic 500.
         if type(e) is Exception or isinstance(e, (PostReplyValidationError, ValidationError, HTTPException)):
             # D537: a refusal is routine and caller-driven, so info, not a stack trace and a Sentry event
-            if str(e) != 'incorrect_login' and str(e) != 'No object found.':
+            if str(e) not in AUTH_ERROR_MESSAGES:
                 current_app.logger.info(f"API refusal: {e}")
             response = {"code": 400, "message": str(e), "status": "Bad Request"}
             return jsonify(response), 400

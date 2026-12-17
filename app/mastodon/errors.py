@@ -7,6 +7,7 @@ from werkzeug.exceptions import HTTPException
 
 from app import db
 from app.models import PostReplyValidationError
+from app.utils import ApiAuthError
 
 
 def failure(error: Exception, refusals=()):
@@ -14,7 +15,7 @@ def failure(error: Exception, refusals=()):
     db.session.rollback()
     if isinstance(error, HTTPException):
         return jsonify({'error': error.description or error.name}), error.code
-    if type(error) is Exception or isinstance(error, PostReplyValidationError) or \
+    if type(error) is Exception or isinstance(error, (ApiAuthError, PostReplyValidationError)) or \
             any(refused(error) for refused in refusals):
         return jsonify({'error': str(error) or 'Validation failed'}), 422
     current_app.logger.exception('mastodon write failed')

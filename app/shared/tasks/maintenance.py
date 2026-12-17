@@ -156,7 +156,8 @@ def process_expired_bans():
 
         expired_instance_bans = session.query(InstanceBan).filter(InstanceBan.banned_until != None, InstanceBan.banned_until < utcnow()).all()
         for expired_ban in expired_instance_bans:
-            session.execute(text('UPDATE "user" SET banned = false WHERE id = :user_id'), {'user_id': expired_ban.user_id})
+            if expired_ban.auto_ban:    # only auto-bans set user.banned, other instance_ban rows just record bans by remote instances
+                session.execute(text('UPDATE "user" SET banned = false, banned_until = null WHERE id = :user_id'), {'user_id': expired_ban.user_id})
             cache.delete_memoized(banned_instances, expired_ban.user_id)
             cache.delete_memoized(blocked_or_banned_instances, expired_ban.user_id)
             session.delete(expired_ban)
@@ -298,6 +299,7 @@ def update_hashtag_counts():
             SET post_count = (
                 SELECT COUNT(post_tag.post_id)
                 FROM post_tag 
+                JOIN "post" ON "post".id = post_tag.post_id AND "post".deleted = false
                 WHERE post_tag.tag_id = tag.id
             )
         '''))
@@ -665,7 +667,8 @@ def monitor_healthy_instances():
         ).all()
 
         for instance in instances:
-            if instance_banned(instance.domain) or instance.domain == 'flipboard.com':
+            domain = instance.domain
+            if instance_banned(domain) or domain == 'flipboard.com':
                 continue
 
             nodeinfo_href = instance.nodeinfo_href

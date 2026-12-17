@@ -50,7 +50,7 @@ def _refused(world, method, path, json_body=None, headers=None, status=400):
 def test_logging_out_revokes_the_token(world):
     assert _call(world, 'post', '/api/v3/user/logout') == {'success': True}
     assert RevokedToken.query.count() == 1
-    assert _refused(world, 'get', '/api/v3/user/validate_auth') == 'incorrect_login'
+    assert _refused(world, 'get', '/api/v3/user/validate_auth', status=401) == 'incorrect_login'
 
 
 def test_a_person_signs_up_with_lemmys_fields(world, api_baseline):
@@ -215,7 +215,7 @@ def test_the_logins_are_none_and_the_dialog_is_marked(world):
     for method, path in (('get', '/api/v3/user/list_logins'), ('post', '/api/v3/user/donation_dialog_shown'),
                          ('post', '/api/v3/user/totp/generate'), ('get', '/api/v3/account/list_media'),
                          ('get', '/api/v3/user/export_settings')):
-        assert _refused(world, method, path, headers={}) == 'incorrect_login'
+        assert _refused(world, method, path, headers={}, status=401) == 'incorrect_login'
 
 
 def test_two_factor_login_is_not_changed_by_a_token_alone(world):

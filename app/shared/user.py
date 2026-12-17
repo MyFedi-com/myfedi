@@ -163,6 +163,7 @@ def ban_user(input, src, auth=None, quiet=False):
         purge_content = input['purge_content']
         ban_ip_address = input['ban_ip_address']
         reason = input['reason']
+        expires_at = input.get('expires_at', None)
         flush_cdn = False
     else:
         user = current_user
@@ -170,11 +171,13 @@ def ban_user(input, src, auth=None, quiet=False):
         purge_content = input.purge.data
         ban_ip_address = input.ip_address.data
         reason = input.reason.data
+        expires_at = getattr(input, 'expires_at', None)
         flush_cdn = input.flush.data
     if to_ban is None or not may_ban(user, to_ban):
         abort(403)
     to_ban.deleted_by = user.id
     to_ban.banned = True
+    to_ban.banned_until = expires_at  # null == permanent ban
     db.session.commit()
 
     flashing = src == SRC_WEB and not quiet
@@ -198,10 +201,10 @@ def ban_user(input, src, auth=None, quiet=False):
                 flash(_('%(actor)s has been banned, deleted and all their content deleted.', actor=to_ban.display_name()))
 
         add_to_modlog('delete_user', actor=user, target_user=to_ban, reason=reason,
-                      link_text=to_ban.display_name(), link=to_ban.link())
+                      link_text=to_ban.display_name(), link=to_ban.link(), remove_data=True)
     else:
         add_to_modlog('ban_user', actor=user, target_user=to_ban, reason=reason,
-                      link_text=to_ban.display_name(), link=to_ban.link())
+                      link_text=to_ban.display_name(), link=to_ban.link(), remove_data=False)
 
         if flashing:
             if to_ban.is_instance_admin():
@@ -215,7 +218,7 @@ def ban_user(input, src, auth=None, quiet=False):
     if ban_ip_address and has_real_ip(to_ban):
         record_ip_ban(to_ban.ip_address, reason)   # a blocklist's row for it becomes the ban's
 
-    task_selector('ban_from_site', user_id=to_ban.id, mod_id=user.id, expiry=None, reason=reason, remove_data=purge_content)
+    task_selector('ban_from_site', user_id=to_ban.id, mod_id=user.id, expiry=expires_at, reason=reason, remove_data=purge_content)
 
     # Fire plugin hook for ban
     plugins.fire_hook("ban_user", to_ban)
@@ -231,6 +234,7 @@ def unban_user(input, src, auth=None):
 
     to_unban.banned = False
     to_unban.deleted = False
+    to_unban.banned_until = None
     db.session.commit()
 
     task_selector('unban_from_site', user_id=to_unban.id, mod_id=user.id, expiry=None,

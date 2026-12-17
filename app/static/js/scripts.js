@@ -98,6 +98,7 @@ document.addEventListener("DOMContentLoaded", function () {
         setupPopupTooltips,
         setupLightboxPostGallery,
         setupHandleUrlPaste,
+        setupBlockquotePaste,
         setupMarkdownKeyboardShortcuts,
         setupQuotingHighlightedText,
         setupJoinListener,
@@ -1242,6 +1243,43 @@ function setupHandleUrlPaste() {
     }
 }
 
+function setupBlockquotePaste() {
+    // If text is being pasted after blockquote syntax, make the rest of the pasted text be part of that blockquote
+    const textareaElements = document.querySelectorAll('textarea');
+    if (textareaElements.length) {
+        // textarea tags found, set up the event listener
+        textareaElements.forEach((textareaElement) => {
+            textareaElement.addEventListener("paste", function(event) {
+                const textarea = event.target;
+                const pastedText = event.clipboardData.getData("text/plain");
+
+                const start = textarea.selectionStart;
+                const end = textarea.selectionEnd;
+
+                // If there is selected text, or if the pasted text doesn't include newlines, don't do anything
+                if (start !== end || (!pastedText.includes("\n") && !pastedText.includes("\r"))) {
+                    return;
+                }
+
+                // Get the contents of the line preceding where the cursor is when pasting text
+                const lineStart = textarea.value.lastIndexOf("\n", start - 1) + 1;
+                const linePrefix = textarea.value.slice(lineStart, start);
+                
+                // Don't do anything if the pasted text doesn't follow a blockquote prefix (could be nested)
+                if (!/^(?:[ \t]*>[ \t]?)+$/.test(linePrefix) || !linePrefix.endsWith("> ")) {
+                    return;
+                }
+
+                // Change each newline character of the pasted text into a newline + the same line prefix from above
+                // This keeps the blockquote continuing at the same nested level
+                const quotedText = pastedText.replace(/(\r\n|\r|\n)/g, newline => newline + linePrefix);
+                event.preventDefault();
+                textarea.setRangeText(quotedText, start, end, "end");
+            });
+        });
+    }
+}
+
 function markdownKeyboardShortcuts(event) {
     // Pull this out into a separate function so that duplicate listeners aren't created on the same element
     // If it isn't the Ctrl/Cmd key or if Alt/Shift is held down as well, stop here
@@ -1871,6 +1909,12 @@ function setupDynamicContentObserver() {
                                 break;
                             }
                         }
+
+                        // Code blocks may be added without any of the classes listed above
+                        if (!shouldResetup && (node.matches('pre, code') || node.querySelector('pre, code'))) {
+                            shouldResetup = true;
+                            break;
+                        }
                         
                         // Only do expensive querySelector if basic check didn't match
                         if (!shouldResetup && node.querySelector) {
@@ -1951,6 +1995,7 @@ function setupDynamicContent() {
         setupShareIcons,
         setupPopupTooltips,
         setupHandleUrlPaste,
+        setupBlockquotePaste,
         setupMarkdownKeyboardShortcuts,
         setupGetDimensions
     ]);
@@ -1990,6 +2035,7 @@ function setupLightboxListener() {
         // If it is an auto-reload, re-initialize the lightbox
         if (event.target.id === "auto-reload") {
             setupLightboxTeaser();
+            setupLightboxPostGallery();
         }
     });
 }

@@ -1,14 +1,16 @@
-# Changes since v1.8.10
+# Changes since v1.9.6
 
-This document summarises what changed on this fork's main branch (named
-`blentz` until 2026-11-18) between the tag `v1.8.10` and the current HEAD. It is written for two audiences: instance
+This document summarises how this fork differs from upstream PieFed `v1.9.6`, the last release merged into it. It
+goes back to the tag `v1.8.10`, onto which the fork was rebased before the later releases were merged, so "since
+v1.8.10" in the text below is meant as written. The file is named after the release the fork stands on, and renamed
+at each merge of a newer one. It is written for two audiences: instance
 operators who are upgrading, and PieFed developers reviewing the fork. The
 upgrade notes come first because they are what an operator must act on.
 
 The branch was started on `v1.7.17` and rebased onto `v1.8.10` on 2026-10-31.
-Section 1.1 records what the rebase changed; everything else describes the
-branch's own work, which is the same as before the rebase except where 1.1
-says otherwise.
+Section 1.1 records what the rebase changed and 1.2 what the merge of `v1.9.6`
+brought and left out; everything else describes the branch's own work, which is
+the same as before them except where those two say otherwise.
 
 Short commit hashes (8 characters) are given inline so that any claim here can
 be traced to the commit that made it. Defect identifiers such as `D895`,
@@ -248,6 +250,43 @@ branch's start from; `b8d1e6f4` merges the two chains (section 2.1).
    User-Agent or a third party got round it, and the `Vary` kept every
    blocking author's objects out of shared caches. An author's instance block
    still refuses that instance's votes, replies and deliveries.
+
+### 1.2 The merge of v1.9.6
+
+Merged 2026-12-16, on top of v1.9.3. One migration, `f2b7d9a4c6e8`, joins the two chains; it also copies the expiry of
+a ban a peer gave its own account onto the account, because an expired `instance_ban` now lifts an account's ban only
+when it is an auto-ban, and marks the auto-bans made before the merge as such, so their expiry and the banning
+instance's undo go on lifting them.
+
+What operators, members and client developers will notice:
+
+- A bearer token that is missing, invalid or no longer usable is answered **401** by the alpha API (it was 400), with
+  the same message, `incorrect_login`. A wrong password at login is still a 400.
+- `POST /api/alpha/user/ban` takes `expires_at`; a community ban or unban made over the API is in the modlog; modlog
+  entries say whether content was removed (`remove_data`); notifications are filtered before they are paged; the site
+  endpoint says whether a new account's posts need approval and whether images may be uploaded.
+- `/tags/cloud` draws the tags of the last month's public posts across the site. `/favicon.ico` answers with the
+  domain's own small logo.
+- A member's own comments are never collapsed or hidden from them by their score thresholds. A link from Mastodon shows
+  its whole address. Nested quotes close where they should, and text pasted into a quote stays in it. The filter for
+  emoji applies to the comment reaction page as well.
+- A wiki page is reachable only through its own community. A user name may not be the name of a blocklist.
+- An actor is refreshed once at a time, unless an Update brings the new version with it.
+
+What was left out, and why:
+
+- Upstream's answer to forged LD signatures (rebuilding the document from the signed graph): this branch refuses a
+  document its signature does not cover, and takes content from the origin. Upstream's attack cases are in
+  `tests/test_ld_signature_forgery.py` and are refused. Its limit of four days on a signature without an expiry is not
+  taken.
+- `PRIVACY_MODE=weak`, which shows a private instance's front pages and listings to everyone.
+- Sending verification and password-reset mail inside the request, the newsletter composed in Markdown, and the cached
+  bot-challenge page.
+- Distinct API messages when the token of a banned, deleted, unverified or pending account is refused: each stays
+  `incorrect_login`.
+- The lightbox library's 1.13.0 release, except its AVIF support: it writes a caption, which is an image's alt text
+  and so may come from a peer, into the page as HTML.
+- Storing a single line break without the two spaces that make it one in other software.
 
 ---
 

@@ -17,6 +17,7 @@ import respx
 from celery import Task
 from flask_login import login_user
 
+import app as app_pkg
 from app import db
 from app.activitypub.util import refresh_user_profile, remote_object_to_json
 from app.admin.routes import import_bans_task
@@ -114,6 +115,7 @@ def test_two_tasks_in_a_row_do_not_carry_a_domain_over(app, domains, router, que
         refresh_user_profile(domains.remote.id)
     finally:
         context.pop()
+    app_pkg.redis_client.delete(f'refreshing_user_{domains.remote.id}')   # the first has let go of its lock
     refresh_user_profile(domains.remote.id)   # queued by nobody: housekeeping
     shop_task, first_task = queued
     run(shop_task)

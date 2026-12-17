@@ -1,6 +1,6 @@
 from datetime import datetime
 
-VERSION = '1.9.3'
+VERSION = '1.9.6'
 
 POST_TYPE_LINK = 1
 POST_TYPE_ARTICLE = 2

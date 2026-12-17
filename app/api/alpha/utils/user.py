@@ -6,12 +6,13 @@ from flask import current_app, abort
 from flask_smorest import abort as api_abort
 from flask_login import current_user
 from furl import furl
-from sqlalchemy import and_, asc, text, desc, func, select
+from sqlalchemy import and_, asc, false, text, desc, func, select
 from sqlalchemy.orm.exc import NoResultFound
 import jwt
 from datetime import datetime
 
 from app import db, cache
+from app.rfc3339 import utc_z
 from app.bearer import bearer_credentials
 from app.activitypub.util import make_image_sizes, normalise_actor_string
 from app.api.alpha.utils.post import get_post_list
@@ -22,6 +23,7 @@ from app.api.alpha.views import user_view, reply_view, post_view, community_view
 # The module, not the name: app.auth.util reaches this file, through the activitypub and api blueprints, before
 # find_user is defined (import cycle: app.auth.util)
 import app.auth.util as auth_util
+from app.api.alpha.utils.community import a_ban_expiry
 from app.api.alpha.utils.found import a_community, a_feed, a_person
 from app.api.alpha.utils.post import a_visible_post
 from app.api.alpha.utils.reply import a_visible_reply
@@ -711,17 +713,6 @@ def get_user_notifications(auth, data):
     if limit > current_app.config["PAGE_LENGTH"]:
         limit = current_app.config["PAGE_LENGTH"]
 
-    # items dict
-    items = []
-
-    # setup the db query/generator all notifications for the user
-    user_notifications = Notification.query.filter_by(user_id=user.id).order_by(desc(Notification.created_at)).\
-        paginate(page=page, per_page=limit, error_out=False)
-
-    # none about something hidden here: its row would name it (follow-up F6)
-    on_page = list(user_notifications)
-    shown = [item for item, hidden in zip(on_page, hidden_notifications(on_page)) if not hidden]   # a query per model
-
     # currently supported notif types
     supported_notif_types = [
         NOTIF_USER,
@@ -734,38 +725,30 @@ def get_user_notifications(auth, data):
         NOTIF_MODERATION
     ]
 
-    # new
-    if status == 'Unread' or status == 'New':
-        for item in shown:
-            if item.read == False and item.notif_type in supported_notif_types:
-                if isinstance(item.subtype, str):
-                    try:
-                        notif = _process_notification_item(item)
-                        items.append(notif)
-                    except AttributeError:
-                        # Something couldn't be fetched from the db, just skip
-                        continue
-    # all
-    elif status == 'All':
-        for item in shown:
-            if isinstance(item.subtype, str) and item.notif_type in supported_notif_types:
-                try:
-                    notif = _process_notification_item(item)
-                    items.append(notif)
-                except AttributeError:
-                    # Something couldn't be fetched from the db, just skip
-                    continue
-    # read
-    elif status == 'Read':
-        for item in shown:
-            if item.read == True and item.notif_type in supported_notif_types:
-                if isinstance(item.subtype, str):
-                    try:
-                        notif = _process_notification_item(item)
-                        items.append(notif)
-                    except AttributeError:
-                        # Something couldn't be fetched from the db, just skip
-                        continue
+    # every filter is in the query, so a page is full and the next one starts where it ended
+    user_notifications = Notification.query.filter(Notification.user_id == user.id,
+                                                   Notification.notif_type.in_(supported_notif_types),
+                                                   Notification.subtype != None)
+    if status == 'Read':
+        user_notifications = user_notifications.filter(Notification.read == True)
+    elif status in ('Unread', 'New'):
+        user_notifications = user_notifications.filter(Notification.read == False)
+    elif status != 'All':
+        user_notifications = user_notifications.filter(false())   # a status this API does not name lists nothing
+    user_notifications = user_notifications.order_by(desc(Notification.created_at)).\
+        paginate(page=page, per_page=limit, error_out=False)
+
+    # none about something hidden here: its row would name it (follow-up F6)
+    on_page = list(user_notifications)
+    shown = [item for item, hidden in zip(on_page, hidden_notifications(on_page)) if not hidden]   # a query per model
+
+    items = []
+    for item in shown:
+        try:
+            items.append(_process_notification_item(item))
+        except AttributeError:
+            # Something couldn't be fetched from the db, just skip
+            continue
 
     # get counts for new/read/all
     counts = {}
@@ -1118,6 +1101,13 @@ def post_user_ban(auth, data):
     ban_ip_address = data['ban_ip_address'] if 'ban_ip_address' in data else False
     purge_content = data['purge_content'] if 'purge_content' in data else False
     reason = data['reason'] if 'reason' in data else ''
+    expires_at = None
+    if isinstance(data.get('expires_at', None), str):
+        expires_at = a_ban_expiry(data['expires_at'])
+        if expires_at < utcnow():
+            raise Exception("expires_at must be a time in the future. - "
+                            f"Current time: {utc_z(utcnow(), 'microseconds')} - "
+                            f"Time provided: {utc_z(expires_at, 'microseconds')}")
 
     # D1177. `ban_user` does `db.session.get(User, person_id)` and then
     # `to_ban.banned = True`, so an id that does not resolve was
@@ -1134,7 +1124,8 @@ def post_user_ban(auth, data):
         shared_user.ban_user({'person_id': target_user_id,
                   'ban_ip_address': ban_ip_address,
                   'purge_content': purge_content,
-                  'reason': reason}, SRC_API, auth)
+                  'reason': reason,
+                  'expires_at': expires_at}, SRC_API, auth)
     else:
         abort(403)
 

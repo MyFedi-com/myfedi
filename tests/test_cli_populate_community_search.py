@@ -23,7 +23,7 @@ def search(app, db_session, monkeypatch, tmp_path):
     fetched = []
 
     def serve(communities, domains=Mock(status_code=200, content=b'mailinator.example\ntrash.example\n')):
-        answers = [Mock(json=Mock(return_value=communities)), domains]
+        answers = [Mock(status_code=200, json=Mock(return_value=communities)), domains]
 
         def get_request(url, **kwargs):
             fetched.append(url)
@@ -81,3 +81,24 @@ def test_a_failed_disposable_domains_fetch_keeps_the_old_list(app, search):
 
     assert (out / 'disposable_domains.txt').read_text() == 'old.example\n'
     assert json.loads((out / 'all_communities.json').read_text()) == {'all_communities': []}
+
+
+def test_a_list_that_cannot_be_fetched_leaves_the_old_files_and_the_other_list_is_still_got(app, search, monkeypatch):
+    _serve, out = search
+    out.mkdir(parents=True)
+    (out / 'all_communities.json').write_text('old')
+    (out / 'disposable_domains.txt').write_text('old.example\n')
+    tried = []
+
+    def unreachable(url, **kwargs):
+        tried.append(url)
+        raise OSError('no route')
+    monkeypatch.setattr('app.cli.get_request', unreachable)
+
+    result = run(app)
+
+    assert len(tried) == 2
+    assert 'Could not get lemmyverse data: no route' in result.output
+    assert 'Could not get disposable email domain list: no route' in result.output
+    assert (out / 'all_communities.json').read_text() == 'old'
+    assert (out / 'disposable_domains.txt').read_text() == 'old.example\n'

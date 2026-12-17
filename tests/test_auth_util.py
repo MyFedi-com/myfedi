@@ -943,6 +943,7 @@ def test_verifying_an_address_for_somebody_already_in_communities(app, env):
     person.private_key = 'a-key'
     db.session.commit()
     make_community_member(person, make_community('general'))
+    person.finished_onboarding = True
     db.session.commit()
 
     response = client.get('/auth/verify_email/a-token')

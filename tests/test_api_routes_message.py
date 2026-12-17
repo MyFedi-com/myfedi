@@ -68,7 +68,7 @@ class TestReadingMessages:
     def test_reading_without_an_account(self, env):
         response = env.client.get('/api/alpha/private_message/list',
                                   query_string={'unread_only': False})
-        assert response.status_code == 400
+        assert response.status_code == 401
 
 
 class TestWritingMessages:
@@ -205,7 +205,7 @@ class TestUploads:
         response = env.client.post(
             path, data={'file': (io.BytesIO(b'not really a png'), 'x.png')},
             content_type='multipart/form-data')
-        assert response.status_code == 400
+        assert response.status_code == 401
 
     @pytest.mark.parametrize('path', ['/api/alpha/upload/image',
                                       '/api/alpha/upload/community_image',

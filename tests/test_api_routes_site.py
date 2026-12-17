@@ -83,7 +83,7 @@ class TestTheSite:
         response = env.client.post('/api/alpha/site/block',
                                    json={'instance_id': remote.id,
                                          'block': True})
-        assert response.status_code == 400
+        assert response.status_code == 401
         assert response.get_json()['message'] == 'incorrect_login'
 
 

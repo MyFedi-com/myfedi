@@ -29,7 +29,7 @@ from app.utils import user_banned_from_community, authorise_api_user, communitie
     blocked_or_banned_instances
 from app.utils import post_labels, record_label_change, communities_banned_from, blocked_instances, blocked_communities, shorten_string, \
     joined_communities, moderating_communities, expand_hex_color, community_membership, subscribed_feeds, \
-    feed_membership
+    feed_membership, add_to_modlog
 
 
 from app.permissions import user_access
@@ -493,6 +493,13 @@ def put_community_moderate_unban(auth, data):
     task_selector('unban_from_community', user_id=user_id, mod_id=user.id, community_id=community.id,
                   expiry=expired_at, reason=res['reason'])
 
+    add_to_modlog('unban_user',
+                  actor=user,
+                  target_user=blocked,
+                  community=community,
+                  link_text=blocked.display_name(),
+                  link=blocked.link())
+
     # notify the unbanned user if they are local to this instance
     if blocked.is_local():
         # Notify unbanned person
@@ -587,6 +594,14 @@ def post_community_moderate_ban(auth, data):
     cache.delete_memoized(communities_banned_from_all_users)
     cache.delete_memoized(joined_communities, blocked.id)
     cache.delete_memoized(moderating_communities, blocked.id)
+
+    # Add to the modlog
+    add_to_modlog('ban_user',
+                  actor=blocker,
+                  target_user=blocked,
+                  community=community,
+                  link_text=blocked.display_name(),
+                  link=blocked.link())
 
     # build the response
     res = {}

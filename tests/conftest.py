@@ -445,6 +445,7 @@ def clear_stale_redis_keys():
                         'lemmy-totp-pending:*', 'signup-code:*', 'signup-sends:*',
                         'usage:*',    # the admin home's usage counts (app/usage_stats.py), recorded by every request
                         'emoji-relay-fetch:*',   # a relayed reaction's origin backing off, per relay and instance
+                        'refreshing_*',   # an actor's refresh under way, per user, community and feed id
                         'gone-inbox:*'):   # an inbox that answered a delivery 410 Gone (app/activitypub/signature.py)
             stale.extend(redis_client.keys(pattern))
         if stale:

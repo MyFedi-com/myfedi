@@ -62,7 +62,7 @@ def test_a_topic_nobody_holds(env, topic_id):
 
 def test_the_api_needs_an_account(env):
     response = env.client.put('/api/alpha/topic/subscribe', json={'topic_id': env.topic.id, 'subscribe': True})
-    assert response.status_code == 400
+    assert response.status_code == 401
     assert subscriptions(env) == []
 
 

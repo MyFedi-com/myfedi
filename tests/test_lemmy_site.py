@@ -182,7 +182,7 @@ def test_the_site_is_neither_made_nor_edited_here(world):
     headers = {'Authorization': f"Bearer {world['person'].encode_jwt_token()}"}
     _refused(world['client'].post('/api/v3/site', json={'name': 'New'}, headers=headers), 'site_already_exists')
     _refused(world['client'].put('/api/v3/site', json={'name': 'New'}, headers=headers), 'not_supported')
-    _refused(world['client'].put('/api/v3/site', json={'name': 'New'}), 'incorrect_login')
+    _refused(world['client'].put('/api/v3/site', json={'name': 'New'}), 'incorrect_login', status=401)
 
 
 def test_an_instance_is_blocked_and_unblocked(world):

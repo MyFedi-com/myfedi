@@ -2272,7 +2272,8 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                             if blocked.instance_id != blocker.instance_id:
                                 reason = shorten_string(core_activity['summary'], 255) if 'summary' in core_activity else ''
                                 add_to_modlog('ban_user', actor=blocker, target_user=blocked, reason=reason,
-                                              link_text=blocked.display_name(), link=f'u/{blocked.link()}')
+                                              link_text=blocked.display_name(), link=f'u/{blocked.link()}',
+                                              remove_data=core_activity.get('removeData'))
                                 log_incoming_ap(id, APLOG_USERBAN, APLOG_MONITOR, request_json,
                                                 'Remote Admin is banning a user of a different instance from their site')
 
@@ -2291,9 +2292,9 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                                 auto_ban = True
 
                             if not already_banned:
+                                # ban_user records the ban on an InstanceBan row; the account's own ban is set here
                                 blocked.banned = True
-                                # ban_user records the expiry on an InstanceBan row.
-                                # It does not set User.banned, so that stays here.
+                                blocked.banned_until = parse_ban_expiry(core_activity)   # None: permanent
                                 ban_user(blocker, blocked, None, core_activity)
                                 session.commit()
 
@@ -2301,13 +2302,14 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                                 # Record which instance's ban triggered this, so a later Undo from that instance can reverse it
                                 existing_ban = session.query(InstanceBan).filter_by(user_id=blocked.id,
                                                                                     instance_id=blocker.instance_id).first()
+                                marker = existing_ban or InstanceBan(user_id=blocked.id, instance_id=blocker.instance_id)
+                                marker.auto_ban = True
+                                # the expiry as ban_user reads it: a raw string the column cannot take discarded the
+                                # whole activity
+                                marker.banned_until = parse_ban_expiry(core_activity)
                                 if not existing_ban:
-                                    marker = InstanceBan(user_id=blocked.id, instance_id=blocker.instance_id)
-                                    # the expiry as ban_user reads it: a raw string the column cannot take discarded
-                                    # the whole activity
-                                    marker.banned_until = parse_ban_expiry(core_activity)
                                     session.add(marker)
-                                    session.commit()
+                                session.commit()
 
                             if remove_data:
                                 site_ban_remove_data(blocker.id, blocked)
@@ -2591,7 +2593,8 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                                 # Only reverse the ban if it was auto-applied because of this instance (see /admin/user/auto_ban) -
                                 # also don't let a remote instance unban someone our own admins banned
                                 auto_ban_marker = session.query(InstanceBan).filter_by(user_id=unblocked.id,
-                                                                                       instance_id=unblocker.instance_id).first()
+                                                                                       instance_id=unblocker.instance_id,
+                                                                                       auto_ban=True).first()
                                 if auto_ban_marker:
                                     session.delete(auto_ban_marker)
                                     unblocked.banned = False

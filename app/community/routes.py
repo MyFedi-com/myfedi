@@ -2868,7 +2868,8 @@ def community_wiki_edit(actor, page_id):
     community = actor_to_community(actor)
 
     if community is not None:
-        page: CommunityWikiPage = db.session.get(CommunityWikiPage, page_id) or abort(404)
+        page: CommunityWikiPage = CommunityWikiPage.query.filter_by(
+            id=page_id, community_id=community.id).first_or_404()
         if page.can_edit(current_user, community):
             low_bandwidth = request.cookies.get('low_bandwidth', '0') == '1'
 
@@ -2911,7 +2912,8 @@ def community_wiki_revisions(actor, page_id):
     community = actor_to_community(actor)
 
     if community is not None:
-        page: CommunityWikiPage = db.session.get(CommunityWikiPage, page_id) or abort(404)
+        page: CommunityWikiPage = CommunityWikiPage.query.filter_by(
+            id=page_id, community_id=community.id).first_or_404()
         if page.can_edit(current_user, community):
             low_bandwidth = request.cookies.get('low_bandwidth', '0') == '1'
 
@@ -2938,9 +2940,10 @@ def community_wiki_delete(actor, page_id):
     community = actor_to_community(actor)
 
     if community is not None:
-        page: CommunityWikiPage = db.session.get(CommunityWikiPage, page_id) or abort(404)
-        if page.community_id == community.id and (page.can_edit(current_user, community) or
-                                                  can_moderate(community, current_user, 'remove and restore content')):
+        page: CommunityWikiPage = CommunityWikiPage.query.filter_by(
+            id=page_id, community_id=community.id).first_or_404()
+        if page.can_edit(current_user, community) or \
+                can_moderate(community, current_user, 'remove and restore content'):
             db.session.delete(page)
             db.session.commit()
             flash(_('Page deleted'))
