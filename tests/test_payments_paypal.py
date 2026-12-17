@@ -15,7 +15,7 @@ from app.models import MemberSubscription, Offer, Payment, PaymentProvider, Prom
 from app.payments.adapters.base import InvalidWebhook, ProviderError
 from app.payments.adapters.paypal_adapter import LIVE, SANDBOX, PaypalAdapter
 from app.payments.core import apply_event, end_expired_prepaid
-from app.payments.credentials import seal
+from app.payments.credentials import seal, unseal
 from app.payments.events import Paid, Renewed, SubscriptionEnded, SubscriptionStarted
 from app.payments.offers import offers_changed, offers_on
 from app.utils import set_setting
@@ -505,14 +505,19 @@ class TestAdmin:
             session['csrf_token'] = raw
         return token
 
+    # A sealed value is URL-safe base64, which a short secret like 'shh' can turn up in by chance (CI, 2026-12-17). The
+    # space and '!' are outside that alphabet, so this secret can appear in the sealed value only if it was stored as is.
+    SECRET = 'not a secret!'
+
     def form(self, token, **values):
-        return {'client_id': 'id', 'client_secret': 'shh', 'webhook_id': 'wh1', 'sandbox': 'y', 'enabled': 'y', 'csrf_token': token, **values}
+        return {'client_id': 'id', 'client_secret': self.SECRET, 'webhook_id': 'wh1', 'sandbox': 'y', 'enabled': 'y', 'csrf_token': token, **values}
 
     def test_connecting_checks_and_seals(self, env, admin, paypal):
         env.client.post('/admin/payments/paypal', data=self.form(admin))
 
         row = PaymentProvider.query.filter_by(kind='paypal').one()
-        assert row.settings == {'webhook_id': 'wh1', 'sandbox': True} and 'shh' not in row.credentials and PaypalAdapter().available()
+        assert row.settings == {'webhook_id': 'wh1', 'sandbox': True} and PaypalAdapter().available()
+        assert self.SECRET not in row.credentials and unseal(row.credentials)['client_secret'] == self.SECRET
 
     def test_refused_changes_nothing(self, env, admin):
         with respx.mock(assert_all_called=False) as router:
