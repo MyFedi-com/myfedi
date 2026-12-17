@@ -113,10 +113,11 @@ All of these reports are still drafts or living documents. The test-suite task f
 
 `interop/run.sh conformance` runs three third-party suites against the interop stack and diffs every non-pass against
 `interop/conformance/baseline.json` (see `interop/README.md`, "Conformance suites"). Each entry there is an expected
-failure, error or skip, and each carries the reason below. A test that is not in the table passes. Rows whose reason
-starts `upstream:` are bugs in FediTest's Mastodon node driver or in the test itself, cited by file and line at the
-pinned feditest-tests-fediverse `cdbb467` and feditest `41cfd61`; MyFedi's behaviour is correct there. The other rows
-are gaps in this document: each points at its §1 section.
+failure, error or skip, and each carries the reason below. A test that is not in the table passes. Every row is a
+gap in this document and points at its §1 section; all are `activitypub-testing` checks that do not apply. FediTest's
+system2 tests all pass since 2026-12-17: they drive Mastodon through
+`interop/conformance/feditest/nodedrivers/mastodon_text.py`, the stock Mastodon driver with its two wrong answers
+fixed (a note's HTML where the tests compare text, and a follow asked about from the leader's side).
 
 | Test id | Outcome | Reason |
 |---|---|---|
@@ -162,10 +163,6 @@ are gaps in this document: each points at its §1 section.
 | `aptest/microblogs/outbox-wraps-object-with-create-checked-using-get-location` | inapplicable | C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header |
 | `aptest/microblogs/post-outbox-server-overwrites-id-property` | inapplicable | C2S not implemented: MYFEDI_GAPS §1 Client-to-server API (§6); no outbox POST, so no Location header |
 | `aptest/microblogs/shares-collection-must-be-a-collection` | inapplicable | Inapplicable: no `shares` property; MYFEDI_GAPS §1 Actors and collections (§4-5): no `likes` or `shares` on an actor |
-| `system2-mastodon-to-piefed/system2.follow_receive::FollowReceiveTest` | error | upstream: follow_receive.py:81 asks the Mastodon sender node whether the PieFed receiver account follows, and the stock MastodonSaasNodeDriver raises "failed to find account" for an account on another node; test bug, PieFed behaviour correct (feditest-tests-fediverse cdbb467, feditest 41cfd61) |
-| `system2-mastodon-to-piefed/system2.reply_single_hop::ReplyTest` | failed | upstream: stock MastodonSaasNodeDriver returns note HTML where the test compares plain text (reply_single_hop.py:76 equal_to between the two nodes and :79 equal_to the plain reply cannot both hold with one Mastodon side); the reply is imported and delivered, PieFed behaviour correct (feditest-tests-fediverse cdbb467, feditest 41cfd61) |
-| `system2-piefed-to-mastodon/system2.direct_addressing::SendNoteToTest` | failed | upstream: stock MastodonSaasNodeDriver returns note HTML (<p>..</p> plus the mention) where the test compares plain text (direct_addressing.py:56 equal_to); unsatisfiable for any Mastodon receiver, PieFed behaviour correct (feditest-tests-fediverse cdbb467, feditest 41cfd61) |
-| `system2-piefed-to-mastodon/system2.reply_single_hop::ReplyTest` | failed | upstream: stock MastodonSaasNodeDriver returns note HTML where the test compares plain text (reply_single_hop.py:76 equal_to between the two nodes and :79 equal_to the plain reply cannot both hold with one Mastodon side); PieFed behaviour correct (feditest-tests-fediverse cdbb467, feditest 41cfd61) |
 
 ## 3. Known bugs
 

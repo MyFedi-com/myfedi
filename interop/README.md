@@ -87,10 +87,13 @@ only when every result matches `interop/conformance/baseline.json`:
   instance actor, into `results/aptest-<actor>.ndjson`.
 - FediTest's WebFinger server tests write `results/webfinger.{tap,json,html}`.
 - FediTest's `system2` tests run PieFed against Mastodon once in each direction, with PieFed as the sender and then as
-  the receiver (`feditest/system2.testplan.template.json`, with the in-repo node driver `feditest/nodedrivers/piefed.py`
-  and the stock Mastodon driver), into `results/system2-<piefed-to-mastodon|mastodon-to-piefed>.{tap,json,html}`.
-  The driver is also unit-tested against the test database (`tests/test_piefed_node_driver.py`): the unit-test image
-  installs FediTest at the same pinned commit (`requirements-test.txt`), so a change to the pin goes in both places.
+  the receiver (`feditest/system2.testplan.template.json`, with the in-repo node drivers `feditest/nodedrivers/piefed.py`
+  and `feditest/nodedrivers/mastodon_text.py`), into `results/system2-<piefed-to-mastodon|mastodon-to-piefed>.{tap,json,html}`.
+  `mastodon_text.py` is the stock Mastodon driver with two wrong answers fixed: it gives a note's text where the stock
+  one gives its HTML, and answers a follow asked about from the leader's side (follow_receive.py:81).
+  The drivers are also unit-tested (`tests/test_piefed_node_driver.py` against the test database,
+  `tests/test_mastodon_text_node_driver.py`): the unit-test image installs FediTest at the same pinned commit
+  (`requirements-test.txt`), so a change to the pin goes in both places.
 
 `results/` is gitignored and rebuilt on every run. Read `results/*.html` for the FediTest runs. For the actors, list
 what did not pass:

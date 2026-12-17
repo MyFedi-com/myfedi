@@ -3,7 +3,8 @@ import html
 
 import pytest
 
-from interop.conformance.piefed_mapping import acct_to_userid, libpq_dsn, microblog_title, note_text, received_ap_id, without_mention
+from interop.conformance.piefed_mapping import (acct_to_userid, libpq_dsn, mastodon_text, microblog_title, note_text, received_ap_id,
+                                                without_mention)
 
 
 def _rendered(content, title):
@@ -101,3 +102,29 @@ def test_without_mention_leaves_other_text_alone():
     assert without_mention('hello https://piefed.test/u/alice there', 'https://piefed.test/u/alice') == 'hello https://piefed.test/u/alice there'
     assert without_mention('hello', 'https://piefed.test/u/alice') == 'hello'
     assert without_mention('https://piefed.test/u/alice', 'https://piefed.test/u/alice') == 'https://piefed.test/u/alice'
+
+
+BOB = ('https://mastodon.test/users/bob', 'https://mastodon.test/@bob', '@bob@mastodon.test')
+
+
+def test_mastodon_text_is_the_posted_text_of_a_status():
+    assert mastodon_text('<p>Testing a reply 2026-12-17 10:00:00</p>') == 'Testing a reply 2026-12-17 10:00:00'
+    assert mastodon_text('<p>one</p><p>two<br>three</p>') == 'one\n\ntwo\nthree'
+
+
+def test_mastodon_text_drops_the_readers_trailing_mention_by_either_address():
+    actor = '<p>hello <span class="h-card"><a href="https://mastodon.test/users/bob" class="u-url mention">@<span>bob</span></a></span></p>'
+    profile = '<p>hello <a href="https://mastodon.test/@bob" class="u-url mention">@bob</a></p>'
+    assert mastodon_text(actor, BOB) == 'hello'
+    assert mastodon_text(profile, BOB) == 'hello'
+    assert mastodon_text('<p>hello @bob@mastodon.test</p>', BOB) == 'hello'   # a handle PieFed federated unlinked
+    assert mastodon_text('<p>hello @bob@mastodon.test.evil</p>', BOB) == 'hello @bob@mastodon.test.evil'
+
+
+def test_mastodon_text_keeps_any_other_mention():
+    other = '<p>hello <a href="https://mastodon.test/users/carol" class="u-url mention">@carol</a></p>'
+    inside = '<p><a href="https://mastodon.test/@bob" class="u-url mention">@bob</a> hello</p>'
+    assert mastodon_text(other, BOB) == 'hello https://mastodon.test/users/carol'
+    assert mastodon_text(inside, BOB) == 'https://mastodon.test/@bob hello'
+    assert mastodon_text('<p>https://mastodon.test/@bob</p>', BOB) == 'https://mastodon.test/@bob'
+    assert mastodon_text('<p>hello</p>', ('',)) == 'hello'

@@ -166,25 +166,5 @@
   "aptest/microblogs/shares-collection-must-be-a-collection": {
     "outcome": "inapplicable",
     "reason": "Inapplicable: no `shares` property; MYFEDI_GAPS §1 Actors and collections (§4-5): no `likes` or `shares` on an actor"
-  },
-  "system2-mastodon-to-piefed/system2.follow_receive::FollowReceiveTest": {
-    "outcome": "error",
-    "reason": "upstream: follow_receive.py:81 asks the Mastodon sender node whether the PieFed receiver account follows, and the stock MastodonSaasNodeDriver raises \"failed to find account\" for an account on another node; test bug, PieFed behaviour correct (feditest-tests-fediverse cdbb467, feditest 41cfd61)",
-    "at": "follow_receive.py:81"
-  },
-  "system2-mastodon-to-piefed/system2.reply_single_hop::ReplyTest": {
-    "outcome": "failed",
-    "reason": "upstream: stock MastodonSaasNodeDriver returns note HTML where the test compares plain text (reply_single_hop.py:76 equal_to between the two nodes and :79 equal_to the plain reply cannot both hold with one Mastodon side); the reply is imported and delivered, PieFed behaviour correct (feditest-tests-fediverse cdbb467, feditest 41cfd61)",
-    "at": "reply_single_hop.py:76"
-  },
-  "system2-piefed-to-mastodon/system2.direct_addressing::SendNoteToTest": {
-    "outcome": "failed",
-    "reason": "upstream: stock MastodonSaasNodeDriver returns note HTML (<p>..</p> plus the mention) where the test compares plain text (direct_addressing.py:56 equal_to); unsatisfiable for any Mastodon receiver, PieFed behaviour correct (feditest-tests-fediverse cdbb467, feditest 41cfd61)",
-    "at": "direct_addressing.py:56"
-  },
-  "system2-piefed-to-mastodon/system2.reply_single_hop::ReplyTest": {
-    "outcome": "failed",
-    "reason": "upstream: stock MastodonSaasNodeDriver returns note HTML where the test compares plain text (reply_single_hop.py:76 equal_to between the two nodes and :79 equal_to the plain reply cannot both hold with one Mastodon side); PieFed behaviour correct (feditest-tests-fediverse cdbb467, feditest 41cfd61)",
-    "at": "reply_single_hop.py:76"
   }
 }

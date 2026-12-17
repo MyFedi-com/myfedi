@@ -74,6 +74,18 @@ def without_mention(text: str, actor_url: str) -> str:
     return text.removesuffix(suffix) if text.endswith(suffix) else text
 
 
+def mastodon_text(html: str, addressee_urls: tuple[str, ...] = ()) -> str:
+    """The text that was posted, from a Mastodon status's `content` HTML, as the PieFed driver reads a note: FediTest's
+    stock Mastodon driver hands the HTML itself to tests that compare it with the plain text posted. A sender driver's
+    trailing Mention of the reader is dropped as without_mention does, in whichever form it came: a link to the actor id
+    or profile page, or the handle as plain text."""
+    text = note_text(html, '')
+    for url in addressee_urls:
+        if url and (shorter := without_mention(text, url)) != text:
+            return shorter
+    return text
+
+
 def received_ap_id(rows: list[tuple]) -> str | None:
     """The ap_id of the first row of an ap_id-first query, None when PieFed has no such object (an unknown object is an answer, not an error)."""
     return rows[0][0] if rows else None

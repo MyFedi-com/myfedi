@@ -57,7 +57,7 @@
                     "non_existing_accounts": null
                 },
                 "receiver_node": {
-                    "nodedriver": "MastodonSaasNodeDriver",
+                    "nodedriver": "mastodon_text.MastodonTextNodeDriver",
                     "parameters": {
                         "app": "Mastodon",
                         "hostname": "mastodon.test",
