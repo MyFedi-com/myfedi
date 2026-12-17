@@ -5,6 +5,7 @@ from flask_login import current_user
 
 from app import db
 from app.models import Offer, PromoCode, PromoCodeUse
+from app.organizer_reward import paying_referrals, qualifies_for_quota, threshold
 from app.payments.discounts import DISCOUNT_KINDS, usable as discount_usable
 from app.payments.gifts import Benefit, default_referral_benefit, deletable as gift_deletable, delete_gift_code, \
     join_domain, referral_gift_code, usable as gift_usable
@@ -42,7 +43,10 @@ def user_referrals():
         row = referral_gift_code(current_user)
         benefit = benefit_on(current_user, row, domain) if row is not None else default_referral_benefit(domain)
         db.session.commit()
-    per_code, per_user = caps()
+    per_code, per_user = caps(current_user)
+    # An organizer sees how many of the members they referred pay, against the number that makes their tier free,
+    # never who (spec 2026-12-17 D2, RC13)
+    organizer = qualifies_for_quota(current_user)
     code_left, lifetime_left = remaining_signups(current_user)
     return render_template('user/referrals.html', title=_('Referral code'), user=current_user, own=True, link=link,
                            domain=domain.domain,
@@ -50,6 +54,8 @@ def user_referrals():
                            qr_svg=referral_qr_svg(link) if link else None,
                            uses=uses_of_current_code(current_user), lifetime=lifetime_referrals(current_user),
                            per_code=per_code, per_user=per_user, code_left=code_left, lifetime_left=lifetime_left,
+                           paying=paying_referrals(current_user) if organizer else None,
+                           paying_goal=threshold() if organizer else None,
                            exempt=user_access('exempt from account limits', current_user.id), charges=charges,
                            gives=_gives(benefit) if charges else None)
 

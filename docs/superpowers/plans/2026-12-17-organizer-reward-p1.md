@@ -120,3 +120,24 @@ existing referral page tests.
 - [ ] `ruff`; full suite with `PYTEST_WORKERS=6` (or the remote runner if it is back) with 0 failures, 0 warnings and
   100% coverage; check the exit code and for "Interrupted".
 - [ ] A code review of the branch; fix what it finds; then ask the owner before merging into the deployment branch.
+
+## As built (2026-12-17)
+
+Where the build departs from the tasks above, each with a test:
+
+- **Caps only rise.** `caps(user)` takes the organizer quota and lifetime cap only where they raise the site's: a cap
+  the site leaves unlimited stays unlimited, and one already above them is kept. As planned, a site with no cap per
+  code would have lowered organizers from unlimited to the quota.
+- **Pixelfed's invite check reports the site's cap**, not the referrer's (task 3 said the referrer's). It answers
+  anyone holding a code, and an organizer's larger quota would tell them which tier its owner pays for. Signups are
+  still limited by the referrer's own caps, in `referrer_for`.
+- **Refunds.** A refund leaves a prepaid subscription active with `ends_at` at its month's end (payments B6), so the
+  paying count honours `ends_at` for prepaid rows too, not only renewing ones.
+- **The qualifying tiers go through T6.** Choosing a tier, or no longer choosing one, that gives a role the manager
+  could not attach is refused them (`_admins_alone`), as on every other route that reaches a tier; a tier an admin
+  chose does not stop a manager saving the rest.
+- **A qualifying tier taken off sale stays on the form**, marked "no longer sold": it still qualifies its members,
+  and the form offering only tiers on sale would have dropped it on the next save of anything.
+- **The admin paying column is for instance-wide holders only.** A referrer's count spans every domain, so a holder
+  on one domain (or one who has picked a domain) is not shown it.
+- **Translations** were not regenerated, as with the fork's other features; the new strings fall back to English.

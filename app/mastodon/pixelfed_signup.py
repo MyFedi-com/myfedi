@@ -204,6 +204,9 @@ def invite_verify():
     used up or is refused here is 404, one answer for each."""
     if _invite_referrer() is None:
         return jsonify({'error': NO_INVITES}), 404
+    # The site's cap, never the referrer's own: anyone holding a code may ask, and an organizer's larger quota would
+    # tell them which tier its owner pays for (spec 2026-12-17 D3; security review 2026-12-17). Signups are still
+    # limited by the referrer's own caps, in referrer_for.
     per_code, _per_user = referral_caps()
     return jsonify({'message': None, 'max_uses': per_code or None, 'sev': False})
 

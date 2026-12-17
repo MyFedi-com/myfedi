@@ -739,6 +739,19 @@ class DefaultBenefitForm(ReferralBenefitForm):
     save_default = SubmitField(_l('Save'))
 
 
+class OrganizerRewardForm(FlaskForm):
+    """The organizer referral reward (spec 2026-12-17 D1): its choices are made by the route."""
+    offers = SelectMultipleField(_l('Qualifying tiers (none turns the reward off)'), choices=[], coerce=int,
+                                 validators=[Optional()], render_kw={'class': 'form-select'})
+    threshold = IntegerField(_l('Paying referred members needed for a free tier'),
+                             validators=[InputRequired(), NumberRange(min=1, max=1000000)])
+    code_quota = IntegerField(_l('Signups per referral code for a member of a qualifying tier'),
+                              validators=[InputRequired(), NumberRange(min=1, max=1000000)])
+    lifetime_cap = IntegerField(_l('Lifetime referrals for a member of a qualifying tier (0 = unlimited)'),
+                                validators=[InputRequired(), NumberRange(min=0, max=1000000)])
+    save_organizer = SubmitField(_l('Save'))
+
+
 class ReferralCodeForm(ReferralBenefitForm):
     max_uses = IntegerField(_l('How many may use it (blank for any number)'),
                             validators=[Optional(), NumberRange(min=1, max=1000000)])

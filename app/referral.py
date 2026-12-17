@@ -15,6 +15,7 @@ from sqlalchemy import func
 
 from app import db
 from app.models import PromoCode, PromoCodeUse, Referral, User, utcnow
+from app.organizer_reward import code_quota, lifetime_cap, qualifies_for_quota
 from app.payments.gifts import GiftUnavailable, default_referral_benefit, referral_benefit, referral_gift_code, \
     start_gift, tier_sold_on, usable
 from app.storefront import REFERRAL_MODE, DomainInfo, current_storefront, domain_base_url, open_registrations, \
@@ -74,9 +75,16 @@ def lifetime_referrals(user: User) -> int:
     return db.session.query(func.count(Referral.id)).filter(Referral.referrer_id == user.id).scalar()
 
 
-def caps() -> tuple[int, int]:
-    """(max signups per code, max referrals per user); 0 is unlimited."""
-    return int(get_setting(MAX_PER_CODE_SETTING, 0) or 0), int(get_setting(MAX_PER_USER_SETTING, 0) or 0)
+def caps(user: User | None = None) -> tuple[int, int]:
+    """(max signups per code, max referrals per user); 0 is unlimited. The site's pair, or for a member who qualifies
+    for the organizer quota (spec 2026-12-17 D3, OR2, OR8) the organizer quota and lifetime cap, which only ever raise
+    a cap: one the site leaves unlimited stays so, and one already higher stays as it is."""
+    per_code, per_user = int(get_setting(MAX_PER_CODE_SETTING, 0) or 0), int(get_setting(MAX_PER_USER_SETTING, 0) or 0)
+    if user is not None and qualifies_for_quota(user):
+        organizer_lifetime = lifetime_cap()
+        per_code = per_code and max(per_code, code_quota())
+        per_user = per_user and (0 if organizer_lifetime == 0 else max(per_user, organizer_lifetime))
+    return per_code, per_user
 
 
 def remaining_signups(user: User) -> tuple[int | None, int | None]:
@@ -84,7 +92,7 @@ def remaining_signups(user: User) -> tuple[int | None, int | None]:
     the lifetime cap has left, so its figure is the lower of the two. Admins are exempt (RC4)."""
     if user_access('exempt from account limits', user.id):
         return None, None
-    per_code, per_user = caps()
+    per_code, per_user = caps(user)
     lifetime_left = max(per_user - lifetime_referrals(user), 0) if per_user else None
     code_left = max(per_code - uses_of_current_code(user), 0) if per_code else None
     if lifetime_left is not None:
