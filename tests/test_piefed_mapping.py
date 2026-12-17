@@ -117,7 +117,7 @@ def test_mastodon_text_drops_the_readers_trailing_mention_by_either_address():
     profile = '<p>hello <a href="https://mastodon.test/@bob" class="u-url mention">@bob</a></p>'
     assert mastodon_text(actor, BOB) == 'hello'
     assert mastodon_text(profile, BOB) == 'hello'
-    assert mastodon_text('<p>hello @bob@mastodon.test</p>', BOB) == 'hello'   # a handle PieFed federated unlinked
+    assert mastodon_text('<p>hello @bob@mastodon.test</p>', BOB) == 'hello'   # a handle a sender left unlinked
     assert mastodon_text('<p>hello @bob@mastodon.test.evil</p>', BOB) == 'hello @bob@mastodon.test.evil'
 
 

@@ -27,7 +27,7 @@ class MastodonTextNode(MastodonNode):
 
     def _reader_urls(self, actor_acct_uri: str) -> tuple[str, ...]:
         """Every form the reader's trailing Mention takes: a link to its actor or profile page (Mastodon's own markup),
-        or its handle as plain text (what PieFed federates: it links a handle only when showing it on its own pages)."""
+        or its handle as plain text (a sender that does not link it; PieFed did not until 2026-12-17)."""
         account = self._get_mastodon_client_by_actor_acct_uri(actor_acct_uri).account_dict()
         return account.get('uri') or '', account.get('url') or '', '@' + actor_acct_uri.removeprefix('acct:')
 

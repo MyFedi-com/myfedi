@@ -40,7 +40,7 @@ from app.activitypub.signature import signed_get_capped, signed_get_request, sen
 from app.branding import own_value
 from app.constants import *
 from app.domain_config import any_domain, effective
-from app.local_only import federating_clause, federating_sql
+from app.local_only import federated_mentions, federating_clause, federating_sql
 from app.local_names import local_named
 from app.federation_urls import MissingInstanceKey, activity_id, domain_site_name, instance_actor_public_key, \
     instance_actor_signing, is_federating_url, local_object_for_url, object_base, owner_base, owner_domain
@@ -429,6 +429,13 @@ def comment_count_collections(reply: PostReply) -> dict:
             'dislikes': count_collection(f'{base}/dislikes', reply.down_votes or 0)}
 
 
+def mentions_linked(obj) -> str:
+    """A post's or comment's body as it is fetched, with the handles of the users it Mentions linked, as a push links
+    them (link_mentions). Resolved among stored actors only, as answering a fetch never fetches; a local-only account
+    stays plain text (federated_mentions)."""
+    return microblog_serializer.link_mentions(obj.body_html, federated_mentions(stored_mentioned_users(obj)))
+
+
 def post_to_page(post: Post):
     # Spec 2026-10-14 §10 A1: a local microblogs post is a Note, built by the same function send_post pushes with.
     # Mentions are resolved among stored actors only: answering a fetch never fetches.
@@ -447,7 +454,7 @@ def post_to_page(post: Post):
         ],
         "name": post.title,
         "cc": [],
-        "content": post.body_html if post.body_html else '',
+        "content": mentions_linked(post) or '',
         "mediaType": "text/html",
         "source": {"content": post.body if post.body else '', "mediaType": "text/markdown"},
         "attachment": [],
@@ -576,7 +583,7 @@ def comment_model_to_json(reply: PostReply) -> dict:
             reply.community.public_url(),
             reply.author.followers_url()
         ],
-        'content': reply.body_html,
+        'content': mentions_linked(reply),
         'mediaType': 'text/html',
         'source': {'content': reply.body, 'mediaType': 'text/markdown'},
         'published': ap_datetime(reply.created_at),

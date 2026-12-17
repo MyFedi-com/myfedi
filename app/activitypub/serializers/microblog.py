@@ -10,6 +10,7 @@ from app.constants import POST_TYPE_EVENT, POST_TYPE_GALLERY, POST_TYPE_IMAGE, P
 from app.federation_urls import object_base
 from app.jpeg import jpeg_url, needs_jpeg
 from app.local_only import federated_mentions
+from app.mentions import MENTION_RE
 from app.utils import ap_datetime, guess_mime_type, html_to_text, is_local_microblogs
 from app.visibility import followers_only_addressing, is_open
 
@@ -76,6 +77,41 @@ def _link_hashtags(body_html: str, base: str) -> tuple:
             parts.append(NavigableString(str(text)[last:]))
             text.replace_with(*parts)
     return (str(soup), spellings) if spellings else (body_html, spellings)
+
+
+def link_mentions(body_html: str, mentions: list) -> str:
+    """The body with each `@name@host` of a user in `mentions` linked the way Mastodon marks up a Mention, to the same
+    href as its Mention tag (public_url). PieFed links a handle only when showing it on its own pages (person_links),
+    so without this a peer shows the handle as plain text. The handle keeps the spelling typed. Only users in
+    `mentions` are linked: a local-only account (federated_mentions) or a handle nobody resolved stays text. Text
+    inside <a>, <code> and <pre> and attribute values are never touched. Markup with no such handle comes back byte
+    for byte."""
+    by_handle = {mention.mention_tag().lower(): mention for mention in mentions}
+    if not body_html or not by_handle:
+        return body_html
+    soup = BeautifulSoup(body_html, 'html.parser')
+    linked = False
+    for text in soup.find_all(string=True):
+        if type(text) is not NavigableString or text.find_parent(NOT_HASHTAG_PARENTS) is not None:
+            continue    # a comment or doctype, or text that is already a link or code
+        parts, last = [], 0
+        for match in MENTION_RE.finditer(str(text)):
+            mention = by_handle.get(match.group(0).lower())
+            if mention is None:
+                continue
+            card = soup.new_tag('span')
+            card['class'] = 'h-card'
+            link = soup.new_tag('a', href=mention.public_url())
+            link['class'] = 'u-url mention'
+            link.string = match.group(0)
+            card.append(link)
+            parts += [NavigableString(str(text)[last:match.start()]), card]
+            last = match.end()
+        if parts:
+            parts.append(NavigableString(str(text)[last:]))
+            text.replace_with(*parts)
+            linked = True
+    return str(soup) if linked else body_html
 
 
 def uses_microblog_note(post) -> bool:
@@ -146,7 +182,7 @@ def microblog_note(post, mentions: list) -> dict:
     server_url = object_base(post)   # the author's domain (plan C3)
     mentions = federated_mentions(mentions)   # a local-only account is Mentioned as plain text only, pushed or fetched
     addressing = note_addressing(post, mentions)
-    content = note_content(post)
+    content = link_mentions(note_content(post), mentions)   # the handles its Mention tags name, linked as a peer shows them
     tag = post.tags_for_activitypub()    # body hashtags are stored in post.tags on create and edit (§10 A12)
     for mention in mentions:
         tag.append({'href': mention.public_url(), 'name': mention.mention_tag(), 'type': 'Mention'})

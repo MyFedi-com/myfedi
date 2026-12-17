@@ -1,5 +1,6 @@
 import json
 from app import cache, celery, db
+from app.activitypub.serializers import link_mentions
 from app.activitypub.signature import default_context, post_request, send_post_request
 from app.constants import MICROBLOG_APPS, NOTIF_MENTION
 from app.federation_urls import activity_id, hosted_domain_names
@@ -150,7 +151,8 @@ def send_reply(reply_id, parent_id, edit=False, session=None):
         tag.append({'href': recipient.public_url(), 'name': recipient.mention_tag(), 'type': 'Mention'})
     tag.extend(reply.tags_for_activitypub())
     language = {'identifier': reply.language_code(), 'name': reply.language_name()}
-    content_map = {reply.language_code(): reply.body_html}
+    body_html = link_mentions(reply.body_html, recipients)   # the handles the Mention tags above name, linked
+    content_map = {reply.language_code(): body_html}
     source = {'content': reply.body, 'mediaType': 'text/markdown'}
     note = {
       'id': reply.public_url(),
@@ -161,7 +163,7 @@ def send_reply(reply_id, parent_id, edit=False, session=None):
       'cc': cc,
       'tag': tag,
       'audience': community.public_url(),
-      'content': reply.body_html,
+      'content': body_html,
       'mediaType': 'text/html',
       'source': source,
       'inReplyTo': parent.public_url(),

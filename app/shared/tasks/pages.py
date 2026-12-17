@@ -1,7 +1,8 @@
 import json
 from zoneinfo import ZoneInfo
 from app import celery, db
-from app.activitypub.serializers import (episode_attachment, gallery_documents, loops_video, microblog_note, peertube_video,
+from app.activitypub.serializers import (episode_attachment, gallery_documents, link_mentions, loops_video, microblog_note,
+                                         peertube_video,
                                          uses_loops_video, uses_microblog_note, uses_peertube_video,
                                          uses_podcast_episode)
 from app.activitypub.signature import default_context, send_post_request
@@ -259,6 +260,7 @@ def send_post(post_id, edit=False, session=None):
                     session.add(notification)
                     session.commit()
     recipients = federated_mentions(recipients)   # a local-only account is Mentioned as plain text only
+    post_body_html = link_mentions(post_body_html, recipients)   # the handles the Mention tags below name, linked
     # A moderator's flair or NSFW edit of a remote author's post in a local community: the community still Announces
     # the Update (its key, its domain), but nothing goes out as the author, whose key only its own server holds
     remote_author = not user.is_local()

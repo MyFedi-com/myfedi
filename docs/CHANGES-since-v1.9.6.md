@@ -1943,6 +1943,13 @@ Residues of earlier fixes, found after the register was closed:
 - **"You're caught up" on a Microblog timeline named the wrong time.** The divider gave the time of the current visit,
   because the timeline recorded the visit before rendering the page. It now names the previous visit (found during
   the calm reading work, 2026-12-17).
+- **A Mention reached other servers as plain text.** PieFed links an `@name@host` handle only when showing it on its
+  own pages (the `person_links` template filter), so the HTML it federated carried every Mention unlinked: Mastodon
+  showed `@bob@mastodon.example` as text, though the Mention tag still delivered and notified. Every outgoing body (a
+  pushed Page or comment, a microblog Note, a fetched Page or comment) now links the handles of the users it carries
+  Mention tags for, to the same href, in Mastodon's `h-card` / `u-url mention` markup, keeping the spelling typed
+  (`link_mentions`). A local-only account and a handle nobody resolved stay text; a fetch links only stored actors.
+  The Markdown `source` is unchanged. Found by the conformance work, 2026-12-17. No migration.
 - **A remote Blocklist whose `endpoints` named no inline sharedInbox could not be copied.** Its branch of
   `actor_json_to_model` indexed `endpoints['sharedInbox']`, so an `endpoints` without one raised KeyError and a URI
   `endpoints` raised TypeError. It now reads the shared inbox through `shared_inbox_of`, as a Person, Group or Feed
