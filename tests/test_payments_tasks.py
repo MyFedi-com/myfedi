@@ -37,13 +37,13 @@ def test_it_runs_in_the_background_unless_debugging(app, debug):
 
 
 def test_stopping_again_asks_the_reward_module(app):
-    with app.app_context(), patch('app.payments.rewards.stop_again') as stop:
+    with app.app_context(), patch('app.payments.tasks.stop_again') as stop:
         stop_renewal_again_task.run('stripe', 'sub_1')
     stop.assert_called_once_with('stripe', 'sub_1')
 
 
 def test_stopping_again_is_retried(app):
-    with app.app_context(), patch('app.payments.rewards.stop_again', side_effect=ProviderError('down')), \
+    with app.app_context(), patch('app.payments.tasks.stop_again', side_effect=ProviderError('down')), \
             patch.object(stop_renewal_again_task, 'retry', side_effect=Retry) as retry, pytest.raises(Retry):
         stop_renewal_again_task.run('stripe', 'sub_1')
     assert retry.called

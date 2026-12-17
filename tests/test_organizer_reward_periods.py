@@ -365,7 +365,7 @@ class TestAStopNoRewardFollowed:
         row = self.stopped(world)
         world.payers[0].banned = True
         db.session.commit()
-        with patch('app.payments.rewards.send_organizer_reward_email') as mail:
+        with patch('app.payments.reward_notices.send_organizer_reward_email') as mail:
             assert decide_rewards() == [(NOT_RENEWED, world.member.id, row.id)]
             assert decide_rewards() == []
         mail.assert_called_once_with(world.member, 'not_renewed', 'Furcas by card', row.ends_at, 2)
@@ -514,7 +514,7 @@ class TestTellingTheMember:
     def test_a_granted_period_is_told_by_notification_and_email(self, world):
         owns(world, world.tier, 5)
         unread = world.member.unread_notifications or 0
-        with patch('app.payments.rewards.send_organizer_reward_email') as mail:
+        with patch('app.payments.reward_notices.send_organizer_reward_email') as mail:
             decide_rewards()
         reward = rewards_of(world)[0]
         (notice,) = self.notices(world)
@@ -528,7 +528,7 @@ class TestTellingTheMember:
         world.payers[0].banned = True
         db.session.commit()
         last = owns(world, world.tier, 5, provider='reward')
-        with patch('app.payments.rewards.send_organizer_reward_email') as mail:
+        with patch('app.payments.reward_notices.send_organizer_reward_email') as mail:
             decide_rewards()
             decide_rewards()
         (notice,) = self.notices(world)
@@ -538,7 +538,7 @@ class TestTellingTheMember:
 
     def test_a_mail_failing_leaves_the_notification_and_the_period(self, world, caplog):
         owns(world, world.tier, 5)
-        with patch('app.payments.rewards.send_organizer_reward_email', side_effect=OSError('down')):
+        with patch('app.payments.reward_notices.send_organizer_reward_email', side_effect=OSError('down')):
             decide_rewards()
         assert len(rewards_of(world)) == 1 and len(self.notices(world)) == 1
         assert 'organizer reward: no mail' in caplog.text
@@ -547,23 +547,23 @@ class TestTellingTheMember:
         world.member.email = ''
         db.session.commit()
         owns(world, world.tier, 5)
-        with patch('app.payments.rewards.send_organizer_reward_email') as mail:
+        with patch('app.payments.reward_notices.send_organizer_reward_email') as mail:
             decide_rewards()
         mail.assert_not_called()
         assert len(self.notices(world)) == 1
 
     def test_it_is_worded_in_the_members_language(self, world):
         owns(world, world.tier, 5)
-        with patch('app.payments.rewards.get_recipient_language', return_value='fr') as language, \
-                patch('app.payments.rewards.force_locale', wraps=force_locale) as locale, \
-                patch('app.payments.rewards.send_organizer_reward_email'):
+        with patch('app.payments.reward_notices.get_recipient_language', return_value='fr') as language, \
+                patch('app.payments.reward_notices.force_locale', wraps=force_locale) as locale, \
+                patch('app.payments.reward_notices.send_organizer_reward_email'):
             decide_rewards()
         language.assert_called_once_with(world.member.id)
         locale.assert_called_once_with('fr')
 
     def test_the_notification_shows_in_the_list(self, world):
         owns(world, world.tier, 5)
-        with patch('app.payments.rewards.send_organizer_reward_email'):
+        with patch('app.payments.reward_notices.send_organizer_reward_email'):
             decide_rewards()
         login(world)
         body = get(world, '/notifications')
@@ -574,7 +574,7 @@ def test_the_alpha_api_lists_notifications_without_tripping_on_it(world, monkeyp
     """The alpha API passes over types it does not map, as it does the delivery alerts: no error, no item."""
     monkeypatch.setitem(world.app.config, 'ENABLE_ALPHA_API', 'true')
     owns(world, world.tier, 5)
-    with patch('app.payments.rewards.send_organizer_reward_email'):
+    with patch('app.payments.reward_notices.send_organizer_reward_email'):
         decide_rewards()
     for status in ('All', 'Unread'):
         answer = world.client.get('/api/alpha/user/notifications', base_url=world.base, query_string={'status': status},
@@ -650,15 +650,15 @@ class TestTellingFailing:
                 raise RuntimeError('boom')
             return real(user_id)
 
-        with patch('app.payments.rewards.get_recipient_language', side_effect=language), \
-                patch('app.payments.rewards.send_organizer_reward_email') as mail:
+        with patch('app.payments.reward_notices.get_recipient_language', side_effect=language), \
+                patch('app.payments.reward_notices.send_organizer_reward_email') as mail:
             told = decide_rewards()
         assert len(told) == 2 and mail.call_count == 1
         assert Notification.query.filter(Notification.user_id.in_(failing)).count() == 0
 
     def test_the_failing_telling_is_logged(self, world, caplog):
         owns(world, world.tier, 5)
-        with patch('app.payments.rewards.get_recipient_language', side_effect=RuntimeError('boom')):
+        with patch('app.payments.reward_notices.get_recipient_language', side_effect=RuntimeError('boom')):
             decide_rewards()
         assert 'not told (granted): RuntimeError' in caplog.text
         caplog.clear()   # nothing_swallowed: seen, and meant
@@ -815,7 +815,7 @@ class TestHeldEnd:
 
 def test_the_other_notices_say_why(world):
     reward = owns(world, world.card, 35, provider='reward', reference='reward:said')
-    with patch('app.payments.rewards.send_organizer_reward_email') as mail:
+    with patch('app.payments.reward_notices.send_organizer_reward_email') as mail:
         tell(RESTOPPED, world.member.id, reward.id)
         tell(WITHDRAWN, world.member.id, reward.id)
     mail.assert_not_called()

@@ -4,6 +4,7 @@ from flask import current_app
 from app import celery
 from app.payments.adapters import adapter_for
 from app.payments.adapters.base import ProviderError
+from app.payments.reward_notices import stop_again
 from app.utils import get_task_session, patch_db_session
 
 RETRY_SECONDS = 300
@@ -34,7 +35,6 @@ def cancel_at_provider(kind: str, reference: str) -> None:
 @celery.task(bind=True, max_retries=MAX_RETRIES, default_retry_delay=RETRY_SECONDS)
 def stop_renewal_again_task(self, kind: str, reference: str):
     """A renewal the organizer reward stopped, turned back on by the member while a reward period follows."""
-    from app.payments.rewards import stop_again   # rewards imports core, which imports this module
     with current_app.app_context():
         session = get_task_session()
         try:

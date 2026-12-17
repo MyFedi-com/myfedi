@@ -22,6 +22,7 @@ from app.payments.ending import end_at_month_end
 from app.payments.holding import capped, held_until
 from app.payments.events import (CustomerKnown, Paid, Refunded, RenewalResumed, Renewed, SubscriptionEnded,
                                  SubscriptionStarted)
+from app.payments.reward_notices import reward_follows, tell, withdraw_rewards
 from app.payments.tasks import cancel_at_provider, stop_renewal_again
 from app.storefront import domain_by_id, paid_registration
 from app.utils import finalize_user_setup, get_setting
@@ -93,10 +94,8 @@ def apply_event(provider_kind: str, event_id: str, events: list) -> bool:
         cancel_at_provider(kind, reference)
     for kind, reference in to_stop:
         stop_renewal_again(kind, reference)
-    if told:
-        from app.payments.rewards import tell   # rewards imports this module
-        for outcome in told:
-            tell(*outcome)
+    for outcome in told:
+        tell(*outcome)
     for user in joined:
         _welcome(user)
     return True
@@ -143,7 +142,6 @@ def _refunded(kind: str, event: Refunded, touched: set, told: list) -> list:
         .order_by((MemberSubscription.provider_reference == event.reference).desc(), MemberSubscription.id.desc()).first()
     if held is None:
         return []
-    from app.payments.rewards import withdraw_rewards   # rewards imports this module
     told += withdraw_rewards(held)
     if not end_at_month_end(held):
         return []
@@ -158,7 +156,6 @@ def _resumed(kind: str, event: RenewalResumed, touched: set) -> list:
     row = MemberSubscription.query.filter_by(provider_kind=kind, provider_reference=event.reference, status='active').first()
     if row is None or row.reward_stopped_at is None:
         return []
-    from app.payments.rewards import reward_follows   # rewards imports this module
     if reward_follows(row):
         return [(kind, row.provider_reference)]
     row.ends_at = row.reward_stopped_at = None
