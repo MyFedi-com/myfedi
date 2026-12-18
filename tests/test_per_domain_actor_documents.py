@@ -70,7 +70,9 @@ def test_a_shop_accounts_document_names_only_shop(app, shop_rows):
     for field in ('id', 'inbox', 'outbox', 'followers', 'following', 'liked'):
         assert on_shop(document[field]), field
     assert document['id'] == f'{SHOP_BASE}/u/goldie'
-    assert document['endpoints'] == {'sharedInbox': f'{SHOP_BASE}/inbox'}
+    assert document['endpoints'] == {'sharedInbox': f'{SHOP_BASE}/inbox',   # C2S: the OAuth server of its domain
+                                     'oauthAuthorizationEndpoint': f'{SHOP_BASE}/oauth/authorize',
+                                     'oauthTokenEndpoint': f'{SHOP_BASE}/oauth/token'}
     assert document['publicKey']['id'] == f'{SHOP_BASE}/u/goldie#main-key'
     assert document['publicKey']['owner'] == f'{SHOP_BASE}/u/goldie'
     assert document['icon']['url'] == f'{SHOP_BASE}/static/media/users/sh/op/avatar.webp'

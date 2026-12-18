@@ -283,7 +283,8 @@ def _blocking(author):
 
 def test_an_instance_the_user_blocked_reads_the_outbox(app, db_session):
     """The outbox refused a blocked instance only because the user's posts and comments did, one at a time (D194);
-    with that refusal gone (v1.8.10, 449ffac0d) so is this one, and the outbox varies on Accept alone."""
+    with that refusal gone (v1.8.10, 449ffac0d) so is this one, and the outbox varies on Accept, and on Authorization
+    since its owner reads it widened with a token (C2S, spec 2026-12-18-c2s-api-design §3), never on who asks."""
     author, community = _world()
     shown = _post(community, author, 5)
     _blocking(author)
@@ -292,7 +293,8 @@ def test_an_instance_the_user_blocked_reads_the_outbox(app, db_session):
 
     assert response.status_code == 200
     assert _object_ids(response.json) == [shown.ap_id]
-    assert [part.strip() for part in response.headers['Vary'].split(',')] == ['Accept', 'Accept-Encoding']
+    assert [part.strip() for part in response.headers['Vary'].split(',')] == ['Accept', 'Authorization',
+                                                                              'Accept-Encoding']
 
 
 # --- Task 10 review ---

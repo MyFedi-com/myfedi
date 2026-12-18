@@ -18,11 +18,13 @@ from furl import furl
 # the whole inbox request down with a 500 instead of logging the membership as
 # already existing.
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy import desc, or_, text, func, select, union_all, literal_column
+from sqlalchemy import and_, desc, or_, text, func, select, union_all, literal_column
 
 from app import db, cache, celery, limiter
 from app.atproto import actors as atproto_actors
 from app.activitypub import bp
+from app.activitypub import c2s
+from app.oauth_server.protect import require_oauth
 from app.onion import KEEP, apply_audit, audit_field, is_onion_request
 from app.project_links import project_links
 from app.onion_store import onion_store_optional
@@ -714,7 +716,7 @@ def count_only_collection(collection_id: str, total: int | None):
     return resp
 
 
-def user_outbox_rows(user: User):
+def user_outbox_rows(user: User, owner: bool = False):
     """One row per post or comment of local `user` that a logged-out viewer may see (interop C1 item 7), as
     (kind, id, posted_at) with kind 'post' or 'reply'. A subquery: the count and each page select from it.
 
@@ -729,15 +731,22 @@ def user_outbox_rows(user: User):
     one.
 
     The user's microblog feed setting (app.microblog_feed) narrows it: by default only their posts in the microblogs
-    community, their other posts too at `community`, and their comments only at `all`."""
+    community, their other posts too at `community`, and their comments only at `all`.
+
+    `owner`: the outbox its owner reads with a token (C2S, spec 2026-12-18-c2s-api-design §3): their followers-only
+    microblog posts too, whose Create is addressed to their followers, and whatever their feed setting."""
+    shown = and_(visible_to_clause(Post, None), listable_clause(Post))
+    if owner:
+        shown = or_(shown, and_(Post.visibility == VISIBILITY_FOLLOWERS,
+                                Post.community_id.in_(microblog_feed.microblog_community_ids())))
     posts = (select(literal_column("'post'").label('kind'), Post.id.label('id'), Post.posted_at.label('posted_at'))
              .join(Community, Community.id == Post.community_id)
              .where(Post.user_id == user.id, Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
-                    Post.local_only.isnot(True), visible_to_clause(Post, None), listable_clause(Post),
+                    Post.local_only.isnot(True), shown,
                     Community.private.isnot(True), Community.local_only.isnot(True), Community.banned.isnot(True)))
-    if not microblog_feed.shows_community_posts(user):
+    if not owner and not microblog_feed.shows_community_posts(user):
         posts = posts.where(Post.community_id.in_(microblog_feed.microblog_community_ids()))
-    if not microblog_feed.shows_replies(user):
+    if not owner and not microblog_feed.shows_replies(user):
         return posts.subquery()
     replies = (select(literal_column("'reply'").label('kind'), PostReply.id.label('id'),
                       PostReply.posted_at.label('posted_at'))
@@ -772,15 +781,27 @@ def user_outbox(actor):
     if not is_activitypub_request():
         return redirect(url_for('activitypub.user_profile', actor=actor))
     user = local_actor_user(actor)
-    rows = user_outbox_rows(user)
+    owner = False
+    if 'Authorization' in request.headers:   # C2S (spec 2026-12-18-c2s-api-design §3): its owner's, widened
+        owner = c2s.reads_own_outbox(user)
+        if not isinstance(owner, bool):
+            return owner   # a token that does not check out, or the owner's without read:statuses
+    rows = user_outbox_rows(user, owner=owner)
     total = db.session.scalar(select(func.count()).select_from(rows))
     outbox = paged_outbox(f"{user.public_url()}/outbox", total,
                           lambda offset, limit: user_outbox_page(rows, offset, limit))
     resp = jsonify(outbox)
     resp.content_type = ap_media_type()
-    resp.headers.set('Cache-Control', AP_CACHE_COLLECTION)
-    resp.headers.set('Vary', 'Accept')
+    resp.headers.set('Cache-Control', 'private, no-store' if owner else AP_CACHE_COLLECTION)
+    resp.headers.set('Vary', 'Accept, Authorization')
     return resp
+
+
+@bp.route('/u/<actor>/outbox', methods=['POST'])
+@require_oauth()
+def post_outbox(actor):
+    """The C2S outbox POST (spec 2026-12-18-c2s-api-design §2): the token's person's own outbox, else 403."""
+    return c2s.post_outbox(local_actor_user(actor))
 
 
 @bp.route('/u/<actor>/featured', methods=['GET'])
@@ -3373,8 +3394,8 @@ def activities_json(type, id):
     """A logged outbound activity, for whoever its own addressing entitles (security track S0.2).
 
     No @cache.cached: the answer depends on who signed the request. A refusal is the same 404 as a miss."""
-    activity = ActivityPubLog.query.filter_by(
-        activity_id=f"{domain_base_url(current_storefront())}/activities/{type}/{id}").first()   # this domain's own
+    activity_id = f"{domain_base_url(current_storefront())}/activities/{type}/{id}"   # this domain's own
+    activity = ActivityPubLog.query.filter_by(activity_id=activity_id).first()
     activity_json = json.loads(activity.activity_json) if activity and activity.activity_json else None
     if isinstance(activity_json, dict) and activity_json:
         addressees = addressees_of(activity_json)
@@ -3393,6 +3414,11 @@ def activities_json(type, id):
             resp.content_type = ap_media_type()
             resp.headers.update(PRIVATE_HEADERS)
             return resp
+    elif type == 'create' and (created := c2s.created_here(activity_id)) is not None:
+        resp = jsonify(created)   # a C2S Create, served from its object (spec 2026-12-18-c2s-api-design §2.5)
+        resp.content_type = ap_media_type()
+        resp.headers['Cache-Control'] = AP_CACHE_CONTENT
+        return resp
     # a refusal and a miss are indistinguishable, and neither may be cached
     resp = make_response('', 404)
     resp.headers['Cache-Control'] = AP_CACHE_MISS

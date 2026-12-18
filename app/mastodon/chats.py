@@ -135,8 +135,17 @@ def _person(name: str, host: str | None) -> User | None:
         if host else None
     try:
         person = reads_users.person_named(name.lower(), host.lower() if host else None, remote_named)
+    except Exception:   # nobody by that name: the same answer as one hidden here
+        return None
+    return visible_person(person)
+
+
+def visible_person(person: User) -> User | None:
+    """`person`, if a direct message may name them: not hidden here, not deleted, and not a local-only actor of
+    another domain; else None (one answer for all three). The C2S API asks it of a person found by URL."""
+    try:
         reads_users.refuse_hidden_person(person, True)
-    except Exception:   # nobody by that name, or one hidden here: one answer
+    except Exception:
         return None
     return without_local_only_actors(User.query.filter(User.id == person.id, User.deleted.is_(False)), User,
                                      True).first()
@@ -170,12 +179,26 @@ def write_direct(text: str, files: list, reply_to) -> ChatMessage:
             raise DirectRefused('Record not found', 404)
         conversation = db.session.get(Conversation, parent.conversation_id)
     else:
-        recipient = _recipient(text, me)
-        refusal = may_message(me, recipient)
-        if refusal:
-            raise DirectRefused(refusal[0].get_json()['error'], refusal[1])
-        conversation = Conversation.find_existing_conversation(recipient=recipient, sender=me) or \
-            membership.start_conversation(me, recipient)
+        conversation = _conversation_with(me, _recipient(text, me))
+    return _send(me, conversation, text, files)
+
+
+def write_direct_to(recipient: User, text: str, files: list) -> ChatMessage:
+    """A chat message to `recipient`, already found and checked with visible_person (the C2S API's Create of a Note
+    addressed to one person); refusals are DirectRefused, as write_direct's."""
+    me = g.oauth_user
+    return _send(me, _conversation_with(me, recipient), text, files)
+
+
+def _conversation_with(me: User, recipient: User) -> Conversation:
+    refusal = may_message(me, recipient)
+    if refusal:
+        raise DirectRefused(refusal[0].get_json()['error'], refusal[1])
+    return Conversation.find_existing_conversation(recipient=recipient, sender=me) or \
+        membership.start_conversation(me, recipient)
+
+
+def _send(me: User, conversation: Conversation, text: str, files: list) -> ChatMessage:
     for other in conversation.members:
         refusal = None if other.id == me.id else may_message(me, other)
         if refusal:

@@ -16,13 +16,25 @@ citations stay true as files change.
 
 ### Client-to-server API (§6)
 
-Not implemented. Clients use the Lemmy-style REST API at `/api/alpha` instead, with HS256 JWT bearer tokens.
+Stage 1 is implemented (spec `docs/superpowers/specs/2026-12-18-c2s-api-design.md`). A person's actor names
+`oauthAuthorizationEndpoint` and `oauthTokenEndpoint` (the OAuth server the Mastodon client API uses; a client
+registers through `app_registration_endpoint` in `/.well-known/oauth-authorization-server`). `POST /u/<name>/outbox`
+takes Create (Note, Article, Page: a post, a comment or a direct message), Like, Dislike, Follow, Undo and Delete, with
+a bearer token whose Mastodon scope covers the activity; the owner's `GET` of their outbox with a token adds their
+followers-only microblog posts. What stays a gap:
 
 - Every inbox route (`/inbox`, `/site_inbox`, `/actor/inbox`, `/u/`, `/c/`, `/f/` and `/b/<actor>/inbox`) is
-  POST-only. The owner cannot read their inbox over ActivityPub.
-- Every outbox route is GET-only. A client cannot POST an activity to one.
-- None of these exist: an OAuth authorization server, `oauthAuthorizationEndpoint`, `oauthTokenEndpoint`,
-  `uploadMedia`, `proxyUrl`, `provideClientKey` or `signClientKey`.
+  POST-only. The owner cannot read their inbox over ActivityPub: PieFed keeps no per-recipient inbox.
+- Outbox POST does not take Update, Announce, Add, Remove, Block, Flag or any other type (422 `unsupported
+  activity`), nor a poll, nor the deletion of a direct message.
+- A community, feed, blocklist or the instance actor has no writable outbox.
+- None of these exist: `uploadMedia`, `proxyUrl`, `provideClientKey` or `signClientKey`.
+- An object, community or person an activity names must already be known here: the server never fetches one for a
+  client.
+- HTML `content` without a Markdown or plain-text `source` keeps its text and paragraphs only.
+
+The `activitypub-testing` outbox-POST rows of the conformance baseline below were recorded before stage 1 and still
+read "C2S not implemented"; they are to be re-run (*To verify*).
 
 ### Actors and collections (§4–5)
 

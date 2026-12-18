@@ -42,7 +42,9 @@ def person_document(user) -> dict:
              'reposter': user.reposter,
              'publicKey': {'id': f'{user.public_url()}#main-key', 'owner': user.public_url(),
                            'publicKeyPem': user.public_key},
-             'endpoints': {'sharedInbox': f'{base}/inbox'},
+             # the C2S API (spec 2026-12-18-c2s-api-design §1): the OAuth server of the domain whose tokens work here
+             'endpoints': {'sharedInbox': f'{base}/inbox', 'oauthAuthorizationEndpoint': f'{base}/oauth/authorize',
+                           'oauthTokenEndpoint': f'{base}/oauth/token'},
              'published': ap_datetime(user.created),
              'attributionDomains': [domain_authority(home)]}
     actor['@context'].append(featured_collections.FEATURED_CONTEXT_TERMS)

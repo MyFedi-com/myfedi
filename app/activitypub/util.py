@@ -242,7 +242,7 @@ def create_activity_of(obj: Post | PostReply) -> dict:
     as_object = post_to_page(obj) if isinstance(obj, Post) else comment_model_to_json(obj)
     create_id = obj.ap_create_id if obj.ap_create_id else \
         f"{object_base(obj)}/activities/create/{stable_create_token(as_object['id'])}"
-    return {
+    activity = {
         "id": create_id,
         "actor": obj.author.public_url(),
         "to": [
@@ -255,6 +255,13 @@ def create_activity_of(obj: Post | PostReply) -> dict:
         "type": "Create",
         "audience": community.public_url()
     }
+    # A followers-only object (its owner's C2S outbox, spec 2026-12-18-c2s-api-design §3) keeps its own addressing:
+    # its Create must not name Public when the object does not
+    to, cc = ([value] if isinstance(value, str) else list(value or []) for value in (as_object.get('to'),
+                                                                                       as_object.get('cc')))
+    if (to or cc) and "https://www.w3.org/ns/activitystreams#Public" not in to + cc:
+        activity['to'], activity['cc'] = to, cc
+    return activity
 
 
 def post_to_activity(post: Post, community: Community):

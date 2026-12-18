@@ -1102,6 +1102,12 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
 
 ### 2.4 API contract changes (for client developers)
 
+- **The C2S outbox.** `POST /u/<name>/outbox` (`application/activity+json` or `application/ld+json`) with a
+  bearer token from `/oauth/token`: 201 and `Location` on success; 401 a bad token, 403 another's outbox, another
+  actor in the body or a scope that does not cover the activity, 415 another media type, 422 an unknown object or
+  an unsupported activity. A `GET` of the same outbox with the owner's token (`read:statuses`) is never cached and
+  lists their followers-only microblog posts too; any other token reads the public outbox (spec
+  `2026-12-18-c2s-api-design.md`).
 - **`notif_type` 15, a moderation notice.** `GET /api/alpha/user/notifications`
   now returns it. `notif_subtype` is the modlog action, such as
   `delete_post`; `notif_body` is the notice; `reason`, `post_id` and sometimes
@@ -1261,6 +1267,10 @@ deleted replies, and followers-only ones the caller may not see, do not count.
 
 **Responses this instance serves**
 
+- **A person's actor names the OAuth endpoints.** `endpoints` gains `oauthAuthorizationEndpoint` and
+  `oauthTokenEndpoint` on the person's home domain (C2S, spec `2026-12-18-c2s-api-design.md` §1). A person's outbox
+  now answers `Vary: Accept, Authorization`, and a Create in it of a followers-only object is addressed as the object
+  is, not to Public.
 - **410 Tombstones.** A deleted local post is served as 410 with an
   ActivityPub `Tombstone`; private, local-only and unpublished posts are 403.
   (The 401 when the author blocks the requesting instance was dropped after
@@ -2194,6 +2204,15 @@ choice, the owner ruled.
 
 ## 5. New features
 
+- **ActivityPub client-to-server API, stage 1** (spec `2026-12-18-c2s-api-design.md`): a person's actor names
+  `oauthAuthorizationEndpoint` and `oauthTokenEndpoint`; `POST /u/<name>/outbox` with an OAuth bearer token takes a
+  bare Note, Article or Page (wrapped in a Create) or a Create of one, which is a comment (`inReplyTo`), a post in the
+  community it is addressed to, a microblog post (to Public or the person's followers) or a direct message (to one
+  person), and Like, Dislike, Follow (a community or a person), Undo of those, and Delete of the person's own post or
+  comment. Each runs through the shared action the web and the other APIs use, answers 201 with the activity's id in
+  `Location`, and needs the Mastodon scope of the same action. Nothing a client names is fetched. The owner's `GET`
+  of their outbox with a token adds their followers-only microblog posts. Inbox GET, Update, Announce, `uploadMedia`
+  and `proxyUrl` are not part of it (`docs/MYFEDI_GAPS.md` §1).
 - **Calm reading (modern UI)** (spec `2026-12-17-calm-reading-design.md`, owner rulings CR1-CR4; migration
   `c8e4a2f6d1b9`):
   - **Subscription levels.** Each joined community is Front page, Quiet or Saved (`community_member.feed_level`). The

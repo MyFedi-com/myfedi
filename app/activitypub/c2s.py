@@ -1,0 +1,454 @@
+"""The ActivityPub client-to-server API, stage 1 (spec docs/superpowers/specs/2026-12-18-c2s-api-design.md).
+
+A person's client posts activities to their outbox with an OAuth token from app.oauth_server (C1), and reads their
+own outbox widened for them (§3). Every write runs through the shared action the web and the other APIs use, as the
+token's person (C2); nothing named in an activity is ever fetched (C3): an object, community or person must already
+be known here."""
+import json
+import re
+
+from bs4 import BeautifulSoup
+from flask import g, jsonify, request
+from sqlalchemy import func
+
+from app import db
+from app.activitypub import actor as activitypub_actor
+from app.activitypub.signature import default_context
+from app.activitypub.util import create_activity_of, find_liked_object, find_microblogging_community
+from app.constants import POST_TYPE_ARTICLE, SRC_API, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
+from app.local_only import hidden_here
+from app.mastodon.chats import DirectRefused, visible_person, write_direct_to
+from app.mastodon.errors import failure
+from app.mastodon.instance import MAX_CHARACTERS
+from app.mastodon.readable import readable
+from app.bearer import bearer_credentials
+from app.models import ActivityPubLog, Community, CommunityMember, Language, Post, PostReply, PostReplyVote, PostVote, \
+    User, UserFollower
+from app.oauth_scopes import covers
+from app.oauth_server.protect import bearer_token, insufficient_scope, record_use
+from app.shared import community as shared_community
+from app.shared import post as shared_post
+from app.shared import reply as shared_reply
+from app.shared import user as shared_user
+from app.storefront import current_storefront, domain_base_url
+from app.utils import Authorised, gibberish, html_to_text, markdown_to_html, \
+    microblog_content_to_title, site_language_id
+
+PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
+_PUBLIC_NAMES = frozenset((PUBLIC, 'as:Public', 'Public'))
+MEDIA_TYPES = frozenset(('application/activity+json', 'application/ld+json'))
+OBJECT_TYPES = frozenset(('Note', 'Article', 'Page'))
+_ADDRESS_FIELDS = ('to', 'cc', 'bto', 'bcc', 'audience')
+_SERVED_ADDRESS_FIELDS = ('to', 'cc', 'audience')
+TITLE_MAX = 255
+_BLOCKS = ('p', 'div', 'li', 'blockquote', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol')
+
+# The Mastodon scope that covers each activity (spec §4); an Undo takes the scope of what it undoes
+SCOPES = {'Create': 'write:statuses', 'Delete': 'write:statuses', 'Like': 'write:favourites',
+          'Dislike': 'write:favourites', 'Follow': 'write:follows'}
+UNDOABLE = frozenset(('Like', 'Dislike', 'Follow'))
+_DIRECTIONS = {'Like': 'upvote', 'Dislike': 'downvote'}
+
+
+class Refused(Exception):
+    """A request the server will not carry out, answered with `status` and the reason."""
+
+    def __init__(self, message: str, status: int = 422):
+        super().__init__(message)
+        self.status = status
+
+
+def _unknown():
+    return Refused('unknown object')   # refused and absent are one answer (spec §2.4)
+
+
+# ---------------------------------------------------------------------------------------------- reading the body
+
+
+def _url(value) -> str | None:
+    """The URL a property names: the string itself, or a linked object's `id`."""
+    if isinstance(value, dict):
+        value = value.get('id')
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _urls(value) -> list[str]:
+    values = value if isinstance(value, list) else [value]
+    return [url for url in (_url(item) for item in values) if url is not None]
+
+
+def addressees(*documents) -> list[str]:
+    """Every recipient the documents name in to, cc, bto, bcc and audience, in order and without repeats."""
+    seen = []
+    for document in documents:
+        for field in _ADDRESS_FIELDS:
+            for url in _urls(document.get(field)):
+                if url not in seen:
+                    seen.append(url)
+    return seen
+
+
+def _owner_urls(owner: User) -> set[str]:
+    return {url.lower() for url in (owner.public_url(), owner.ap_profile_id) if url}
+
+
+def _refuse_other_actor(document: dict, field: str, owner: User) -> None:
+    """403 when `document` names, in `field`, an actor other than the outbox's owner (spec §2.1)."""
+    if field in document:
+        named = _url(document[field])
+        if named is None or named.lower() not in _owner_urls(owner):
+            raise Refused('the activity names another actor', 403)
+
+
+def as_activity(body: dict, owner: User) -> dict:
+    """The activity the body is: a bare object wrapped in a Create (§6.2.1), with its addressing; any `id` or
+    `published` the client sent left out, and `actor` the owner (spec §2.2)."""
+    _refuse_other_actor(body, 'actor', owner)
+    if body.get('type') in OBJECT_TYPES:
+        _refuse_other_actor(body, 'attributedTo', owner)
+        activity = {'type': 'Create', 'object': body}
+        for field in _ADDRESS_FIELDS:
+            if field in body:
+                activity[field] = body[field]
+    else:
+        activity = dict(body)
+    activity.pop('id', None)
+    activity.pop('published', None)
+    activity['actor'] = owner.public_url()
+    if activity.get('type') == 'Create' and isinstance(activity.get('object'), dict):
+        _refuse_other_actor(activity['object'], 'attributedTo', owner)
+    return activity
+
+
+def _text(obj: dict) -> str:
+    """The object's text as Markdown: `source` when it is Markdown or plain text, else its HTML `content` (or its one
+    `contentMap` entry) as text (spec §2.3)."""
+    source = obj.get('source')
+    if isinstance(source, dict) and source.get('mediaType') in ('text/markdown', 'text/plain') and \
+            isinstance(source.get('content'), str):
+        return source['content']
+    content = obj.get('content')
+    if not isinstance(content, str):
+        content_map = obj.get('contentMap')
+        values = list(content_map.values()) if isinstance(content_map, dict) else []
+        content = values[0] if len(values) == 1 else None
+    return html_text(content) if isinstance(content, str) else ''
+
+
+def html_text(html: str) -> str:
+    """HTML as plain text: its words, with a blank line after each block and a line break for each <br>. No markup
+    survives, so nothing in it needs allowing."""
+    soup = BeautifulSoup(html, 'html.parser')
+    for line_break in soup.find_all('br'):
+        line_break.replace_with('\n')
+    for block in soup.find_all(_BLOCKS):
+        block.insert_after('\n\n')
+    return re.sub(r'\n{3,}', '\n\n', soup.get_text()).strip()
+
+
+def _language_id(obj: dict) -> int | None:
+    content_map = obj.get('contentMap')
+    if isinstance(content_map, dict) and len(content_map) == 1:
+        code = next(iter(content_map))   # a JSON key: always a string
+        language = Language.query.filter(func.lower(Language.code) == code.lower()).first()
+        if language is not None:
+            return language.id
+    return site_language_id()
+
+
+def _title(obj: dict, text: str) -> str:
+    """The object's `name`, else, as the Mastodon API titles a status, its first sentence or its text."""
+    name = obj.get('name')
+    if isinstance(name, str) and name.strip():
+        return ' '.join(name.split())[:TITLE_MAX]
+    title = microblog_content_to_title(markdown_to_html(text))[0] or html_to_text(markdown_to_html(text))
+    return ' '.join(title.split())[:TITLE_MAX]
+
+
+# --------------------------------------------------------------------------------------- finding what is named
+
+
+def known_actor(url: str):
+    """The person or community `url` names, if known here and not banned or deleted; never fetched (C3)."""
+    if not activitypub_actor.validate_remote_actor(url):
+        return None
+    found = activitypub_actor.find_actor_by_url(url)
+    return found if isinstance(found, (User, Community)) else None
+
+
+def _seen_object(url, viewer: User):
+    """The post or comment `url` names, if known here and the viewer may open it."""
+    row = find_liked_object(url) if isinstance(url, str) else None
+    if not readable(row, viewer.id):
+        raise _unknown()
+    return row
+
+
+def _open_community(actor) -> Community | None:
+    if isinstance(actor, Community) and not actor.banned and not hidden_here(actor, True):
+        return actor
+    return None
+
+
+# ------------------------------------------------------------------------------------------------- activities
+
+
+def _create(activity: dict, owner: User, auth: Authorised) -> dict:
+    obj = activity.get('object')
+    if not isinstance(obj, dict) or obj.get('type') not in OBJECT_TYPES:
+        raise Refused('a Create needs a Note, Article or Page')
+    text = _text(obj)
+    if not text.strip():
+        raise Refused("Validation failed: Text can't be blank")
+    if len(text) > MAX_CHARACTERS:
+        raise Refused(f'Validation failed: Text is longer than {MAX_CHARACTERS} characters')
+    warning = obj.get('summary') if isinstance(obj.get('summary'), str) else ''
+    warning = warning.strip() or None
+    language_id = _language_id(obj)
+    if 'inReplyTo' in obj:
+        parent = _seen_object(_url(obj.get('inReplyTo')), owner)
+        post = parent if isinstance(parent, Post) else parent.post
+        _uid, row = shared_reply.make_reply(
+            {'body': text, 'notify_author': True, 'language_id': language_id, 'content_warning': warning},
+            post, None if isinstance(parent, Post) else parent.id, SRC_API, auth)
+        return _created(row)
+    recipients = addressees(activity, obj)
+    followers = owner.followers_url()
+    public = any(url in _PUBLIC_NAMES for url in recipients)
+    others = [url for url in recipients if url not in _PUBLIC_NAMES and url != followers]
+    actors = [known_actor(url) for url in others]
+    communities = [community for community in (_open_community(actor) for actor in actors) if community is not None]
+    if len(communities) > 1:
+        raise Refused('a post goes to one community')
+    if communities or public or followers in recipients:
+        community = communities[0] if communities else find_microblogging_community(owner.home_domain())
+        visibility = VISIBILITY_PUBLIC if public or communities else VISIBILITY_FOLLOWERS
+        fields = {'title': _title(obj, text), 'body': text, 'url': None, 'nsfw': obj.get('sensitive') is True,
+                  'language_id': language_id, 'notify_author': True, 'ai_generated': False,
+                  'visibility': visibility, 'content_warning': warning}
+        _uid, row = shared_post.make_post(fields, community, POST_TYPE_ARTICLE, SRC_API, auth)
+        return _created(row)
+    people = [actor for actor in actors if isinstance(actor, User) and actor.id != owner.id]
+    if len(people) != 1 or len(others) != 1:
+        raise Refused('a direct message is to one person known here') if people else _unknown()
+    person = visible_person(people[0])
+    if person is None:
+        raise _unknown()
+    try:
+        message = write_direct_to(person, text, [])
+    except DirectRefused as refusal:
+        raise Refused(str(refusal), refusal.status) from None
+    note = {'type': 'Note', 'id': message.ap_id, 'attributedTo': owner.public_url(), 'content': message.body_html,
+            'to': [person.public_url()]}
+    return _logged({'type': 'Create', 'actor': owner.public_url(), 'object': note, 'to': [person.public_url()]})
+
+
+def _created(row) -> dict:
+    """The Create a new post or comment is, its id the one the outbox derives for it, kept on the row so that the
+    id resolves for as long as the row is readable (spec §2.5)."""
+    db.session.expire(row)
+    activity = create_activity_of(row)
+    row.ap_create_id = activity['id']
+    db.session.commit()
+    return activity
+
+
+def _vote_effect(row, owner: User) -> int:
+    if isinstance(row, Post):
+        vote = PostVote.query.filter_by(user_id=owner.id, post_id=row.id).first()
+    else:
+        vote = PostReplyVote.query.filter_by(user_id=owner.id, post_reply_id=row.id).first()
+    return 0 if vote is None or not vote.effect else (1 if vote.effect > 0 else -1)
+
+
+def _cast(row, direction: str, auth: Authorised) -> None:
+    if isinstance(row, Post):
+        shared_post.vote_for_post(row.id, direction, True, None, SRC_API, auth)
+    else:
+        shared_reply.vote_for_reply(row.id, direction, True, None, SRC_API, auth)
+
+
+def _vote(activity: dict, owner: User, auth: Authorised) -> dict:
+    row = _seen_object(_url(activity.get('object')), owner)
+    wanted = 1 if activity['type'] == 'Like' else -1
+    if _vote_effect(row, owner) != wanted:
+        _cast(row, _DIRECTIONS[activity['type']], auth)
+        if _vote_effect(row, owner) != wanted:   # declined without raising: the community allows no such vote
+            raise Refused('This vote is not allowed here', 403)
+    return _logged(_served(activity, row.ap_id))
+
+
+def _membership(owner: User, target) -> bool:
+    if isinstance(target, Community):
+        return db.session.query(CommunityMember.user_id).filter_by(user_id=owner.id, community_id=target.id).first() \
+            is not None
+    return db.session.query(UserFollower.id).filter_by(local_user_id=owner.id, remote_user_id=target.id,
+                                                       is_inward=False).first() is not None
+
+
+def _follow_target(url, owner: User):
+    target = known_actor(url) if isinstance(url, str) else None
+    if isinstance(target, Community):
+        target = _open_community(target)
+    elif isinstance(target, User):
+        target = None if target.id == owner.id else visible_person(target)
+    if target is None:
+        raise _unknown()
+    return target
+
+
+def _follow(activity: dict, owner: User, auth: Authorised) -> dict:
+    target = _follow_target(_url(activity.get('object')), owner)
+    if not _membership(owner, target):
+        if isinstance(target, Community):
+            shared_community.join_community(target.id, SRC_API, auth)
+        else:
+            shared_user.follow_user(target.id, SRC_API, auth)
+    return _logged(_served(activity, target.public_url()))
+
+
+def _undone(activity: dict, owner: User) -> dict:
+    """The activity an Undo takes back: embedded, or the id of one this outbox returned earlier (spec §2.3)."""
+    undone = activity.get('object')
+    if isinstance(undone, str):
+        logged = ActivityPubLog.query.filter_by(activity_id=undone, direction='out').first()
+        undone = json.loads(logged.activity_json) if logged is not None and logged.activity_json else None
+        if not isinstance(undone, dict) or _url(undone.get('actor')) != owner.public_url():
+            raise _unknown()
+    if not isinstance(undone, dict) or undone.get('type') not in UNDOABLE:
+        raise Refused('unsupported activity')
+    _refuse_other_actor(undone, 'actor', owner)
+    return undone
+
+
+def _undo(activity: dict, undone: dict, owner: User, auth: Authorised) -> dict:
+    if undone['type'] == 'Follow':
+        target = _follow_target(_url(undone.get('object')), owner)
+        if _membership(owner, target):
+            if isinstance(target, Community):
+                shared_community.leave_community(target.id, SRC_API, auth)
+            else:
+                shared_user.unfollow_user(target.id, SRC_API, auth)
+        named = target.public_url()
+    else:
+        row = _seen_object(_url(undone.get('object')), owner)
+        if _vote_effect(row, owner) == (1 if undone['type'] == 'Like' else -1):
+            _cast(row, 'reversal', auth)
+        named = row.ap_id
+    served = _served(activity, None)
+    served['object'] = {'type': undone['type'], 'actor': owner.public_url(), 'object': named}
+    return _logged(served)
+
+
+def _delete(activity: dict, owner: User, auth: Authorised) -> dict:
+    row = _seen_object(_url(activity.get('object')), owner)
+    if row.user_id != owner.id:
+        raise Refused('This action is not allowed', 403)
+    named = row.ap_id
+    if isinstance(row, Post):
+        shared_post.delete_post(row.id, True, SRC_API, auth)
+    else:
+        shared_reply.delete_reply(row.id, SRC_API, auth)
+    return _logged(_served(activity, named))
+
+
+def _served(activity: dict, named: str | None) -> dict:
+    """The activity as it is stored and served: its type, actor and object, and its addressing less bto and bcc."""
+    served = {'type': activity['type'], 'actor': activity['actor'], 'object': named}
+    for field in _SERVED_ADDRESS_FIELDS:
+        if field in activity:
+            served[field] = _urls(activity[field])
+    return served
+
+
+def _logged(activity: dict) -> dict:
+    """`activity` with a new id on this domain, kept in the activity log, which `/activities/<type>/<id>` serves
+    under its addressing (spec §2.5)."""
+    activity = {'@context': default_context(), 'id': f"{domain_base_url(current_storefront())}/activities/"
+                f"{activity['type'].lower()}/{gibberish(15)}", **activity}
+    db.session.add(ActivityPubLog(direction='out', activity_id=activity['id'], activity_type=activity['type'],
+                                  activity_json=json.dumps(activity), result='success'))
+    db.session.commit()
+    return activity
+
+
+_HANDLERS = {'Create': _create, 'Like': _vote, 'Dislike': _vote, 'Follow': _follow, 'Delete': _delete}
+
+
+def _scope_of(activity: dict, owner: User) -> tuple[str, dict | None]:
+    kind = activity.get('type')
+    if kind == 'Undo':
+        undone = _undone(activity, owner)
+        return SCOPES[undone['type']], undone
+    if kind not in _HANDLERS:
+        raise Refused('unsupported activity')
+    return SCOPES[kind], None
+
+
+def _answer(activity: dict):
+    if '@context' not in activity:
+        activity = {'@context': default_context(), **activity}
+    response = jsonify(activity)
+    response.status_code = 201
+    response.content_type = 'application/activity+json'
+    response.headers['Location'] = activity['id']
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+def post_outbox(owner: User):
+    """An activity from the owner's client (spec §2), to the outbox of `owner` (routes.post_outbox finds them, and
+    require_oauth has checked the token): checked, carried out through the shared actions, answered 201 with its id
+    in `Location`."""
+    if owner.id != g.oauth_user.id:
+        return jsonify({'error': 'This outbox is not yours'}), 403
+    if request.mimetype not in MEDIA_TYPES:
+        return jsonify({'error': 'Send application/activity+json'}), 415
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({'error': 'The body is not a JSON object'}), 400
+    auth = Authorised(owner)
+    try:
+        activity = as_activity(body, owner)
+        scope, undone = _scope_of(activity, owner)
+        if not covers(g.oauth_token.scope, scope):
+            return insufficient_scope(scope)
+        done = _undo(activity, undone, owner, auth) if undone is not None else \
+            _HANDLERS[activity['type']](activity, owner, auth)
+    except Refused as refused:
+        db.session.rollback()
+        return jsonify({'error': str(refused)}), refused.status
+    except Exception as error:   # a shared action's abort or refusal (app.mastodon.errors)
+        return failure(error)
+    return _answer(done)
+
+
+# ------------------------------------------------------------------------------------------- reading the outbox
+
+
+def reads_own_outbox(user: User):
+    """Whether this GET of `user`'s outbox is its owner's, with a Bearer token covering `read:statuses` (spec §3):
+    True for the owner's, False for anyone else's or none (another scheme is a peer's business, as before), or the
+    refusal of a token that does not check out (401) or of the owner's without the scope (403)."""
+    if bearer_credentials(request.headers.get('Authorization')) is None:
+        return False
+    token = bearer_token()
+    if token is None:
+        response = jsonify({'error': 'The access token is invalid'})
+        response.headers['WWW-Authenticate'] = 'Bearer error="invalid_token"'
+        return response, 401
+    if token.user_id != user.id:
+        return False
+    if not covers(token.scope, 'read:statuses'):
+        return insufficient_scope('read:statuses')
+    record_use(token)
+    return True
+
+
+def created_here(activity_id: str) -> dict | None:
+    """The Create a C2S client made, by the id kept on its post or comment, while anyone may read that (spec §2.5)."""
+    for model in (Post, PostReply):
+        row = model.query.filter(model.ap_create_id == activity_id).first()
+        if row is not None and row.author.is_local() and readable(row, None):
+            return {'@context': default_context(), **create_activity_of(row)}
+    return None
