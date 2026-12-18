@@ -690,4 +690,4 @@ ul[data-checklist-search] { list-style: none; }
 .m-settings-sections { columns: 26rem; column-gap: var(--m-space); }
 .m-settings-sections > .m-fieldset { break-inside: avoid; margin-block-end: var(--m-space); }
 .m-settings-sections > .m-fieldset:last-child { margin-block-end: 0; }
-@container m-main (min-width: 56rem) { .m-settings > .m-button[type="submit"] { align-self: flex-start; min-width: 16rem; } }
+@container m-main (min-width: 56rem) { .m-column-full > .m-settings > .m-button[type="submit"] { align-self: flex-start; min-width: 16rem; } }

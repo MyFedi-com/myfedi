@@ -92,6 +92,15 @@ class TestSettingsScripts:
         nonce = soup.find('script', src=lambda v: v and 'font_size.js' in v)['nonce']
         assert nonce
 
+    @pytest.mark.parametrize('path', ['/', '/u/member', '/post/1'])
+    def test_pages_with_action_menus_load_the_script_that_keeps_them_inside_the_window(self, app, world, path):
+        """menu_fit.js moves an open More actions panel back inside the window; every modern page loads it."""
+        response, soup = fetch(app, path, world['member'])
+        assert response.status_code == 200 and is_ported(soup)
+        assert soup.find('details', class_='m-menu')
+        script = soup.find('script', src=lambda v: v and '/static/js/menu_fit.js' in v)
+        assert script['type'] == 'module' and script['nonce']
+
     def test_the_page_takes_the_full_width_and_its_sections_flow_in_columns(self, app, world):
         """The page is not held to the reading column, and the five sections sit together in the box the stylesheet
         flows into columns, in their reading order; the search box, section links and Save stay outside it."""

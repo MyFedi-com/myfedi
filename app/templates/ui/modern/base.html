@@ -82,6 +82,7 @@
     <script src="{{ url_for('static', filename='js/htmx.min.js') }}" nonce="{{ nonce }}"></script>
     <script type="module" src="{{ url_for('static', filename='js/modern_chrome.js', changed=getmtime('js/modern_chrome.js')) }}" nonce="{{ nonce }}"></script>
     <script type="module" src="{{ url_for('static', filename='js/hovercard.js', changed=getmtime('js/hovercard.js')) }}" nonce="{{ nonce }}"></script>
+    <script type="module" src="{{ url_for('static', filename='js/menu_fit.js', changed=getmtime('js/menu_fit.js')) }}" nonce="{{ nonce }}"></script>
     <script type="module" src="{{ url_for('static', filename='js/prose.js', changed=getmtime('js/prose.js')) }}" nonce="{{ nonce }}" id="m-prose-js" data-table-label="{{ _('Table, scrolls sideways') }}" data-footnote-label="{{ _('Footnote') }}"></script>
     {% if usage_beacon() -%}
     {#- the admin home's "ran the page's script" count (app/usage_stats.py): at most one POST an hour per browser,

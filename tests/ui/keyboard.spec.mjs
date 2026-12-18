@@ -192,3 +192,30 @@ for (const view of [{ name: 'modern' }, { name: 'classic', classic: true }]) {
     await expect(page.locator('#read_languages li:visible')).toHaveCount(3);
   });
 }
+
+// A post's More actions menu stays inside the window (menu_fit.js): on a profile's notes and the home feed the button
+// sits near the card's start, and on a narrow window the panel, lined up with the button's end, ran off the left edge.
+for (const path of ['/u/ana', '/', '/post/1']) {
+  test(`menus: every More actions panel opens inside the window (${path})`, async ({ page, context }) => {
+    await visit(page, context, { path, signedIn: true });
+    const menus = page.locator('details.m-menu:has(> .m-menu-panel[hx-get])');
+    const count = await menus.count();
+    expect(count).toBeGreaterThan(0);
+    for (let i = 0; i < count; i += 1) {
+      const menu = menus.nth(i);
+      if (!(await menu.isVisible())) continue;
+      await menu.locator('summary').focus();
+      await page.keyboard.press('Enter');
+      await expect(menu).toHaveAttribute('open', '');
+      const panel = menu.locator('.m-menu-panel');
+      await expect(panel.locator('.m-menu-list').first()).toBeVisible();   // the actions have loaded
+      // fitted on the next frame after the menu opens, and again once its actions have settled in
+      await expect.poll(() => panel.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return r.left >= 0 && r.right <= document.documentElement.clientWidth
+          || JSON.stringify({ left: r.left, right: r.right, width: document.documentElement.clientWidth });
+      }), { timeout: 2000, message: `menu ${i} of ${count}` }).toBe(true);
+      await menu.evaluate((el) => { el.open = false; });
+    }
+  });
+}
