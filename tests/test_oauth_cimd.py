@@ -175,9 +175,10 @@ def test_a_scope_its_document_does_not_list_is_refused(world):
     'https://client.example', 'https://client.example/', 'https://user@client.example/app.json',
     'https://client.example/a/../app.json', 'https://client.example/./app.json', 'https://client.example/app.json#x',
     'https://client.example/app json', 'https://client.example/app\x7f', 'https://[::1/app.json',
-    'https://client.example/' + 'a' * 2000, 'https:///app.json'],
+    'https://client.example/' + 'a' * 2000, 'https:///app.json', 'https://cliеnt.example/app.json',
+    'https://client.example/äpp.json'],
     ids=['no-path', 'root-path', 'userinfo', 'dot-dot', 'dot', 'fragment', 'space', 'control', 'bad-host', 'too-long',
-         'no-host'])
+         'no-host', 'non-ascii-host', 'non-ascii-path'])
 def test_a_url_the_draft_forbids_is_unknown_and_never_fetched(world, client_id):
     response = _signed_in(world).get('/oauth/authorize', query_string=_query(client_id=client_id))
     assert response.status_code == 400 and 'Location' not in response.headers

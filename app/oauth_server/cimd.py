@@ -46,9 +46,9 @@ def is_url(client_id) -> bool:
 
 
 def valid_url(client_id: str) -> bool:
-    """A Client Identifier URL as draft §3 has it, and not this domain's issuer (§10.1). Never normalised."""
-    if len(client_id) > URL_MAX or any(character.isspace() or ord(character) < 0x20 or ord(character) == 0x7f
-                                       for character in client_id):
+    """A Client Identifier URL as draft §3 has it (ASCII only, so no host on the consent page passes for another), and not this domain's issuer (§10.1). Never normalised."""
+    if len(client_id) > URL_MAX or not client_id.isascii() or any(
+            character.isspace() or ord(character) < 0x20 or ord(character) == 0x7f for character in client_id):
         return False
     try:
         parts = urlsplit(client_id)

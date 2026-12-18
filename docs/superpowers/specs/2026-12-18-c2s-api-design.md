@@ -184,7 +184,8 @@ This follows draft-ietf-oauth-client-id-metadata-document-03 (2026-11-02). Authl
 
 A `client_id` beginning `https://` is a Client Identifier URL; registered ids never contain `://`. It is accepted
 only if it has a host, no userinfo, a path other than `/`, no `.` or `..` segments, no fragment, no whitespace or
-control character, and at most 2,000 characters (the cap on a redirect URI). It is compared as a plain string, never
+control character, only ASCII characters (an RFC 3986 URL is ASCII; an internationalised host must come as
+punycode, which the consent page then shows as such, so one host cannot pass for another), and at most 2,000 characters (the cap on a redirect URI). It is compared as a plain string, never
 normalised (draft §3). One equal to this domain's issuer is refused (draft §10.1).
 
 ### 8.3 Fetching
