@@ -401,7 +401,7 @@ def delete_old_soft_deleted_content():
                     removed_any = False
                     post_reply_ids = list(
                         session.execute(
-                            text(f'SELECT id FROM post_reply pr WHERE pr.deleted = true AND pr.posted_at < :cutoff '
+                            text(f'SELECT id FROM post_reply pr WHERE pr.deleted = true AND pr.posted_at < :cutoff '  # noqa: S608 KEPT_REPLY_WORK is a module constant; the cutoff is bound
                                  f'AND (NOT EXISTS (SELECT 1 FROM post_reply c WHERE c.parent_id = pr.id) '
                                  f'OR {KEPT_REPLY_WORK}) ORDER BY pr.id'),
                             {'cutoff': cutoff}
