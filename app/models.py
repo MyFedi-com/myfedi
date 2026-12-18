@@ -3091,7 +3091,15 @@ class User(UserMixin, db.Model):
         
         if self.waiting_for_approval():
             db.session.query(UserRegistration).filter(UserRegistration.user_id == self.id).delete()
-        
+
+        # Its referral records are personal details, deleted with the account although its row stays: the record that
+        # it joined with a code goes (its referrer's lifetime count falls by one), it is no longer named as the referrer
+        # of anyone, and its own code goes.
+        db.session.query(Referral).filter(Referral.referred_id == self.id).delete(synchronize_session=False)
+        db.session.query(Referral).filter(Referral.referrer_id == self.id).update({Referral.referrer_id: None},
+                                                                                  synchronize_session=False)
+        self.referral_code = None
+
         # Handle user_file associations -- the images this user uploaded.
         #
         # D1348. These were deleted with `purge_cdn=False` and their File rows
