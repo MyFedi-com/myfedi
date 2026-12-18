@@ -20,7 +20,7 @@ from app.payments.adapters import adapter_for
 from app.payments.discounts import settle
 from app.payments.ending import end_at_month_end, end_now
 from app.payments.holding import capped, held_until
-from app.payments.refunds import RefundDue, refund_due, tell_refund_due
+from app.payments.refunds import RefundDue, refund_due, settled_payment, tell_refund_due
 from app.payments.events import (CustomerKnown, Paid, Refunded, RenewalResumed, Renewed, SubscriptionEnded,
                                  SubscriptionStarted)
 from app.payments.reward_notices import reward_follows, tell, withdraw_rewards
@@ -334,6 +334,27 @@ def cancel_subscription(subscription: MemberSubscription) -> RefundDue | None:
     sync_tier_roles(user)
     db.session.commit()
     return due
+
+
+def end_refunded(subscription: MemberSubscription) -> None:
+    """An admin ending a paid plan they refunded in full where its provider does not tell us (a bitcoin refund, made
+    outside its invoice; refund policy 2026-12-18), as a whole refund the provider reports would: its settled payment
+    is marked refunded, the organizer reward periods following it end and the member is told, it ends now, and a
+    provider that renews it is told to stop charging. The caller holds the row's lock."""
+    user = db.session.get(User, subscription.user_id)
+    payment = settled_payment(subscription)
+    if payment is not None:
+        payment.status, payment.settled_at = 'refunded', utcnow()
+    told = withdraw_rewards(subscription)
+    end_now(subscription)
+    db.session.flush()
+    refresh_donor(user)
+    refresh_access(user)
+    sync_tier_roles(user)
+    db.session.commit()
+    cancel_at_provider(subscription.provider_kind, subscription.provider_reference)
+    for outcome in told:
+        tell(*outcome)
 
 
 def _registration_group(user: User) -> str | None:

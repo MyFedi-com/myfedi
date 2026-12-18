@@ -17,8 +17,8 @@ from sqlalchemy import func, or_, select
 from app import db
 from app.admin import bp
 from app.admin.scope import scope_for
-from app.admin.forms import BtcpayCredentialsForm, BtcpayOfferForm, ComplimentaryForm, DefaultBenefitForm, GiftCodeForm, \
-    OrganizerRewardForm, \
+from app.admin.forms import BtcpayCredentialsForm, BtcpayOfferForm, ComplimentaryForm, DefaultBenefitForm, EndRefundedForm, \
+    GiftCodeForm, OrganizerRewardForm, \
     LinkOfferForm, MembershipForm, OfferForm, PaymentSettingsForm, PaypalCredentialsForm, PaypalOfferForm, ReferralCodeForm, \
     StripeCredentialsForm
 from app.complimentary import KIND as COMPLIMENTARY, complimentary_offer, end_complimentary, grant_complimentary
@@ -37,7 +37,7 @@ from app.payments.adapters.stripe_adapter import REQUIRED_EVENTS
 from app.payments.adapters.paypal_adapter import REQUIRED_EVENTS as PAYPAL_EVENTS
 from app.payments.credentials import CredentialsUnavailable, credentials_available, seal, unseal
 from app.payments.code_text import normalise
-from app.payments.core import refresh_access
+from app.payments.core import end_refunded, refresh_access
 from app.roles import describe_scopes, may_attach, may_manage_offer, permission_scopes, set_offer_roles
 from app.payments.discounts import DISCOUNT_KINDS
 from app.payments.gifts import AUTO, REFERRAL_BENEFIT_SETTING, Benefit, default_referral_choice, \
@@ -543,6 +543,28 @@ def admin_payments_complimentary(user_id):
             flash(_('Complimentary membership given.'))
         db.session.commit()
     return redirect(url_for('admin.admin_user_edit', user_id=user.id))
+
+
+@bp.route('/payments/subscriptions/<int:subscription_id>/end', methods=['POST'])
+@login_required
+@permission_required('manage monetization')
+def admin_payments_end_refunded(subscription_id):
+    """End a local account's paid plan whose payment an admin refunded in full where its provider does not tell us, as
+    a bitcoin refund made outside its invoice (refund policy 2026-12-18). Locked, so a second request at once finds it
+    ended."""
+    subscription = MemberSubscription.query.filter_by(id=subscription_id, status='active') \
+        .with_for_update(of=MemberSubscription).first()
+    user = db.session.get(User, subscription.user_id) if subscription is not None else None
+    if subscription is None or subscription.provider_kind not in PAYING_PROVIDERS or user is None or user.deleted \
+            or not user.is_local():
+        abort(404)
+    if EndRefundedForm().validate_on_submit():
+        end_refunded(subscription)
+        flash(_('The plan has ended, and its payment is recorded as refunded.'))
+    else:
+        db.session.rollback()   # lets the lock go
+        flash(_('Tick the box to confirm its payment was refunded in full.'), 'error')
+    return redirect(url_for('admin.admin_user_edit', user_id=user.id, _anchor='paid-plans'))
 
 
 @bp.route('/payments/codes', methods=['GET'])

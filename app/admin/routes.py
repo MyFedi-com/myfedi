@@ -43,12 +43,13 @@ from app.admin.community_deletion import GRACE_DAYS, deletion_pending, pending_d
 from app.admin.constants import ReportTypes
 from app.payments.offers import offers_on
 from app.payments.status import FILTERS as SUBSCRIPTION_FILTERS, subscription_filter, subscription_statuses
+from app.payments.refunds import paid_plans
 from app.admin.forms import ADMIN_SCOPE_ROLE_DEFAULT, MakeDefaultDomainForm, DeleteCommunityForm, FederationForm, SiteMiscForm, SiteProfileForm, EditCommunityForm, EditUserForm, WarnUserForm, IpBlockForm, EmailDomainBlockForm, EmailBlockForm, \
     EditTopicForm, AddUserForm, PreLoadCommunitiesForm, ImportExportBannedListsForm, \
     EditInstanceForm, RemoteInstanceScanForm, MoveCommunityForm, EditBlockedImageForm, AddBlockedImageForm, \
     CmsPageForm, CreateOfflineInstanceForm, InstanceChooserForm, CloseInstanceForm, EmojiForm, TopicImportForm, \
     EmojiFilterForm, ContactInstanceForm, MastodonDirectoryScanForm, SiteDomainForm, CustomThemeForm, CustomizerForm, DomainSettingsForm, \
-    ComplimentaryForm, MassBanForm, AutoBanForm
+    ComplimentaryForm, EndRefundedForm, MassBanForm, AutoBanForm
 from flask_wtf import FlaskForm
 from app.admin.util import ban_list_entries, unsubscribe_from_everything_then_delete, unsubscribe_from_community, \
     topics_for_form, move_community_images_to_here, switch_to_unsilenced, switch_to_silenced, serialize_topic_tree, \
@@ -3230,7 +3231,9 @@ def admin_user_edit(user_id):
                            warn_form=WarnUserForm(), warnings=account_state.warnings_of(user).limit(50).all(),
                            roles_with=roles_with('administer all users'), **user_grants_panel(user),
                            complimentary_form=ComplimentaryForm() if complimentary else None,
-                           complimentary=complimentary_of(user) if complimentary else None)
+                           complimentary=complimentary_of(user) if complimentary else None,
+                           paid_plans=paid_plans(user) if complimentary else None,
+                           end_refunded_form=EndRefundedForm() if complimentary else None)
 
 
 @bp.route('/user/<int:user_id>/warn', methods=['POST'])

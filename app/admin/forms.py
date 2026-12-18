@@ -793,6 +793,13 @@ class ComplimentaryForm(FlaskForm):
     end = SubmitField(_l('End complimentary membership'))
 
 
+class EndRefundedForm(FlaskForm):
+    """Ending a paid plan whose payment was refunded in full where the provider does not tell us (refund policy
+    2026-12-18). The box guards against a slip: ending a plan cannot be undone."""
+    confirm = BooleanField(_l('Its payment was refunded in full'), validators=[DataRequired()])
+    submit = SubmitField(_l('End this plan now'))
+
+
 class PaymentSettingsForm(FlaskForm):
     retention_days = IntegerField(_l('Remove the account link from settled payments after this many days'),
                                   validators=[Optional(), NumberRange(min=1, max=36500)])

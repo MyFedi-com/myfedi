@@ -98,6 +98,22 @@
             {% endif -%}
         </form>
         {% endif -%}
+        {% if paid_plans -%}
+        <h2 class="mt-4" id="paid-plans">{{ _('Paid plans') }}</h2>
+        <p>{{ _('End a plan here only after refunding its payment in full where the payment provider does not tell us, as with a bitcoin refund. A card or PayPal refund ends the plan by itself.') }}</p>
+        {% for plan, offer in paid_plans -%}
+        {% set held_to = plan.ends_at or plan.current_period_end or plan.renews_at -%}
+        <form method="post" action="{{ url_for('admin.admin_payments_end_refunded', subscription_id=plan.id) }}" class="mb-3">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <p class="mb-1"><strong>{{ offer.title if offer else _('A plan no longer offered') }}</strong>{% if held_to %} · {{ _('until %(date)s', date=held_to.strftime('%Y-%m-%d')) }}{% endif %}</p>
+            <div class="form-check mb-2">
+                {{ end_refunded_form.confirm(id='end-refunded-' ~ plan.id, class_='form-check-input') }}
+                <label class="form-check-label" for="end-refunded-{{ plan.id }}">{{ end_refunded_form.confirm.label.text }}</label>
+            </div>
+            {{ end_refunded_form.submit(id='end-refunded-submit-' ~ plan.id, class_='btn btn-outline-danger') }}
+        </form>
+        {% endfor -%}
+        {% endif -%}
         {% if grants is not none -%}
         <h2 class="mt-4" id="roles">{{ _('Roles') }}</h2>
         {% set next = url_for('admin.admin_user_edit', user_id=user.id) %}
