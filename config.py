@@ -150,6 +150,8 @@ class Config(object):
     IPINFO_TOKEN = os.environ.get('IPINFO_TOKEN') or ''
 
     NUM_CPU = int(os.environ.get('NUM_CPU') or 0)
+    # How many peers refresh_instance_chooser asks at once (Owner, 2026-12-18: configurable, default 4)
+    INSTANCE_CHOOSER_FETCHES = max(1, int(os.environ.get('INSTANCE_CHOOSER_FETCHES') or 4))
     # Loops drops a first Follow (spec 2026-10-30 §3.4): seconds until it is sent again; the interop harness waits less
     LOOPS_FOLLOW_RESEND_SECONDS = int(os.environ.get('LOOPS_FOLLOW_RESEND_SECONDS') or 300)
 

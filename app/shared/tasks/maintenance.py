@@ -1,4 +1,6 @@
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import timedelta, date
 import random
 import re
@@ -1266,8 +1268,8 @@ def refresh_instance_chooser():
         
         # Shuffle the nodes list so instances are processed in random order each time
         random.shuffle(response_data)
-        
-        # Process each domain from main list
+
+        nodes = []
         for node in response_data:
             domain = node.get('domain') if isinstance(node, dict) else None
             if not isinstance(domain, str) or not domain:
@@ -1275,62 +1277,27 @@ def refresh_instance_chooser():
             # One of our own domains: never asked over HTTP (plan C4), and its row is pruned below
             if is_local_host(domain):
                 continue
-            observer_domains.add(domain)
-            
+            if domain not in observer_domains:
+                observer_domains.add(domain)
+                nodes.append((node, domain))
+
+        # The peers are asked INSTANCE_CHOOSER_FETCHES at a time, not one after another: asked in turn, each slow or
+        # dead peer (10 s, then a 20 s retry) added to the step. Only the requests run in the pool, each in a copy of
+        # this context (app, acting domain); the session is used only here, the answers taken in the shuffled order.
+        def ask(domain):
             try:
-                # A SAVEPOINT per domain, so a database failure drops only this domain and the
-                # rest of the run, including the prune below, still happens (D364)
-                with session.begin_nested():
-                    try:
-                        # Request instance_chooser API endpoint
-                        try:
-                            chooser_response = get_request(f'https://{domain}/api/alpha/site/instance_chooser', retry=True)
-                        except Exception as e:
-                            current_app.logger.warning(f"Failed to connect to {domain}: {str(e)}")
-                            # Remove existing record if API call failed
-                            existing = session.query(InstanceChooser).filter_by(domain=domain).first()
-                            if existing:
-                                session.delete(existing)
-                            continue
-                
-                        if chooser_response.status_code == 200:
-                            chooser_data = chooser_response.json()
+                return get_request(f'https://{domain}/api/alpha/site/instance_chooser', retry=True), None
+            except Exception as e:
+                return None, e
 
-                            uptime = node.get('uptime_alltime')
-                            chooser_data['uptime'] = str(uptime) if uptime else ''
+        pool = ThreadPoolExecutor(max_workers=current_app.config['INSTANCE_CHOOSER_FETCHES'],
+                                  thread_name_prefix='instance-chooser')
+        try:
+            futures = [pool.submit(copy_context().run, ask, domain) for _, domain in nodes]
+            refresh_chooser_rows(session, nodes, futures)
+        finally:
+            pool.shutdown(cancel_futures=True)   # all taken by now, unless the run failed: then no more asked
 
-                            # Update or create InstanceChooser record
-                            instance_chooser = session.query(InstanceChooser).filter_by(domain=domain).first()
-                            if not instance_chooser:
-                                instance_chooser = InstanceChooser(domain=domain)
-                                session.add(instance_chooser)
-                    
-                            # Map API response to InstanceChooser fields
-                            if 'language' in chooser_data and 'id' in chooser_data['language']:
-                                instance_chooser.language_id = find_language_or_create(chooser_data['language']['code'], chooser_data['language']['name']).id
-                    
-                            instance_chooser.nsfw = chooser_data.get('nsfw', False)
-                            instance_chooser.newbie_friendly = chooser_data.get('newbie_friendly', True)
-                    
-                            # Store the full response in the data field
-                            instance_chooser.data = chooser_data
-                    
-                        else:
-                            # 404 or other error - remove existing record if it exists
-                            existing = session.query(InstanceChooser).filter_by(domain=domain).first()
-                            if existing:
-                                session.delete(existing)
-                        
-                    except Exception as e:
-                        current_app.logger.warning(f"Error processing domain {domain}: {str(e)}")
-                        # Remove existing record if API call failed
-                        existing = session.query(InstanceChooser).filter_by(domain=domain).first()
-                        if existing:
-                            session.delete(existing)
-            except SQLAlchemyError as e:
-                current_app.logger.warning(f"Database error for domain {domain}: {str(e)}")
-            session.commit()
-        
         # Remove InstanceChooser records for domains not in main list
         existing_records = session.query(InstanceChooser).all()
         for record in existing_records:
@@ -1347,6 +1314,64 @@ def refresh_instance_chooser():
 
     if get_setting('crawl_known_instances', False):
         build_instance_list.delay()
+
+
+def refresh_chooser_rows(session, nodes, futures):
+    """Each peer's answer from `refresh_instance_chooser`'s pool into its InstanceChooser row, in the shuffled order."""
+    for (node, domain), future in zip(nodes, futures):
+        fetched, failure = future.result()
+        try:
+            # A SAVEPOINT per domain, so a database failure drops only this domain and the
+            # rest of the run, including the prune below, still happens (D364)
+            with session.begin_nested():
+                try:
+                    # The instance_chooser API endpoint's answer, asked for above
+                    if failure is not None:
+                        current_app.logger.warning(f"Failed to connect to {domain}: {str(failure)}")
+                        # Remove existing record if API call failed
+                        existing = session.query(InstanceChooser).filter_by(domain=domain).first()
+                        if existing:
+                            session.delete(existing)
+                        continue
+                    chooser_response = fetched
+
+                    if chooser_response.status_code == 200:
+                        chooser_data = chooser_response.json()
+
+                        uptime = node.get('uptime_alltime')
+                        chooser_data['uptime'] = str(uptime) if uptime else ''
+
+                        # Update or create InstanceChooser record
+                        instance_chooser = session.query(InstanceChooser).filter_by(domain=domain).first()
+                        if not instance_chooser:
+                            instance_chooser = InstanceChooser(domain=domain)
+                            session.add(instance_chooser)
+
+                        # Map API response to InstanceChooser fields
+                        if 'language' in chooser_data and 'id' in chooser_data['language']:
+                            instance_chooser.language_id = find_language_or_create(chooser_data['language']['code'], chooser_data['language']['name']).id
+
+                        instance_chooser.nsfw = chooser_data.get('nsfw', False)
+                        instance_chooser.newbie_friendly = chooser_data.get('newbie_friendly', True)
+
+                        # Store the full response in the data field
+                        instance_chooser.data = chooser_data
+
+                    else:
+                        # 404 or other error - remove existing record if it exists
+                        existing = session.query(InstanceChooser).filter_by(domain=domain).first()
+                        if existing:
+                            session.delete(existing)
+
+                except Exception as e:
+                    current_app.logger.warning(f"Error processing domain {domain}: {str(e)}")
+                    # Remove existing record if API call failed
+                    existing = session.query(InstanceChooser).filter_by(domain=domain).first()
+                    if existing:
+                        session.delete(existing)
+        except SQLAlchemyError as e:
+            current_app.logger.warning(f"Database error for domain {domain}: {str(e)}")
+        session.commit()
 
 
 def version_at_least(version, minimum: str) -> bool:
