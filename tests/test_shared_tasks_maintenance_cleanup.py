@@ -338,7 +338,7 @@ class TestUnbanExpiredUsers:
 
 
 class TestUpdateHashtagCounts:
-    """`update_hashtag_counts:195` -- one correlated UPDATE, no clock at all.
+    """`update_hashtag_counts` -- one grouped UPDATE that writes only changed counts, no clock at all.
 
     This is the one task in Group A that never calls `utcnow()`, so its
     error-path test patches `app.shared.tasks.maintenance.text` instead.
@@ -378,6 +378,68 @@ class TestUpdateHashtagCounts:
 
         db.session.expire_all()
         assert db.session.get(Tag, tag.id).post_count == 0
+
+    def _tag(self, name, count, *posts):
+        tag = Tag(name=name, display_as=name, post_count=count)
+        db.session.add(tag)
+        db.session.commit()
+        for post in posts:
+            db.session.execute(db.text('INSERT INTO post_tag (post_id, tag_id) VALUES (:p, :t)'),
+                               {'p': post.id, 't': tag.id})
+        db.session.commit()
+        return tag.id
+
+    def _row_version(self, tag_id):
+        return db.session.execute(db.text('SELECT xmin::text FROM tag WHERE id = :id'), {'id': tag_id}).scalar()
+
+    def test_a_deleted_post_is_not_counted(self, db_session):
+        _, user, community, post = _seed()
+        gone = make_post(community, user, 'https://peer.example/p/2')
+        gone.deleted = True
+        db.session.commit()
+        tag_id = self._tag('eclipse', 0, post, gone)
+
+        update_hashtag_counts()
+
+        db.session.expire_all()
+        assert db.session.get(Tag, tag_id).post_count == 1
+
+    def test_a_tag_with_no_count_yet_is_set(self, db_session):
+        """`IS DISTINCT FROM`: a NULL count is a change, which `<>` would miss."""
+        _, user, community, post = _seed()
+        counted = self._tag('counted', None, post)
+        unused = self._tag('unused', None)
+
+        update_hashtag_counts()
+
+        db.session.expire_all()
+        assert db.session.get(Tag, counted).post_count == 1
+        assert db.session.get(Tag, unused).post_count == 0
+
+    def test_each_tag_gets_its_own_count(self, db_session):
+        _, user, community, post = _seed()
+        second = make_post(community, user, 'https://peer.example/p/2')
+        one = self._tag('one', 0, post)
+        two = self._tag('two', 0, post, second)
+
+        update_hashtag_counts()
+
+        db.session.expire_all()
+        assert (db.session.get(Tag, one).post_count, db.session.get(Tag, two).post_count) == (1, 2)
+
+    def test_a_tag_whose_count_is_right_is_not_written(self, db_session):
+        """The nightly run used to rewrite every tag row; now only those whose count changed."""
+        _, user, community, post = _seed()
+        right = self._tag('right', 1, post)
+        wrong = self._tag('wrong', 5, post)
+        before = {right: self._row_version(right), wrong: self._row_version(wrong)}
+
+        update_hashtag_counts()
+
+        db.session.expire_all()
+        assert self._row_version(right) == before[right]
+        assert self._row_version(wrong) != before[wrong]
+        assert db.session.get(Tag, wrong).post_count == 1
 
     def test_a_failure_inside_the_task_propagates(self, db_session, monkeypatch):
         monkeypatch.setattr('app.shared.tasks.maintenance.text', _boom)

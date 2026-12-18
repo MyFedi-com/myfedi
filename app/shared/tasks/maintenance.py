@@ -294,14 +294,23 @@ def update_hashtag_counts():
     """Ensure accurate count of posts associated with each hashtag"""
     session = get_task_session()
     try:
+        # One grouped count over post_tag, rather than a correlated count per tag: post_tag's key is
+        # (post_id, tag_id), so each per-tag count scanned the whole table, which took most of the daily job.
+        # Only a tag whose count changed is written, so the nightly run no longer rewrites every tag row.
         session.execute(text('''
-            UPDATE tag 
-            SET post_count = (
-                SELECT COUNT(post_tag.post_id)
-                FROM post_tag 
-                JOIN "post" ON "post".id = post_tag.post_id AND "post".deleted = false
-                WHERE post_tag.tag_id = tag.id
-            )
+            UPDATE tag
+            SET post_count = counted.n
+            FROM (
+                SELECT t.id, COALESCE(c.n, 0) AS n
+                FROM tag t
+                LEFT JOIN (
+                    SELECT post_tag.tag_id, COUNT(*) AS n
+                    FROM post_tag
+                    JOIN "post" ON "post".id = post_tag.post_id AND "post".deleted = false
+                    GROUP BY post_tag.tag_id
+                ) c ON c.tag_id = t.id
+            ) counted
+            WHERE tag.id = counted.id AND tag.post_count IS DISTINCT FROM counted.n
         '''))
         session.commit()
     except Exception:
