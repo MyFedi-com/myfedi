@@ -29,6 +29,8 @@ followers-only microblog posts. What stays a gap:
   activity`), nor a poll, nor the deletion of a direct message.
 - A community, feed, blocklist or the instance actor has no writable outbox.
 - None of these exist: `uploadMedia`, `proxyUrl`, `provideClientKey` or `signClientKey`.
+- Of the SWICG Basic Profile's OAuth parts, Client ID Metadata Documents and `activitypub_actor_id` are done; its scope
+  URIs, RFC 9457 error bodies, refresh tokens for public clients and FEP-d8c2 client ids are not.
 - An object, community or person an activity names must already be known here: the server never fetches one for a
   client.
 - HTML `content` without a Markdown or plain-text `source` keeps its text and paragraphs only.

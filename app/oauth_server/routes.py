@@ -10,68 +10,15 @@ from app import limiter
 from app.models import OAuthApp
 from app.oauth_scopes import GPODDER_SCOPE, SCOPES, is_admin, parse_scope
 from app.oauth_server import admin_scopes, bp, tokens
+from app.oauth_server.cimd import TemporarilyUnavailable
+from app.oauth_server.registration import OOB, Invalid as _Invalid, redirect_uris as _redirect_uris, \
+    website as _website
 from app.oauth_server.server import server
 from app.storefront import current_storefront, domain_base_url, storefront_url
 from app.utils import login_required, render_template
 
-OOB = 'urn:ietf:wg:oauth:2.0:oob'
-_REFUSED_SCHEMES = frozenset(('javascript', 'data', 'vbscript', 'file', 'blob'))
-
-
-class _Invalid(ValueError):
-    pass
-
-
 def _refuse(reason: str):
     return jsonify({'error': f'Validation failed: {reason}'}), 422
-
-
-def _redirect_uri(uri) -> str:
-    """`uri` if an app may be sent back to it: OOB, or an absolute URI with no fragment, a host for http(s), and no
-    scheme a browser would run or read locally."""
-    if not isinstance(uri, str):
-        raise _Invalid('Redirect URI must be a string')
-    if uri == OOB:
-        return uri
-    if len(uri) > 2000:
-        raise _Invalid('Redirect URI is too long')
-    if any(character.isspace() or ord(character) < 0x20 or ord(character) == 0x7f for character in uri):
-        raise _Invalid('Redirect URI must not contain whitespace')   # stored one per line
-    try:
-        parts = urlsplit(uri)
-    except ValueError:
-        raise _Invalid('Redirect URI must be an absolute URI') from None
-    scheme = parts.scheme.lower()
-    if not scheme or not (parts.netloc or parts.path) or scheme in _REFUSED_SCHEMES:
-        raise _Invalid('Redirect URI must be an absolute URI')
-    if parts.fragment or '#' in uri:
-        raise _Invalid('Redirect URI must not contain a fragment')
-    if scheme in ('http', 'https') and not parts.hostname:
-        raise _Invalid('Redirect URI must be an absolute URI')
-    return uri
-
-
-def _website(value) -> str | None:
-    """An absolute http(s) URL with a host, or None: the consent page links to it."""
-    if value is None:
-        return None
-    if not isinstance(value, str) or len(value) > 1024:
-        raise _Invalid('Website is invalid')
-    try:
-        parts = urlsplit(value)
-    except ValueError:
-        raise _Invalid('Website is invalid') from None
-    if parts.scheme.lower() not in ('http', 'https') or not parts.hostname:
-        raise _Invalid('Website is invalid')
-    return value
-
-
-def _redirect_uris(value) -> list[str]:
-    if isinstance(value, str):
-        value = value.split()
-    if not isinstance(value, list) or not value:
-        raise _Invalid("Redirect URI can't be blank")
-    return [_redirect_uri(uri) for uri in value]
 
 
 @bp.route('/api/v1/apps', methods=['POST'])
@@ -157,7 +104,8 @@ def authorize():
     except OAuth2Error as error:
         if _registered_redirect(error.redirect_uri):
             return server.handle_error_response(None, error)
-        return _page('oauth/error.html', 400, error=error.description or error.error)
+        status = 503 if isinstance(error, TemporarilyUnavailable) else 400   # a client's document, not fetched now
+        return _page('oauth/error.html', status, error=error.description or error.error)
     if request.method == 'POST':
         allowed = 'approve' in request.form
         response = server.create_authorization_response(grant_user=current_user if allowed else None, grant=grant)
@@ -169,7 +117,8 @@ def authorize():
     scopes = [(name, SCOPE_LABELS.get(name, name), withheld and is_admin(name)) for name in grant.request.scope.split()]
     role = admin_scopes.admin_role()
     return _page('oauth/authorize.html', app=grant.client, scopes=scopes, user=current_user,
-                 admin_role=role.name if role is not None else None)
+                 admin_role=role.name if role is not None else None,
+                 client_host=urlsplit(grant.client.client_id).hostname)   # shown for a metadata-document client
 
 
 @bp.route('/oauth/token', methods=['POST'])
@@ -201,6 +150,7 @@ def authorization_server_metadata():
         'code_challenge_methods_supported': ['S256'],
         'grant_types_supported': ['authorization_code', 'refresh_token', 'client_credentials'],
         'token_endpoint_auth_methods_supported': ['client_secret_basic', 'client_secret_post', 'none'],
+        'client_id_metadata_document_supported': True,   # app.oauth_server.cimd
     })
 
 

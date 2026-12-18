@@ -13,6 +13,7 @@ This is stage 1: the parts a C2S-only client needs to sign in, read its own outb
 | C1 | **Tokens and scopes are the existing OAuth server's** (`app/oauth_server/`, the Mastodon client API's). A C2S client registers through `app_registration_endpoint` in `/.well-known/oauth-authorization-server` and signs in with the authorization code grant and PKCE. No new scopes and no separate token kind: a C2S request needs the Mastodon scope covering the same action (§4). Whether C2S gets scopes or tokens of its own is still open (*Open*, below). |
 | C2 | **Every write goes through the shared action layer** (`app/shared/`), with `SRC_API` and `Authorised(person)`, as the Mastodon API's do. C2S adds no permission, ban, rate-limit or moderation rule of its own, and skips none. |
 | C3 | **No fetching on a client's behalf.** An object, community or person an activity names must already be known here: C2S never makes the server fetch a URL a client chose (that is `proxyUrl`, out of scope). |
+| C5 | **Clients may also be named by a Client ID Metadata Document** (draft-ietf-oauth-client-id-metadata-document-03, the SWICG Basic Profile's SHOULD), beside Mastodon registration, which stays for existing apps (§8). The token answer names the signed-in actor (`activitypub_actor_id`, §8.6). |
 | C4 | **Inbox GET, `proxyUrl`, `uploadMedia`, client keys, Update and Announce are not in stage 1** (§7). |
 
 ## 1. The actor names the OAuth endpoints
@@ -167,7 +168,85 @@ with a `Location`, a bare object is wrapped in a Create, the id is overwritten, 
 - **`provideClientKey` / `signClientKey`:** these date from the Linked Data signatures era and are obsolete.
 - **Deleting a direct message and creating polls through C2S:** later.
 
+## 8. Client ID Metadata Documents and the signed-in actor
+
+The SWICG task force's "Basic Profile for Social API Servers" (draft read 2026-12-18) asks a server to accept a
+Client ID Metadata Document (CIMD) as the way a client identifies itself: the `client_id` is an `https` URL, and the
+JSON document served there is the client's registration. A C2S client then needs no registration call per server.
+This follows draft-ietf-oauth-client-id-metadata-document-03 (2026-11-02). Authlib (1.9.12, and its main branch on
+2026-12-18) has no support for it, so `app/oauth_server/cimd.py` adds it in front of Authlib's client lookup.
+
+### 8.1 Discovery
+
+`/.well-known/oauth-authorization-server` adds `client_id_metadata_document_supported: true` (draft §8).
+
+### 8.2 Which client ids are URLs
+
+A `client_id` beginning `https://` is a Client Identifier URL; registered ids never contain `://`. It is accepted
+only if it has a host, no userinfo, a path other than `/`, no `.` or `..` segments, no fragment, no whitespace or
+control character, and at most 2,000 characters (the cap on a redirect URI). It is compared as a plain string, never
+normalised (draft §3). One equal to this domain's issuer is refused (draft §10.1).
+
+### 8.3 Fetching
+
+- The document is fetched with `get_request`: its SSRF guard (draft §10.7), no redirects followed (§6), the
+  standard 10-second timeout with no retry, `Accept: application/json` (§10.7.1), and at most **5 KB** read
+  (§10.11; Owner, 2026-12-18). Only a 200 is a document.
+- It is fetched on the first authorization or token request that names the URL, and again when its copy is due.
+- **Cache (Owner, 2026-12-18):** a valid document is kept for its `Cache-Control: max-age`, but never less than
+  **5 minutes** or more than **24 hours**. With no `max-age`, `no-cache` or `no-store`, 5 minutes. An error or
+  invalid document is never kept (§6.2).
+
+### 8.4 What a document must say
+
+A JSON object, with:
+
+- `client_id` equal to the URL it was fetched from (§4).
+- No `client_secret` or `client_secret_expires_at`, and no shared-secret method in `token_endpoint_auth_method(s)`
+  (§4.1). Not both `jwks` and `jwks_uri`.
+- The token endpoint authentication method `none`. The methods are read from `token_endpoint_auth_methods_supported`,
+  else `token_endpoint_auth_method`, else assumed `none` (§5). A singular method must also be in the list. Key-based
+  methods (`private_key_jwt`) are not supported, so a document must include `none`.
+- `grant_types` (default `["authorization_code"]`) including `authorization_code`, and `response_types` (default
+  `["code"]`) including `code` (§6). These are the only grant and response a public client has here.
+- `redirect_uris`: a non-empty list, each checked as at Mastodon registration. Each must match exactly (§4.2).
+- `client_name` (at most 255 characters, else the URL's host), `client_uri` (shown as the website, checked as at
+  registration) and `scope` (Mastodon scopes, `read` if absent; an unknown scope refuses the document). `logo_uri`
+  is ignored: no logo is fetched or shown.
+
+### 8.5 Failures
+
+- **Terminal** (the document was read but is invalid, any status other than 200, 429 or 5xx, or it is over 5 KB):
+  the client is unknown. Authorization shows the error page and sends nobody anywhere, and the token endpoint
+  answers `invalid_client` (§6.1). The reason is logged at INFO.
+- **Transient** (a network error, timeout, 429 or 5xx): a copy already kept is used, even if due (§6.1). Without
+  one, authorization shows the error page with status 503, and the token endpoint answers 503
+  `temporarily_unavailable`.
+
+### 8.6 The client here
+
+A valid document becomes an `OAuthApp` row whose `client_id` is the URL (the column is widened to 2,000) with no
+secret, and `metadata_until` set to when it is due. A re-fetch updates the row, so codes and tokens keep working as
+for any app. Such a client:
+
+- authenticates at the token endpoint only with `none`; one that sends a secret is refused `invalid_client` (§5);
+- uses only the authorization code grant, with PKCE S256 as every public client here;
+- gets no refresh token, because refreshing needs a secret here and access tokens do not expire;
+- is shown on the consent page by its name, with its host beside it (§10.6).
+
+A token answer for a person (code or password grant) adds `activitypub_actor_id`, the person's actor id (the
+profile's MUST and SHOULD).
+
+### 8.7 Not done
+
+- Refresh tokens for public clients, `private_key_jwt`, FEP-d8c2 actor ids as client ids, and RFC 7591 dynamic
+  registration.
+- Revoking a client's tokens when its document later fails (§6.1, a SHOULD for refresh tokens, which these clients
+  never hold).
+
 ## Open
+
+- **Owner:** the profile's scope URIs and RFC 9457 error bodies (the profile's MAY and SHOULD).
 
 - **Owner:** whether C2S gets its own scope names, or its own kind of token, rather than the Mastodon ones (C1).
 - **Owner:** whether the inbox GET is a permanent gap or a later stage.

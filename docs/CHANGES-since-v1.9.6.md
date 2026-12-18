@@ -2213,6 +2213,13 @@ choice, the owner ruled.
   `Location`, and needs the Mastodon scope of the same action. Nothing a client names is fetched. The owner's `GET`
   of their outbox with a token adds their followers-only microblog posts. Inbox GET, Update, Announce, `uploadMedia`
   and `proxyUrl` are not part of it (`docs/MYFEDI_GAPS.md` §1).
+  - **Client ID Metadata Documents** (§8; draft-ietf-oauth-client-id-metadata-document-03, the SWICG Basic Profile's
+    way for a client to identify itself; migration `c4e8b2d6f1a9`): a `client_id` that is an `https` URL names a
+    client whose registration is the JSON document served there, fetched with the SSRF guard, no redirects and at most
+    5 KB, kept 5 minutes to 24 hours by its `Cache-Control`. Such a client has no secret, authenticates with `none`,
+    uses only the authorization code grant with PKCE, gets no refresh token, and is shown on the consent page with its
+    host. The server metadata says `client_id_metadata_document_supported`. Mastodon registration is unchanged.
+  - **The signed-in actor:** a person's token answer adds `activitypub_actor_id`, their actor id.
 - **Calm reading (modern UI)** (spec `2026-12-17-calm-reading-design.md`, owner rulings CR1-CR4; migration
   `c8e4a2f6d1b9`):
   - **Subscription levels.** Each joined community is Front page, Quiet or Saved (`community_member.feed_level`). The

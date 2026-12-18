@@ -7942,17 +7942,25 @@ PEERTUBE_LOCAL_CLIENT_PREFIX = 'peertube-local-'
 
 
 class OAuthApp(db.Model):
-    """A client app registered with POST /api/v1/apps (plan W0.2), or a domain's PeerTube local client. Its secret is
-    shown once and kept as a SHA-256 digest; its redirect URIs are matched exactly."""
+    """A client app registered with POST /api/v1/apps (plan W0.2), a domain's PeerTube local client, or one named by
+    a Client ID Metadata Document (app.oauth_server.cimd), whose client_id is that document's https URL and which has
+    no secret. A registered app's secret is shown once and kept as a SHA-256 digest; its redirect URIs are matched
+    exactly."""
     __tablename__ = 'oauth_app'
     id = db.Column(db.Integer, primary_key=True)
-    client_id = db.Column(db.String(64), unique=True, nullable=False)
+    client_id = db.Column(db.String(2000), unique=True, nullable=False)
     client_secret_hash = db.Column(db.String(64), nullable=False)
     name = db.Column(db.String(255), nullable=False)
     website = db.Column(db.String(1024))
     redirect_uris = db.Column(db.Text, nullable=False)   # one per line
     scope = db.Column(db.String(1024), nullable=False, default='read')
     created_at = db.Column(db.DateTime, default=utcnow, nullable=False)
+    metadata_until = db.Column(db.DateTime)   # a metadata-document client's: when its document is fetched again
+
+    @property
+    def from_metadata_document(self) -> bool:
+        """Named by a Client ID Metadata Document: a registered client_id never contains '://'."""
+        return self.client_id.startswith('https://')
 
     def redirect_uri_list(self) -> list[str]:
         return [uri for uri in self.redirect_uris.split('\n') if uri]
@@ -7979,6 +7987,8 @@ class OAuthApp(db.Model):
         return redirect_uri in self.redirect_uri_list()
 
     def check_endpoint_auth_method(self, method: str, endpoint: str) -> bool:
+        if self.from_metadata_document:   # no secret to send: one that sends one is refused (CIMD draft §5)
+            return method == 'none'
         return method in ('client_secret_basic', 'client_secret_post', 'none')
 
     def check_response_type(self, response_type: str) -> bool:
@@ -7987,6 +7997,8 @@ class OAuthApp(db.Model):
     def check_grant_type(self, grant_type: str) -> bool:
         if grant_type == 'password':   # the password grant also checks it is this domain's (app.oauth_server.server)
             return self.client_id.startswith(PEERTUBE_LOCAL_CLIENT_PREFIX)
+        if self.from_metadata_document:   # a public client's one grant here (spec 2026-12-18-c2s-api-design §8.6)
+            return grant_type == 'authorization_code'
         return grant_type in ('authorization_code', 'refresh_token', 'client_credentials')
 
 

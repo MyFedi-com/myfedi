@@ -10,6 +10,9 @@
             <div class="card mt-5">
                 <div class="card-body p-6">
                     <h1 class="card-title text-center">{{ _('Allow %(app)s to use your account?', app=app.name) }}</h1>
+                    {% if app.from_metadata_document -%}
+                        <p class="text-center small">{{ _('This app identifies itself as %(host)s.', host=client_host) }}</p>
+                    {% endif -%}
                     {% if app.website -%}
                         <p class="text-center"><a href="{{ app.website }}" rel="nofollow noopener noreferrer" target="_blank">{{ app.website }}</a></p>
                     {% endif -%}

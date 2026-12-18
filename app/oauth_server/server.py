@@ -14,7 +14,7 @@ from werkzeug.datastructures import MultiDict
 from app import db, limiter
 from app.models import OAuthApp, User
 from app.oauth_scopes import covers
-from app.oauth_server import admin_scopes, tokens
+from app.oauth_server import admin_scopes, cimd, tokens
 from app.shared.auth import log_in_with_password
 
 _SECRET_OR_PKCE = ['client_secret_basic', 'client_secret_post', 'none']
@@ -184,18 +184,26 @@ class RevocationEndpoint(_RevocationEndpoint):
 
 
 def _query_client(client_id):
+    """A registered app, or one a Client ID Metadata Document names (app.oauth_server.cimd), which may raise
+    cimd.TemporarilyUnavailable."""
+    if cimd.is_url(client_id):
+        return cimd.client(client_id)
     return OAuthApp.query.filter_by(client_id=client_id).first() if client_id else None
 
 
 def _generate_token(grant_type, client, user=None, scope=None, expires_in=None, include_refresh_token=True):
     """Mastodon's token: no expiry (ruling M6, and P2 for PeerTube's), its scope and when it was made. PeerTube's
-    apps ask for no scope, and get what the local client may do."""
+    apps ask for no scope, and get what the local client may do. A person's names their actor (the SWICG Basic
+    Profile's activitypub_actor_id). A metadata-document client gets no refresh token: refreshing needs a secret here
+    (spec 2026-12-18-c2s-api-design §8.6)."""
     if not scope:
         scope = client.scope if grant_type == 'password' else 'read'
     token = {'token_type': 'Bearer', 'access_token': tokens.new_secret(), 'scope': scope,
              'created_at': int(time.time())}
-    if include_refresh_token and user is not None:
-        token['refresh_token'] = tokens.new_secret()
+    if user is not None:
+        token['activitypub_actor_id'] = user.public_url()
+        if include_refresh_token and not client.from_metadata_document:
+            token['refresh_token'] = tokens.new_secret()
     return token
 
 
