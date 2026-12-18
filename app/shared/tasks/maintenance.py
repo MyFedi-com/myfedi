@@ -18,7 +18,7 @@ from app.activitypub.util import find_actor_or_create, find_language_or_create, 
 from app.constants import NOTIF_UNBAN, SRC_WEB
 from app.models import Notification, SendQueue, CommunityBan, CommunityMember, User, Community, Post, PostReply, \
     DefederationSubscription, Instance, ActivityPubLog, InstanceRole, utcnow, InstanceChooser, \
-    InstanceBan, Emoji, RevokedToken, BotChallenge
+    InstanceBan, Emoji, RevokedToken, BotChallenge, File
 from app.shared.post import delete_post, delete_rss_feed_post
 from app.local_names import local_named
 from app.storefront import acting_as_primary, primary_domain, hosted_instance_ids, is_local_host
@@ -311,6 +311,30 @@ def update_hashtag_counts():
         session.close()
 
 
+# What a soft-deleted reply that stays (it has replies) can still hold that `PostReply.delete_dependencies` removes:
+# an image, a report, a reminder, a mod-log link. Once none is left there is nothing more to do for it (SQL over `pr`).
+KEPT_REPLY_WORK = ('pr.image_id IS NOT NULL '
+                   'OR EXISTS (SELECT 1 FROM report r WHERE r.suspect_post_reply_id = pr.id) '
+                   'OR EXISTS (SELECT 1 FROM reminder m WHERE m.reminder_type = 2 AND m.reminder_destination = pr.id) '
+                   'OR EXISTS (SELECT 1 FROM mod_log l WHERE l.reply_id = pr.id)')
+
+
+def drop_kept_reply_image(session, post_reply):
+    """After `delete_dependencies` has removed a kept reply's image from disk, the reply lets go of its File, and the
+    File row goes too unless another post or reply still uses it; so the reply has nothing left to clean up."""
+    image_id = post_reply.image_id
+    if image_id is None:
+        return
+    post_reply.image_id = None
+    session.flush()
+    still_used = session.execute(text('SELECT EXISTS (SELECT 1 FROM post_reply WHERE image_id = :id) '
+                                      'OR EXISTS (SELECT 1 FROM post WHERE image_id = :id)'), {'id': image_id}).scalar()
+    if not still_used:
+        image = session.get(File, image_id)
+        if image is not None:
+            session.delete(image)
+
+
 @celery.task
 def delete_old_soft_deleted_content():
     """Delete soft-deleted content after 7 days"""
@@ -355,21 +379,33 @@ def delete_old_soft_deleted_content():
                         session.delete(post)
                         session.commit()
 
-                # Delete old post replies
-                post_reply_ids = list(
-                    session.execute(
-                        text('SELECT id FROM post_reply WHERE deleted = true AND posted_at < :cutoff'),
-                        {'cutoff': cutoff}
-                    ).scalars()
-                )
+                # Delete old post replies. A reply that still has replies under it stays, as the thread's placeholder:
+                # its dependencies are removed once and it is left alone after that. The select takes only replies
+                # with something left to do (KEPT_REPLY_WORK), so a kept reply is not picked up again every night.
+                # Each round removes the replies nothing replies to; a round that removed any is followed by another,
+                # which finds their parents, so a deleted thread goes in one night rather than a level a night.
+                removed_any = True
+                while removed_any:
+                    removed_any = False
+                    post_reply_ids = list(
+                        session.execute(
+                            text(f'SELECT id FROM post_reply pr WHERE pr.deleted = true AND pr.posted_at < :cutoff '
+                                 f'AND (NOT EXISTS (SELECT 1 FROM post_reply c WHERE c.parent_id = pr.id) '
+                                 f'OR {KEPT_REPLY_WORK}) ORDER BY pr.id'),
+                            {'cutoff': cutoff}
+                        ).scalars()
+                    )
 
-                for post_reply_id in post_reply_ids:
-                    post_reply = session.get(PostReply, post_reply_id)
-                    if post_reply:  # Check if still exists
-                        post_reply.delete_dependencies()
-                        if not post_reply.has_replies(include_deleted=True):
-                            session.delete(post_reply)
-                            session.commit()
+                    for post_reply_id in post_reply_ids:
+                        post_reply = session.get(PostReply, post_reply_id)
+                        if post_reply:  # Check if still exists
+                            post_reply.delete_dependencies()
+                            if post_reply.has_replies(include_deleted=True):
+                                drop_kept_reply_image(session, post_reply)
+                            else:
+                                session.delete(post_reply)
+                                removed_any = True
+                            session.commit()   # a kept reply's cleanup too: it used to wait on the next delete's commit
 
         except Exception:
             session.rollback()

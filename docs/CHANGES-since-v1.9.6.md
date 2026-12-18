@@ -2561,6 +2561,8 @@ is described in 2.3 to 2.5:
 
 ## 6. Internal and developer changes
 
+**Soft-deleted replies are cleaned up once.** `delete_old_soft_deleted_content` took every soft-deleted reply older than 7 days each night. One that stays because it has replies was taken again every night and ran `delete_dependencies` again (with an image, the file-retention lookups too), and its cleanup was committed only if a later reply happened to be deleted. Now the select takes a kept reply only while it still has an image, a report, a reminder or a mod-log link (`KEPT_REPLY_WORK`), its cleanup is committed, and it lets go of its image's File (the row goes unless another post or reply uses it). Rounds repeat while one removed replies, so a deleted thread goes in one night instead of a level a night.
+
 **Daily maintenance step timings.** `flask daily-maintenance` logs each step's start and how long it took (`daily-maintenance: <step> started`, `... took <s>s`, at INFO), and its numbered checkpoints are flushed as they are printed. Before, the checkpoints sat in the pipe's buffer until the command ended, so a long run showed nothing of where it was, and a run that was stopped left no record of its steps.
 
 **Import cycles.** The circular import between `community.routes` and
