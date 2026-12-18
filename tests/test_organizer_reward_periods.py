@@ -769,18 +769,20 @@ class TestARefund:
         row, reward = self.paid(world, 'sub_refunded')
         with patch('app.payments.core.cancel_at_provider'):
             apply_event('stripe', 'evt_refund', [Refunded('in:sub_refunded')])
-        assert reward.status == 'ended' and reward.ended_at is not None and row.ends_at is not None
+        assert reward.status == 'ended' and reward.ended_at is not None and row.status == 'ended'
         (notice,) = Notification.query.filter_by(user_id=world.member.id).all()
         assert notice.subtype == 'organizer_reward_withdrawn' and 'Furcas by card' in notice.title
 
-    def test_even_when_the_period_already_ended_sooner(self, world):
+    def test_even_when_the_period_was_already_set_to_end(self, world):
+        """Set to stop at a period end (the reward's own stop), the provider is still told to cancel: the member could
+        turn the renewal back on (refund policy 2026-12-18: a whole refund ends it at once)."""
         row, reward = self.paid(world, 'sub_soon')
-        row.ends_at = utcnow() + timedelta(hours=2)   # already ending before its month's end
+        row.ends_at = utcnow() + timedelta(hours=2)
         db.session.commit()
         with patch('app.payments.core.cancel_at_provider') as cancel:
             apply_event('stripe', 'evt_refund', [Refunded('in:sub_soon')])
-        cancel.assert_not_called()
-        assert reward.status == 'ended'
+        cancel.assert_called_once_with('stripe', 'sub_soon')
+        assert reward.status == 'ended' and row.status == 'ended'
 
     def test_one_in_another_group_stands(self, world):
         row = card(world, 'sub_mine')
@@ -791,7 +793,7 @@ class TestARefund:
         stands = owns(world, other, 30, provider='reward', reference='reward:elsewhere')
         with patch('app.payments.core.cancel_at_provider'):
             apply_event('stripe', 'evt_refund', [Refunded('in:sub_mine')])
-        assert stands.status == 'active' and row.ends_at is not None
+        assert stands.status == 'active' and row.status == 'ended'
 
     def test_a_row_with_no_offer_has_none(self, world):
         row = card(world, 'sub_legacy')

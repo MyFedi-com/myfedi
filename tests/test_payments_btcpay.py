@@ -371,13 +371,14 @@ class TestPrepaidPeriods:
         with patch('app.payments.retention.end_expired_prepaid', side_effect=RuntimeError('no')), pytest.raises(RuntimeError):
             end_expired_subscriptions()
 
-    def test_a_refund_ends_it_at_its_months_end(self, env):
-        """Not at once (plan 2026-11-15 B6): at the end of its month, or when its period runs out if sooner."""
+    def test_a_refund_ends_it_at_once(self, env):
+        """Refund policy 2026-12-18: an invoice that turns invalid is a whole refund, so the period ends now (it ran to
+        its month's end under plan 2026-11-15 B6)."""
         row = pay(env, 'inv1')
         apply_event('btcpay', 'evt_bad', [Refunded(reference='inv1'), SubscriptionEnded(reference='inv1')])
 
         assert Payment.query.filter_by(provider_reference='inv1').one().status == 'refunded'
-        assert row.status == 'active' and utcnow() < row.ends_at <= row.current_period_end
+        assert row.status == 'ended' and row.ends_at is None
 
 
 class TestReminders:

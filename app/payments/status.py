@@ -7,7 +7,8 @@ the one that ended last. Its key date depends on how it is paid for:
 * reward: an organizer reward period, given free, which ends then unless another follows (current_period_end);
 * renews: one that renews by itself (Stripe, PayPal), paid through renews_at; before the provider first said so,
   the newest payment for it stands in (last_paid);
-* cancelled: cancelled or refunded, it runs until ends_at, the end of its month (plan 2026-11-15 B6);
+* cancelled: cancelled, it runs until ends_at, the end of its month (plan 2026-11-15 B6); a whole refund ends it
+  at once;
 * mismatch: its first payment didn't match its offer, which an admin should look at;
 * lapsed: it ended (ended_at);
 * complimentary: given by an admin or to an account that held none, with no end date (plan 2026-11-15, K7).

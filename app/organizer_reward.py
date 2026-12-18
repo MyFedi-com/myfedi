@@ -78,7 +78,8 @@ def qualifies_for_quota(user) -> bool:
 
 def _paying_now(now):
     """A clause true of a `MemberSubscription` that is paid for now (D2, OR4): of a paying provider, active, not past a
-    cancelled end (`ends_at`, which a refund sets to its month's end, payments B6), and either prepaid and before its
+    cancelled end (`ends_at`, which a cancellation sets to its month's end, payments B6; a whole refund
+    ends the row at once), and either prepaid and before its
     end, or renewing (no end of its own) with a settled payment since it began. The renewing rule is
     `app.payments.holding._paid_for`'s, in SQL (a test pins the two together)."""
     settled = exists().where(
@@ -119,8 +120,8 @@ def paying_referrals(user) -> int:
 
 def _held_end(row: MemberSubscription):
     """When the time this row holds runs out, as `held_until` counts it: a prepaid end, or a renewing one's paid-through
-    date once a payment for it has settled, and never past a cancelled end (`ends_at`, which a refund sets to its month's
-    end, payments B6, and at which the sweep ends it). None for one that holds nothing yet (a deferred first charge, PM8).
+    date once a payment for it has settled, and never past a cancelled end (`ends_at`, which a cancellation sets to its
+    month's end, payments B6, and at which the sweep ends it). None for one that holds nothing yet (a deferred first charge, PM8).
     """
     if row.current_period_end is not None:
         return capped(row, row.current_period_end)

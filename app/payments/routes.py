@@ -22,7 +22,7 @@ from app.payments.discounts import HELD_CODE, find_discount_code, reserve
 from app.payments.forms import RedeemCodeForm
 from app.payments.gifts import checking_codes, find_gift_code, start_gift
 from app.payments.summary import Lapsed, held_code_row, lapse_of, summarise
-from app.payments.offers import LINK, is_tier, membership_groups, offers_here
+from app.payments.offers import LINK, is_tier, membership_groups, money, offers_here
 from app.payments.registration import joinable_tier_ids
 from app.storefront import current_storefront, paid_registration
 from app.usage_stats import mark_error_page
@@ -230,12 +230,14 @@ def cancel(subscription_id):
     if subscription is None or subscription.provider_kind in NOT_CANCELLED or subscription.ends_at is not None:
         abort(404)
     try:
-        cancel_subscription(subscription)
+        due = cancel_subscription(subscription)
     except ProviderError:
         flash(_('The payment provider is unavailable at the moment. Please try again later.'), 'error')
         return _back()
     flash(_('Your subscription will run until %(date)s.', date=subscription.ends_at.strftime('%Y-%m-%d')) if subscription.ends_at
           else _('Your regular donation has been cancelled.'))
+    if due is not None:   # a yearly plan: the rest of the year is refunded by hand (refund policy 2026-12-18)
+        flash(_('We will refund %(amount)s for the rest of your year.', amount=money(due.amount_minor, due.currency)))
     return _back()
 
 

@@ -117,9 +117,9 @@ def test_a_refund_of_a_subscription_payment_marks_its_invoice(env):
     with patch('stripe.InvoicePayment.list', return_value=found), patch('app.payments.core.cancel_at_provider') as cancel:
         assert signed_post(env.client, refund).status_code == 200
     assert Payment.query.one().status == 'refunded'
-    # and the subscription stops being charged, running to the end of its month (plan 2026-11-15 B6)
+    # and the subscription stops being charged and ends at once (refund policy 2026-12-18)
     cancel.assert_called_once_with('stripe', 'sub_1')
-    assert MemberSubscription.query.filter_by(provider_reference='sub_1').one().ends_at is not None
+    assert MemberSubscription.query.filter_by(provider_reference='sub_1').one().status == 'ended'
 
 
 def test_stripe_being_down_during_a_refund_asks_it_to_send_again(env):

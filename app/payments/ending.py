@@ -1,13 +1,14 @@
-"""When a cancelled or refunded subscription ends (plan 2026-11-15-btc-daily-price.md, B6): at the end of its current
+"""When a cancelled subscription ends (plan 2026-11-15-btc-daily-price.md, B6): at the end of its current
 subscription month, counted from its start, or when what was paid for runs out if that is sooner. Never mid-month, and
-never past the month."""
+never past the month. A whole refund is the exception: it ends the subscription at once (`end_now`; refund policy
+2026-12-18), because nothing of it is paid for any more."""
 import calendar
 from datetime import datetime
 
 from app.models import MemberSubscription, utcnow
 
 
-def _months_after(start: datetime, months: int) -> datetime:
+def months_after(start: datetime, months: int) -> datetime:
     """`start` moved on whole months, its day clamped to the month's length (the 31st -> the 28th in February), always
     counted from `start` itself, so that the 31st comes back after February."""
     index = start.month - 1 + months
@@ -18,10 +19,10 @@ def _months_after(start: datetime, months: int) -> datetime:
 def month_end(start: datetime, moment: datetime) -> datetime:
     """The end of the subscription month `moment` falls in: the first month boundary after it."""
     months = max((moment.year - start.year) * 12 + moment.month - start.month - 1, 1)
-    end = _months_after(start, months)
+    end = months_after(start, months)
     while end <= moment:
         months += 1
-        end = _months_after(start, months)
+        end = months_after(start, months)
     return end
 
 
@@ -44,3 +45,9 @@ def end_at_month_end(subscription: MemberSubscription, now: datetime | None = No
     else:
         subscription.ends_at = end
     return True
+
+
+def end_now(subscription: MemberSubscription, now: datetime | None = None) -> None:
+    """End the subscription at once: its payment was refunded in whole (refund policy 2026-12-18), so no time of it is
+    paid for. The caller refreshes the member and commits."""
+    subscription.status, subscription.ended_at, subscription.ends_at = 'ended', now or utcnow(), None

@@ -97,7 +97,7 @@ def stop_again(kind: str, reference: str) -> None:
 
 
 def withdraw_rewards(row: MemberSubscription) -> list[tuple[str, int, int]]:
-    """A refund ended `row` (B6): the reward periods following it in its group end now too, as the period they followed
+    """A refund ended `row` (at once, refund policy 2026-12-18): the reward periods following it in its group end now too, as the period they followed
     is no longer paid for (code review 2026-12-17). In the caller's transaction; who to tell, once it is committed."""
     offer = db.session.get(Offer, row.offer_id) if row.offer_id is not None else None
     if offer is None:

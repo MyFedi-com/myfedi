@@ -18,8 +18,9 @@ from app.email import send_prepaid_reminder, send_verification_email
 from app.models import MemberSubscription, Offer, Payment, PaymentEvent, User, utcnow
 from app.payments.adapters import adapter_for
 from app.payments.discounts import settle
-from app.payments.ending import end_at_month_end
+from app.payments.ending import end_at_month_end, end_now
 from app.payments.holding import capped, held_until
+from app.payments.refunds import RefundDue, refund_due, tell_refund_due
 from app.payments.events import (CustomerKnown, Paid, Refunded, RenewalResumed, Renewed, SubscriptionEnded,
                                  SubscriptionStarted)
 from app.payments.reward_notices import reward_follows, tell, withdraw_rewards
@@ -123,9 +124,11 @@ def _paid(kind: str, event: Paid, touched: set) -> bool:
 
 
 def _refunded(kind: str, event: Refunded, touched: set, told: list) -> list:
-    """Mark the payment refunded. A subscription's payment also ends the subscription at the end of its month (B6),
-    and the provider is to stop charging: what it must cancel, as (kind, reference). Organizer reward periods following
-    it end now, and who to tell goes in `told` (code review 2026-12-17)."""
+    """Mark the payment refunded. Adapters send this for a whole refund only, so a subscription's payment also ends the
+    subscription at once (refund policy 2026-12-18: a full refund ends the plan; it ended at its month's end under B6
+    before), and the provider is to stop charging, even where it was already set to stop at a period end, which the
+    member could turn back on: what it must cancel, as (kind, reference). Organizer reward periods following it end
+    now, and who to tell goes in `told` (code review 2026-12-17)."""
     payment = Payment.query.filter_by(provider_kind=kind, provider_reference=event.reference).first()
     if payment is None:
         return []
@@ -143,15 +146,14 @@ def _refunded(kind: str, event: Refunded, touched: set, told: list) -> list:
     if held is None:
         return []
     told += withdraw_rewards(held)
-    if not end_at_month_end(held):
-        return []
+    end_now(held)
     return [(kind, held.provider_reference)]
 
 
 def _resumed(kind: str, event: RenewalResumed, touched: set) -> list:
     """A renewal the organizer reward stopped, turned back on by the member at the provider. While a reward period
     follows it, it is to be stopped again, as (kind, reference); with none, the member means to pay, and it renews
-    again. One the reward did not stop is left as it is: our cancelled end (a refund's, B6) stands (code review
+    again. One the reward did not stop is left as it is: our cancelled end (a cancellation's, B6) stands (code review
     2026-12-17)."""
     row = MemberSubscription.query.filter_by(provider_kind=kind, provider_reference=event.reference, status='active').first()
     if row is None or row.reward_stopped_at is None:
@@ -315,18 +317,23 @@ def _welcome(user: User) -> None:
         current_app.logger.warning(f'paid registration: no verification mail for account {user.id}: {type(error).__name__}')
 
 
-def cancel_subscription(subscription: MemberSubscription) -> None:
+def cancel_subscription(subscription: MemberSubscription) -> RefundDue | None:
     """The member cancelling. The provider first, which stops charging at once: if it refuses, nothing here has changed
     and they are still paying. What they have paid for runs to the end of its month, or sooner if it runs out (B6,
-    replacing S22's period end); the daily sweep ends it then."""
+    replacing S22's period end); the daily sweep ends it then. A yearly plan's unused months are owed back pro rata
+    (refund policy 2026-12-18): whoever handles payments is told the amount, which is returned for the member."""
     user = db.session.get(User, subscription.user_id)
     adapter_for(subscription.provider_kind).cancel(subscription.provider_reference)
     end_at_month_end(subscription)
+    due = refund_due(subscription, _row(Offer, subscription.offer_id))
+    if due is not None:
+        tell_refund_due(user, subscription, due)
     db.session.flush()
     refresh_donor(user)
     refresh_access(user)
     sync_tier_roles(user)
     db.session.commit()
+    return due
 
 
 def _registration_group(user: User) -> str | None:

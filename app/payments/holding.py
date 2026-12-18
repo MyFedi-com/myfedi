@@ -30,7 +30,7 @@ def held_until(user: User, group: str) -> datetime:
 
 
 def capped(row: MemberSubscription, end: datetime) -> datetime:
-    """`end`, or the row's cancelled end if sooner: a refund or a cancellation ends it at its month's end (B6), and the
+    """`end`, or the row's cancelled end if sooner: a cancellation ends it at its month's end (B6), and the
     sweep ends it then, so it holds nothing after that, whatever it was paid for."""
     return min(end, row.ends_at) if row.ends_at is not None else end
 
