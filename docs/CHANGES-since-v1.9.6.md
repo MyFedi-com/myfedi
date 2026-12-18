@@ -2561,6 +2561,8 @@ is described in 2.3 to 2.5:
 
 ## 6. Internal and developer changes
 
+**Daily maintenance step timings.** `flask daily-maintenance` logs each step's start and how long it took (`daily-maintenance: <step> started`, `... took <s>s`, at INFO), and its numbered checkpoints are flushed as they are printed. Before, the checkpoints sat in the pipe's buffer until the command ended, so a long run showed nothing of where it was, and a run that was stopped left no record of its steps.
+
 **Import cycles.** The circular import between `community.routes` and
 `activitypub.routes` was broken (`5ab17738`), then six further cycles
 (`a3f0ee6c`, `c09958a4`, `8e980532`, `ad9ec615`, `16e931a3`, `92b20374`) and

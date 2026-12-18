@@ -16,7 +16,7 @@ import re
 import uuid
 from datetime import datetime, timedelta
 from random import randint, uniform
-from time import sleep
+from time import perf_counter, sleep
 from zoneinfo import ZoneInfo
 import fastfeedparser
 
@@ -1046,21 +1046,26 @@ def register(app):
             # during which db.session's connection would otherwise sit 'idle in transaction' and get killed by the DB
             # server / pgbouncer / network, causing the next db.session query to fail. Sometimes, on some servers, occasionally.
             db.session.remove()
-            print(f'{label} {datetime.now()}')
+            print(f'{label} {datetime.now()}', flush=True)   # flushed: piped stdout would hold it until the job ends
 
         failed = []
 
         def run(step):
             # Each step is on its own: one that raises (a deadlock with live traffic, a remote server's bad reply) is
             # logged with its traceback and the rest still run. The command then exits non-zero, so the scheduler still
-            # sees the failure.
+            # sees the failure. Each step's start and duration are logged, so the log shows which step a long run is
+            # in while it runs, and where a run's time went.
+            name = maintenance_step_name(step)
+            current_app.logger.info(f'daily-maintenance: {name} started')
+            started = perf_counter()
             try:
                 step()
             except Exception:
-                name = maintenance_step_name(step)
                 current_app.logger.exception(f'daily-maintenance: {name} failed')
                 failed.append(name)
                 db.session.remove()   # whatever the failed step left in db.session goes with it
+            finally:
+                current_app.logger.info(f'daily-maintenance: {name} took {perf_counter() - started:.1f}s')
 
         if not current_app.debug:
             sleep(uniform(0, 10))  # Cron jobs are not very granular so there is a danger all instances will send in the same instant. A random delay avoids this.

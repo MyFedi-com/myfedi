@@ -151,6 +151,33 @@ def test_a_failed_step_drops_what_it_left_in_the_session(app, monkeypatch):
     assert ran[ran.index('pwn_bots'):] == ['pwn_bots', 'session removed', 'bluesky_slots', 'session removed']
 
 
+def test_each_step_logs_its_start_and_how_long_it_took(app, monkeypatch, caplog):
+    """A long run shows in the log which step it is in, and each step's time: the step lines were only prints, held
+    in the pipe's buffer until the command ended, so a run that was stopped left none."""
+    _stub_steps(monkeypatch, failing={'cleanup_send_queue'})
+    clock = iter(range(0, 1000, 2))   # each step takes 2 s on this clock
+    monkeypatch.setattr(cli, 'perf_counter', lambda: next(clock) * 1.0)
+
+    with caplog.at_level('INFO'):
+        result = _invoke(app)
+
+    assert result.exit_code == 1
+    lines = [r.getMessage() for r in caplog.records if r.levelname == 'INFO' and r.getMessage().startswith('daily-maintenance:')]
+    names = [n for n in _step_names() if n not in ('refresh_instance_chooser', 'add_remote_communities')]
+    assert lines == [line for n in names for line in (f'daily-maintenance: {n} started', f'daily-maintenance: {n} took 2.0s')]
+
+
+def test_the_step_checkpoints_are_flushed_as_they_are_printed(app, monkeypatch):
+    _stub_steps(monkeypatch)
+    printed = []
+    monkeypatch.setattr('builtins.print', lambda *args, **kwargs: printed.append((args, kwargs)))
+
+    _invoke(app)
+
+    checkpoints = [kwargs for args, kwargs in printed if args and str(args[0]).split(' ')[0] in ('1', 'Finished')]
+    assert len(checkpoints) == 2 and all(kwargs.get('flush') is True for kwargs in checkpoints)
+
+
 class TestMaintenanceStepName:
     def test_a_plain_function_is_named_by_its_name(self):
         def cleanup():
