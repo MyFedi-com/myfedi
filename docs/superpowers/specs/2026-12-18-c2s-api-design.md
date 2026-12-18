@@ -186,7 +186,11 @@ A `client_id` beginning `https://` is a Client Identifier URL; registered ids ne
 only if it has a host, no userinfo, a path other than `/`, no `.` or `..` segments, no fragment, no whitespace or
 control character, only ASCII characters (an RFC 3986 URL is ASCII; an internationalised host must come as
 punycode, which the consent page then shows as such, so one host cannot pass for another), and at most 2,000 characters (the cap on a redirect URI). It is compared as a plain string, never
-normalised (draft §3). One equal to this domain's issuer is refused (draft §10.1).
+normalised (draft §3). One whose host is any domain this server hosts (any SiteDomain row, local-only too, or
+SERVER_NAME; the same test as `is_hosted_uri`) is refused, not only this domain's issuer (draft §10.1): the consent
+page would otherwise say an app identifies itself as one of our own domains, which holds only as long as no route
+ever answers member-controlled JSON (the Owner's decision, 2026-12-18). An app's document goes on a host this server
+does not serve.
 
 ### 8.3 Fetching
 

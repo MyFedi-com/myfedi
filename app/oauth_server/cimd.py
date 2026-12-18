@@ -16,7 +16,7 @@ from app import db
 from app.models import OAuthApp
 from app.oauth_scopes import parse_scope
 from app.oauth_server.registration import Invalid, redirect_uris, website
-from app.storefront import current_storefront, domain_base_url
+from app.storefront import is_hosted_uri
 from app.utils import RequestNotSendable, ResponseTooLarge, get_request, is_invalid_get_request_uri, utcnow
 
 PREFIX = 'https://'
@@ -46,7 +46,8 @@ def is_url(client_id) -> bool:
 
 
 def valid_url(client_id: str) -> bool:
-    """A Client Identifier URL as draft §3 has it (ASCII only, so no host on the consent page passes for another), and not this domain's issuer (§10.1). Never normalised."""
+    """A Client Identifier URL as draft §3 has it, ASCII only so no host on the consent page passes for another, and on
+    no domain this server hosts (§10.1: the consent page would name one of ours). Never normalised."""
     if len(client_id) > URL_MAX or not client_id.isascii() or any(
             character.isspace() or ord(character) < 0x20 or ord(character) == 0x7f for character in client_id):
         return False
@@ -59,7 +60,7 @@ def valid_url(client_id: str) -> bool:
         return False
     if any(segment in ('.', '..') for segment in parts.path.split('/')):
         return False
-    return client_id != domain_base_url(current_storefront()) + '/'
+    return not is_hosted_uri(client_id)
 
 
 def client(client_id: str) -> OAuthApp | None:

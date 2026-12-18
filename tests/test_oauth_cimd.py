@@ -11,8 +11,9 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app import db
-from app.models import OAuthApp, OAuthCode
+from app.models import OAuthApp, OAuthCode, SiteDomain
 from app.oauth_server import cimd, tokens
+from app.storefront import clear_domain_cache
 from app.utils import RequestNotSendable, ResponseTooLarge, utcnow
 from tests.factories import make_user
 from tests.test_admin_routes_entry import csrf, login
@@ -185,11 +186,18 @@ def test_a_url_the_draft_forbids_is_unknown_and_never_fetched(world, client_id):
     assert world['served'].asked == []
 
 
-def test_the_issuers_own_url_is_refused(world):
+def test_a_url_on_any_hosted_domain_is_refused_and_never_fetched(world):
+    db.session.add(SiteDomain(domain='sister.example', scheme='https'))
+    db.session.commit()
+    clear_domain_cache()
     with world['flask'].test_request_context('/'):
         issuer = world['client'].get('/.well-known/oauth-authorization-server').get_json()['issuer']
-        assert cimd.valid_url(issuer) is False
-        assert cimd.valid_url(issuer + 'app.json') is True
+        for client_id in (issuer, issuer + 'app.json', 'https://sister.example/app.json',
+                          'https://SISTER.example/app.json'):
+            assert cimd.valid_url(client_id) is False, client_id
+            assert cimd.client(client_id) is None
+        assert cimd.valid_url('https://client.example/app.json') is True
+    assert world['served'].asked == []
 
 
 def test_a_query_is_allowed_and_compared_as_given(world):
