@@ -14,7 +14,7 @@ from tests.factories import make_site
 def init_db(app, db_session):
     cli.register(app)
 
-    def run(*, tables=('alembic_version',), encoding=('UTF8',), interactive='no', answers=(), passwords=()):
+    def run(*, tables=('alembic_version',), encoding=('UTF8',), interactive='no', answers=(), passwords=(), extra=()):
         fake_db = MagicMock()
         fake_db.inspect.return_value.get_table_names.return_value = list(tables)
         if isinstance(encoding, Exception):
@@ -26,7 +26,7 @@ def init_db(app, db_session):
                 patch('app.cli.pwinput', lambda prompt='': next(secret)), \
                 patch('app.cli.retrieve_block_list', return_value=''), \
                 patch('app.cli.retrieve_peertube_block_list', return_value=''):
-            result = app.test_cli_runner().invoke(args=['init-db', '--interactive', interactive])
+            result = app.test_cli_runner().invoke(args=['init-db', '--interactive', interactive, *extra])
         assert result.exception is None, result.exception
         return result.output, [call.args[0] for call in fake_db.session.add.call_args_list]
     return run
@@ -70,3 +70,35 @@ def test_an_admin_password_under_eight_characters_is_asked_for_again(app, init_d
     assert output.count('Password must be at least 8 characters') == 2
     admin, = [row for row in added if isinstance(row, User)]
     assert admin.user_name == 'siteadmin' and admin.check_password('long enough')
+
+
+@pytest.mark.parametrize('server_name', ['127.0.0.1:8030', '127.0.0.1', 'localhost:5000', 'localhost', 'app.localhost',
+                                         '10.0.0.5', '[::1]:8030', '[2001:db8::1]', 'LOCALHOST'])
+def test_a_loopback_or_bare_ip_server_name_is_refused_before_touching_anything(app, init_db, monkeypatch, server_name):
+    """`init-db` bakes SERVER_NAME into the first admin's ActivityPub URLs. Set up on a test address and renamed
+    later, the admin kept the old one, and every peer refused what it sent: refused unless asked for."""
+    monkeypatch.setitem(app.config, 'SERVER_NAME', server_name)
+
+    output, added = init_db()
+
+    assert f"Error: SERVER_NAME '{server_name}' is a local address" in output
+    assert '--local-address' in output
+    assert added == []
+
+
+def test_a_local_address_is_set_up_when_asked_for(app, init_db, monkeypatch):
+    monkeypatch.setitem(app.config, 'SERVER_NAME', '127.0.0.1:8030')
+
+    output, added = init_db(extra=('--local-address',))
+
+    assert 'Initial setup is finished.' in output and added
+
+
+@pytest.mark.parametrize('server_name', ['piefed.example', 'piefed.example:8443', 'localhost.example', '127.example'])
+def test_a_domain_name_is_set_up(app, init_db, monkeypatch, server_name):
+    monkeypatch.setitem(app.config, 'SERVER_NAME', server_name)
+
+    output, added = init_db()
+
+    assert 'is a local address' not in output
+    assert 'Initial setup is finished.' in output and added

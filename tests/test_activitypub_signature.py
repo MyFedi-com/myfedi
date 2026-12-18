@@ -1490,3 +1490,79 @@ def test_a_document_pyld_cannot_normalize_is_a_format_error(app, monkeypatch):
 
     with pytest.raises(VerificationFormatError, match='Could not normalize'):
         LDSignature.verify_signature(document, 'unused')
+
+
+# --- an activity whose actor is not ours is never sent ---
+
+def _actor_body(actor):
+    return {'type': 'Block', 'id': 'https://test.piefed.local/activities/block/1', 'actor': actor}
+
+
+@pytest.mark.parametrize('actor', [
+    'https://127.0.0.1:8030/u/alice',              # an account stored while the site ran on a loopback address
+    'https://test.piefed.local:8030/u/alice',      # our host on a port that is not ours
+    'https://remote.example/u/alice',              # another server's account
+    {'id': 'https://127.0.0.1:8030/u/alice'},      # the actor embedded, by its id
+    {'type': 'Person'},                            # embedded with no id
+    ['https://test.piefed.local/u/alice'],         # not an actor at all
+    None, '', 42,
+])
+def test_an_activity_whose_actor_is_not_on_a_domain_of_ours_is_logged_and_not_sent(app, db_session, actor):
+    """A peer checks that an activity's id and actor share a domain; one whose actor is not ours is refused by every
+    Lemmy server ("Domains do not match") and names a host we never federate as. It fails here, once, logged."""
+    signed = _deliver(_Response(), body=_actor_body(actor))
+
+    signed.assert_not_called()
+    log = _log()
+    assert log.result == 'failure'
+    assert log.activity_type == 'Block'
+    assert log.activity_id == 'https://test.piefed.local/activities/block/1'
+    assert log.exception_message == 'actor not on a domain of ours, not sent: https://remote.example/inbox'
+
+
+@pytest.mark.parametrize('actor', ['https://test.piefed.local/u/alice', 'https://TEST.piefed.local/u/alice',
+                                   {'id': 'https://test.piefed.local/u/alice', 'type': 'Person'},
+                                   'https://test.piefed.local/actor', 'https://shop.example/u/alice'])
+def test_an_activity_whose_actor_is_ours_is_sent(app, db_session, actor):
+    """The primary domain (SERVER_NAME) and every hosted domain, by URL or embedded actor, in any case."""
+    from app.models import SiteDomain
+    from app.storefront import clear_domain_cache
+    db.session.add(SiteDomain(domain='shop.example', scheme='https'))
+    db.session.commit()
+    clear_domain_cache()
+    try:
+        signed = _deliver(_Response(status_code=200), body=_actor_body(actor))
+    finally:
+        clear_domain_cache()
+
+    signed.assert_called_once()
+    assert _log().result == 'success'
+
+
+@pytest.mark.parametrize('actor, sent', [('https://127.0.0.1:8030/u/alice', False), ({'id': 'https://remote.example/u/a'}, False),
+                                         (None, False), ('https://test.piefed.local/u/alice', True)])
+def test_the_async_channel_sends_nothing_whose_actor_is_not_ours(app, db_session, actor, sent):
+    """publish_async_posts (votes) does not go through post_request, so it refuses such an activity itself."""
+    import json
+    from unittest.mock import patch
+    from app.activitypub.signature import publish_async_posts
+
+    body = json.dumps({'type': 'Like', 'id': 'https://test.piefed.local/activities/like/1', 'actor': actor}).encode()
+    with patch('app.redis_client.publish') as publish, patch.object(app.logger, 'warning') as warning:
+        publish_async_posts([('https://remote.example/inbox', {'h': '1'}, body)])
+
+    assert publish.called is sent
+    assert warning.called is not sent
+    if not sent:
+        assert warning.call_args.args[0] == ('actor not on a domain of ours, not sent: '
+                                             'https://test.piefed.local/activities/like/1')
+
+
+def test_the_async_channel_with_nothing_to_send_publishes_nothing(app, db_session):
+    from unittest.mock import patch
+    from app.activitypub.signature import publish_async_posts
+
+    with patch('app.redis_client.publish') as publish:
+        publish_async_posts([])
+
+    publish.assert_not_called()

@@ -15,7 +15,7 @@ from sqlalchemy import inspect, text
 
 from app import db
 from app.activitypub.entitlement import MINIMAL_ACTOR_ENDPOINTS, MINIMAL_ACTOR_FIELDS, SIGNED_FETCH_AP_ONLY_PREFIXES, \
-    SIGNED_FETCH_EXEMPT_PREFIXES, actor_document, signed_fetch_exempt, signed_fetch_refusal
+    SIGNED_FETCH_EXEMPT_EXACT, SIGNED_FETCH_EXEMPT_PREFIXES, actor_document, signed_fetch_exempt, signed_fetch_refusal
 from app.activitypub.util import AS_PUBLIC
 from app.admin.forms import FederationForm
 from app.models import Site
@@ -35,6 +35,8 @@ UA = 'Test (+https://peer2.example)'
     ('/.well-known/webfinger', True), ('/.well-known/nodeinfo', True),
     ('/nodeinfo/2.0', True), ('/nodeinfo/2.1.json', True),
     ('/actors', False), ('/actorx/outbox', False), ('/nodeinfo', False), ('/post/1', False), ('/u/alice', False),
+    # the site root, exactly: a site-wide Block names it as its target, and Lemmy fetches it unsigned
+    ('/', True), ('', False), ('//', False), ('/home', False), ('/home/hot', False), ('/c/x', False),
 ])
 def test_the_exempt_routes(path, exempt):
     assert signed_fetch_exempt(path) is exempt
@@ -43,6 +45,7 @@ def test_the_exempt_routes(path, exempt):
 def test_the_exempt_and_ap_only_lists_are_pinned():
     """Widening either list changes what secure mode protects: it must be a deliberate edit to this test too."""
     assert SIGNED_FETCH_EXEMPT_PREFIXES == ('/actor', '/.well-known/', '/nodeinfo/')
+    assert SIGNED_FETCH_EXEMPT_EXACT == ('/',)
     assert SIGNED_FETCH_AP_ONLY_PREFIXES == ('/activities/', '/quote_boost_auth')
     # R-SECUREACTORS: answered unsigned, but only in minimal form
     assert MINIMAL_ACTOR_ENDPOINTS == ('activitypub.user_profile', 'activitypub.community_profile',
@@ -143,7 +146,7 @@ def test_secure_mode_leaves_nodeinfo_open(app, secure_post):
 
 
 @pytest.mark.parametrize('path', ['/actor', '/actor/outbox', '/.well-known/webfinger?resource=acct:{server}@{server}',
-                                  '/.well-known/nodeinfo', '/nodeinfo/2.0'])
+                                  '/.well-known/nodeinfo', '/nodeinfo/2.0', '/'])
 def test_secure_mode_leaves_every_exempt_route_open_end_to_end(app, secure_post, path):
     """P13: a peer must reach the instance actor, WebFinger and NodeInfo unsigned, or it can never learn a key."""
     server = app.config['SERVER_NAME']
@@ -153,6 +156,21 @@ def test_secure_mode_leaves_every_exempt_route_open_end_to_end(app, secure_post,
     assert response.status_code == 200
     if 'webfinger' in path:
         assert response.json['subject'] == f'acct:{server}@{server}'
+
+
+def test_secure_mode_serves_the_site_root_unsigned(app, secure_post):
+    """A site-wide ban's Block names the site root as its target; Lemmy fetches it unsigned to check the ban and
+    refused every such Block while the root answered an empty 401. The root names itself, with the instance's key."""
+    root, actor = ap_get(app, '/'), ap_get(app, '/actor')
+
+    assert root.status_code == 200
+    assert root.json['id'] == f"https://{app.config['SERVER_NAME']}/"
+    assert root.json['publicKey']['publicKeyPem'] == actor.json['publicKey']['publicKeyPem']
+
+
+def test_secure_mode_still_refuses_an_unsigned_fetch_of_the_home_routes(app, secure_post):
+    """Only the root itself is exempt: /home answers the same document but is not what a Block names."""
+    assert ap_get(app, '/home').status_code == 401
 
 
 def test_with_secure_mode_off_an_unsigned_fetch_is_served(app, db_session, monkeypatch):

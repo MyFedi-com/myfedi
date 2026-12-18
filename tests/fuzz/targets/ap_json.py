@@ -32,8 +32,8 @@ from urllib.parse import urlsplit
 
 import app.utils as app_utils
 from app.activitypub import util as ap_util
-from app.activitypub.entitlement import (SIGNED_FETCH_EXEMPT_PREFIXES, _owner_candidates, _path_matches,
-                                         addressees_of, signed_fetch_exempt)
+from app.activitypub.entitlement import (SIGNED_FETCH_EXEMPT_EXACT, SIGNED_FETCH_EXEMPT_PREFIXES, _owner_candidates,
+                                         _path_matches, addressees_of, signed_fetch_exempt)
 from app.activitypub.util import (AS_PUBLIC, CONTENT_WARNING_MAX_LENGTH, DISPATCHED_AP_TYPES, INBOX_URL_MAX,
                                   MAX_GALLERY_IMAGES, MAX_IMAGE_SOURCE_URL_LENGTH, MAX_LANGUAGE_VARIANTS,
                                   MAX_POST_URL_LENGTH, QUOTE_KEYS, _attributed_ids, _id_of, _is_tombstone,
@@ -684,7 +684,8 @@ def check_entitlement(data: bytes) -> None:
     A keyId gives at most four candidate actor ids, distinct, none with a fragment, every one on the keyId's own
     host -- a candidate on another host would let a signature be checked against an actor the keyId does not
     name -- and none at all when the keyId has no host. _path_matches matches a prefix ending in '/' by prefix and
-    any other exactly or as a whole leading path segment; signed_fetch_exempt is that over its own prefixes."""
+    any other exactly or as a whole leading path segment; signed_fetch_exempt is that over its own prefixes, or the
+    path being one of its exact paths."""
     first, second = _fields(data, 2)
     key_id, path = _text(first), _text(second)
 
@@ -699,7 +700,8 @@ def check_entitlement(data: bytes) -> None:
         assert host_of(candidate) == owner_host, (
             f'candidate {candidate!r} is not on the keyId host {owner_host!r}')
 
-    assert signed_fetch_exempt(path) is _reference_path_matches(path, SIGNED_FETCH_EXEMPT_PREFIXES)
+    assert signed_fetch_exempt(path) is (path in SIGNED_FETCH_EXEMPT_EXACT or
+                                         _reference_path_matches(path, SIGNED_FETCH_EXEMPT_PREFIXES))
     prefixes = [part for part in key_id.split(' ') if part][:4]
     assert _path_matches(path, prefixes) is _reference_path_matches(path, prefixes)
 

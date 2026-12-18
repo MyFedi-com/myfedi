@@ -138,6 +138,19 @@ def normalise_host(host: str) -> str:
     return _bare_host(host)
 
 
+def is_local_server_name(server_name: str) -> bool:
+    """Whether `server_name` (`host[:port]`, as SERVER_NAME) names no public domain: localhost, a name under
+    .localhost, or an IP address. ActivityPub URLs built on one are refused by every peer."""
+    host = normalise_host(server_name)
+    if host == 'localhost' or host.endswith('.localhost'):
+        return True
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
 def _authority(storefront) -> str:
     """`host[:port]` for building URLs on `storefront`. It comes from configuration only, never from the request:
     the Host header's port would let a client put its own port into absolute URLs. SERVER_NAME's host uses

@@ -92,7 +92,7 @@ from app.hidden_routes import hidden_notifications
 from app.local_names import local_named
 from app.local_only import restamp_notifications, without_local_only
 from app.storefront import clear_domain_cache, primary_domain, domain_base_url, home_storefront, hosted_instance_ids, \
-    instance_id_of, normalise_host
+    instance_id_of, is_hosted_uri, is_local_server_name, normalise_host
 from app.atproto.identity import sweep as atproto_identity_sweep
 from app.atproto.jetstream import register_commands as register_atproto_commands
 from app.atproto.notify import poll_due as atproto_poll_due
@@ -195,8 +195,21 @@ def register(app):
 
     @app.cli.command("init-db")
     @click.option("--interactive", default='yes', help="Create admin user during setup.")
-    def init_db(interactive):
+    @click.option("--local-address", "local_address", is_flag=True,
+                  help="Allow a SERVER_NAME that is localhost or an IP address, for a test instance that never "
+                       "federates.")
+    def init_db(interactive, local_address):
         with app.app_context():
+            # SERVER_NAME is baked into the ActivityPub URLs of every account made here. An instance set up on a test
+            # address and renamed later keeps the old one, and every peer refuses what those accounts send
+            server_name = app.config['SERVER_NAME']
+            if is_local_server_name(server_name) and not local_address:
+                print(f"Error: SERVER_NAME '{server_name}' is a local address (localhost or an IP address).")
+                print("Accounts made now keep it in their ActivityPub URLs, and other servers refuse what they send.")
+                print("Set SERVER_NAME to the instance's domain name first, or, for a test instance that will never "
+                      "federate, run 'flask init-db --local-address'.")
+                return
+
             # Check if alembic_version table exists
             inspector = db.inspect(db.engine)
             if 'alembic_version' not in inspector.get_table_names():
@@ -3203,25 +3216,32 @@ def register(app):
 
     @app.cli.command("audit-cross-host-actors")
     def audit_cross_host_actors():
-        """Report User, Community and Feed rows whose ap_profile_id host disagrees with ap_domain.
+        """Report User, Community and Feed rows whose ap_profile_id host disagrees with ap_domain, and local ones with
+        a URL on no domain of ours.
 
         Read-only: issues no UPDATE, DELETE or migration. See
-        find_cross_host_actors for what counts as a mismatch and why.
+        find_cross_host_actors and find_unhosted_local_actors for what each reports and why.
         """
         with app.app_context():
             session = get_task_session()
             try:
                 with patch_db_session(session):
                     mismatches = find_cross_host_actors(session)
+                    unhosted = find_unhosted_local_actors(session)
             finally:
                 session.close()
 
-            if not mismatches:
+            if not mismatches and not unhosted:
                 print("No cross-host actor rows found.")
                 return
-            print(f"{len(mismatches)} row(s) with a profile host that disagrees with ap_domain:")
-            for model_name, row_id, ap_profile_id, ap_domain in mismatches:
-                print(f"  {model_name} id={row_id}: ap_profile_id={ap_profile_id!r} ap_domain={ap_domain!r}")
+            if mismatches:
+                print(f"{len(mismatches)} row(s) with a profile host that disagrees with ap_domain:")
+                for model_name, row_id, ap_profile_id, ap_domain in mismatches:
+                    print(f"  {model_name} id={row_id}: ap_profile_id={ap_profile_id!r} ap_domain={ap_domain!r}")
+            if unhosted:
+                print(f"{len(unhosted)} local row(s) with a URL on no domain of ours:")
+                for model_name, row_id, column, value in unhosted:
+                    print(f"  {model_name} id={row_id}: {column}={value!r}")
 
 
 def poisson_tail_log10(k, mu):
@@ -3330,6 +3350,30 @@ def find_cross_host_actors(session=None):
             if profile_host != domain:
                 mismatches.append((model.__name__, row.id, row.ap_profile_id, row.ap_domain))
     return mismatches
+
+
+LOCAL_ACTOR_URL_COLUMNS = ('ap_profile_id', 'ap_public_url', 'ap_inbox_url')
+
+
+def find_unhosted_local_actors(session=None):
+    """Report local User, Community and Feed rows (no `ap_id`) with an ActivityPub URL that no domain of ours serves.
+
+    Read-only. find_cross_host_actors skips local rows, which carry no ap_domain, so it cannot see this: an account
+    made while SERVER_NAME was a test address keeps that address in its URLs after a rename, and every peer refuses
+    what it sends (its activity ids are built on the current domain, its actor is not). A NULL column names nothing
+    and is not reported; a row never set up (no URLs yet) has none.
+
+    Returns (model_name, row_id, column, value) tuples, ordered by table (User, Community, Feed), primary key and
+    column (LOCAL_ACTOR_URL_COLUMNS)."""
+    session = session or db.session
+    found = []
+    for model in (User, Community, Feed):
+        for row in session.query(model).filter(model.ap_id.is_(None)).order_by(model.id):
+            for column in LOCAL_ACTOR_URL_COLUMNS:
+                value = getattr(row, column)
+                if value is not None and not is_hosted_uri(value):
+                    found.append((model.__name__, row.id, column, value))
+    return found
 
 
 def parse_communities(interests_source, segment):

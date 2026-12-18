@@ -145,7 +145,12 @@ def publish_async_posts(signed: list) -> None:
     """Hand `signed` deliveries, each HttpSignature.signed_request(..., send_via_async=True)'s (url, headers, body)
     for one activity, to the piefed_notifs service over Redis, which POSTs them without retry. A delivery to one of
     our own domains is left out after an INFO line, as post_request refuses one (plan C4); nothing is published when
-    none is left."""
+    none is left. Nor is anything when the activity's actor is not on a domain of ours, as post_request refuses it."""
+    if signed:
+        body = json.loads(signed[0][2])   # one activity, the same body for every inbox
+        if isinstance(body, dict) and 'actor' in body and not is_hosted_uri(_actor_id(body['actor'])):
+            current_app.logger.warning(f"actor not on a domain of ours, not sent: {body.get('id')}")
+            return
     deliveries = []
     for delivery in signed:
         if is_hosted_uri(delivery[0]):
@@ -158,6 +163,13 @@ def publish_async_posts(signed: list) -> None:
         app_pkg.redis_client.publish("http_posts:activity", json.dumps({'urls': [url for url, _, _ in deliveries],
                                                                         'headers': [h for _, h, _ in deliveries],
                                                                         'data': deliveries[0][2].decode('utf-8')}))
+
+
+def _actor_id(actor) -> str | None:
+    """The id an activity's `actor` names: the URL itself, or an embedded actor's `id`; None for anything else."""
+    if isinstance(actor, dict):
+        actor = actor.get('id')
+    return actor if isinstance(actor, str) else None
 
 
 @celery.task
@@ -183,6 +195,15 @@ def post_request(uri: str, body: dict | None, private_key: str, key_id: str,
             session.add(ActivityPubLog(direction='out', activity_type='', result='failure',
                                        activity_json=json.dumps(body),
                                        exception_message=f'no activity id, not sent: {uri}'))
+            session.commit()
+            return
+        if 'actor' in body and not is_hosted_uri(_actor_id(body['actor'])):
+            # A peer checks that an activity's id and its actor share a domain, so one whose actor is not ours (an
+            # account stored under another base address, a malformed actor) is refused by every peer and names a
+            # host we never federate as: it fails here, once, logged, instead of at each inbox
+            session.add(ActivityPubLog(direction='out', result='failure', activity_type=body.get('type', ''),
+                                       activity_id=body['id'], activity_json=json.dumps(body),
+                                       exception_message=f'actor not on a domain of ours, not sent: {uri}'))
             session.commit()
             return
         if uri and inbox_gone(uri):   # the inbox answered 410 Gone before: nothing more goes to it

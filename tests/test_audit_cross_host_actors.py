@@ -27,7 +27,7 @@ must be left alone: a local row (never fetched from a remote peer) carries
 with anything.
 """
 
-from app.cli import find_cross_host_actors
+from app.cli import find_cross_host_actors, find_unhosted_local_actors
 from app.models import Community, Feed, User
 from tests.factories import make_instance
 
@@ -213,3 +213,75 @@ class TestReportedTupleShape:
         assert (
             'Community', mismatched.id, 'https://evil.example/c/offtopic', 'good.example'
         ) in mismatches
+
+
+class TestUnhostedLocalActors:
+    """`find_unhosted_local_actors`: a local row (no ap_id) whose ActivityPub URLs name no domain of ours. The case
+    find_cross_host_actors cannot see -- a local row has no ap_domain -- found when an account made while SERVER_NAME
+    was a test address kept that address after a rename, and peers refused everything it sent."""
+
+    def _user(self, db_session, instance, name, base, **extra):
+        user = User(user_name=name, email=f'{name}@example.com', instance_id=instance.id, verified=True,
+                    ap_profile_id=f'{base}/u/{name}', ap_public_url=f'{base}/u/{name}',
+                    ap_inbox_url=f'{base}/u/{name}/inbox', **extra)
+        db_session.add(user)
+        db_session.commit()
+        return user
+
+    def test_a_local_user_on_a_loopback_address_is_reported_column_by_column(self, app, db_session, instance):
+        stale = self._user(db_session, instance, 'bofh', 'https://127.0.0.1:8030')
+        fine = self._user(db_session, instance, 'alice', 'https://test.piefed.local')
+        before = _counts(db_session)
+
+        found = find_unhosted_local_actors(db_session)
+
+        assert _counts(db_session) == before
+        assert [row for row in found if row[1] == stale.id] == [
+            ('User', stale.id, 'ap_profile_id', 'https://127.0.0.1:8030/u/bofh'),
+            ('User', stale.id, 'ap_public_url', 'https://127.0.0.1:8030/u/bofh'),
+            ('User', stale.id, 'ap_inbox_url', 'https://127.0.0.1:8030/u/bofh/inbox')]
+        assert not [row for row in found if row[1] == fine.id]
+
+    def test_a_remote_user_is_not_reported(self, app, db_session, instance):
+        remote = self._user(db_session, instance, 'carol', 'https://remote.example', ap_id='carol@remote.example')
+
+        assert not [row for row in find_unhosted_local_actors(db_session) if row[1] == remote.id]
+
+    def test_a_local_user_not_yet_set_up_is_not_reported(self, app, db_session, instance):
+        """finalize_user_setup sets the URLs; until then all three are NULL, which names nothing."""
+        pending = User(user_name='pending', email='pending@example.com', instance_id=instance.id)
+        db_session.add(pending)
+        db_session.commit()
+
+        assert not [row for row in find_unhosted_local_actors(db_session) if row[1] == pending.id]
+
+    def test_a_sister_domain_is_ours(self, app, db_session, instance):
+        from app.models import SiteDomain
+        from app.storefront import clear_domain_cache
+        db_session.add(SiteDomain(domain='shop.example', scheme='https'))
+        db_session.commit()
+        clear_domain_cache()
+        try:
+            sister = self._user(db_session, instance, 'dave', 'https://shop.example')
+            found = find_unhosted_local_actors(db_session)
+        finally:
+            clear_domain_cache()
+
+        assert not [row for row in found if row[1] == sister.id]
+
+    def test_a_local_community_and_feed_are_checked_too(self, app, db_session, instance):
+        community = Community(name='stale', title='stale', instance_id=instance.id,
+                              ap_profile_id='https://localhost:5000/c/stale',
+                              ap_public_url='https://test.piefed.local/c/stale')
+        feed = Feed(name='stalefeed', title='stalefeed', instance_id=instance.id,
+                    ap_profile_id='https://test.piefed.local/f/stalefeed',
+                    ap_inbox_url='https://10.0.0.5/f/stalefeed/inbox')
+        db_session.add_all([community, feed])
+        db_session.commit()
+
+        found = find_unhosted_local_actors(db_session)
+
+        assert ('Community', community.id, 'ap_profile_id', 'https://localhost:5000/c/stale') in found
+        assert ('Feed', feed.id, 'ap_inbox_url', 'https://10.0.0.5/f/stalefeed/inbox') in found
+        assert not [row for row in found if row[:3] in (('Community', community.id, 'ap_public_url'),
+                                                        ('Feed', feed.id, 'ap_profile_id'))]

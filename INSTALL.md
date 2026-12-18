@@ -226,6 +226,10 @@ flask init-db
 
 (choose a new username, email address, and password for your PyFedi admin account)
 
+If `SERVER_NAME` is localhost or an IP address (such as `127.0.0.1:5000`), `flask init-db` stops: the admin account it
+creates keeps that address in its ActivityPub URLs, even after `SERVER_NAME` changes, and other servers refuse what it
+sends. For a test instance that will never federate, run `flask init-db --local-address`.
+
 If you see an error message `ModuleNotFoundError: No module named 'flask_babel'` then use `venv/bin/flask` instead of `flask`
 for all flask commands.
 

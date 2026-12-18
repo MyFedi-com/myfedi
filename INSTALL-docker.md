@@ -76,6 +76,8 @@ export FLASK_APP=pyfedi.py
 flask init-db
 ```
 - Enter username, email (optional), and password.
+- With `SERVER_NAME` set to `127.0.0.1:8030` or another local address, `flask init-db` stops unless run as
+  `flask init-db --local-address`: accounts made then keep that address and cannot federate, even after a rename.
 - Test external access from browser again. PieFed should now load. Login as admin with the same username and password.
 ```bash
 exit

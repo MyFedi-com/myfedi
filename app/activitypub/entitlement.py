@@ -314,6 +314,11 @@ def audience_entitles(addressees: list[str], requester, local_actor=None) -> boo
 # path segment, so '/actor' covers '/actor/outbox' and '/actor/inbox' but not '/actors'.
 SIGNED_FETCH_EXEMPT_PREFIXES = ('/actor', '/.well-known/', '/nodeinfo/')
 
+# Paths exempt only exactly: the site root, which answers ActivityPub with the same instance actor /actor serves. A
+# site-wide Block names it as its `target`, and Lemmy fetches that unsigned to check the ban: an empty 401 made it
+# refuse every one ("Failed to parse object"). Not a prefix: '/' as a prefix would match every path.
+SIGNED_FETCH_EXEMPT_EXACT = ('/',)
+
 # Routes that answer ActivityPub JSON whatever the Accept header says, so secure mode covers them even when the
 # request does not ask for ActivityPub. Matched as SIGNED_FETCH_EXEMPT_PREFIXES are. /activity_result/ is left out
 # on purpose: it answers only 'Ok' or an error for an activity id the asking peer sent itself, which is no content.
@@ -346,7 +351,7 @@ def _path_matches(path: str, prefixes) -> bool:
 
 
 def signed_fetch_exempt(path: str) -> bool:
-    return _path_matches(path, SIGNED_FETCH_EXEMPT_PREFIXES)
+    return path in SIGNED_FETCH_EXEMPT_EXACT or _path_matches(path, SIGNED_FETCH_EXEMPT_PREFIXES)
 
 
 def _secure_mode_covers(ap_response: bool = False) -> bool:

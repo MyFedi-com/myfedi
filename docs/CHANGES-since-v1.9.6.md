@@ -1325,7 +1325,8 @@ deleted replies, and followers-only ones the caller may not see, do not count.
   signer send `Vary: Signature` (`140a090f`, `9cc4b7bc`, `f1506ff8`).
 - **Secure mode** (`require_signed_fetch`, see 2.2) refuses unsigned
   ActivityPub GETs. Actor documents fall back to a minimal form (`89cad496`,
-  `7705d2f1`).
+  `7705d2f1`). The instance actor, WebFinger, NodeInfo and the site root
+  (exactly `/`, a site ban's `target`) stay open.
 - **New and completed collections.**
   - A Person names count-only `followers`, `following` and `liked`
     collections (`2d3e2beb`, `acc5900a`).
@@ -2037,6 +2038,24 @@ Residues of earlier fixes, found after the register was closed:
   `no_autoflush` now, and skips a second spelling of a hashtag (`#Sport`,
   `#sport`) by name, as without a flush its lookup could not find the tag the
   first one just made and would make it twice. No migration.
+
+- **A site-wide ban never reached Lemmy under secure mode.** A site ban's Block names the site root as its `target`,
+  and Lemmy fetches that unsigned to check the ban; secure mode answered the root with an empty 401, so Lemmy refused
+  every one ("Failed to parse object"). The root is exempt now, exactly (not as a prefix): like `/actor`, it only
+  describes the site (2026-12-18).
+- **An account made under a test address kept it.** `flask init-db` builds the first admin's ActivityPub URLs from
+  `SERVER_NAME`, and the RSS job builds `feed_bot`'s on its first run. An instance set up on a test address (the
+  install guide's `127.0.0.1:8030`) and renamed later kept that address in those accounts, and every Lemmy server
+  refused what they sent ("URL failed verification: Domains do not match"), each copy naming the internal address.
+  Three guards now (2026-12-18):
+  - `flask init-db` refuses a `SERVER_NAME` that is localhost, under `.localhost` or an IP address, unless run with
+    `--local-address` (a test instance that never federates).
+  - Nothing is sent whose `actor` is not on a domain of ours: `post_request` logs it as a failure ("actor not on a
+    domain of ours, not sent"), and the vote channel (`publish_async_posts`) drops it with a warning.
+  - `flask audit-cross-host-actors` also lists local users, communities and feeds with a URL on no domain of ours
+    (`find_unhosted_local_actors`); before, it skipped local rows, which have no `ap_domain`.
+  An existing database is fixed by hand: rewrite the reported rows' `ap_profile_id`, `ap_public_url` and
+  `ap_inbox_url` to the domain they are homed on.
 
 ### Fixes in the feature tracks
 

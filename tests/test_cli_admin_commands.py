@@ -169,13 +169,18 @@ def test_migrate_community_notifs_subscribes_members_who_asked_for_new_posts(com
 
 
 @pytest.mark.parametrize('found', [[], [('User', 7, 'https://a.example/u/x', 'b.example')]])
-def test_audit_cross_host_actors_prints_what_it_finds(commands, monkeypatch, found):
+@pytest.mark.parametrize('unhosted', [[], [('User', 1, 'ap_profile_id', 'https://127.0.0.1:8030/u/admin')]])
+def test_audit_cross_host_actors_prints_what_it_finds(commands, monkeypatch, found, unhosted):
     monkeypatch.setattr(cli, 'find_cross_host_actors', lambda session: found)
+    monkeypatch.setattr(cli, 'find_unhosted_local_actors', lambda session: unhosted)
 
     output = commands.invoke('audit-cross-host-actors')
 
-    if found:
-        assert "1 row(s) with a profile host that disagrees with ap_domain:" in output
-        assert "  User id=7: ap_profile_id='https://a.example/u/x' ap_domain='b.example'" in output
-    else:
+    if not found and not unhosted:
         assert output.strip() == 'No cross-host actor rows found.'
+        return
+    assert ("1 row(s) with a profile host that disagrees with ap_domain:" in output) is bool(found)
+    assert ("  User id=7: ap_profile_id='https://a.example/u/x' ap_domain='b.example'" in output) is bool(found)
+    assert ("1 local row(s) with a URL on no domain of ours:" in output) is bool(unhosted)
+    assert ("  User id=1: ap_profile_id='https://127.0.0.1:8030/u/admin'" in output) is bool(unhosted)
+    assert 'No cross-host actor rows found.' not in output
