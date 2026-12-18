@@ -683,3 +683,11 @@ img.custom-emoji { height: 1.5em; width: auto; max-width: 3em; vertical-align: m
 .checklist_row input { flex: 1 1 16rem; width: auto; }
 .checklist_empty, .checklist_status { margin: 0.25rem 0; font-size: 0.875rem; }
 ul[data-checklist-search] { list-style: none; }
+
+/* The settings page uses the whole frame: its sections flow into as many columns as fit, each kept whole, in the
+   order they are read and tabbed through (down the first column, then the next). One column on a phone. */
+.m-column-full { --m-column: none; }   /* utilities.css reads it: a later layer, so a max-width here would lose */
+.m-settings-sections { columns: 26rem; column-gap: var(--m-space); }
+.m-settings-sections > .m-fieldset { break-inside: avoid; margin-block-end: var(--m-space); }
+.m-settings-sections > .m-fieldset:last-child { margin-block-end: 0; }
+@container m-main (min-width: 56rem) { .m-settings > .m-button[type="submit"] { align-self: flex-start; min-width: 16rem; } }

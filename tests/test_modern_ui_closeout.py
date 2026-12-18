@@ -92,6 +92,16 @@ class TestSettingsScripts:
         nonce = soup.find('script', src=lambda v: v and 'font_size.js' in v)['nonce']
         assert nonce
 
+    def test_the_page_takes_the_full_width_and_its_sections_flow_in_columns(self, app, world):
+        """The page is not held to the reading column, and the five sections sit together in the box the stylesheet
+        flows into columns, in their reading order; the search box, section links and Save stay outside it."""
+        response, soup = fetch(app, '/user/settings', world['member'])
+        assert 'm-column-full' in soup.find('h1').parent['class']
+        flow = soup.find(class_='m-settings-sections')
+        assert [s['id'] for s in flow.find_all('section', recursive=False)] == ['privacy', 'feed', 'appearance', 'email', 'time']
+        assert not flow.find(class_='settings_search') and not flow.find('button', type='submit')
+        assert flow.parent.name == 'form'
+
 
 MODERN = {'HX-Request': 'true', 'X-PF-UI': 'modern'}
 CLASSIC = {'HX-Request': 'true'}

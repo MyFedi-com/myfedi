@@ -8,7 +8,7 @@
 {% macro maybe(name, hint='') -%}{% if name in form %}{{ field(form[name], hint=hint) }}{% endif %}{%- endmacro %}
 {% block app_content %}
 <div class="m-page">
-  <div class="m-column">
+  <div class="m-column m-column-full">
     <h1>{{ _('Change settings') }}</h1>
     {% include 'ui/modern/user/_user_nav.html' %}
     <form method="post" enctype="multipart/form-data" class="m-stack m-settings">
@@ -23,6 +23,7 @@
       <nav class="m-sorts" aria-label="{{ _('Settings sections') }}">
         <a class="m-sort" href="#privacy">{{ _('Privacy') }}</a><a class="m-sort" href="#feed">{{ _('Feed and content') }}</a><a class="m-sort" href="#appearance">{{ _('Appearance') }}</a><a class="m-sort" href="#email">{{ _('Email') }}</a><a class="m-sort" href="#time">{{ _('Time limits') }}</a>
       </nav>
+      <div class="m-settings-sections">
       <section id="privacy" class="m-fieldset" aria-labelledby="privacy-heading">
         <h2 id="privacy-heading" class="m-section-title">{{ _('Privacy: who sees you') }}</h2>
         {{ maybe('searchable') }}{{ maybe('indexable') }}{{ maybe('profile_in_search', _('Search engines may list your profile page, and anyone can open it without signing in. This needs "My posts appear in search results" too.')) }}{{ maybe('show_subscribed_communities') }}{{ maybe('profile_community_posts') }}
@@ -71,6 +72,7 @@
         <h2 id="time-heading" class="m-section-title">{{ _('Time limits') }}</h2>
         {{ maybe('max_hours_per_day', _('You can have different values on each device.')) }}{{ maybe('max_hours_change_restriction') }}
       </section>
+      </div>
       <p class="m-hint">{{ _('Passkeys, authorised apps, account aliases and import and export are on their own pages, in the menu above.') }} <a href="/protocol_handler">{{ _('Set up web+ap links') }}</a></p>
       {{ field(form.submit) }}
     </form>
