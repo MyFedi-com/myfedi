@@ -137,7 +137,7 @@ def test_an_apps_own_token_names_no_actor(world):
 
 # §8.6: what such a client may not do
 def test_one_that_sends_a_secret_is_refused(world):
-    response = _exchange(world, _approved_code(world), client_secret='anything')
+    response = _exchange(world, _approved_code(world), client_secret='anything')  # noqa: S106 -- a made-up secret
     assert response.status_code in (400, 401) and response.get_json()['error'] == 'invalid_client'
 
 
@@ -256,18 +256,18 @@ def test_documents_the_draft_allows_are_accepted(world, methods):
 # §8.4, §8.5: terminal failures
 @pytest.mark.parametrize('answer', [
     lambda uri: httpx.Response(200, json=_document(client_id='https://other.example/app.json')),
-    lambda uri: httpx.Response(200, json=_document(client_secret='s')),
+    lambda uri: httpx.Response(200, json=_document(client_secret='s')),  # noqa: S106 -- a made-up secret
     lambda uri: httpx.Response(200, json=_document(client_secret_expires_at=0)),
     lambda uri: httpx.Response(200, json=_document(jwks={'keys': []}, jwks_uri='https://client.example/jwks')),
     lambda uri: httpx.Response(200, json=_document(token_endpoint_auth_methods_supported=['none',
                                                                                           'client_secret_basic'])),
     lambda uri: httpx.Response(200, json=_document(token_endpoint_auth_methods_supported=None,
-                                                   token_endpoint_auth_method='client_secret_post')),
+                                                   token_endpoint_auth_method='client_secret_post')),  # noqa: S106 -- an authentication method name, not a secret
     lambda uri: httpx.Response(200, json=_document(token_endpoint_auth_methods_supported=['private_key_jwt'])),
-    lambda uri: httpx.Response(200, json=_document(token_endpoint_auth_method='private_key_jwt')),
+    lambda uri: httpx.Response(200, json=_document(token_endpoint_auth_method='private_key_jwt')),  # noqa: S106 -- an authentication method name, not a secret
     lambda uri: httpx.Response(200, json=_document(token_endpoint_auth_methods_supported=None,
                                                    token_endpoint_auth_method=['none'])),
-    lambda uri: httpx.Response(200, json=_document(token_endpoint_auth_methods_supported='none')),
+    lambda uri: httpx.Response(200, json=_document(token_endpoint_auth_methods_supported='none')),  # noqa: S106 -- an authentication method name, not a secret
     lambda uri: httpx.Response(200, json=_document(grant_types=['client_credentials'])),
     lambda uri: httpx.Response(200, json=_document(grant_types=[1])),
     lambda uri: httpx.Response(200, json=_document(response_types=['token'])),

@@ -265,7 +265,7 @@ def test_a_person_whose_posts_are_reviewed_still_goes_to_the_queue(world):
 def test_no_token_or_a_bad_one_is_401(world):
     assert world['client'].post(_outbox(world['me']), data=json.dumps(_note(to=[PUBLIC])),
                                 content_type=AS).status_code == 401
-    assert _post(world, _note(to=[PUBLIC]), token='nonsense').status_code == 401
+    assert _post(world, _note(to=[PUBLIC]), token='nonsense').status_code == 401  # noqa: S106 -- a made-up token
 
 
 def test_another_persons_outbox_is_403_and_nobodys_404(world):
