@@ -10,6 +10,7 @@ from app.community.util import is_bad_name
 from app.discovery import KIND_COMMUNITY, KIND_PERSON, PLATFORMS, castopod, mastodon, peertube, pixelfed, sources
 from app.discovery.filters import URL_LIMIT, banned_domain_names, clean_https_url, clean_name, host_is_excluded, \
     looks_nsfw, peertube_isolated_hosts
+from app.discovery.timing import timed
 from app.models import DiscoveryEntry, utcnow
 
 EXPIRY_DAYS = 30
@@ -104,6 +105,26 @@ def expire_entries(now) -> int:
     return expired
 
 
+
+def _refresh_source(source, fetch, exclude, now):
+    """One directory source fetched and stored; 'failed', logged, when either goes wrong."""
+    try:
+        fetched = fetch(exclude)
+    except sources.DiscoverySourceError as error:
+        current_app.logger.warning(f'discovery: {source} skipped: {error}')
+        return 'failed'
+    except Exception:  # not bare: a worker shutdown must propagate. One broken source must not stop the rest.
+        current_app.logger.exception(f'discovery: {source} failed')
+        db.session.rollback()
+        return 'failed'
+    try:
+        return upsert_entries(clean_entries(fetched, exclude, source_limit(source), host_limit(source)), now)
+    except Exception:
+        current_app.logger.exception(f'discovery: {source} could not be stored')
+        db.session.rollback()
+        return 'failed'
+
+
 def refresh_discovery(now=None) -> dict:
     now = now or utcnow()
     isolated = peertube_isolated_hosts()
@@ -114,22 +135,7 @@ def refresh_discovery(now=None) -> dict:
 
     results = {}
     for source, fetch in FETCHERS.items():
-        try:
-            fetched = fetch(exclude)
-        except sources.DiscoverySourceError as error:
-            current_app.logger.warning(f'discovery: {source} skipped: {error}')
-            results[source] = 'failed'
-            continue
-        except Exception:  # not bare: a worker shutdown must propagate. One broken source must not stop the rest.
-            current_app.logger.exception(f'discovery: {source} failed')
-            db.session.rollback()
-            results[source] = 'failed'
-            continue
-        try:
-            results[source] = upsert_entries(clean_entries(fetched, exclude, source_limit(source), host_limit(source)), now)
-        except Exception:
-            current_app.logger.exception(f'discovery: {source} could not be stored')
-            db.session.rollback()
-            results[source] = 'failed'
+        with timed(f'refresh {source}'):
+            results[source] = _refresh_source(source, fetch, exclude, now)
     results['expired'] = expire_entries(now)
     return results

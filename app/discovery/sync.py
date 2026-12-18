@@ -2,12 +2,15 @@
 docs/superpowers/specs/2026-10-05-proactive-discovery-sync-design.md). Each remote host's top N directory entries
 are followed by the instance actor and polled daily; the rest are left alone."""
 
+from datetime import timedelta
+
 from flask import current_app
 from sqlalchemy import func
 
 from app import celery, db
 from app.activitypub.util import find_actor_or_create, remote_object_to_json
-from app.discovery import ADDS_PER_HOST_PER_RUN, ADDS_PER_RUN, KIND_COMMUNITY, MAX_PER_HOST, POLL_SPACING_SECONDS
+from app.discovery import ADDS_PER_HOST_PER_RUN, ADDS_PER_RUN, KIND_COMMUNITY, MAX_PER_HOST, POLL_SPACING_SECONDS, \
+    UNRESOLVED_RETRY_DAYS
 from app.discovery.backfill import backfill_in_progress, queue_backfill, run_backfill
 from app.discovery.filters import host_is_excluded
 from app.discovery.instance_actor import needs_refollow, send_instance_follow, send_instance_undo
@@ -154,6 +157,8 @@ def _add(entry, held) -> bool:
         community = find_actor_or_create(entry.actor_url, community_only=True)
         if not isinstance(community, Community):
             current_app.logger.info(f'discovery sync: {entry.actor_url} did not resolve to a community')
+            entry.unresolved_at = utcnow()   # not fetched again until UNRESOLVED_RETRY_DAYS have passed
+            db.session.commit()
             return False
     if _unusable(community):   # an alias URL resolves to a banned or deleted community the desired set cannot see
         return False
@@ -169,6 +174,7 @@ def _add(entry, held) -> bool:
     if not community.post_count:
         queue_backfill(community.id)
     row = DiscoverySync(community_id=community.id, entry_id=entry.id, follow_target=entry.actor_url)
+    entry.unresolved_at = None
     db.session.add(row)
     db.session.commit()
     held[row.follow_target.lower()] = row
@@ -193,6 +199,7 @@ def reconcile_sync() -> dict:
         else:
             held[row.follow_target.lower()] = row
     now = utcnow()
+    retry_after = now - timedelta(days=UNRESOLVED_RETRY_DAYS)
     run_added = 0   # adds commit one by one, so they count even if their host later fails
     for host in sorted(desired):
         try:
@@ -203,6 +210,8 @@ def reconcile_sync() -> dict:
                     if needs_refollow(row, now):
                         if send_instance_follow(row, db.session.get(Community, row.community_id)):
                             summary['refollowed'] += 1
+                elif entry.unresolved_at is not None and entry.unresolved_at > retry_after:
+                    continue   # found not to resolve within UNRESOLVED_RETRY_DAYS: not fetched again yet
                 elif added < ADDS_PER_HOST_PER_RUN and run_added < ADDS_PER_RUN and _add(entry, held):
                     added += 1
                     run_added += 1

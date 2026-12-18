@@ -25,3 +25,4 @@ ADDS_PER_HOST_PER_RUN = 10   # a larger N ramps up over several days rather than
 ADDS_PER_RUN = 50
 FOLLOW_RETRY_DAYS = 7
 POLL_SPACING_SECONDS = 2
+UNRESOLVED_RETRY_DAYS = 7   # an entry that did not resolve to a community is tried again after this (Owner, 2026-12-18)
