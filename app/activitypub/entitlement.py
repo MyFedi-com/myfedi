@@ -335,6 +335,9 @@ MINIMAL_ACTOR_ENDPOINTS = ('activitypub.user_profile', 'activitypub.community_pr
 # outbox is kept as Mastodon's own minimal document keeps it: Lemmy cannot parse a Person or Group without one, and
 # drops every activity whose signer it fetched that way. The outbox itself stays refused to an unsigned fetch.
 MINIMAL_ACTOR_FIELDS = ('@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'publicKey', 'alsoKnownAs')
+# The endpoints a minimal document keeps: the shared inbox, and the OAuth endpoints a C2S client needs before it has
+# a token (C2S spec 2026-12-18 §1); all name the domain, none the actor.
+MINIMAL_ACTOR_ENDPOINT_NAMES = ('sharedInbox', 'oauthAuthorizationEndpoint', 'oauthTokenEndpoint')
 
 # Set in the WSGI environ, which is per request (g is not, while a test keeps an app context pushed).
 _MINIMAL_ACTOR_FLAG = 'pyfedi.minimal_actor_document'
@@ -387,13 +390,14 @@ def signed_fetch_refusal():
 
 def actor_document(actor_data: dict) -> dict:
     """The actor document to serve: `actor_data` itself, or, when secure mode let an unsigned (or unknown-signer)
-    fetch through to an actor route, only its MINIMAL_ACTOR_FIELDS and its shared inbox."""
+    fetch through to an actor route, only its MINIMAL_ACTOR_FIELDS and its MINIMAL_ACTOR_ENDPOINT_NAMES."""
     if not request.environ.get(_MINIMAL_ACTOR_FLAG):
         return actor_data
     minimal = {field: actor_data[field] for field in MINIMAL_ACTOR_FIELDS if field in actor_data}
-    shared_inbox = (actor_data.get('endpoints') or {}).get('sharedInbox')
-    if shared_inbox:
-        minimal['endpoints'] = {'sharedInbox': shared_inbox}
+    given = actor_data.get('endpoints') or {}
+    endpoints = {name: given[name] for name in MINIMAL_ACTOR_ENDPOINT_NAMES if given.get(name)}
+    if endpoints:
+        minimal['endpoints'] = endpoints
     return minimal
 
 

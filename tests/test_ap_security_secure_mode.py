@@ -14,7 +14,7 @@ from flask import g
 from sqlalchemy import inspect, text
 
 from app import db
-from app.activitypub.entitlement import MINIMAL_ACTOR_ENDPOINTS, MINIMAL_ACTOR_FIELDS, SIGNED_FETCH_AP_ONLY_PREFIXES, \
+from app.activitypub.entitlement import MINIMAL_ACTOR_ENDPOINTS, MINIMAL_ACTOR_ENDPOINT_NAMES, MINIMAL_ACTOR_FIELDS, SIGNED_FETCH_AP_ONLY_PREFIXES, \
     SIGNED_FETCH_EXEMPT_EXACT, SIGNED_FETCH_EXEMPT_PREFIXES, actor_document, signed_fetch_exempt, signed_fetch_refusal
 from app.activitypub.util import AS_PUBLIC
 from app.admin.forms import FederationForm
@@ -50,6 +50,8 @@ def test_the_exempt_and_ap_only_lists_are_pinned():
     # R-SECUREACTORS: answered unsigned, but only in minimal form
     assert MINIMAL_ACTOR_ENDPOINTS == ('activitypub.user_profile', 'activitypub.community_profile',
                                        'activitypub.feed_profile')
+    # ...keeping only these endpoints: the shared inbox, and the OAuth endpoints a C2S client needs (C2S spec §1)
+    assert MINIMAL_ACTOR_ENDPOINT_NAMES == ('sharedInbox', 'oauthAuthorizationEndpoint', 'oauthTokenEndpoint')
     # alsoKnownAs: account aliases, published so another server will move an account here (Mastodon's Move check
     # fetches the target unsigned first). outbox: Lemmy cannot parse a Person or Group without one
     assert MINIMAL_ACTOR_FIELDS == ('@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'publicKey',
@@ -329,7 +331,11 @@ def test_an_unsigned_fetch_of_an_actor_gets_a_minimal_document(app, secure_actor
     assert response.status_code == 200
     document = response.json
     assert set(document) == MINIMAL_ACTOR_KEYS
-    assert document['endpoints'] == {'sharedInbox': f"{app.config['SERVER_URL']}/inbox"}
+    server = app.config['SERVER_URL']
+    shared = {'sharedInbox': f'{server}/inbox'}
+    oauth = {'oauthAuthorizationEndpoint': f'{server}/oauth/authorize', 'oauthTokenEndpoint': f'{server}/oauth/token'}
+    # a person keeps the OAuth endpoints a C2S client signs in with before it has any token (C2S spec §1)
+    assert document['endpoints'] == (shared | oauth if kind == 'user' else shared)
     assert document['publicKey']['owner'] == document['id']
     assert 'publicKeyPem' in document['publicKey']
     assert _public_actor_cache(response)   # the same for every unsigned requester; a signer never shares its entry
@@ -382,6 +388,7 @@ def test_a_minimal_document_omits_endpoints_the_actor_does_not_have(app):
     with app.test_request_context('/u/alice') as context:
         context.request.environ['pyfedi.minimal_actor_document'] = True
         assert actor_document({'id': 'x', 'type': 'Person', 'name': 'n'}) == {'id': 'x', 'type': 'Person'}
+        assert actor_document({'id': 'x', 'endpoints': {'uploadMedia': 'u', 'sharedInbox': ''}}) == {'id': 'x'}
 
 
 # Lemmy (0.19 and 1.0) refuses to parse a Person or Group missing any of these, and so drops every activity whose

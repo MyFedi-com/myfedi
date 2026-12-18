@@ -26,6 +26,13 @@ A local person's actor (`app/activitypub/person.py`) gets two more `endpoints`:
 These use the person's home domain, because a token works only on the domain that issued it (`app/oauth_server/tokens.py`).
 Communities, feeds and the instance actor get neither, because nobody signs in as them.
 
+Under secure mode an unsigned fetch of an actor gets the minimal document (`app/activitypub/entitlement.py`,
+`actor_document`). A C2S client fetches unsigned, before it has any token, so the minimal document keeps these two
+endpoints beside `sharedInbox`. They name the domain's OAuth server, which
+`/.well-known/oauth-authorization-server` already publishes to anyone, and say nothing about the person. Without
+them a client finds no way to sign in on a server that has secure mode on (found by the mobile client's first
+sign-in, 2026-12-18).
+
 ## 2. The outbox, POST
 
 `POST /u/<name>/outbox`, with `Authorization: Bearer <token>`.

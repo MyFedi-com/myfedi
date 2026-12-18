@@ -1269,7 +1269,8 @@ deleted replies, and followers-only ones the caller may not see, do not count.
 **Responses this instance serves**
 
 - **A person's actor names the OAuth endpoints.** `endpoints` gains `oauthAuthorizationEndpoint` and
-  `oauthTokenEndpoint` on the person's home domain (C2S, spec `2026-12-18-c2s-api-design.md` §1). A person's outbox
+  `oauthTokenEndpoint` on the person's home domain (C2S, spec `2026-12-18-c2s-api-design.md` §1), kept in the
+  minimal document secure mode serves an unsigned fetch, since a client fetches unsigned before it has a token. A person's outbox
   now answers `Vary: Accept, Authorization`, and a Create in it of a followers-only object is addressed as the object
   is, not to Public.
 - **410 Tombstones.** A deleted local post is served as 410 with an
