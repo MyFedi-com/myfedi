@@ -2,7 +2,7 @@
 widened to hold its https URL, and metadata_until, when its document is fetched again
 
 Revision ID: c4e8b2d6f1a9
-Revises: a3d7f2c9e1b4
+Revises: e4c8a1f7b3d2
 Create Date: 2026-12-18 12:00:00.000000
 
 """
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 
 
 revision = 'c4e8b2d6f1a9'
-down_revision = 'a3d7f2c9e1b4'
+down_revision = 'e4c8a1f7b3d2'
 branch_labels = None
 depends_on = None
 

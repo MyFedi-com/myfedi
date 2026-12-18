@@ -8207,6 +8207,7 @@ class DiscoveryEntry(db.Model):
     source = db.Column(db.String(50), nullable=False)
     first_seen = db.Column(db.DateTime, nullable=False, default=utcnow)
     last_seen = db.Column(db.DateTime, nullable=False, default=utcnow, index=True)
+    unresolved_at = db.Column(db.DateTime, nullable=True)   # sync_discovery found no community here: retried after UNRESOLVED_RETRY
 
 
 class DiscoverySync(db.Model):
