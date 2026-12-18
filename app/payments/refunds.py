@@ -8,6 +8,7 @@ from app import db
 from app.constants import NOTIF_DEFAULT
 from app.models import MemberSubscription, Notification, Offer, Payment, User
 from app.payments.ending import months_after
+from app.payments.holding import SAME_CHECKOUT
 from app.payments.offers import money
 from app.utils import recipients_for
 
@@ -25,20 +26,23 @@ class RefundDue:
 
 def refund_due(subscription: MemberSubscription, offer: Offer | None) -> RefundDue | None:
     """The pro-rated refund for the year left after `subscription`'s cancelled end, or None: not a yearly plan, not
-    cancelled, nothing of its year left over, or nothing known to have been paid. The year runs back twelve months from
-    what it is paid through; the amount is what was last paid for it (a first payment's discount included), or the
-    offer's price when no payment is on record."""
+    cancelled, nothing of its year left over, or no payment for it settled. The year runs back twelve months from what
+    it is paid through; the amount is what was last paid for it (a first payment's discount included)."""
     if offer is None or offer.interval != 'year' or subscription.ends_at is None:
         return None
     paid_through = subscription.current_period_end or subscription.renews_at
     if paid_through is None or paid_through <= subscription.ends_at:
         return None
-    payment = Payment.query.filter_by(user_id=subscription.user_id, offer_id=offer.id, status='paid',
-                                      provider_kind=subscription.provider_kind) \
+    # Only a payment that settled for this subscription, since it began (its first is recorded just before it), as
+    # `holding._paid_for` counts one: never the offer's price, or a deferred first charge (PM8) would be owed a year
+    # nobody paid for (security review 2026-12-18)
+    payment = Payment.query.filter(Payment.user_id == subscription.user_id, Payment.offer_id == offer.id,
+                                   Payment.provider_kind == subscription.provider_kind, Payment.status == 'paid',
+                                   Payment.created_at >= subscription.created_at - SAME_CHECKOUT) \
         .order_by(Payment.created_at.desc(), Payment.id.desc()).first()
-    amount, currency = (payment.amount_minor, payment.currency) if payment else (offer.amount_minor, offer.currency)
-    if not amount or not currency:
+    if payment is None or not payment.amount_minor or not payment.currency:
         return None
+    amount, currency = payment.amount_minor, payment.currency
     year = paid_through - months_after(paid_through, -12)
     unused = min(paid_through - subscription.ends_at, year)
     minor = amount * (unused // _TICK) // (year // _TICK)

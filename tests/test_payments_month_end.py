@@ -8,6 +8,7 @@ from unittest.mock import patch
 import pytest
 from flask import current_app, g, session as flask_session
 from flask_wtf.csrf import generate_csrf
+from sqlalchemy import event
 
 from app import db
 from app.models import MemberSubscription, Notification, Offer, Payment, Site, utcnow
@@ -329,19 +330,60 @@ class TestAYearlyCancellationIsOwedTheRest:
         row, due = self.cancelled_yearly(env, paid=5000)
         assert due.amount_minor == pro_rata(5000, row.ends_at, row.renews_at)
 
-    def test_a_refunded_or_other_providers_payment_is_not_the_amount(self, env, admin):
+    def test_a_refunded_or_other_providers_payment_is_owed_nothing(self, env, admin):
         payment(env, env.yearly, 1, 'in_r', days_ago=1, status='refunded')
         payment(env, env.yearly, 2, 'pp_1', days_ago=1, kind='paypal')
-        row, due = self.cancelled_yearly(env, paid=None)
+        _, due = self.cancelled_yearly(env, paid=None)
+        assert due is None and notices() == []
+
+    def test_with_no_payment_on_record_nothing_is_owed(self, env, admin):
+        """Security review 2026-12-18: never the offer's price, which would refund a year nobody paid for."""
+        _, due = self.cancelled_yearly(env, paid=None)
+        assert due is None and notices() == []
+
+    def test_a_payment_from_before_it_began_is_not_for_it(self, env, admin):
+        payment(env, env.yearly, 7500, 'in_old', days_ago=400)
+        _, due = self.cancelled_yearly(env, paid=None)
+        assert due is None
+
+    def test_a_deferred_first_charge_is_owed_nothing(self, env, admin):
+        """PM8: bought while a gift ran, the first charge waits for its end; cancelled before it, nothing was paid."""
+        row = held(env, env.yearly, 1, renews_at=utcnow() + timedelta(days=20))
+        with patch('app.payments.adapters.stripe_adapter.StripeAdapter.cancel'):
+            assert cancel_subscription(row) is None
+        assert notices() == []
+
+    def test_its_first_payment_recorded_just_before_it_counts(self, env, admin):
+        row = held(env, env.yearly, 0, renews_at=utcnow() + timedelta(days=365))
+        payment(env, env.yearly, 7500, 'in_first', days_ago=0)
+        Payment.query.filter_by(provider_reference='in_first').one().created_at = row.created_at - timedelta(minutes=5)
+        db.session.commit()
+        with patch('app.payments.adapters.stripe_adapter.StripeAdapter.cancel'):
+            due = cancel_subscription(row)
         assert due.amount_minor == pro_rata(7500, row.ends_at, row.renews_at)
 
-    def test_with_no_payment_on_record_the_offers_price(self, env, admin):
-        row, due = self.cancelled_yearly(env, paid=None)
-        assert due.amount_minor == pro_rata(7500, row.ends_at, row.renews_at)
+    def test_the_cancel_locks_the_row_so_a_second_one_waits(self, env, admin):
+        """Security review 2026-12-18: two requests at once must not both work out and tell a refund."""
+        row = held(env, env.prepaid, 100, reference='inv_1', current_period_end=utcnow() + timedelta(days=265))
+        payment(env, env.prepaid, 7500, 'inv_1')
+        statements = []
+
+        def seen(conn, cursor, statement, *args):
+            statements.append(statement)
+        event.listen(db.engine, 'before_cursor_execute', seen)
+        try:
+            assert post(env, f'/donations/subscriptions/{row.id}/cancel').status_code == 302
+        finally:
+            event.remove(db.engine, 'before_cursor_execute', seen)
+        assert any('FROM member_subscription' in s and 'FOR UPDATE OF member_subscription' in s for s in statements)
+        told = sorted(notice.user_id for notice in notices())
+        assert told and len(told) == len(set(told))   # each recipient once
+        assert post(env, f'/donations/subscriptions/{row.id}/cancel').status_code == 404
+        assert sorted(notice.user_id for notice in notices()) == told
 
     def test_a_prepaid_year_is_owed_to_its_period_end(self, env, admin):
         row = held(env, env.prepaid, 100, reference='inv_1', current_period_end=utcnow() + timedelta(days=265))
-        payment(env, env.prepaid, 7500, 'inv_1')
+        payment(env, env.prepaid, 7500, 'inv_1', days_ago=100)
         due = cancel_subscription(row)
         assert due.paid_through == row.current_period_end
         assert due.amount_minor == pro_rata(7500, row.ends_at, row.current_period_end)
@@ -387,7 +429,8 @@ class TestAYearlyCancellationIsOwedTheRest:
 class TestRefundDue:
     def row(self, env, offer, **values):
         return MemberSubscription(user_id=env.member.id, offer_id=offer.id, provider_kind=offer.provider_kind,
-                                  provider_reference='sub_x', status='active', **values)
+                                  provider_reference='sub_x', status='active', created_at=utcnow() - timedelta(days=10),
+                                  **values)
 
     def test_no_offer_or_not_yearly_or_not_cancelled_is_owed_nothing(self, env):
         soon, later = utcnow() + timedelta(days=5), utcnow() + timedelta(days=200)
@@ -400,17 +443,19 @@ class TestRefundDue:
         assert refund_due(self.row(env, env.yearly, ends_at=soon), env.yearly) is None
         assert refund_due(self.row(env, env.yearly, ends_at=soon, renews_at=soon), env.yearly) is None
 
-    def test_an_offer_with_no_price_and_no_payment_is_owed_nothing(self, env):
-        env.yearly.amount_minor = None
+    def test_a_payment_of_nothing_is_owed_nothing(self, env):
+        payment(env, env.yearly, 0, 'in_free', days_ago=5)
         row = self.row(env, env.yearly, ends_at=utcnow() + timedelta(days=5), renews_at=utcnow() + timedelta(days=200))
         assert refund_due(row, env.yearly) is None
 
     def test_less_than_a_cent_is_owed_nothing(self, env):
+        payment(env, env.yearly, 7500, 'in_1', days_ago=5)
         later = utcnow() + timedelta(days=200)
         row = self.row(env, env.yearly, ends_at=later - timedelta(seconds=1), renews_at=later)
         assert refund_due(row, env.yearly) is None
 
     def test_never_more_than_the_year(self, env):
+        payment(env, env.yearly, 7500, 'in_1', days_ago=5)
         later = utcnow() + timedelta(days=200)
         row = self.row(env, env.yearly, ends_at=later - timedelta(days=800), renews_at=later)
         assert refund_due(row, env.yearly).amount_minor == 7500

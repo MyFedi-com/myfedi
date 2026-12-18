@@ -224,8 +224,10 @@ def _summary_page(offer, user, discount, url, lapsed=None):
 @clearnet_only('main.index')
 @login_required
 def cancel(subscription_id):
-    subscription = MemberSubscription.query.filter_by(id=subscription_id, user_id=current_user.id,
-                                                      status='active').first()
+    # Locked until committed: a second request at once waits, then finds it cancelled, so a yearly plan's refund is
+    # worked out and told once (security review 2026-12-18)
+    subscription = MemberSubscription.query.filter_by(id=subscription_id, user_id=current_user.id, status='active') \
+        .with_for_update(of=MemberSubscription).first()
     # Gifts, complimentary membership and reward periods are not payments; one already cancelled has its end
     if subscription is None or subscription.provider_kind in NOT_CANCELLED or subscription.ends_at is not None:
         abort(404)
