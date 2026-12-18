@@ -311,6 +311,9 @@ def update_hashtag_counts():
         session.close()
 
 
+POST_BATCH = 100   # soft-deleted posts hard-deleted per commit, as recalculate_user_attitudes batches its users
+
+
 # What a soft-deleted reply that stays (it has replies) can still hold that `PostReply.delete_dependencies` removes:
 # an image, a report, a reminder, a mod-log link. Once none is left there is nothing more to do for it (SQL over `pr`).
 KEPT_REPLY_WORK = ('pr.image_id IS NOT NULL '
@@ -344,7 +347,12 @@ def delete_old_soft_deleted_content():
             with patch_db_session(session):
                 cutoff = utcnow() - timedelta(days=7)
 
-                # Delete old posts only when no replies, mod-deleted or forced by community retention policy (deleted_by = 1)
+                # Delete old posts only when no replies, mod-deleted or forced by community retention policy (deleted_by = 1).
+                # When a scheduled post re-occurs, it reuses the old image_id, resulting in there being > 1 post refering to one file.
+                # This makes deleting the post record fail when the image relationship tries to cascade the delete.
+                # Rather than fix this properly (cascade='all, delete-orphan' ??), let's just not hard delete those kinds of posts - there are not many.
+                # I'll come back to this later when I have the spoons for it.
+                # (The select leaves them out, so they are not loaded again every night only to be skipped.)
                 post_ids = list(
                     session.execute(
                         text("""SELECT id FROM post p 
@@ -353,31 +361,35 @@ def delete_old_soft_deleted_content():
                                       SELECT 1
                                       FROM post_bookmark pb
                                       WHERE pb.post_id = p.id
-                                  )"""),
+                                  )
+                                  AND (p.image_id IS NULL OR NOT EXISTS (
+                                      SELECT 1 FROM post other WHERE other.image_id = p.image_id AND other.id <> p.id
+                                  ))
+                                ORDER BY p.id"""),
                         {'cutoff': cutoff}
                     ).scalars()
                 )
 
-                # When a scheduled post re-occurs, it reuses the old image_id, resulting in there being > 1 post refering to one file.
-                # This makes deleting the post record fail when the image relationship tries to cascade the delete.
-                # Rather than fix this properly (cascade='all, delete-orphan' ??), let's just not hard delete those kinds of posts - there are not many.
-                # I'll come back to this later when I have the spoons for it.
-                images_used_by_many_posts = list(
-                    session.execute(
-                        text("""SELECT image_id
-                                FROM post
-                                WHERE image_id IS NOT NULL
-                                GROUP BY image_id
-                                HAVING COUNT(*) > 1""")
-                    ).scalars()
-                )
-
-                for post_id in post_ids:
-                    post = session.get(Post, post_id)
-                    if post and (post.image_id is None or post.image_id not in images_used_by_many_posts):
-                        post.delete_dependencies()
-                        session.delete(post)
-                        session.commit()
+                # A commit per POST_BATCH posts, not per post; each post in a savepoint of its own, because its files
+                # leave the disk before the commit: one that fails rolls back alone, is logged, and the rest of the
+                # batch still goes. The step then fails, after the replies have had their turn. The CDN is asked once
+                # a batch (D1350).
+                failed_posts = []
+                for start in range(0, len(post_ids), POST_BATCH):
+                    cache_urls = []
+                    for post_id in post_ids[start:start + POST_BATCH]:
+                        try:
+                            with session.begin_nested():
+                                post = session.get(Post, post_id)
+                                if post:
+                                    post.delete_dependencies(cache_urls=cache_urls)
+                                    session.delete(post)
+                        except Exception:
+                            current_app.logger.exception(f'delete_old_soft_deleted_content: post {post_id} not deleted')
+                            failed_posts.append(post_id)
+                    session.commit()
+                    if cache_urls:
+                        flush_cdn_cache(cache_urls)
 
                 # Delete old post replies. A reply that still has replies under it stays, as the thread's placeholder:
                 # its dependencies are removed once and it is left alone after that. The select takes only replies
@@ -406,6 +418,9 @@ def delete_old_soft_deleted_content():
                                 session.delete(post_reply)
                                 removed_any = True
                             session.commit()   # a kept reply's cleanup too: it used to wait on the next delete's commit
+
+                if failed_posts:
+                    raise RuntimeError(f'{len(failed_posts)} soft-deleted post(s) not deleted, first: {failed_posts[:10]}')
 
         except Exception:
             session.rollback()
