@@ -1125,6 +1125,9 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
 - **Secure mode's minimal person document names `liked`.** The actor document served to an unsigned or
   unentitled fetch keeps the `liked` link, so a C2S client can find the owner's liked collection under
   secure mode; the collection itself still refuses without the owner's token.
+- **The consent page labels the vote and follow scopes.** `read:favourites`, `write:favourites` and
+  `write:follows` get plain-language descriptions like the other scopes, so every scope a C2S app needs is
+  described rather than shown by its code alone (a test keeps it so).
 - **`notif_type` 15, a moderation notice.** `GET /api/alpha/user/notifications`
   now returns it. `notif_subtype` is the modlog action, such as
   `delete_post`; `notif_body` is the notice; `reason`, `post_id` and sometimes

@@ -59,6 +59,9 @@ SCOPE_LABELS = {
     # the granular scopes an ActivityPub client-to-server app asks for (C2S spec 2026-12-18)
     'read:statuses': _l('Read the posts and comments your account can see'),
     'write:statuses': _l('Post, edit and delete your posts and comments'),
+    'read:favourites': _l('See the posts and comments you have upvoted'),
+    'write:favourites': _l('Upvote and downvote posts and comments, and undo your votes'),
+    'write:follows': _l('Follow and unfollow people and communities'),
     'admin:read': _l('Read moderation and admin data, as far as your role allows'),
     'admin:write': _l('Moderate and administer, as far as your role allows'),
     'security:read': _l("Your account's security settings (not given to apps here)"),

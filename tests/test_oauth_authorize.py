@@ -82,6 +82,22 @@ def test_each_scope_is_named_once_with_its_label_when_it_has_one(world):
     assert all(page.count(name) == 1 for name in ('read:statuses', 'write:statuses', 'read:follows'))
 
 
+def test_the_vote_and_follow_scopes_are_labelled(world):
+    query = _query(world, scope='read:favourites write:favourites write:follows')
+    page = _signed_in(world).get('/oauth/authorize', query_string=query).get_data(as_text=True)
+    assert 'See the posts and comments you have upvoted <code>read:favourites</code>' in page
+    assert 'Upvote and downvote posts and comments, and undo your votes <code>write:favourites</code>' in page
+    assert 'Follow and unfollow people and communities <code>write:follows</code>' in page
+
+
+def test_every_scope_a_client_to_server_app_needs_has_a_label():
+    """A C2S app asks for exactly the scopes its activities and reads need; none is shown by its code alone."""
+    from app.activitypub.c2s import SCOPES
+    from app.oauth_server.routes import SCOPE_LABELS
+    needed = set(SCOPES.values()) | {'read:statuses', 'read:favourites'}
+    assert needed - set(SCOPE_LABELS) == set()
+
+
 @pytest.mark.parametrize('overrides', [{'client_id': 'nobody'}, {'client_id': None},
                                        {'redirect_uri': 'https://evil.example/cb'},
                                        {'redirect_uri': CALLBACK + '/more'}, {'redirect_uri': None}],
