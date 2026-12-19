@@ -1122,6 +1122,9 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   not undone, private votes and local-only content included, never a downvote or a deleted object. Without a token
   the count stays as it was; 401 a bad token, 403 another's or one without the scope; never cached (spec
   `2026-12-19-c2s-liked-read-design.md`).
+- **Secure mode's minimal person document names `liked`.** The actor document served to an unsigned or
+  unentitled fetch keeps the `liked` link, so a C2S client can find the owner's liked collection under
+  secure mode; the collection itself still refuses without the owner's token.
 - **`notif_type` 15, a moderation notice.** `GET /api/alpha/user/notifications`
   now returns it. `notif_subtype` is the modlog action, such as
   `delete_post`; `notif_body` is the notice; `reason`, `post_id` and sometimes

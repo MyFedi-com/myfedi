@@ -56,8 +56,9 @@ def test_the_exempt_and_ap_only_lists_are_pinned():
     # alsoKnownAs: account aliases, published so another server will move an account here (Mastodon's Move check
     # fetches the target unsigned first). outbox: Lemmy cannot parse a Person or Group without one
     # followers: its address only, for a C2S client's followers-only post; the collection stays refused unsigned
+    # liked: its address only, where the person's C2S client reads their likes with their token (C2S stage 3)
     assert MINIMAL_ACTOR_FIELDS == ('@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'followers',
-                                    'publicKey', 'alsoKnownAs')
+                                    'liked', 'publicKey', 'alsoKnownAs')
     # read unsigned with a Bearer token, by its owner only (C2S spec §3)
     assert BEARER_READ_ENDPOINTS == ('activitypub.user_outbox', 'activitypub.read_user_inbox', 'activitypub.user_liked')
 
@@ -311,6 +312,11 @@ MINIMAL_ACTOR_KEYS = {'@context', 'id', 'type', 'preferredUsername', 'inbox', 'o
                       'publicKey'}
 
 
+def _minimal_keys(kind: str) -> set:
+    """A person's minimal document also names its liked collection (C2S stage 3); a community or feed has none."""
+    return MINIMAL_ACTOR_KEYS | ({'liked'} if kind == 'user' else set())
+
+
 @pytest.fixture
 def secure_actors(app, db_session, monkeypatch):
     """A local user, community and public feed, with secure mode on."""
@@ -335,7 +341,9 @@ def test_an_unsigned_fetch_of_an_actor_gets_a_minimal_document(app, secure_actor
 
     assert response.status_code == 200
     document = response.json
-    assert set(document) == MINIMAL_ACTOR_KEYS
+    assert set(document) == _minimal_keys(kind)
+    if kind == 'user':
+        assert document['liked'] == f"{document['id']}/liked"
     server = app.config['SERVER_URL']
     shared = {'sharedInbox': f'{server}/inbox'}
     oauth = {'oauthAuthorizationEndpoint': f'{server}/oauth/authorize', 'oauthTokenEndpoint': f'{server}/oauth/token'}
@@ -354,7 +362,7 @@ def test_a_signer_never_seen_here_gets_the_minimal_document(app, secure_actors, 
     response = signed_ap_get(app, secure_actors[kind], ghost, UA)
 
     assert response.status_code == 200
-    assert set(response.json) == MINIMAL_ACTOR_KEYS
+    assert set(response.json) == _minimal_keys(kind)
 
 
 @pytest.mark.parametrize('kind', ['user', 'community', 'feed'])
@@ -364,7 +372,7 @@ def test_a_signer_stored_here_gets_the_full_document_privately(app, secure_actor
     response = signed_ap_get(app, secure_actors[kind], signer, UA)
 
     assert response.status_code == 200
-    assert 'outbox' in response.json and set(response.json) > MINIMAL_ACTOR_KEYS
+    assert 'outbox' in response.json and set(response.json) > _minimal_keys(kind)
     assert _privately_cached(response)
 
 
