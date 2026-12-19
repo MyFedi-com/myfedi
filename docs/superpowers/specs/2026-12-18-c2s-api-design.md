@@ -135,6 +135,13 @@ The answer depends on the token:
 | The owner's token without `read:statuses` | 403 |
 | No token, or another scheme (a peer's `Authorization: Signature`) | unchanged, the public outbox |
 
+Under secure mode an unsigned ActivityPub fetch is refused before any route runs (`signed_fetch_refusal`), and a
+client's read is unsigned. A GET of a person's outbox that carries a bearer credential is therefore left to the route
+(`BEARER_READ_ENDPOINTS`): the owner's token gets the widened outbox as above, and an invalid token the 401 above. Any
+other token (another person's, or an app's own) gets secure mode's own refusal (401, `WWW-Authenticate: Signature`)
+instead of the public outbox, which secure mode keeps from an unsigned fetch. No other route is opened by a token.
+Found by the mobile client's first sign-in, 2026-12-18: its token was issued and never accepted.
+
 ## 4. Scopes (C1)
 
 The C2S route asks for the same Mastodon scope as the Mastodon route for the same action:

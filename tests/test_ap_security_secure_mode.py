@@ -14,11 +14,12 @@ from flask import g
 from sqlalchemy import inspect, text
 
 from app import db
-from app.activitypub.entitlement import MINIMAL_ACTOR_ENDPOINTS, MINIMAL_ACTOR_ENDPOINT_NAMES, MINIMAL_ACTOR_FIELDS, SIGNED_FETCH_AP_ONLY_PREFIXES, \
+from app.activitypub.entitlement import BEARER_READ_ENDPOINTS, MINIMAL_ACTOR_ENDPOINTS, MINIMAL_ACTOR_ENDPOINT_NAMES, MINIMAL_ACTOR_FIELDS, SIGNED_FETCH_AP_ONLY_PREFIXES, \
     SIGNED_FETCH_EXEMPT_EXACT, SIGNED_FETCH_EXEMPT_PREFIXES, actor_document, signed_fetch_exempt, signed_fetch_refusal
 from app.activitypub.util import AS_PUBLIC
 from app.admin.forms import FederationForm
 from app.models import Site
+from app.oauth_server import tokens
 from tests.factories import a_keypair, cavage_signed_headers, make_activitypub_log, make_instance, make_local_feed, \
     make_site, make_user, signed_get_headers
 from tests.test_ap_content_objects import AP_ACCEPT, _double_the_delegates, ap_get, browser_get, seed_local_post, \
@@ -56,6 +57,8 @@ def test_the_exempt_and_ap_only_lists_are_pinned():
     # fetches the target unsigned first). outbox: Lemmy cannot parse a Person or Group without one
     assert MINIMAL_ACTOR_FIELDS == ('@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'publicKey',
                                     'alsoKnownAs')
+    # read unsigned with a Bearer token, by its owner only (C2S spec §3)
+    assert BEARER_READ_ENDPOINTS == ('activitypub.user_outbox',)
 
 
 def _refusal(app, path='/post/1', method='GET', accept=AP_ACCEPT, secure=True):
@@ -467,3 +470,63 @@ def test_the_admin_help_text_describes_secure_mode(app):
     assert '(inbox, outbox and public key only)' in description
     assert 'web pages, through the API and in RSS feeds' in description
     assert "or with their server's own actor on a server this instance federates with" in description
+
+
+# --- a C2S client reading its own outbox with a Bearer token (C2S spec 2026-12-18 §3) ---
+
+@pytest.fixture
+def secure_outbox(app, api_baseline, monkeypatch):
+    """Secure mode on; `me` has a post; tokens for `me`, for someone else and for the app itself."""
+    _double_the_delegates(monkeypatch)
+    me = make_user(None, 'c2sreader', local=True, with_keys=True)
+    other = make_user(None, 'c2sneighbour', local=True, with_keys=True)
+    seed_local_post(user=me)
+    db.session.get(Site, 1).require_signed_fetch = True
+    db.session.commit()
+    registered, _secret = tokens.register_app('Client', ['https://app.example/cb'], 'read write', None)
+    return SimpleNamespace(me=me, app=registered, path=f'/u/{me.user_name}/outbox',
+                           mine=tokens.issue_token(registered, me, 'read:statuses')[0],
+                           theirs=tokens.issue_token(registered, other, 'read:statuses')[0],
+                           apps=tokens.issue_token(registered, None, 'read:statuses')[0])
+
+
+def _bearer_get(app, path, token):
+    return app.test_client().get(path, headers={'Accept': AP_ACCEPT, 'Authorization': f'Bearer {token}'})
+
+
+def test_secure_mode_serves_the_owner_their_outbox_with_their_token(app, secure_outbox):
+    response = _bearer_get(app, secure_outbox.path, secure_outbox.mine)
+    assert response.status_code == 200 and response.get_json()['type'] == 'OrderedCollection'
+    assert response.headers['Cache-Control'] == 'private, no-store'
+    page = _bearer_get(app, f'{secure_outbox.path}?page=1', secure_outbox.mine)
+    assert page.status_code == 200 and page.get_json()['totalItems'] == 1
+
+
+def test_secure_mode_refuses_any_other_token_as_an_unsigned_fetch(app, secure_outbox):
+    for token in (secure_outbox.theirs, secure_outbox.apps):
+        response = _bearer_get(app, secure_outbox.path, token)
+        assert response.status_code == 401 and response.headers['WWW-Authenticate'] == 'Signature'
+        assert response.headers['Cache-Control'] == 'no-store' and response.data == b''
+
+
+def test_secure_mode_still_refuses_an_outbox_fetched_with_no_token(app, secure_outbox):
+    response = ap_get(app, secure_outbox.path)
+    assert response.status_code == 401 and response.headers['WWW-Authenticate'] == 'Signature'
+
+
+def test_a_token_that_does_not_check_out_is_the_c2s_401(app, secure_outbox):
+    response = _bearer_get(app, secure_outbox.path, 'nonsense')
+    assert response.status_code == 401 and response.headers['WWW-Authenticate'] == 'Bearer error="invalid_token"'
+
+
+def test_a_bearer_token_opens_no_other_activitypub_route(app, secure_outbox):
+    post_id = db.session.execute(text('SELECT id FROM post ORDER BY id DESC LIMIT 1')).scalar()
+    for path in (f'/post/{post_id}', f'/u/{secure_outbox.me.user_name}/followers'):
+        response = _bearer_get(app, path, secure_outbox.mine)
+        assert response.status_code == 401 and response.headers['WWW-Authenticate'] == 'Signature'
+
+
+def test_bearer_read_refused_outside_a_deferred_request_is_none(app):
+    from app.activitypub.entitlement import bearer_read_refused
+    with app.test_request_context('/u/x/outbox'):
+        assert bearer_read_refused() is None

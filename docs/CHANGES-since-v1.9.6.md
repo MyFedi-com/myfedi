@@ -1272,7 +1272,9 @@ deleted replies, and followers-only ones the caller may not see, do not count.
   `oauthTokenEndpoint` on the person's home domain (C2S, spec `2026-12-18-c2s-api-design.md` §1), kept in the
   minimal document secure mode serves an unsigned fetch, since a client fetches unsigned before it has a token. A person's outbox
   now answers `Vary: Accept, Authorization`, and a Create in it of a followers-only object is addressed as the object
-  is, not to Public.
+  is, not to Public. Under secure mode the owner's bearer-token read of their outbox is served (spec §3): secure mode
+  leaves an outbox GET with a bearer credential to the route, which refuses any token but the owner's with secure
+  mode's own 401.
 - **410 Tombstones.** A deleted local post is served as 410 with an
   ActivityPub `Tombstone`; private, local-only and unpublished posts are 403.
   (The 401 when the author blocks the requesting instance was dropped after

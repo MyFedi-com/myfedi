@@ -25,6 +25,7 @@ from app.activitypub.signature import GET_REQUIRED, HttpSignature, VerificationE
     signed_get_capped, verify_refreshing_key
 from app.activitypub.util import AS_PUBLIC, _federates_with, host_of, is_instance_or_relay_actor
 from app.clock import utcnow
+from app.bearer import bearer_credentials
 from app.constants import AP_MEDIA_TYPES
 from app.federation_urls import MissingInstanceKey, instance_actor_signing
 from app.models import Community, CommunityMember, Instance, User, UserFollower
@@ -339,8 +340,13 @@ MINIMAL_ACTOR_FIELDS = ('@context', 'id', 'type', 'preferredUsername', 'inbox', 
 # a token (C2S spec 2026-12-18 §1); all name the domain, none the actor.
 MINIMAL_ACTOR_ENDPOINT_NAMES = ('sharedInbox', 'oauthAuthorizationEndpoint', 'oauthTokenEndpoint')
 
+# Routes a C2S client reads unsigned with its Bearer token (C2S spec 2026-12-18 §3): secure mode leaves such a request
+# to the route, which serves the token's owner and refuses anyone else as secure mode would (bearer_read_refused).
+BEARER_READ_ENDPOINTS = ('activitypub.user_outbox',)
+
 # Set in the WSGI environ, which is per request (g is not, while a test keeps an app context pushed).
 _MINIMAL_ACTOR_FLAG = 'pyfedi.minimal_actor_document'
+_BEARER_READ_FLAG = 'pyfedi.bearer_read'
 
 
 def _path_matches(path: str, prefixes) -> bool:
@@ -382,10 +388,24 @@ def signed_fetch_refusal():
     if request.endpoint in MINIMAL_ACTOR_ENDPOINTS:
         request.environ[_MINIMAL_ACTOR_FLAG] = True   # answered by the route, in minimal form (actor_document)
         return None
+    if request.endpoint in BEARER_READ_ENDPOINTS and bearer_credentials(request.headers.get('Authorization')):
+        request.environ[_BEARER_READ_FLAG] = True   # the route checks the token (bearer_read_refused)
+        return None
+    return _signature_refusal()
+
+
+def _signature_refusal():
     response = make_response('', 401)
     response.headers['Cache-Control'] = 'no-store'
     response.headers['WWW-Authenticate'] = 'Signature'
     return response
+
+
+def bearer_read_refused():
+    """For a BEARER_READ_ENDPOINTS route whose Bearer token is not its owner's: secure mode's 401 when secure mode let
+    the request through only for that token, else None. Without it any valid token would read what secure mode keeps
+    from an unsigned fetch."""
+    return _signature_refusal() if request.environ.get(_BEARER_READ_FLAG) else None
 
 
 def actor_document(actor_data: dict) -> dict:

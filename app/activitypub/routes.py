@@ -32,7 +32,7 @@ from app.activitypub.actor import find_actor_by_url
 from app.activitypub import featured_collections
 from app.activitypub.featured_collections import FEATURED_CONTEXT_TERMS
 from app.activitypub.person import person_document
-from app.activitypub.entitlement import PRIVATE_HEADERS, actor_document, addressees_of, audience_entitles, signed_requester_actor, \
+from app.activitypub.entitlement import PRIVATE_HEADERS, actor_document, addressees_of, audience_entitles, bearer_read_refused, signed_requester_actor, \
     without_blind_addressing
 from app.activitypub.signature import POST_REQUIRED, HttpSignature, publish_async_posts, signed_at, VerificationError, VerificationFormatError, default_context, LDSignature, \
     send_post_request, verify_with_key_refresh, request_key_id
@@ -786,6 +786,8 @@ def user_outbox(actor):
         owner = c2s.reads_own_outbox(user)
         if not isinstance(owner, bool):
             return owner   # a token that does not check out, or the owner's without read:statuses
+        if not owner and (refused := bearer_read_refused()) is not None:
+            return refused   # secure mode let it in for its token alone, and the token is not the owner's
     rows = user_outbox_rows(user, owner=owner)
     total = db.session.scalar(select(func.count()).select_from(rows))
     outbox = paged_outbox(f"{user.public_url()}/outbox", total,
