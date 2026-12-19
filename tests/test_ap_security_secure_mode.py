@@ -55,8 +55,9 @@ def test_the_exempt_and_ap_only_lists_are_pinned():
     assert MINIMAL_ACTOR_ENDPOINT_NAMES == ('sharedInbox', 'oauthAuthorizationEndpoint', 'oauthTokenEndpoint')
     # alsoKnownAs: account aliases, published so another server will move an account here (Mastodon's Move check
     # fetches the target unsigned first). outbox: Lemmy cannot parse a Person or Group without one
-    assert MINIMAL_ACTOR_FIELDS == ('@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'publicKey',
-                                    'alsoKnownAs')
+    # followers: its address only, for a C2S client's followers-only post; the collection stays refused unsigned
+    assert MINIMAL_ACTOR_FIELDS == ('@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'followers',
+                                    'publicKey', 'alsoKnownAs')
     # read unsigned with a Bearer token, by its owner only (C2S spec §3)
     assert BEARER_READ_ENDPOINTS == ('activitypub.user_outbox',)
 
@@ -306,7 +307,8 @@ def test_secure_mode_serves_a_signed_activity_privately(app, secure_activity):
 
 # --- R-SECUREACTORS: an unsigned fetch of a user, community or feed actor gets its keys, not a 401 ---
 
-MINIMAL_ACTOR_KEYS = {'@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'endpoints', 'publicKey'}
+MINIMAL_ACTOR_KEYS = {'@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'followers', 'endpoints',
+                      'publicKey'}
 
 
 @pytest.fixture

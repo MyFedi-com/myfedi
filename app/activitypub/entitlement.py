@@ -335,7 +335,10 @@ MINIMAL_ACTOR_ENDPOINTS = ('activitypub.user_profile', 'activitypub.community_pr
 # Move's target with an unsigned fetch first, and would read a minimal document without them as "no back-reference".
 # outbox is kept as Mastodon's own minimal document keeps it: Lemmy cannot parse a Person or Group without one, and
 # drops every activity whose signer it fetched that way. The outbox itself stays refused to an unsigned fetch.
-MINIMAL_ACTOR_FIELDS = ('@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'publicKey', 'alsoKnownAs')
+# followers is kept for the same reason as outbox: its address only, while the collection stays refused unsigned. A C2S
+# client fetches its person's actor unsigned and addresses a followers-only post to it (the Owner, 2026-12-19).
+MINIMAL_ACTOR_FIELDS = ('@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'followers', 'publicKey',
+                        'alsoKnownAs')
 # The endpoints a minimal document keeps: the shared inbox, and the OAuth endpoints a C2S client needs before it has
 # a token (C2S spec 2026-12-18 §1); all name the domain, none the actor.
 MINIMAL_ACTOR_ENDPOINT_NAMES = ('sharedInbox', 'oauthAuthorizationEndpoint', 'oauthTokenEndpoint')

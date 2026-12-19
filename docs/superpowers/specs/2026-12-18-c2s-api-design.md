@@ -31,7 +31,8 @@ Under secure mode an unsigned fetch of an actor gets the minimal document (`app/
 endpoints beside `sharedInbox`. They name the domain's OAuth server, which
 `/.well-known/oauth-authorization-server` already publishes to anyone, and say nothing about the person. Without
 them a client finds no way to sign in on a server that has secure mode on (found by the mobile client's first
-sign-in, 2026-12-18).
+sign-in, 2026-12-18). The minimal document also keeps `followers` (its address only; the collection stays refused to
+an unsigned fetch), so a client can address a followers-only post (owner ruling, 2026-12-19).
 
 ## 2. The outbox, POST
 
