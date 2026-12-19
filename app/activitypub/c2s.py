@@ -6,6 +6,7 @@ token's person (C2); nothing named in an activity is ever fetched (C3): an objec
 be known here."""
 import json
 import re
+from datetime import datetime, timedelta
 
 from bs4 import BeautifulSoup
 from flask import g, jsonify, request
@@ -485,6 +486,58 @@ def inbox_page(user: User, size: int) -> tuple[list, str | None, bool]:
             seen.add((kind_of(row), row.id))
             unique.append(row)
     return unique[:size], request.args['max_id'] if cursor is not None else None, len(unique) > size
+
+
+# -------------------------------------------------------------------------------------------- reading what one liked
+
+
+def liked_reader_refused(user: User):
+    """For a GET of `user`'s liked collection with a Bearer token (spec 2026-12-19-c2s-liked-read-design L5): None when
+    the token is the owner's and covers `read:favourites`, else the refusal: 401 for one that does not check out,
+    secure mode's own refusal or 403 for anyone else's, 403 for the owner's without the scope. Without a Bearer the
+    route keeps its public count and never calls this."""
+    if (token := bearer_token()) is None:
+        return _invalid_token()
+    if token.user_id != user.id:
+        return bearer_read_refused() or (jsonify({'error': "This token cannot read another person's likes"}), 403)
+    if not covers(token.scope, 'read:favourites'):
+        return insufficient_scope('read:favourites')
+    record_use(token)
+    return None
+
+
+_LIKED_CURSOR = re.compile(r'^(\d{1,20})-([pc])(\d{1,12})$')
+_EPOCH = datetime(1970, 1, 1)
+_LIKED_KINDS = ((PostVote, PostVote.post_id, Post, 'p'), (PostReplyVote, PostReplyVote.post_reply_id, PostReply, 'c'))
+
+
+def liked_cursor(when: datetime, kind: str, vote_id: int) -> str:
+    """The `max_id` after a liked item (L2): the vote's time in microseconds, its kind and its row."""
+    return f"{(when - _EPOCH) // timedelta(microseconds=1)}-{kind}{vote_id}"
+
+
+def liked_page(user: User, size: int) -> tuple[list[tuple[datetime, str, int, str]], str | None, bool]:
+    """One page of the owner's likes (L2, L3): (time, kind, vote id, object id) newest first, at most `size`; the
+    cursor it continues from (None for the first page); and whether older likes remain. Order is (time, kind, row),
+    a post before a comment at the same time; a vote with no recorded time counts as the earliest."""
+    found = _LIKED_CURSOR.fullmatch(request.args.get('max_id', ''))
+    after = None
+    if found is not None:
+        after = (_EPOCH + timedelta(microseconds=int(found.group(1))), found.group(2), int(found.group(3)))
+    rows = []
+    for vote, object_id, model, kind in _LIKED_KINDS:
+        when = func.coalesce(vote.created_at, _EPOCH)
+        query = (db.session.query(when, vote.id, model.ap_id).join(model, model.id == object_id)
+                 .filter(vote.user_id == user.id, vote.effect > 0, model.deleted.isnot(True)))
+        if after is not None:
+            at, after_kind, after_id = after
+            if kind == after_kind:
+                query = query.filter((when < at) | ((when == at) & (vote.id < after_id)))
+            else:   # 'p' sorts above 'c' at one time
+                query = query.filter(when < at if kind == 'p' else when <= at)
+        rows += [(row[0], kind, row[1], row[2]) for row in query.order_by(when.desc(), vote.id.desc()).limit(size + 1)]
+    rows.sort(key=lambda row: (row[0], row[1] == 'p', row[2]), reverse=True)
+    return rows[:size], request.args['max_id'] if after is not None else None, len(rows) > size
 
 
 def created_here(activity_id: str) -> dict | None:

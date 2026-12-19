@@ -110,6 +110,7 @@ import app.shared.tasks.pages as shared_pages
 import app.user.routes as user_routes
 from app.user.utils import search_for_user
 from app.email_address import normalised_ip
+from app.bearer import bearer_credentials
 from app.utils import FETCH_MAX_BYTES, banned_ip_addresses, user_banned_from_community, gibberish, get_setting, community_membership, ap_datetime, ip_address, can_downvote, \
     can_upvote, can_create_post, awaken_dormant_instance, shorten_string, can_create_post_reply, sha256_digest, \
     community_moderators, html_to_text, add_to_modlog, instance_banned, get_redis_connection, \
@@ -3091,7 +3092,28 @@ def user_liked(actor):
     if not is_activitypub_request():
         return redirect(url_for('activitypub.user_profile', actor=actor))
     user = local_actor_user(actor)
-    return count_only_collection(f"{user.public_url()}/liked", user_liked_count(user))
+    if bearer_credentials(request.headers.get('Authorization')) is None:   # anyone: the count (interop C5)
+        return count_only_collection(f"{user.public_url()}/liked", user_liked_count(user))
+    if (refused := c2s.liked_reader_refused(user)) is not None:   # C2S stage 3, spec 2026-12-19-c2s-liked-read L5
+        return refused
+    liked = f"{user.public_url()}/liked"
+    if 'page' not in request.args:   # L1
+        document = {"@context": default_context(), "type": "OrderedCollection", "id": liked,
+                    "first": f"{liked}?page=true"}
+    else:   # L2-L4
+        rows, cursor, more = c2s.liked_page(user, OUTBOX_PAGE_SIZE)
+        this_page = f"{liked}?page=true" + (f"&max_id={cursor}" if cursor is not None else '')
+        document = {"@context": default_context(), "type": "OrderedCollectionPage", "id": this_page,
+                    "partOf": liked,
+                    "orderedItems": [{"type": "Like", "actor": user.public_url(), "object": object_id,
+                                      "published": ap_datetime(when)} for when, _, _, object_id in rows]}
+        if more:
+            document['next'] = f"{liked}?page=true&max_id={c2s.liked_cursor(*rows[-1][:3])}"
+    resp = jsonify(document)
+    resp.content_type = ap_media_type()
+    resp.headers.set('Cache-Control', 'private, no-store')
+    resp.headers.set('Vary', 'Accept, Authorization')
+    return resp
 
 
 @bp.route('/u/<actor>/featured_tags', methods=['GET'])

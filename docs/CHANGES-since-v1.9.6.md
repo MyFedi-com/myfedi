@@ -1116,6 +1116,12 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   mutes and visibility, never their own. A followers-only object is addressed to followers, never Public. 401 no
   token or a bad one, 403 another's token or one without the scope; never cached. The owner's outbox read also
   lists their comments under their followers-only posts (spec `2026-12-19-c2s-inbox-read-design.md`).
+- **The C2S liked read.** `GET /u/<name>/liked` with the owner's bearer token (`read:favourites`): an
+  `OrderedCollection` whose pages list up to 50 `Like` activities (`actor`, `object`, `published`: when the vote
+  was cast), newest first, by an opaque keyset `max_id`. It holds every post and comment the owner upvoted and has
+  not undone, private votes and local-only content included, never a downvote or a deleted object. Without a token
+  the count stays as it was; 401 a bad token, 403 another's or one without the scope; never cached (spec
+  `2026-12-19-c2s-liked-read-design.md`).
 - **`notif_type` 15, a moderation notice.** `GET /api/alpha/user/notifications`
   now returns it. `notif_subtype` is the modlog action, such as
   `delete_post`; `notif_body` is the notice; `reason`, `post_id` and sometimes
