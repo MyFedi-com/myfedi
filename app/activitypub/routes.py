@@ -3082,7 +3082,26 @@ def user_following(actor):
     if not is_activitypub_request():
         return redirect(url_for('activitypub.user_profile', actor=actor))
     user = local_actor_user(actor)
-    return count_only_collection(f"{user.public_url()}/following", user_following_count(user.id))
+    following = f"{user.public_url()}/following"
+    if bearer_credentials(request.headers.get('Authorization')) is None:   # anyone: the count (interop C1 item 6)
+        return count_only_collection(following, user_following_count(user.id))
+    if (refused := c2s.following_reader_refused(user)) is not None:   # C2S stage 4, spec 2026-12-19 F5
+        return refused
+    if 'page' not in request.args:   # F1
+        document = {"@context": default_context(), "type": "OrderedCollection", "id": following,
+                    "first": f"{following}?page=true"}
+    else:   # F2-F4
+        rows, cursor, more = c2s.following_page(user, OUTBOX_PAGE_SIZE)
+        this_page = f"{following}?page=true" + (f"&max_id={cursor}" if cursor is not None else '')
+        document = {"@context": default_context(), "type": "OrderedCollectionPage", "id": this_page,
+                    "partOf": following, "orderedItems": [actor_id for _, _, actor_id in rows]}
+        if more:
+            document['next'] = f"{following}?page=true&max_id={c2s.following_cursor(*rows[-1][:2])}"
+    resp = jsonify(document)
+    resp.content_type = ap_media_type()
+    resp.headers.set('Cache-Control', 'private, no-store')
+    resp.headers.set('Vary', 'Accept, Authorization')
+    return resp
 
 
 @bp.route('/u/<actor>/liked', methods=['GET'])

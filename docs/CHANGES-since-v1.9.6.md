@@ -1125,6 +1125,12 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
 - **Secure mode's minimal person document names `liked`.** The actor document served to an unsigned or
   unentitled fetch keeps the `liked` link, so a C2S client can find the owner's liked collection under
   secure mode; the collection itself still refuses without the owner's token.
+- **The C2S following read.** `GET /u/<name>/following` with the owner's bearer token (`read:follows`): an
+  `OrderedCollection` whose pages list up to 50 actor ids, the people the owner follows (accepted follows, newest
+  first) then the communities they belong to, by an opaque keyset `max_id`; local-only ones included, never a
+  pending request, a banned or deleted actor, or a community the owner is banned from. Without a token the count
+  stays as it was; 401 a bad token, 403 another's or one without the scope; never cached. Secure mode's minimal
+  actor document keeps the `following` address (spec `2026-12-19-c2s-following-read-design.md`).
 - **The consent page labels the vote and follow scopes.** `read:favourites`, `write:favourites` and
   `write:follows` get plain-language descriptions like the other scopes, so every scope a C2S app needs is
   described rather than shown by its code alone (a test keeps it so).

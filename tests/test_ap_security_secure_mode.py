@@ -58,9 +58,10 @@ def test_the_exempt_and_ap_only_lists_are_pinned():
     # followers: its address only, for a C2S client's followers-only post; the collection stays refused unsigned
     # liked: its address only, where the person's C2S client reads their likes with their token (C2S stage 3)
     assert MINIMAL_ACTOR_FIELDS == ('@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'followers',
-                                    'liked', 'publicKey', 'alsoKnownAs')
+                                    'following', 'liked', 'publicKey', 'alsoKnownAs')
     # read unsigned with a Bearer token, by its owner only (C2S spec §3)
-    assert BEARER_READ_ENDPOINTS == ('activitypub.user_outbox', 'activitypub.read_user_inbox', 'activitypub.user_liked')
+    assert BEARER_READ_ENDPOINTS == ('activitypub.user_outbox', 'activitypub.read_user_inbox', 'activitypub.user_liked',
+                                     'activitypub.user_following')
 
 
 def _refusal(app, path='/post/1', method='GET', accept=AP_ACCEPT, secure=True):
@@ -308,8 +309,8 @@ def test_secure_mode_serves_a_signed_activity_privately(app, secure_activity):
 
 # --- R-SECUREACTORS: an unsigned fetch of a user, community or feed actor gets its keys, not a 401 ---
 
-MINIMAL_ACTOR_KEYS = {'@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'followers', 'endpoints',
-                      'publicKey'}
+MINIMAL_ACTOR_KEYS = {'@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'followers', 'following',
+                      'endpoints', 'publicKey'}
 
 
 def _minimal_keys(kind: str) -> set:

@@ -338,9 +338,10 @@ MINIMAL_ACTOR_ENDPOINTS = ('activitypub.user_profile', 'activitypub.community_pr
 # followers is kept for the same reason as outbox: its address only, while the collection stays refused unsigned. A C2S
 # client fetches its person's actor unsigned and addresses a followers-only post to it (the Owner, 2026-12-19).
 # liked likewise: its address only, from which the person's own C2S client reads their likes with their token (C2S
-# stage 3); the collection, its public count included, stays refused unsigned (the Owner, 2026-12-19).
-MINIMAL_ACTOR_FIELDS = ('@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'followers', 'liked',
-                        'publicKey', 'alsoKnownAs')
+# stage 3); the collection, its public count included, stays refused unsigned (the Owner, 2026-12-19). following
+# the same way, for the person's C2S client to read whom they follow (C2S stage 4, the Owner, 2026-12-19).
+MINIMAL_ACTOR_FIELDS = ('@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'followers', 'following',
+                        'liked', 'publicKey', 'alsoKnownAs')
 # The endpoints a minimal document keeps: the shared inbox, and the OAuth endpoints a C2S client needs before it has
 # a token (C2S spec 2026-12-18 §1); all name the domain, none the actor.
 MINIMAL_ACTOR_ENDPOINT_NAMES = ('sharedInbox', 'oauthAuthorizationEndpoint', 'oauthTokenEndpoint')
@@ -348,8 +349,10 @@ MINIMAL_ACTOR_ENDPOINT_NAMES = ('sharedInbox', 'oauthAuthorizationEndpoint', 'oa
 # Routes a C2S client reads unsigned with its Bearer token (C2S spec 2026-12-18 §3): secure mode leaves such a request
 # to the route, which serves the token's owner and refuses anyone else as secure mode would (bearer_read_refused).
 # The inbox (C2S stage 2, spec 2026-12-19-c2s-inbox-read-design I5) and the liked collection's items (stage 3,
-# spec 2026-12-19-c2s-liked-read-design L5) are read by their owner only.
-BEARER_READ_ENDPOINTS = ('activitypub.user_outbox', 'activitypub.read_user_inbox', 'activitypub.user_liked')
+# spec 2026-12-19-c2s-liked-read-design L5) and the following collection's items (stage 4, spec
+# 2026-12-19-c2s-following-read-design F5) are read by their owner only.
+BEARER_READ_ENDPOINTS = ('activitypub.user_outbox', 'activitypub.read_user_inbox', 'activitypub.user_liked',
+                         'activitypub.user_following')
 
 # Set in the WSGI environ, which is per request (g is not, while a test keeps an app context pushed).
 _MINIMAL_ACTOR_FLAG = 'pyfedi.minimal_actor_document'

@@ -496,12 +496,16 @@ def liked_reader_refused(user: User):
     the token is the owner's and covers `read:favourites`, else the refusal: 401 for one that does not check out,
     secure mode's own refusal or 403 for anyone else's, 403 for the owner's without the scope. Without a Bearer the
     route keeps its public count and never calls this."""
+    return _owner_reader_refused(user, 'read:favourites', 'likes')
+
+
+def _owner_reader_refused(user: User, scope: str, what: str):
     if (token := bearer_token()) is None:
         return _invalid_token()
     if token.user_id != user.id:
-        return bearer_read_refused() or (jsonify({'error': "This token cannot read another person's likes"}), 403)
-    if not covers(token.scope, 'read:favourites'):
-        return insufficient_scope('read:favourites')
+        return bearer_read_refused() or (jsonify({'error': f"This token cannot read another person's {what}"}), 403)
+    if not covers(token.scope, scope):
+        return insufficient_scope(scope)
     record_use(token)
     return None
 
@@ -538,6 +542,49 @@ def liked_page(user: User, size: int) -> tuple[list[tuple[datetime, str, int, st
         rows += [(row[0], kind, row[1], row[2]) for row in query.order_by(when.desc(), vote.id.desc()).limit(size + 1)]
     rows.sort(key=lambda row: (row[0], row[1] == 'p', row[2]), reverse=True)
     return rows[:size], request.args['max_id'] if after is not None else None, len(rows) > size
+
+
+# ---------------------------------------------------------------------------------------- reading whom one follows
+
+
+def following_reader_refused(user: User):
+    """For a GET of `user`'s following collection with a Bearer token (spec 2026-12-19-c2s-following-read-design F5):
+    as liked_reader_refused, with `read:follows`."""
+    return _owner_reader_refused(user, 'read:follows', 'follows')
+
+
+_FOLLOWING_CURSOR = re.compile(r'^([uc])(\d{1,12})$')
+
+
+def following_page(user: User, size: int) -> tuple[list[tuple[str, int, str]], str | None, bool]:
+    """One page of whom the owner follows (F2-F4): (kind, key, actor id), at most `size`, the people first by their
+    follow row, newest first, then the communities by community; the cursor it continues from (None for the first
+    page); and whether more remain. Accepted follows and memberships only, local-only ones included."""
+    found = _FOLLOWING_CURSOR.fullmatch(request.args.get('max_id', ''))
+    after_kind, after_key = (found.group(1), int(found.group(2))) if found is not None else (None, None)
+    rows = []
+    if after_kind != 'c':
+        people = (db.session.query(UserFollower.id, User).join(User, User.id == UserFollower.remote_user_id)
+                  .filter(UserFollower.local_user_id == user.id, UserFollower.is_inward.is_(False),
+                          UserFollower.is_accepted.is_(True), User.banned.isnot(True), User.deleted.isnot(True)))
+        if after_kind == 'u':
+            people = people.filter(UserFollower.id < after_key)
+        rows += [('u', key, person.public_url()) for key, person in
+                 people.order_by(UserFollower.id.desc()).limit(size + 1)]
+    if len(rows) <= size:
+        communities = (db.session.query(Community).join(CommunityMember, CommunityMember.community_id == Community.id)
+                       .filter(CommunityMember.user_id == user.id, CommunityMember.is_banned.isnot(True),
+                               Community.banned.isnot(True), Community.ap_deleted_at.is_(None)))
+        if after_kind == 'c':
+            communities = communities.filter(Community.id < after_key)
+        rows += [('c', community.id, community.public_url()) for community in
+                 communities.order_by(Community.id.desc()).limit(size + 1 - len(rows))]
+    return rows[:size], request.args['max_id'] if found is not None else None, len(rows) > size
+
+
+def following_cursor(kind: str, key: int) -> str:
+    """The `max_id` after a following item (F2)."""
+    return f"{kind}{key}"
 
 
 def created_here(activity_id: str) -> dict | None:
