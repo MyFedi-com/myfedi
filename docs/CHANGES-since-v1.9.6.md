@@ -1134,6 +1134,14 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
 - **The consent page labels the vote and follow scopes.** `read:favourites`, `write:favourites` and
   `write:follows` get plain-language descriptions like the other scopes, so every scope a C2S app needs is
   described rather than shown by its code alone (a test keeps it so).
+- **The C2S notifications read.** A local person's actor document names `notifications` (also listed in
+  `streams`), `GET /u/<name>/notifications` with the owner's bearer token (`read:notifications`): an
+  `OrderedCollection` whose pages hold up to 50 notifications, newest first by notification id: replies and mentions
+  as the `Create` of the comment or post, new followers and follow requests as a `Follow`, unread ones marked
+  `unread: true`. The same gate as the Mastodon API's notifications decides what is listed; reading marks nothing
+  read. 401 without a usable token, 403 another's or one without the scope; never cached. Secure mode's minimal actor
+  document keeps the `notifications` address; the consent page labels `read:notifications` (spec
+  `2026-12-19-c2s-notifications-read-design.md`).
 - **`notif_type` 15, a moderation notice.** `GET /api/alpha/user/notifications`
   now returns it. `notif_subtype` is the modlog action, such as
   `delete_post`; `notif_body` is the notice; `reason`, `post_id` and sometimes

@@ -60,6 +60,7 @@ SCOPE_LABELS = {
     'read:statuses': _l('Read the posts and comments your account can see'),
     'write:statuses': _l('Post, edit and delete your posts and comments'),
     'read:favourites': _l('See the posts and comments you have upvoted'),
+    'read:notifications': _l('See your notifications'),
     'write:favourites': _l('Upvote and downvote posts and comments, and undo your votes'),
     'write:follows': _l('Follow and unfollow people and communities'),
     'admin:read': _l('Read moderation and admin data, as far as your role allows'),

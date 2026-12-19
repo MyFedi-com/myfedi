@@ -17,9 +17,11 @@ from app.activitypub import actor as activitypub_actor
 from app.activitypub.entitlement import bearer_read_refused
 from app.activitypub.signature import default_context
 from app.activitypub.util import create_activity_of, find_liked_object, find_microblogging_community
-from app.constants import POST_TYPE_ARTICLE, SRC_API, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
+from app.constants import NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST, NOTIF_MENTION, NOTIF_POST, NOTIF_REPLY, \
+    POST_TYPE_ARTICLE, SRC_API, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
 from app.local_only import hidden_here
 from app.mastodon.chats import DirectRefused, visible_person, write_direct_to
+from app.mastodon.notifications import shown
 from app.mastodon.errors import failure
 from app.mastodon.instance import MAX_CHARACTERS
 from app.mastodon import timelines
@@ -27,7 +29,7 @@ from app.mastodon.ids import bound, kind_of, posted
 from app.mastodon.paging import Window, page
 from app.mastodon.readable import readable
 from app.bearer import bearer_credentials
-from app.models import ActivityPubLog, Community, CommunityMember, Language, Post, PostReply, PostReplyVote, PostVote, \
+from app.models import ActivityPubLog, Community, CommunityMember, Language, Notification, Post, PostReply, PostReplyVote, PostVote, \
     User, UserFollower
 from app.oauth_scopes import covers
 from app.oauth_server.protect import bearer_token, insufficient_scope, record_use
@@ -585,6 +587,43 @@ def following_page(user: User, size: int) -> tuple[list[tuple[str, int, str]], s
 def following_cursor(kind: str, key: int) -> str:
     """The `max_id` after a following item (F2)."""
     return f"{kind}{key}"
+
+
+# ------------------------------------------------------------------------------------------ reading one's notifications
+
+
+# The kinds the owner's notifications collection lists (spec 2026-12-19-c2s-notifications-read-design N3): a comment
+# on a post they are subscribed to (their own, by default), a reply to a comment of theirs, a mention, a new follower
+# and a follow request. New posts of people or communities they watch, chats, bans and the rest are not listed.
+NOTIFICATION_KINDS = (NOTIF_POST, NOTIF_REPLY, NOTIF_MENTION, NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST)
+FOLLOW_KINDS = (NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST)
+_PG_INT_MAX = 2 ** 31 - 1
+
+
+def notifications_reader_refused(user: User):
+    """None when this GET of `user`'s notifications is its owner's, with a Bearer token covering `read:notifications`
+    (N5), else the refusal: 401 for no token or one that does not check out, secure mode's own refusal or 403 for
+    anyone else's token, 403 for the owner's without the scope."""
+    if bearer_credentials(request.headers.get('Authorization')) is None:
+        return _invalid_token()
+    return _owner_reader_refused(user, 'read:notifications', 'notifications')
+
+
+def notifications_page(user: User, size: int) -> tuple[list[tuple], int | None, int | None, bool]:
+    """One page of the owner's notifications (N2-N4): (notification, author, subject) for each one they may be told
+    of, newest first, from at most `size` rows read; the cursor it continues from (None for the first page); the id
+    of the last row read, which the next page continues after; and whether older rows remain. The rows are cut by
+    notification id before the gate (app.mastodon.notifications.shown) leaves any out, as the Mastodon API's are, so
+    a page of hidden ones still leads on."""
+    value = request.args.get('max_id', '')
+    after = int(value) if value.isdigit() and 0 < int(value) <= _PG_INT_MAX else None
+    query = Notification.query.filter(Notification.user_id == user.id,
+                                      Notification.notif_type.in_(NOTIFICATION_KINDS))
+    if after is not None:
+        query = query.filter(Notification.id < after)
+    rows = query.order_by(Notification.id.desc()).limit(size + 1).all()
+    read = rows[:size]
+    return shown(read, user.id), after, read[-1].id if read else None, len(rows) > size
 
 
 def created_here(activity_id: str) -> dict | None:

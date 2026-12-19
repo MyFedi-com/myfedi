@@ -31,7 +31,7 @@ from app.onion_store import onion_store_optional
 from app.activitypub.actor import find_actor_by_url
 from app.activitypub import featured_collections
 from app.activitypub.featured_collections import FEATURED_CONTEXT_TERMS
-from app.activitypub.person import person_document
+from app.activitypub.person import c2s_terms, notifications_url, person_document
 from app.activitypub.entitlement import PRIVATE_HEADERS, actor_document, addressees_of, audience_entitles, bearer_read_refused, signed_requester_actor, \
     without_blind_addressing
 from app.activitypub.signature import POST_REQUIRED, HttpSignature, publish_async_posts, signed_at, VerificationError, VerificationFormatError, default_context, LDSignature, \
@@ -3133,6 +3133,55 @@ def user_liked(actor):
     resp.headers.set('Cache-Control', 'private, no-store')
     resp.headers.set('Vary', 'Accept, Authorization')
     return resp
+
+
+@bp.route('/u/<actor>/notifications', methods=['GET'])
+def user_notifications(actor):
+    """The owner reads their notifications (C2S stage 5, spec 2026-12-19-c2s-notifications-read-design): replies,
+    mentions and new followers, as ordinary activities, newest first by a `max_id` cursor. Owner only; read-only."""
+    actor = actor.strip()
+    if not is_activitypub_request():   # D177, as the outbox
+        return redirect(url_for('activitypub.user_profile', actor=actor))
+    user = local_actor_user(actor)
+    if (refused := c2s.notifications_reader_refused(user)) is not None:   # N5
+        return refused
+    notifications = notifications_url(user)
+    context = default_context() + [c2s_terms(user)]
+    if 'page' not in request.args:   # N1
+        document = {"@context": context, "type": "OrderedCollection", "id": notifications,
+                    "first": f"{notifications}?page=true"}
+    else:   # N2-N4
+        told, cursor, last, more = c2s.notifications_page(user, OUTBOX_PAGE_SIZE)
+        this_page = f"{notifications}?page=true" + (f"&max_id={cursor}" if cursor is not None else '')
+        items, seen = [], set()
+        for notification, author, subject in told:
+            item = notification_item(user, notification, author, subject)
+            if item['id'] not in seen:   # a comment that both replies and mentions is one item (N4)
+                seen.add(item['id'])
+                items.append(item)
+        document = {"@context": context, "type": "OrderedCollectionPage", "id": this_page,
+                    "partOf": notifications, "orderedItems": items}
+        if more:
+            document['next'] = f"{notifications}?page=true&max_id={last}"
+    resp = jsonify(document)
+    resp.content_type = ap_media_type()
+    resp.headers.set('Cache-Control', 'private, no-store')
+    resp.headers.set('Vary', 'Accept, Authorization')
+    return resp
+
+
+def notification_item(user, notification, author, subject) -> dict:
+    """One notification as an activity (N4): a new follower or follow request as their Follow of the owner, with the
+    notification's time; a reply or mention as the Create of the comment or post, as the owner's other reads render
+    it. `unread` marks one the owner has not read."""
+    if notification.notif_type in c2s.FOLLOW_KINDS:
+        item = {"id": f"{notifications_url(user)}#{notification.id}", "type": "Follow", "actor": author.public_url(),
+                "object": user.public_url(), "published": ap_datetime(notification.created_at)}
+    else:
+        item = readers_create(subject)
+    if not notification.read:
+        item['unread'] = True
+    return item
 
 
 @bp.route('/u/<actor>/featured_tags', methods=['GET'])

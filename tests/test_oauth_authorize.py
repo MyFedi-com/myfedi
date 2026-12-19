@@ -94,7 +94,7 @@ def test_every_scope_a_client_to_server_app_needs_has_a_label():
     """A C2S app asks for exactly the scopes its activities and reads need; none is shown by its code alone."""
     from app.activitypub.c2s import SCOPES
     from app.oauth_server.routes import SCOPE_LABELS
-    needed = set(SCOPES.values()) | {'read:statuses', 'read:favourites'}
+    needed = set(SCOPES.values()) | {'read:statuses', 'read:favourites', 'read:notifications'}
     assert needed - set(SCOPE_LABELS) == set()
 
 

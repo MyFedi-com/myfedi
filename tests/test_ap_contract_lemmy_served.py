@@ -33,6 +33,7 @@ NOT_HERE = {
     '/u/<actor>/featured_tags': 'Lemmy never fetches a person\'s collections',
     '/u/<actor>/endorsements': 'Lemmy never fetches a person\'s collections',
     '/u/<actor>/liked': 'Lemmy never fetches a person\'s collections',
+    '/u/<actor>/notifications': 'the owner\'s own C2S read, which Lemmy never fetches',
     '/c/<actor>/following': 'Lemmy never fetches it (a Group follows nothing in Lemmy)',
     '/c/<actor>/subscribe': 'a page for people, not ActivityPub',
     '/post/<int:post_id>/<any(likes, dislikes, shares):collection>': 'Lemmy never fetches vote collections',

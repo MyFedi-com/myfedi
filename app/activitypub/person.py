@@ -15,6 +15,20 @@ from app.utils import ap_datetime
 from app.profiles import field_html
 
 
+def c2s_terms(user) -> dict:
+    """The JSON-LD terms of the owner's notifications collection (spec 2026-12-19-c2s-notifications-read-design N1,
+    N4): `notifications`, the actor's link to it, and `unread`, on an item not yet read. ActivityStreams has neither
+    and no extension is settled (FEP-34ec is disputed and unimplemented), so they live in a namespace under the
+    account's own domain, which needs no registry; a client reads the compacted names."""
+    base = domain_base_url(owner_domain(user))
+    return {'c2s': f'{base}/ns#', 'notifications': {'@id': 'c2s:notifications', '@type': '@id'},
+            'unread': {'@id': 'c2s:unread', '@type': 'xsd:boolean'}}
+
+
+def notifications_url(user) -> str:
+    return f'{user.public_url()}/notifications'
+
+
 def _image(url: str, base: str) -> dict:
     return {'type': 'Image', 'url': url if url.startswith('http') else f'{base}{url}'}
 
@@ -48,6 +62,11 @@ def person_document(user) -> dict:
              'published': ap_datetime(user.created),
              'attributionDomains': [domain_authority(home)]}
     actor['@context'].append(featured_collections.FEATURED_CONTEXT_TERMS)
+    actor['@context'].append(c2s_terms(user))
+    # N1: the owner's notifications, under its own term and in ActivityStreams' `streams`, the supplementary
+    # collections a client without the term can still find
+    actor['notifications'] = notifications_url(user)
+    actor['streams'] = [notifications_url(user)]
     if user.also_known_as:
         # Account migration: Mastodon moves an account only to one that names it here (a back-reference)
         actor['alsoKnownAs'] = list(user.also_known_as)
