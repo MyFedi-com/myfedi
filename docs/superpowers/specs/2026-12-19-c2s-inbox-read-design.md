@@ -1,6 +1,6 @@
 # C2S stage 2: the owner reads their inbox
 
-**Status:** draft: prior art and options. The decisions in §4 come before the behaviour is specified.
+**Status:** accepted design (the Owner's decisions of 2026-12-19, §4); behaviour in §5; not built yet.
 **Date:** 2026-12-19. **Follows:** `2026-12-18-c2s-api-design.md` (stage 1, its open item "Inbox GET", §7 and C4).
 
 ## 1. The gap
@@ -41,22 +41,50 @@ duplicate both.
 - **C. A filter endpoint (FEP-34c1).** Draft only, no implementation to interoperate with. Not now; it could sit on
   top of A later.
 
-## 4. Decisions before the spec (OWNER DECISION)
+## 4. Decisions (the Owner, 2026-12-19)
+
+Option A (§3). The questions put to the Owner, and the answers:
 
 1. **What the inbox holds.** The Mastodon home timeline holds people followed and followed hashtags; joined
    communities are separate lists. In ActivityPub, a community's `Announce` of each post is delivered to its
    members' inboxes, and a PieFed member's main feed is their communities. Options: (a) the home timeline only;
    (b) the home timeline plus posts in joined communities (closest to ActivityPub and to the web feed); (c) (b)
-   plus replies to the owner's posts and comments and mentions of them (notifications).
+   plus replies to the owner's posts and comments and mentions of them (notifications). **Decided: (b).**
 2. **How a community post is shown.** A `Create` of the post with its `audience` the community (what the app
-   already reads), or the community's `Announce` of it (what federation delivers).
+   already reads), or the community's `Announce` of it (what federation delivers). **Decided: the `Create`, with
+   `audience` the community.**
 3. **The scope.** `read:statuses`, as the Mastodon home timeline and the stage 1 outbox GET use; or a new name for
-   the Basic Profile's `readinbox`. This joins the open scope-name decision in the stage 1 backlog item.
+   the Basic Profile's `readinbox`. **Decided: `read:statuses`.**
 4. **The owner's own comments on followers-only posts.** The outbox leaves them out even for the owner (it is built
-   for logged-out viewers). Whether the owner's reads, outbox and inbox, include them.
+   for logged-out viewers). Whether the owner's reads, outbox and inbox, include them. **Decided: yes, for the
+   owner's own token only.**
 
 Policy values come from existing settings: the page size is the outbox's (50); nothing new is introduced.
 
-## 5. Not in this stage
+## 5. Behaviour
+
+- **I1, the collection.** A GET of `/u/<name>/inbox` asking for ActivityStreams, with the Bearer token of `<name>`
+  holding `read:statuses` on this domain (stage 1 §3's usable token), answers 200 with an `OrderedCollection`: its
+  `id` the inbox URL and `first` the first page. No `totalItems` (a count of a whole feed is a full scan, and it is
+  optional in ActivityStreams). `Cache-Control: private, no-store`, as the owner's outbox read.
+- **I2, pages.** An `OrderedCollectionPage` (`id`, `partOf`), its `orderedItems` newest first, at most the outbox's
+  page size (50). `next` continues after the page's last item by a cursor (the Mastodon API's `max_id` keyset, not
+  an offset), so items arriving between two reads do not shift a page or repeat an item. Present only while more
+  remain. A cursor that names nothing the owner may read is no cursor (the first page).
+- **I3, what it holds.** The owner's feed, each item once: the posts and comments of people they follow, the posts
+  carrying hashtags they follow, and the posts in communities they are a member of (not banned there, the community
+  not hidden here), under the same visibility, block, mute and filter rules the Mastodon API's home timeline
+  applies; the owner's own posts and comments are their outbox, not here.
+- **I4, items.** Each item is a `Create` of the post or comment, as the outbox renders it; a post in a community
+  names it in `audience`. A comment's `inReplyTo` is its parent.
+- **I5, who may read.** No token, or one that is unusable here (revoked, expired, another domain's): 401
+  `WWW-Authenticate: Bearer error="invalid_token"`. A usable token of another person, or one without
+  `read:statuses`: 403. Secure mode lets a bearer read through to the route (stage 1's `BEARER_READ_ENDPOINTS`); an
+  unsigned request without a bearer gets secure mode's signature refusal, as any other ActivityPub GET.
+- **I6, the owner's outbox read.** With the owner's token, the outbox also lists the owner's comments under their
+  own followers-only microblog posts, as it already lists those posts (stage 1 §3); a logged-out reader still sees
+  neither.
+
+## 6. Not in this stage
 
 Streaming (Server-Sent Events), the filter endpoint, `proxyUrl` for remote objects, and marking items read.
