@@ -72,6 +72,16 @@ def test_the_consent_page_names_the_app_and_what_it_asks_for(world):
     assert "frame-ancestors 'none'" in response.headers['Content-Security-Policy']
 
 
+def test_each_scope_is_named_once_with_its_label_when_it_has_one(world):
+    query = _query(world, scope='read:statuses write:statuses read:follows')
+    page = _signed_in(world).get('/oauth/authorize', query_string=query).get_data(as_text=True)
+    assert 'Read the posts and comments your account can see <code>read:statuses</code>' in page
+    assert 'Post, edit and delete your posts and comments <code>write:statuses</code>' in page
+    # unlabelled: its code alone, never the code twice
+    assert '<li><code>read:follows</code>' in page
+    assert all(page.count(name) == 1 for name in ('read:statuses', 'write:statuses', 'read:follows'))
+
+
 @pytest.mark.parametrize('overrides', [{'client_id': 'nobody'}, {'client_id': None},
                                        {'redirect_uri': 'https://evil.example/cb'},
                                        {'redirect_uri': CALLBACK + '/more'}, {'redirect_uri': None}],

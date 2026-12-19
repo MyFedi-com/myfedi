@@ -56,6 +56,9 @@ SCOPE_LABELS = {
     'follow': _l('Follow, block and mute people and communities'),
     'push': _l('Receive notifications'),
     'profile': _l('See your profile'),
+    # the granular scopes an ActivityPub client-to-server app asks for (C2S spec 2026-12-18)
+    'read:statuses': _l('Read the posts and comments your account can see'),
+    'write:statuses': _l('Post, edit and delete your posts and comments'),
     'admin:read': _l('Read moderation and admin data, as far as your role allows'),
     'admin:write': _l('Moderate and administer, as far as your role allows'),
     'security:read': _l("Your account's security settings (not given to apps here)"),
@@ -114,7 +117,8 @@ def authorize():
         code = parse_qs(urlsplit(response.headers['Location']).query).get('code', [None])[0]
         return _page('oauth/oob.html', code=code, app=grant.client)
     withheld = not admin_scopes.may_hold(current_user)   # admin scopes asked by someone not holding their role
-    scopes = [(name, SCOPE_LABELS.get(name, name), withheld and is_admin(name)) for name in grant.request.scope.split()]
+    # a scope with no label of its own is shown by its code alone, not twice
+    scopes = [(name, SCOPE_LABELS.get(name), withheld and is_admin(name)) for name in grant.request.scope.split()]
     role = admin_scopes.admin_role()
     return _page('oauth/authorize.html', app=grant.client, scopes=scopes, user=current_user,
                  admin_role=role.name if role is not None else None,

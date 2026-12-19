@@ -1185,6 +1185,8 @@ communities, local-only content, the domain's rules) and writes through
   `/.well-known/oauth-authorization-server`. Redirects are matched exactly; codes
   are single-use and last ten minutes; tokens are stored hashed. Mastodon's scopes
   are known; `admin:*` map to a role (2.2), Pixelfed's `security:*` grant nothing.
+  The consent page names each scope once: its label and code, or its code alone when it has no label;
+  `read:statuses` and `write:statuses`, which a C2S client asks for, have labels.
 - **Mastodon `/api/v1` and `/api/v2`** (W1, spec
   `2026-11-07-mastodon-client-api-design.md`, rulings M2 to M8): accounts,
   instance, timelines (home is people followed; each joined community is a list),
