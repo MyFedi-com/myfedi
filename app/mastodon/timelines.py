@@ -167,6 +167,17 @@ def home_sources() -> list[Source]:
     return _without_muted(sources)
 
 
+def inbox_sources() -> list[Source]:
+    """The owner's C2S inbox (spec 2026-12-19-c2s-inbox-read-design I3): the home timeline and the posts of the
+    communities they joined, each under the same blocks, mutes and visibility rules, without their own posts and
+    comments, which are their outbox. Two sources may hold the same post (a followed person's post in a joined
+    community); the reader drops the repeat."""
+    me = g.oauth_user.id
+    joined = _without_muted([Source(_posts(Listing(type='Subscribed', sort='', ignore_sticky=True)), Post)])
+    return [Source(source.query.filter(source.model.user_id != me), source.model)
+            for source in home_sources() + joined]
+
+
 @bp.route('/api/v1/timelines/home')
 @require_oauth('read:statuses')
 def home_timeline():

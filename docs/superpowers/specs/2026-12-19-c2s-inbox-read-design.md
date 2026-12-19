@@ -66,24 +66,32 @@ Policy values come from existing settings: the page size is the outbox's (50); n
 - **I1, the collection.** A GET of `/u/<name>/inbox` asking for ActivityStreams, with the Bearer token of `<name>`
   holding `read:statuses` on this domain (stage 1 §3's usable token), answers 200 with an `OrderedCollection`: its
   `id` the inbox URL and `first` the first page. No `totalItems` (a count of a whole feed is a full scan, and it is
-  optional in ActivityStreams). `Cache-Control: private, no-store`, as the owner's outbox read.
-- **I2, pages.** An `OrderedCollectionPage` (`id`, `partOf`), its `orderedItems` newest first, at most the outbox's
-  page size (50). `next` continues after the page's last item by a cursor (the Mastodon API's `max_id` keyset, not
-  an offset), so items arriving between two reads do not shift a page or repeat an item. Present only while more
-  remain. A cursor that names nothing the owner may read is no cursor (the first page).
+  optional in ActivityStreams). `Cache-Control: private, no-store` and `Vary: Accept, Authorization`, as the
+  owner's outbox read. A browser asking for the inbox is sent to the person's page, as for the outbox (D177).
+- **I2, pages.** `?page=true` is the first page, an `OrderedCollectionPage` (`id`, `partOf`), its `orderedItems`
+  newest first, at most the outbox's page size (50). `next` is `?page=true&max_id=<id>`: the items older than the
+  page's last one, by the Mastodon API's status id and keyset (`max_id`), not an offset, so items arriving between
+  two reads neither shift a page nor repeat an item. `next` is present only while older items remain. A `max_id`
+  that is no status id is no cursor (the first page); one naming a row the owner may not read pages from the second
+  its id holds, as the Mastodon API's `max_id` does, so a page never tells whether that row exists.
 - **I3, what it holds.** The owner's feed, each item once: the posts and comments of people they follow, the posts
   carrying hashtags they follow, and the posts in communities they are a member of (not banned there, the community
   not hidden here), under the same visibility, block, mute and filter rules the Mastodon API's home timeline
   applies; the owner's own posts and comments are their outbox, not here.
 - **I4, items.** Each item is a `Create` of the post or comment, as the outbox renders it; a post in a community
-  names it in `audience`. A comment's `inReplyTo` is its parent.
-- **I5, who may read.** No token, or one that is unusable here (revoked, expired, another domain's): 401
-  `WWW-Authenticate: Bearer error="invalid_token"`. A usable token of another person, or one without
-  `read:statuses`: 403. Secure mode lets a bearer read through to the route (stage 1's `BEARER_READ_ENDPOINTS`); an
-  unsigned request without a bearer gets secure mode's signature refusal, as any other ActivityPub GET.
+  names it in `audience`. A comment's `inReplyTo` is its parent. A followers-only post or comment never names
+  Public and carries no community `audience` on the object: a local one is addressed as it was pushed (S6's
+  `addressed_as_pushed`), a remote one to its author's followers. (Until now a comment was always rendered to
+  Public, which only public comments ever reached.)
+- **I5, who may read.** No Bearer token, or one that is unusable here (revoked, expired, another domain's): 401
+  `WWW-Authenticate: Bearer error="invalid_token"`. The owner's token without `read:statuses`: 403 with the
+  `insufficient_scope` challenge. A usable token of another person or of an app alone: 403. Secure mode lets a
+  Bearer read through to the route (stage 1's `BEARER_READ_ENDPOINTS` gains the inbox); there a token not the
+  owner's gets secure mode's own signature refusal, as on the outbox, and an unsigned request without a Bearer gets
+  it before the route, as any other ActivityPub GET.
 - **I6, the owner's outbox read.** With the owner's token, the outbox also lists the owner's comments under their
-  own followers-only microblog posts, as it already lists those posts (stage 1 §3); a logged-out reader still sees
-  neither.
+  own followers-only microblog posts, as it already lists those posts (stage 1 §3), each addressed as I4 has it; a
+  logged-out reader still sees neither.
 
 ## 6. Not in this stage
 

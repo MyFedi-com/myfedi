@@ -233,13 +233,15 @@ def stable_create_token(object_id: str) -> str:
     return token
 
 
-def create_activity_of(obj: Post | PostReply) -> dict:
+def create_activity_of(obj: Post | PostReply, as_object: dict | None = None) -> dict:
     """The Create a post or comment is wrapped in where an outbox lists it: inside the community outbox's Announce
     (post_to_activity) and in its author's outbox (interop C1 item 7). A local object has no stored Create id, so
     one is derived from the object's id, in the shape the community outbox always used: a random one made the same
-    item a new activity on every poll, and on the root and ?page=1 (Task 10 review M4)."""
+    item a new activity on every poll, and on the root and ?page=1 (Task 10 review M4). `as_object`: the object as
+    the caller already rendered it (a non-public one addressed for its readers), else rendered here."""
     community = obj.community
-    as_object = post_to_page(obj) if isinstance(obj, Post) else comment_model_to_json(obj)
+    if as_object is None:
+        as_object = post_to_page(obj) if isinstance(obj, Post) else comment_model_to_json(obj)
     create_id = obj.ap_create_id if obj.ap_create_id else \
         f"{object_base(obj)}/activities/create/{stable_create_token(as_object['id'])}"
     activity = {

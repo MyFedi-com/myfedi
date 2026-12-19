@@ -13,6 +13,7 @@ from sqlalchemy import func
 
 from app import db
 from app.activitypub import actor as activitypub_actor
+from app.activitypub.entitlement import bearer_read_refused
 from app.activitypub.signature import default_context
 from app.activitypub.util import create_activity_of, find_liked_object, find_microblogging_community
 from app.constants import POST_TYPE_ARTICLE, SRC_API, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
@@ -20,6 +21,9 @@ from app.local_only import hidden_here
 from app.mastodon.chats import DirectRefused, visible_person, write_direct_to
 from app.mastodon.errors import failure
 from app.mastodon.instance import MAX_CHARACTERS
+from app.mastodon import timelines
+from app.mastodon.ids import bound, kind_of, posted
+from app.mastodon.paging import Window, page
 from app.mastodon.readable import readable
 from app.bearer import bearer_credentials
 from app.models import ActivityPubLog, Community, CommunityMember, Language, Post, PostReply, PostReplyVote, PostVote, \
@@ -434,15 +438,53 @@ def reads_own_outbox(user: User):
         return False
     token = bearer_token()
     if token is None:
-        response = jsonify({'error': 'The access token is invalid'})
-        response.headers['WWW-Authenticate'] = 'Bearer error="invalid_token"'
-        return response, 401
+        return _invalid_token()
     if token.user_id != user.id:
         return False
     if not covers(token.scope, 'read:statuses'):
         return insufficient_scope('read:statuses')
     record_use(token)
     return True
+
+
+def _invalid_token():
+    response = jsonify({'error': 'The access token is invalid'})
+    response.headers['WWW-Authenticate'] = 'Bearer error="invalid_token"'
+    return response, 401
+
+
+# -------------------------------------------------------------------------------------------- reading the inbox
+
+
+def inbox_reader_refused(user: User):
+    """None when this GET of `user`'s inbox is its owner's, with a Bearer token covering `read:statuses` (spec
+    2026-12-19-c2s-inbox-read-design I5), else the refusal: 401 for no token or one that does not check out, secure
+    mode's own refusal or 403 for anyone else's token, 403 for the owner's without the scope."""
+    if bearer_credentials(request.headers.get('Authorization')) is None or (token := bearer_token()) is None:
+        return _invalid_token()
+    if token.user_id != user.id:
+        return bearer_read_refused() or (jsonify({'error': "This token cannot read another person's inbox"}), 403)
+    if not covers(token.scope, 'read:statuses'):
+        return insufficient_scope('read:statuses')
+    record_use(token)
+    g.oauth_user = user   # the feed sources read the viewer from here, as on the Mastodon API's routes
+    return None
+
+
+def inbox_page(user: User, size: int) -> tuple[list, str | None, bool]:
+    """One page of the owner's inbox (I2, I3): its rows newest first, at most `size`, each once; the `max_id` it
+    continues from (None for the first page); and whether older rows remain. Each source gives its own top `size + 1`
+    past the cursor, which together hold the top of their union, since no source repeats a row."""
+    cursor = bound(request.args.get('max_id', ''), lambda row: readable(row, user.id))
+    window = Window(max_id=cursor, since_id=None, min_id=None, limit=size + 1)
+    rows = sorted((row for source in timelines.inbox_sources() for row in page([source], window)),
+                  key=lambda row: (posted(row), kind_of(row), row.id), reverse=True)
+    seen, unique = set(), []
+    for row in rows:
+        if (kind_of(row), row.id) not in seen:
+            seen.add((kind_of(row), row.id))
+            unique.append(row)
+    return unique[:size], request.args['max_id'] if cursor is not None else None, len(unique) > size
 
 
 def created_here(activity_id: str) -> dict | None:

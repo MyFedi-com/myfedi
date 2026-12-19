@@ -1109,6 +1109,13 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   an unsupported activity. A `GET` of the same outbox with the owner's token (`read:statuses`) is never cached and
   lists their followers-only microblog posts too; any other token reads the public outbox (spec
   `2026-12-18-c2s-api-design.md`).
+- **The C2S inbox read.** `GET /u/<name>/inbox` with the owner's bearer token (`read:statuses`): an
+  `OrderedCollection` whose `first` is `?page=true`; each page lists up to 50 `Create` activities, newest first,
+  and its `next` continues by `max_id` (a Mastodon status id). It holds the posts and comments of the people the
+  owner follows, the posts of hashtags they follow and the posts of communities they joined, under their blocks,
+  mutes and visibility, never their own. A followers-only object is addressed to followers, never Public. 401 no
+  token or a bad one, 403 another's token or one without the scope; never cached. The owner's outbox read also
+  lists their comments under their followers-only posts (spec `2026-12-19-c2s-inbox-read-design.md`).
 - **`notif_type` 15, a moderation notice.** `GET /api/alpha/user/notifications`
   now returns it. `notif_subtype` is the modlog action, such as
   `delete_post`; `notif_body` is the notice; `reason`, `post_id` and sometimes

@@ -38,6 +38,7 @@ from app.activitypub.signature import POST_REQUIRED, HttpSignature, publish_asyn
     send_post_request, verify_with_key_refresh, request_key_id
 from app.activitypub.custom_emoji import learn_emoji, remote_emoji
 from app.activitypub.util import learn_relayed_reaction_emoji, resolve_undone
+from app.mastodon.ids import status_id
 from app.activitypub.util import MEDIA_OBJECT_TYPES, NEW_CONTENT_TYPES, follow_answer_inbox, MEDIA_URL_KIND, media_url_from, activity_dedupe_key, community_actor_data, refresh_community_profile_task, claim_activity, release_activity, host_of, comparable_authority, users_total, active_half_year, active_month, local_posts, local_comments, \
     post_to_activity, post_count_collections, comment_count_collections, find_actor_or_create_cached, find_liked_object, \
     is_activitypub_request, delete_post_or_comment, community_members, \
@@ -734,11 +735,13 @@ def user_outbox_rows(user: User, owner: bool = False):
     community, their other posts too at `community`, and their comments only at `all`.
 
     `owner`: the outbox its owner reads with a token (C2S, spec 2026-12-18-c2s-api-design §3): their followers-only
-    microblog posts too, whose Create is addressed to their followers, and whatever their feed setting."""
+    microblog posts too, whose Create is addressed to their followers, and whatever their feed setting; and their
+    comments under those posts (spec 2026-12-19-c2s-inbox-read-design I6), which inherit followers-only."""
     shown = and_(visible_to_clause(Post, None), listable_clause(Post))
+    own_followers_only = and_(Post.visibility == VISIBILITY_FOLLOWERS,
+                              Post.community_id.in_(microblog_feed.microblog_community_ids()))
     if owner:
-        shown = or_(shown, and_(Post.visibility == VISIBILITY_FOLLOWERS,
-                                Post.community_id.in_(microblog_feed.microblog_community_ids())))
+        shown = or_(shown, own_followers_only)
     posts = (select(literal_column("'post'").label('kind'), Post.id.label('id'), Post.posted_at.label('posted_at'))
              .join(Community, Community.id == Post.community_id)
              .where(Post.user_id == user.id, Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
@@ -748,14 +751,17 @@ def user_outbox_rows(user: User, owner: bool = False):
         posts = posts.where(Post.community_id.in_(microblog_feed.microblog_community_ids()))
     if not owner and not microblog_feed.shows_replies(user):
         return posts.subquery()
+    replies_shown = and_(visible_to_clause(Post, None), visible_to_clause(PostReply, None), listable_clause(PostReply))
+    if owner:
+        replies_shown = or_(replies_shown, and_(Post.user_id == user.id, own_followers_only,
+                                                PostReply.visibility == VISIBILITY_FOLLOWERS))
     replies = (select(literal_column("'reply'").label('kind'), PostReply.id.label('id'),
                       PostReply.posted_at.label('posted_at'))
                .join(Post, Post.id == PostReply.post_id)
                .join(Community, Community.id == Post.community_id)   # as the view routes judge it: post.community
                .where(PostReply.user_id == user.id, PostReply.deleted == False, Post.deleted == False,
                       PostReply.local_only.isnot(True), Post.local_only.isnot(True),
-                      Post.status > POST_STATUS_REVIEWING, visible_to_clause(Post, None),
-                      visible_to_clause(PostReply, None), listable_clause(PostReply),
+                      Post.status > POST_STATUS_REVIEWING, replies_shown,
                       Community.private.isnot(True), Community.local_only.isnot(True), Community.banned.isnot(True)))
     return union_all(posts, replies).subquery()
 
@@ -771,7 +777,7 @@ def user_outbox_page(rows, offset: int, limit: int) -> list[dict]:
                PostReply.query.filter(PostReply.id.in_([row.id for row in page if row.kind == 'reply']))}
     # Task 10 review M3: a row hard-purged between the two queries is left out, not a KeyError
     loaded = [(posts if row.kind == 'post' else replies).get(row.id) for row in page]
-    return [create_activity_of(obj) for obj in loaded if obj is not None]
+    return [readers_create(obj) for obj in loaded if obj is not None]
 
 
 @bp.route('/u/<actor>/outbox', methods=['GET'])
@@ -795,6 +801,33 @@ def user_outbox(actor):
     resp = jsonify(outbox)
     resp.content_type = ap_media_type()
     resp.headers.set('Cache-Control', 'private, no-store' if owner else AP_CACHE_COLLECTION)
+    resp.headers.set('Vary', 'Accept, Authorization')
+    return resp
+
+
+@bp.route('/u/<actor>/inbox', methods=['GET'])
+def read_user_inbox(actor):
+    """The owner reads their inbox (C2S stage 2, spec 2026-12-19-c2s-inbox-read-design §5): their feed, built on
+    request, as an OrderedCollection whose pages run newest first by a `max_id` cursor."""
+    if not is_activitypub_request():   # D177, as the outbox
+        return redirect(url_for('activitypub.user_profile', actor=actor))
+    user = local_actor_user(actor)
+    if (refused := c2s.inbox_reader_refused(user)) is not None:
+        return refused
+    inbox = f"{user.public_url()}/inbox"
+    if 'page' not in request.args:
+        document = {"@context": default_context(), "type": "OrderedCollection", "id": inbox,
+                    "first": f"{inbox}?page=true"}
+    else:
+        rows, cursor, more = c2s.inbox_page(user, OUTBOX_PAGE_SIZE)
+        this_page = f"{inbox}?page=true" + (f"&max_id={cursor}" if cursor is not None else '')
+        document = {"@context": default_context(), "type": "OrderedCollectionPage", "id": this_page,
+                    "partOf": inbox, "orderedItems": [readers_create(row) for row in rows]}
+        if more:
+            document['next'] = f"{inbox}?page=true&max_id={status_id(rows[-1])}"
+    resp = jsonify(document)
+    resp.content_type = ap_media_type()
+    resp.headers.set('Cache-Control', 'private, no-store')
     resp.headers.set('Vary', 'Accept, Authorization')
     return resp
 
@@ -3199,6 +3232,21 @@ def addressed_as_pushed(document: dict, obj) -> dict:
     document.pop('audience', None)
     document.pop('searchableBy', None)
     return document
+
+
+def readers_create(obj) -> dict:
+    """The Create of `obj` as an owner's C2S read lists it (spec 2026-12-19-c2s-inbox-read-design I4): an open object
+    as the outbox always rendered it; a followers-only one never to Public and with no community audience on the
+    object, a local one addressed as it was pushed, a remote one to its author's followers."""
+    if is_open(obj):
+        return create_activity_of(obj)
+    document = post_to_page(obj) if isinstance(obj, Post) else comment_model_to_json(obj)
+    if obj.author.is_local():
+        return create_activity_of(obj, addressed_as_pushed(document, obj))
+    document.update({'to': [obj.author.followers_url()], 'cc': []})
+    document.pop('audience', None)
+    document.pop('searchableBy', None)
+    return create_activity_of(obj, document)
 
 
 def ap_media_type() -> str:
