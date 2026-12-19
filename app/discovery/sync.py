@@ -10,7 +10,7 @@ from sqlalchemy import func
 from app import celery, db
 from app.activitypub.util import find_actor_or_create, remote_object_to_json
 from app.discovery import ADDS_PER_HOST_PER_RUN, ADDS_PER_RUN, KIND_COMMUNITY, MAX_PER_HOST, POLL_SPACING_SECONDS, \
-    UNRESOLVED_RETRY_DAYS
+    UNRESOLVED_RETRY_DAYS, UNRESOLVED_RETRY_SLOTS
 from app.discovery.backfill import backfill_in_progress, queue_backfill, run_backfill
 from app.discovery.filters import host_is_excluded
 from app.discovery.instance_actor import needs_refollow, send_instance_follow, send_instance_undo
@@ -145,7 +145,7 @@ def _exclude_alias(entry) -> None:
 
 def _unresolved(entry, why: str) -> bool:
     current_app.logger.info(f'discovery sync: {entry.actor_url} {why}')
-    entry.unresolved_at = utcnow()   # not fetched again until UNRESOLVED_RETRY_DAYS have passed
+    entry.unresolved_at = utcnow()   # rests UNRESOLVED_RETRY_DAYS, then waits for its night (_retry_due)
     db.session.commit()
     return False
 
@@ -190,6 +190,12 @@ def _add(entry, held) -> bool:
     return True
 
 
+def _retry_due(entry, now, retry_after) -> bool:
+    """An unresolved entry is fetched again once UNRESOLVED_RETRY_DAYS have passed, on its own night of the week."""
+    on_its_night = entry.id % UNRESOLVED_RETRY_SLOTS == now.toordinal() % UNRESOLVED_RETRY_SLOTS
+    return entry.unresolved_at <= retry_after and on_its_night
+
+
 def reconcile_sync() -> dict:
     desired = desired_entries()
     wanted = {entry.actor_url.lower() for entries in desired.values() for entry in entries}
@@ -218,8 +224,8 @@ def reconcile_sync() -> dict:
                     if needs_refollow(row, now):
                         if send_instance_follow(row, db.session.get(Community, row.community_id)):
                             summary['refollowed'] += 1
-                elif entry.unresolved_at is not None and entry.unresolved_at > retry_after:
-                    continue   # found not to resolve within UNRESOLVED_RETRY_DAYS: not fetched again yet
+                elif entry.unresolved_at is not None and not _retry_due(entry, now, retry_after):
+                    continue   # found not to resolve: not fetched again before its rest is over and its night comes
                 elif added < ADDS_PER_HOST_PER_RUN and run_added < ADDS_PER_RUN and _add(entry, held):
                     added += 1
                     run_added += 1

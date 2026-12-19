@@ -26,3 +26,6 @@ ADDS_PER_RUN = 50
 FOLLOW_RETRY_DAYS = 7
 POLL_SPACING_SECONDS = 2
 UNRESOLVED_RETRY_DAYS = 7   # an entry that did not resolve to a community is tried again after this (Owner, 2026-12-18)
+# ... and then only on its own night of the week (entry id mod 7 = day number mod 7), so the entries found dead on one night
+# are not all fetched again together: each rests 7 to 13 days (Owner, 2026-12-19).
+UNRESOLVED_RETRY_SLOTS = 7
