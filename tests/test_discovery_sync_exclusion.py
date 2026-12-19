@@ -26,7 +26,7 @@ def founder(db_session):
 
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch):
-    monkeypatch.setattr(sync, 'remote_object_to_json', lambda url: None)
+    monkeypatch.setattr(sync, 'remote_object_to_json', lambda url: {'id': url})
 
 
 @pytest.fixture

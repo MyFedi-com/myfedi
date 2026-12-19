@@ -3,7 +3,7 @@
 A directory entry whose actor does not resolve to a community was fetched again every night, twice (the canonical-id
 pre-check and find_actor_or_create), because a failed add does not count against the per-run caps. Now the failure is
 stamped on the entry (`unresolved_at`) and the entry is skipped until 7 days have passed (the Owner's choice of
-2026-12-18); one that then resolves loses the stamp.
+2026-12-18); one that then resolves loses the stamp. An entry whose pre-check fetch fails is not fetched a second time.
 """
 from datetime import timedelta
 
@@ -107,3 +107,36 @@ def test_a_skipped_entry_leaves_the_rest_of_its_host_alone(db_session, fed, monk
 
     assert summary['added'] == 1
     assert fed['resolve'] == [fine.actor_url]
+
+
+@pytest.mark.parametrize('answer', [None, ['not', 'an', 'object']])
+def test_an_entry_that_cannot_be_fetched_is_stamped_without_a_second_fetch(db_session, fed, monkeypatch, caplog,
+                                                                           answer):
+    """The pre-check fetch already GETs the URL the way find_actor_or_create would (unsigned, signed on a 401, no
+    redirects), so a dead entry costs one fetch, not two."""
+    entry = add_entry('Dead', host='tube.example')
+    entry_id, actor_url = entry.id, entry.actor_url
+    fetched = []
+    monkeypatch.setattr(sync, 'remote_object_to_json', lambda url: fetched.append(url) or answer)
+    _unresolvable(monkeypatch, fed)
+    caplog.set_level('INFO')
+
+    before = utcnow()
+    summary = reconcile_sync()
+
+    assert summary['added'] == 0
+    assert fetched == [actor_url]
+    assert fed['resolve'] == []
+    assert _stamp(entry_id) >= before
+    assert f'discovery sync: {actor_url} could not be fetched' in caplog.text
+
+
+def test_a_fetched_entry_that_is_not_a_community_is_still_stamped_and_logged(db_session, fed, monkeypatch, caplog):
+    entry = add_entry('Person', host='tube.example')
+    _unresolvable(monkeypatch, fed)
+    caplog.set_level('INFO')
+
+    reconcile_sync()
+
+    assert fed['resolve'] == [entry.actor_url]
+    assert f'discovery sync: {entry.actor_url} did not resolve to a community' in caplog.text

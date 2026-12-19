@@ -143,6 +143,13 @@ def _exclude_alias(entry) -> None:
     db.session.commit()
 
 
+def _unresolved(entry, why: str) -> bool:
+    current_app.logger.info(f'discovery sync: {entry.actor_url} {why}')
+    entry.unresolved_at = utcnow()   # not fetched again until UNRESOLVED_RETRY_DAYS have passed
+    db.session.commit()
+    return False
+
+
 def _add(entry, held) -> bool:
     if is_hosted_uri(entry.actor_url):   # a community of ours is neither fetched nor followed by ourselves (C4)
         return False
@@ -150,16 +157,17 @@ def _add(entry, held) -> bool:
     if community is None:
         # Read the canonical id before any lookup can create the community an admin deleted.
         document = remote_object_to_json(entry.actor_url)
-        canonical = document.get('id') if isinstance(document, dict) else None
+        if not isinstance(document, dict):
+            # find_actor_or_create would GET the same URL again, unsigned then signed on a 401 and without redirects
+            # like this fetch, so a second try only doubles the time spent on a dead entry.
+            return _unresolved(entry, 'could not be fetched')
+        canonical = document.get('id')
         if isinstance(canonical, str) and db.session.get(DiscoveryExclusion, canonical.lower()) is not None:
             _exclude_alias(entry)
             return False
         community = find_actor_or_create(entry.actor_url, community_only=True)
         if not isinstance(community, Community):
-            current_app.logger.info(f'discovery sync: {entry.actor_url} did not resolve to a community')
-            entry.unresolved_at = utcnow()   # not fetched again until UNRESOLVED_RETRY_DAYS have passed
-            db.session.commit()
-            return False
+            return _unresolved(entry, 'did not resolve to a community')
     if _unusable(community):   # an alias URL resolves to a banned or deleted community the desired set cannot see
         return False
     # The pre-check and find_actor_or_create fetch the actor document separately, so a remote answering with another id
