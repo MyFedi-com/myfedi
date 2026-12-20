@@ -19,7 +19,7 @@ from app.activitypub.signature import default_context
 from app.activitypub.util import create_activity_of, find_liked_object, find_microblogging_community
 from app.constants import NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST, NOTIF_MENTION, NOTIF_POST, NOTIF_REPLY, \
     POST_TYPE_ARTICLE, SRC_API, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
-from app.local_only import hidden_here
+from app.local_only import hidden_here, without_local_only_actors
 from app.mastodon.chats import DirectRefused, visible_person, write_direct_to
 from app.mastodon.notifications import shown
 from app.mastodon.errors import failure
@@ -38,8 +38,8 @@ from app.shared import post as shared_post
 from app.shared import reply as shared_reply
 from app.shared import user as shared_user
 from app.storefront import current_storefront, domain_base_url
-from app.utils import Authorised, gibberish, html_to_text, markdown_to_html, \
-    microblog_content_to_title, site_language_id
+from app.utils import Authorised, blocked_communities, blocked_or_banned_instances, communities_banned_from, \
+    gibberish, html_to_text, markdown_to_html, microblog_content_to_title, site_language_id
 
 PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 _PUBLIC_NAMES = frozenset((PUBLIC, 'as:Public', 'Public'))
@@ -636,8 +636,6 @@ def visible_communities(user: User):
     signed-in person (app.api.alpha.utils.community.get_community_list): not banned; a private one only to a member;
     local-only ones as the owner may see them; not one they are banned from, nor one on an instance or of a community
     they blocked; NSFW, NSFL and AI-generated ones only when their settings show them."""
-    from app.local_only import without_local_only_actors
-    from app.utils import blocked_communities, blocked_or_banned_instances, communities_banned_from
     member_of = db.session.query(CommunityMember.community_id).filter(CommunityMember.user_id == user.id,
                                                                       CommunityMember.is_banned.isnot(True))
     query = Community.query.filter(Community.banned.isnot(True),
