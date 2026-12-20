@@ -68,6 +68,7 @@ from app.admin.roles_routes import user_grants_panel
 from app.domain_config import default_change, effective, make_default, own_config
 from app.admin.scope import SESSION_KEY, creatable_domains, scope_for
 from app.admin.dashboard import pending_registrations, work_cards
+from app.maintenance_log import maintenance_page_24h
 from app.usage_stats import anonymous_usage_24h, users_seen_24h
 from app.admin.navigation import admin_sections
 from app.admin.settings_form import NO, YES, Setting, load, offer_inheritance, save, sister_form
@@ -185,7 +186,9 @@ def admin_home():
     # no grant limited to some domains can carry, and not counted for anyone else
     usage = None
     if user_access('change instance settings', current_user.get_id()):
-        usage = {'users_seen': users_seen_24h(), 'anonymous': anonymous_usage_24h()}
+        usage = {'users_seen': users_seen_24h(), 'anonymous': anonymous_usage_24h(),
+                 'maintenance': maintenance_page_24h(),
+                 'maintenance_configured': bool(current_app.config.get('MAINTENANCE_LOG'))}
 
     return render_template('admin/home.html', title=_('Admin'), load1=load1, load5=load5, load15=load15,
                            num_cores=num_cores, disk_usage=disk_usage,

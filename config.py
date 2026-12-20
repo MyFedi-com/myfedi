@@ -345,6 +345,8 @@ class Config(object):
     COUNTRY_SOURCE_HEADER = os.environ.get('COUNTRY_SOURCE_HEADER') or ''
     # A local MaxMind-format country database (.mmdb), for sanctions screening of bitcoin checkouts
     GEOIP_COUNTRY_DB = os.environ.get('GEOIP_COUNTRY_DB') or ''
+    # The reverse proxy's log of the maintenance pages it served, one JSON line each (app/maintenance_log.py)
+    MAINTENANCE_LOG = os.environ.get('MAINTENANCE_LOG') or ''
 
     # render a post+replies to json and delete from DB after this many months
     ARCHIVE_POSTS = int(os.environ.get('ARCHIVE_POSTS') or 0)

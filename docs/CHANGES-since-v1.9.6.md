@@ -2394,6 +2394,12 @@ choice, the owner ruled.
   as an `auth.login` page view. Signed-out GET and HEAD requests from a fediverse family answered with a redirect to
   `auth.login` are kept in hourly hashes (`LOGIN_REDIRECTS_KEY`, at most `LOGIN_REDIRECTS_PER_HOUR` pairs, further
   endpoints under Other), with no URL and no address, and the admin home lists the most redirected.
+- **The admin home counts the maintenance pages served.** The reverse proxy serves its maintenance page while the
+  app is down, restarting or in planned maintenance, so the app never sees those requests. With `MAINTENANCE_LOG`
+  set to a file the proxy writes one JSON line to per maintenance page (`ts` and `status`, no client data), the usage
+  counts add "Maintenance page served" for the last 24 hours, by status (`app/maintenance_log.py`, which also reads
+  the files the proxy rolled the log into, and describes a Caddy access log that does this). Unset, nothing is shown;
+  a log directory that cannot be read shows as unavailable.
 - **Fediverse servers get a link preview on a members-only domain.** A signed-out GET for a community page
   (`/c/<name>`) or a profile (`/u/<name>`) from fediverse software (`usage_stats.agent_family`), with a browser's
   Accept header, on a domain that requires login to browse and federates, is answered 200 with a page of Open Graph

@@ -18,6 +18,7 @@ import app.usage_stats as usage_stats
 from app import db
 from app.clock import utcnow
 from app.models import CmsPage, Site, SiteDomain
+from app.maintenance_log import MaintenanceUsage
 from app.usage_stats import AGENT_KEY, ANON_KEY, CHALLENGED_KEY, NO_AGENT, OTHER, SCRIPT_AGENT_KEY, SCRIPT_KEY, \
     SIGNED_IN_KEY, TTL_SECONDS, VIEWS_KEY, AgentUsage, AnonymousUsage, address_digest, agent_family, \
     anonymous_usage_24h, hour_bucket, keep_window_warm, record_script_run, record_visit, users_seen_24h, window_buckets
@@ -684,9 +685,10 @@ def admin_home(app, db_session, local):
     return client
 
 
-def home(client, anonymous, users_seen=3):
+def home(client, anonymous, users_seen=3, maintenance=None):
     with patch('app.admin.routes.anonymous_usage_24h', return_value=anonymous), \
-            patch('app.admin.routes.users_seen_24h', return_value=users_seen):
+            patch('app.admin.routes.users_seen_24h', return_value=users_seen), \
+            patch('app.admin.routes.maintenance_page_24h', return_value=maintenance):
         return client.get('/admin/').get_data(as_text=True)
 
 
@@ -735,6 +737,26 @@ def test_the_admin_home_says_when_the_anonymous_count_is_unavailable(admin_home)
     assert _text(html, 'usage-anonymous') == 'Anonymous visitors (unique IP addresses): unavailable'
     assert _text(html, 'usage-page-views') is None and 'usage-agents' not in html
     assert _text(html, 'usage-ran-script') is None
+
+
+def test_the_admin_home_counts_the_maintenance_pages_by_status(admin_home, app):
+    app.config['MAINTENANCE_LOG'] = '/logs/maintenance.log'
+    try:
+        html = home(admin_home, None, maintenance=MaintenanceUsage(5, [(502, 3), (503, 2)]))
+        none_served = home(admin_home, None, maintenance=MaintenanceUsage(0, []))
+        unreadable = home(admin_home, None, maintenance=None)
+    finally:
+        app.config['MAINTENANCE_LOG'] = ''
+    assert _text(html, 'usage-maintenance') == \
+        'Maintenance page served (the site was down, restarting or in planned maintenance): 5 (502: 3, 503: 2)'
+    assert _text(none_served, 'usage-maintenance') == \
+        'Maintenance page served (the site was down, restarting or in planned maintenance): 0'
+    assert _text(unreadable, 'usage-maintenance') == 'Maintenance page served: unavailable'
+
+
+def test_the_admin_home_has_no_maintenance_line_without_a_log(admin_home, app):
+    app.config['MAINTENANCE_LOG'] = ''
+    assert _text(home(admin_home, None), 'usage-maintenance') is None
 
 
 def _client_for(app, user):

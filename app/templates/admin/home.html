@@ -68,6 +68,14 @@
         {% if usage -%}
         <h3>{{ _('Usage in the last 24 hours') }}</h3>
         <p id="usage-users-seen">{{ _('Signed-in users seen: %(count)d', count=usage.users_seen) }}</p>
+        {% if usage.maintenance_configured -%}
+        {% if usage.maintenance is none -%}
+        <p id="usage-maintenance">{{ _('Maintenance page served: unavailable') }}</p>
+        {% else -%}
+        <p id="usage-maintenance">{{ _('Maintenance page served (the site was down, restarting or in planned maintenance): %(count)d', count=usage.maintenance.total) }}
+        {%- if usage.maintenance.by_status %} ({% for status, pages in usage.maintenance.by_status %}{{ _('%(status)d: %(pages)d', status=status, pages=pages) }}{{ ', ' if not loop.last }}{% endfor %}){% endif %}</p>
+        {% endif -%}
+        {% endif -%}
         {% set anonymous = usage.anonymous -%}
         {% if anonymous is none -%}
         <p id="usage-anonymous">{{ _('Anonymous visitors (unique IP addresses): unavailable') }}</p>
