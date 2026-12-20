@@ -109,6 +109,9 @@
                 {% endfor -%}
             {% endif -%}
         {% endif -%}
+        {% if json_ld -%}
+            <script type="application/ld+json">{{ json_ld | tojson }}</script>
+        {% endif -%}
         {% if noindex -%}
             <meta name="robots" content="noindex">
         {% endif -%}

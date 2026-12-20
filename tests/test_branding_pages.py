@@ -136,7 +136,7 @@ def test_onion_header_title_logo_sidebar_about_css_are_its_own(app, branded):
         assert f'/static/media/{icon}' in home
     assert '.onion-own { color: purple; }' in home
     assert '<p>The onion sidebar</p>' in home
-    assert '<meta name="description" content="The onion sidebar" />' in home   # from its own Markdown sidebar
+    assert '<meta name="description" content="The onion about" />' in home   # from its own About text
     assert 'About Onion Branded' in home
     assert '<strong>The onion tagline</strong>' in home
     about = page(app, '/about', onion=True)
@@ -288,3 +288,60 @@ def test_the_default_domains_look_saved_shows_on_next_page_load(app, branded, re
     assert '.renamed { color: red; }' in home
     assert '.golden-site' not in home
     assert 'themes/forest/styles.css' in home
+
+
+def json_ld(body: str) -> dict:
+    blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', body, re.S)
+    assert len(blocks) == 1
+    return __import__('json').loads(blocks[0])
+
+
+@pytest.mark.parametrize('path', ['/', '/about'])
+def test_the_home_and_about_pages_name_the_site_for_search_engines(app, branded, path):
+    onion_branding(branded, **ONION_VALUES)
+    organization, website = json_ld(page(app, path))['@graph']
+    assert organization == {'@type': 'Organization', '@id': f'{DEFAULT_BASE}/#organization', 'name': 'Golden Site',
+                            'url': f'{DEFAULT_BASE}/', 'logo': f'{DEFAULT_BASE}/static/media/golden_100.png'}
+    assert website == {'@type': 'WebSite', '@id': f'{DEFAULT_BASE}/#website', 'name': 'Golden Site',
+                       'url': f'{DEFAULT_BASE}/', 'description': 'The golden tagline',
+                       'publisher': {'@id': f'{DEFAULT_BASE}/#organization'}}
+    onion_organization, onion_website = json_ld(page(app, path, onion=True))['@graph']   # each domain names itself
+    assert onion_organization['name'] == onion_website['name'] == 'Onion Branded'
+    assert onion_organization['url'] == f'http://{ONION}/'
+    assert onion_organization['logo'] == f'http://{ONION}/static/media/onion_logo.svg'
+
+
+def default_branding(**values):
+    site = db.session.get(Site, 1)
+    for name, value in values.items():
+        setattr(site, name, value)
+    db.session.commit()
+    clear_domain_cache()
+
+
+def test_the_site_data_leaves_out_what_the_branding_does_not_state(app, branded):
+    default_branding(logo='https://cdn.example/logo.png', description='')
+    organization, website = json_ld(page(app, '/'))['@graph']
+    assert organization['logo'] == 'https://cdn.example/logo.png'   # already absolute: kept as it is
+    assert 'description' not in website
+
+
+def test_the_site_data_has_no_logo_when_none_is_set(app, branded):
+    default_branding(logo='')
+    organization, _ = json_ld(page(app, '/'))['@graph']
+    assert 'logo' not in organization
+
+
+def test_a_page_with_no_site_data_has_no_block(app, branded):
+    assert 'application/ld+json' not in page(app, '/keyboard_shortcuts')
+
+
+def test_without_about_text_the_descriptions_fall_back(app, branded):
+    default_branding(about_html='', about='', sidebar='The golden sidebar')
+    assert '<meta name="description" content="The golden sidebar" />' in page(app, '/')
+    assert '<meta name="description" content="The golden tagline" />' in page(app, '/about')
+
+
+def test_the_about_text_describes_the_about_page(app, branded):
+    onion_branding(branded, **ONION_VALUES)
+    assert '<meta name="description" content="The onion about" />' in page(app, '/about', onion=True)

@@ -266,6 +266,25 @@ def home_canonical(page: int, tag: str) -> str:
     return storefront_url() + path + (f'?{query}' if query else '')
 
 
+def site_json_ld(branding) -> dict:
+    """schema.org data naming this domain's site and its operator, for the home and About pages: what a search engine
+    otherwise guesses from the page's prose. Only what the domain's branding states; each domain names itself."""
+    base = storefront_url()
+    organization = {'@type': 'Organization', '@id': f'{base}/#organization', 'name': branding.name, 'url': f'{base}/'}
+    if branding.logo:
+        organization['logo'] = branding.logo if branding.logo.startswith(('https://', 'http://')) else base + branding.logo
+    website = {'@type': 'WebSite', '@id': f'{base}/#website', 'name': branding.name, 'url': f'{base}/',
+               'publisher': {'@id': f'{base}/#organization'}}
+    if branding.description:
+        website['description'] = html_to_text(branding.description)
+    return {'@context': 'https://schema.org', '@graph': [organization, website]}
+
+
+def site_description(branding) -> str:
+    """A domain's summary for search results and link previews: its About text, else its sidebar."""
+    return shorten_string(html_to_text(branding.about_html or '') or html_to_text(branding.sidebar), 150)
+
+
 def home_page(sort, view_filter, page, result_id, low_bandwidth, tag, live=False):
 
     current_etag = f"{sort}_{view_filter}_{storefront_host()}_{site_last_active()}"
@@ -378,8 +397,8 @@ def home_page(sort, view_filter, page, result_id, low_bandwidth, tag, live=False
                                etag=current_etag, next_url=next_url,
                                prev_url=prev_url, instance_stickies=instance_stickies,
                                title=f"{branding.name} - {branding.description}",
-                               description=shorten_string(html_to_text(branding.sidebar), 150),
-                               canonical=home_canonical(page, tag),
+                               description=site_description(branding),
+                               canonical=home_canonical(page, tag), json_ld=site_json_ld(branding),
                                content_filters=content_filters, sort=sort, view_filter=view_filter,
                                announcement=get_setting('announcement_html', get_setting('announcement')),
                                reported_posts=reported_posts(user_id),
@@ -760,7 +779,9 @@ def list_communities():
         "hide_nsfw": hide_nsfw,
         "create_admin_only": create_admin_only,
         "discovered": discovered,
-        "faves": faves
+        "faves": faves,
+        # One page per page of the listing for search engines, whatever its filters and sort (as topics do).
+        "canonical": storefront_url() + url_for('main.list_communities', page=page if page > 1 else None),
     })
 
     return render_template('list_communities.html', **context)
@@ -936,17 +957,18 @@ def about_page():
     instance = db.session.get(Instance, current_instance_id())
 
     # A search result and a link preview show the title and description: the page's own words where a CMS page gives
-    # them, else the domain's tagline and sidebar, as the home page does.
+    # them, else the domain's About text (a sentence or more), else its tagline and sidebar, as the home page does.
     branding = current_branding()
     summary = html_to_text(cms_page.body_html) if cms_page and cms_page.body_html else ''
     facts = _('%(site_name)s is a PieFed instance with %(users)d users and %(communities)d communities.',
               site_name=branding.name, users=user_amount, communities=community_amount)
-    description = shorten_string(summary or branding.description or html_to_text(branding.sidebar) or facts, 150)
+    description = shorten_string(summary or html_to_text(branding.about_html or '') or branding.description
+                                 or html_to_text(branding.sidebar) or facts, 150)
     return render_template('about.html', user_amount=user_amount, mau=MAU, posts_amount=posts_amount,
                            domains_amount=domains_amount, community_amount=community_amount, instance=instance,
                            admins=admins, staff=staff, cms_page=cms_page,
                            title=_('About %(site_name)s', site_name=branding.name), description=description,
-                           canonical=storefront_url() + '/about')
+                           canonical=storefront_url() + '/about', json_ld=site_json_ld(branding))
 
 
 @bp.route('/privacy')

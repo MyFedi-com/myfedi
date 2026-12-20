@@ -894,6 +894,7 @@ def show_community(community: Community, from_instance=None, merged=None):
         is_dead = False
 
     ap_alternate = None if community_local_only(community) else ap_alternate_url(community)   # 404 elsewhere
+    # Another server's community is noindex, as its posts are (owner ruling 2026-12-20).
     resp = make_response(render_template('community/community.html', community=community, title=view_actor or community.title,
                                          breadcrumbs=breadcrumbs, is_dead=is_dead,
                                          is_moderator=is_moderator, is_owner=is_owner, is_admin=is_admin, mods=mod_list, posts=posts,
@@ -915,6 +916,7 @@ def show_community(community: Community, from_instance=None, merged=None):
                                          live_cursor=max((post.id for post in posts.items), default=0) if live else 0,
                                          user_pronouns=user_pronouns(), hide_community_actions=community.name == MICROBLOGS_COMMUNITY_NAME,
                                          canonical=community.profile_id(), ap_alternate=ap_alternate,
+                                         noindex=not community.is_local(),
                                          can_upvote_here=can_upvote(user, community),
                                          can_downvote_here=can_downvote(user, community),
                                          rss_feed=None if view_actor else f"{storefront_url()}/community/{community.link()}/feed",

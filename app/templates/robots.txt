@@ -41,9 +41,6 @@ Disallow: /
 User-agent: DotBot
 Disallow: /
 
-User-agent: SeznamBot
-Disallow: /
-
 User-agent: DataForSeoBot
 Disallow: /
 
@@ -80,9 +77,6 @@ Disallow: /
 User-agent: Barkrowler
 Disallow: /
 
-User-agent: YandexBot
-Disallow: /
-
 User-agent: BLEXBot
 Disallow: /
 
@@ -92,19 +86,11 @@ Crawl-delay: 5
 User-Agent: VelenPublicWebCrawler
 Disallow: /
 
-User-agent: Baiduspider
 User-agent: 360Spider
 User-agent: Yisouspider
-User-agent: PetalBot
 Disallow: /
 
 User-agent: Bytespider
-Disallow: /
-
-User-agent: Sogou web spider
-Disallow: /
-
-User-agent: Sogou inst spider
 Disallow: /
 
 User-agent: SERankingBacklinksBot

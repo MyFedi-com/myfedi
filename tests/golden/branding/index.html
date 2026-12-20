@@ -43,14 +43,15 @@
         <meta name="msapplication-config" content="/static/browserconfig.xml">
         <meta name="theme-color" content="#ffffff">
         <link rel="canonical" href="https://test.piefed.local/" />
-        <meta name="description" content="The golden sidebar" />
+        <meta name="description" content="The golden about" />
         <meta property="og:image" content="https://test.piefed.local/static/media/golden_100.png" />
         <meta property="og:site_name" content="Golden Site" />
         <meta property="og:title" content="Golden Site - The golden tagline" />
-        <meta property="og:description" content="The golden sidebar" />
+        <meta property="og:description" content="The golden about" />
         <meta property="og:url" content="https://test.piefed.local/" />
         <link rel="alternate" type="application/rss+xml" title="Local posts" href="index/feed/local" />
-                <style>
+                <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@id": "https://test.piefed.local/#organization", "@type": "Organization", "logo": "https://test.piefed.local/static/media/golden_100.png", "name": "Golden Site", "url": "https://test.piefed.local/"}, {"@id": "https://test.piefed.local/#website", "@type": "WebSite", "description": "The golden tagline", "name": "Golden Site", "publisher": {"@id": "https://test.piefed.local/#organization"}, "url": "https://test.piefed.local/"}]}</script>
+        <style>
           .golden-site { color: gold; }
       </style>
       <script src="/static/js/set_theme.js?changed={MTIME}" type="text/javascript" nonce="{NONCE}"></script>

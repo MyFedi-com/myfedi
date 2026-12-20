@@ -642,6 +642,13 @@ at 150 characters is unchanged, and a post its author deleted still has none
 (`app/page_meta.py`). A community's page and RSS feed describe it with its
 description's text, read from the rendered HTML, so Markdown such as `*art*`
 or a link's `[text](url)` no longer shows as markup.
+A post or community from another server carries `noindex`: its canonical link names its origin, but search
+engines ignored that, indexed the copy and left the instance's own pages out. The home and About pages add
+schema.org `Organization` and `WebSite` data (name, URL and logo from the domain's branding; the tagline as the
+site's description), and their description is the domain's About text, else (home) its sidebar or (About) its
+tagline, where it used to be the sidebar or tagline alone. The communities listing has a canonical link keeping only
+the page number. robots.txt no longer refuses YandexBot, SeznamBot, Baiduspider, PetalBot or Sogou, search engines
+whose crawlers can be verified; 360Spider, Yisouspider, Bytespider and the AI crawlers stay refused.
 A video's poster, wherever it plays (post page, Tube player, feeds, both UIs
 and the dillo theme), is its picture only when we hold a copy of it
 (`File.poster_url`): a peer's address, which the poster fell back to, and an

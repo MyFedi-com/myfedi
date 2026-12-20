@@ -1323,6 +1323,46 @@ def test_a_reader_who_wants_no_index_is_honoured(app, env):
     assert render.call_args.kwargs['noindex'] is True
 
 
+def test_another_servers_post_is_not_indexed(app, env):
+    # Its canonical names its origin, but search engines indexed the copy anyway (owner ruling 2026-12-20).
+    anon, community, post, mod, author, outsider = env
+    post.ap_id = 'https://peer.example/post/7'
+    db.session.commit()
+
+    with patch('app.post.routes.render_template',
+               return_value=rendered(app)) as render:
+        anon.get(f'/post/{post.id}')
+
+    assert render.call_args.kwargs['noindex'] is True
+    assert render.call_args.kwargs['canonical'] == 'https://peer.example/post/7'
+
+
+def test_a_local_post_by_an_indexable_author_is_indexed(app, env):
+    anon, community, post, mod, author, outsider = env
+
+    with patch('app.post.routes.render_template',
+               return_value=rendered(app)) as render:
+        anon.get(f'/post/{post.id}')
+
+    assert render.call_args.kwargs['noindex'] is False
+
+
+@pytest.mark.parametrize('remote', [False, True], ids=['local', 'remote'])
+def test_another_servers_community_is_not_indexed(app, env, remote):
+    anon = env[0]
+    community = make_community('faraway', host='peer.example' if remote else 'test.piefed.local')
+    if remote:
+        community.ap_id = 'faraway@peer.example'
+        community.instance_id = instance('peer.example').id
+    db.session.commit()
+
+    with patch('app.community.routes.render_template', return_value='rendered') as render:
+        response = anon.get('/c/faraway@peer.example' if remote else '/c/faraway')
+
+    assert response.status_code == 200
+    assert render.call_args.kwargs['noindex'] is remote
+
+
 def test_staff_are_shown_deleted_comments(app, env):
     anon, community, post, mod, author, outsider = env
 

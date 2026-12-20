@@ -457,6 +457,8 @@ def show_post(post_id: int, sort, low_bandwidth, autoplay):
             is_dead = False
 
         ap_alternate = None if post.local_only else clean_ap_url(post.profile_id())   # 404 to every other server
+        # Another server's post is noindex: its canonical names its origin, but search engines indexed the copy here
+        # anyway and left this site's own pages out (owner ruling 2026-12-20).
         response = render_template('post/post.html', title=page_title, post=post, is_moderator=is_moderator,
                                    is_owner=community.is_owner(), is_dead=is_dead,
                                    community=post.community, community_flair=shared_community.get_comm_flair_list(community),
@@ -471,7 +473,7 @@ def show_post(post_id: int, sort, low_bandwidth, autoplay):
                                    description=description, og_image=og_image, sort=sort,
                                    show_deleted=may_see_removed(post, current_user.get_id()),
                                    autoplay=autoplay, archive_link=archive_link,
-                                   noindex=not post.author.indexable, preconnect=post.url if post.url else None,
+                                   noindex=not post.author.indexable or not post.is_local(), preconnect=post.url if post.url else None,
                                    recently_upvoted=recently_upvoted, recently_downvoted=recently_downvoted,
                                    tags=hashtags_used_in_community(post.community_id, content_filters),
                                    recently_upvoted_replies=recently_upvoted_replies,

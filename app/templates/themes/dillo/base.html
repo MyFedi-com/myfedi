@@ -31,6 +31,9 @@
         {% if ap_alternate -%}
             <link rel="alternate" type="application/activity+json" href="{{ ap_alternate }}" />
         {% endif -%}
+        {% if json_ld -%}
+            <script type="application/ld+json">{{ json_ld | tojson }}</script>
+        {% endif -%}
         {% if noindex -%}
             <meta name="robots" content="noindex">
         {% endif -%}

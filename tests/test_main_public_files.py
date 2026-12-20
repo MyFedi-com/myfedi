@@ -199,6 +199,23 @@ class TestWhatACrawlerIsGiven:
         assert not disallowed_by(groups, agent, '/post/123')
         assert not disallowed_by(groups, agent, '/c/probeland/p/123/a-post')
 
+    @pytest.mark.parametrize('agent, refused', [
+        ('Mozilla/5.0 (compatible; YandexBot/3.0; +http://yandex.com/bots)', False),
+        ('Mozilla/5.0 (compatible; SeznamBot/4.0; +https://o-seznam.cz/napoveda/vyhledavani/en/seznambot-crawler/)',
+         False),
+        ('Mozilla/5.0 (compatible; Baiduspider/2.0; +http://www.baidu.com/search/spider.html)', False),
+        ('Mozilla/5.0 (compatible; PetalBot;+https://webmaster.petalsearch.com/site/petalbot)', False),
+        ('Sogou web spider/4.0(+http://www.sogou.com/docs/help/webmasters.htm#07)', False),
+        ('Mozilla/5.0 (compatible; 360Spider)', True),
+        ('Mozilla/5.0 (compatible; GPTBot/1.2; +https://openai.com/gptbot)', True),
+    ])
+    def test_robots_txt_lets_the_search_engines_in(self, env, agent, refused):
+        # Search engines that publish how to verify their crawlers read the site; the AI crawlers stay out.
+        from app.anoobis import disallowed_by, parse_robots
+        groups = parse_robots(env.client.get('/robots.txt').data.decode())
+        assert disallowed_by(groups, agent, '/c/probeland') is refused
+        assert disallowed_by(groups, agent, '/u/someone')   # the shared rules still hold for each of them
+
     def test_robots_txt_names_the_sitemap(self, env):
         body = env.client.get('/robots.txt').data.decode()
         assert '\nSitemap: ' in body and body.rstrip().endswith('/sitemap.xml')
@@ -332,6 +349,23 @@ class TestTheListings:
             'Accept': 'application/activity+json'})
         listed = response.get_json()['site_view']['public_feeds']
         assert not any(url.endswith('/f/faraway') for url in listed)
+
+    @pytest.mark.parametrize('query, canonical', [
+        ('', '/communities'),
+        ('?sort_by=post_reply_count&home_select=local&search=x', '/communities'),
+        ('?page=1&nsfw=all', '/communities'),
+        ('?page=3&topic_id=2', '/communities?page=3'),
+    ])
+    def test_the_communities_listing_names_one_page_for_search_engines(self, env, query, canonical):
+        # Filters and sorts are not more pages: only the page number is kept, as on the topic listings.
+        import re
+        from urllib.parse import urlsplit
+        body = env.client.get('/communities' + query).data.decode()
+        found = re.findall(r'<link rel="canonical" href="([^"]*)"', body)
+        assert len(found) == 1, found
+        url = urlsplit(found[0])
+        assert url.path + (f'?{url.query}' if url.query else '') == canonical
+        assert url.scheme in ('http', 'https') and url.netloc   # absolute
 
     def test_the_explore_page(self, env):
         assert env.client.get('/explore').status_code == 200
