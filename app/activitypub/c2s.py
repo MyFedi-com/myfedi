@@ -524,8 +524,9 @@ def liked_cursor(when: datetime, kind: str, vote_id: int) -> str:
 
 def liked_page(user: User, size: int) -> tuple[list[tuple[datetime, str, int, str]], str | None, bool]:
     """One page of the owner's likes (L2, L3): (time, kind, vote id, object id) newest first, at most `size`; the
-    cursor it continues from (None for the first page); and whether older likes remain. Order is (time, kind, row),
-    a post before a comment at the same time; a vote with no recorded time counts as the earliest."""
+    cursor it continues from (None for the first page); and whether older likes remain. Deleted objects, and comments
+    on deleted posts, are left out. Order is (time, kind, row), a post before a comment at the same time; a vote with
+    no recorded time counts as the earliest."""
     found = _LIKED_CURSOR.fullmatch(request.args.get('max_id', ''))
     after = None
     if found is not None:
@@ -535,6 +536,8 @@ def liked_page(user: User, size: int) -> tuple[list[tuple[datetime, str, int, st
         when = func.coalesce(vote.created_at, _EPOCH)
         query = (db.session.query(when, vote.id, model.ap_id).join(model, model.id == object_id)
                  .filter(vote.user_id == user.id, vote.effect > 0, model.deleted.isnot(True)))
+        if model is PostReply:   # nor a comment on a deleted post (L3)
+            query = query.join(Post, Post.id == PostReply.post_id).filter(Post.deleted.isnot(True))
         if after is not None:
             at, after_kind, after_id = after
             if kind == after_kind:

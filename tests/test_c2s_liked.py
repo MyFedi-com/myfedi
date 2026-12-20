@@ -152,6 +152,15 @@ def test_it_holds_current_likes_only_not_downvotes_undone_votes_deleted_objects_
     assert _objects(_page(world)) == [kept.ap_id]
 
 
+def test_a_comment_on_a_deleted_post_is_not_listed(world):
+    kept, orphan = _comment(world), _comment(world)
+    _like(world, kept, 1)
+    _like(world, orphan, 2)
+    orphan.post.deleted = True
+    db.session.commit()
+    assert _objects(_page(world)) == [kept.ap_id]
+
+
 def test_private_votes_and_local_only_content_are_still_the_owners(world):
     world['me'].vote_privately = True
     local = _post(world)

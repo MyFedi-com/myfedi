@@ -56,7 +56,8 @@ to everyone alike. A client therefore cannot offer "Unlike" for any like it did 
   cursor (the first page).
 - **L3, what it holds.** Every post and comment the owner upvoted and has not undone (a vote with a positive
   effect), whatever the community, local-only or not, and whether or not the owner votes privately; not a post or
-  comment that is deleted. Downvotes are not here.
+  comment that is deleted, nor a comment on a deleted post (which no one can open, so its like cannot be undone
+  either). Downvotes are not here.
 - **L4, items.** Each item is `{"type": "Like", "actor": <the owner>, "object": <the post's or comment's id>,
   "published": <when the vote was cast>}`. The vote row keeps the time it was first cast: a vote undone and cast
   again keeps its first time, which is still after the post existed, so L2's order serves a client's stop rule.
