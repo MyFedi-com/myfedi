@@ -1143,6 +1143,16 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   read. 401 without a usable token, 403 another's or one without the scope; never cached. Secure mode's minimal actor
   document keeps the `notifications` address; the consent page labels `read:notifications` (spec
   `2026-12-19-c2s-notifications-read-design.md`).
+- **The C2S community reads.** A local person's actor document names `communities` and `communityDirectory` (both
+  also in `streams`). With the owner's bearer token: `GET /u/<name>/communities` (`read:follows`) lists the
+  communities they joined by title; `GET /u/<name>/communities/all` (`read:follows`) lists every community this
+  server knows that they may see, most members first, by the alpha API's community-list gates, and `?q=` searches
+  name, title and id; each item is a `Group` with its name, title, description, icon, `joined` and `posts`, the
+  address of `GET /u/<name>/communities/<id>` (`read:statuses`): the community's posts as this server shows them to
+  the owner, newest first, joined or not (the list timeline's source), 404 for one they may not see. Pages of 50
+  by keyset `max_id`; 401 without a usable token, 403 another's or one without the scope; never cached. Secure
+  mode's minimal actor document keeps both addresses. Joining and posting stay the outbox's (spec
+  `2026-12-20-c2s-communities-read-design.md`).
 - **`notif_type` 15, a moderation notice.** `GET /api/alpha/user/notifications`
   now returns it. `notif_subtype` is the modlog action, such as
   `delete_post`; `notif_body` is the notice; `reason`, `post_id` and sometimes

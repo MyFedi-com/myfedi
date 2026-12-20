@@ -3,7 +3,7 @@ import copy
 import io
 import re
 import uuid
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import werkzeug.exceptions
 from flask import request, current_app, abort, jsonify, json, g, url_for, redirect, make_response, flash
@@ -31,7 +31,8 @@ from app.onion_store import onion_store_optional
 from app.activitypub.actor import find_actor_by_url
 from app.activitypub import featured_collections
 from app.activitypub.featured_collections import FEATURED_CONTEXT_TERMS
-from app.activitypub.person import c2s_terms, notifications_url, person_document
+from app.activitypub.person import c2s_terms, communities_url, community_posts_url, directory_url, notifications_url, \
+    person_document, image_object
 from app.activitypub.entitlement import PRIVATE_HEADERS, actor_document, addressees_of, audience_entitles, bearer_read_refused, signed_requester_actor, \
     without_blind_addressing
 from app.activitypub.signature import POST_REQUIRED, HttpSignature, publish_async_posts, signed_at, VerificationError, VerificationFormatError, default_context, LDSignature, \
@@ -3183,6 +3184,100 @@ def notification_item(user, notification, author, subject) -> dict:
     if not notification.read:
         item['unread'] = True
     return item
+
+
+def _owner_collection(document: dict):
+    """An owner read's answer: ActivityStreams, never cached by anyone else (K6, as N1)."""
+    resp = jsonify(document)
+    resp.content_type = ap_media_type()
+    resp.headers.set('Cache-Control', 'private, no-store')
+    resp.headers.set('Vary', 'Accept, Authorization')
+    return resp
+
+
+def community_item(user, community, joined: bool) -> dict:
+    """A community as an owner read lists it (spec 2026-12-20-c2s-communities-read-design K2): a Group with its id as
+    this server names it everywhere, name, title, description and icon, its page, the address of its posts as the
+    owner is shown them, and whether the owner belongs to it."""
+    item = {"type": "Group", "id": community.public_url(), "preferredUsername": community.name,
+            "name": community.title or community.name, "url": community.local_url(),
+            "posts": community_posts_url(user, community), "joined": joined}
+    if community.description_html:
+        item['summary'] = community.description_html
+    if community.icon_id is not None:
+        item['icon'] = image_object(community.icon_image(), domain_base_url(owner_domain(user)))
+    return item
+
+
+def _community_collection(user, address: str, rows, cursor, more: bool, joined, query: str = ''):
+    """K3 and K4's collection, or its page: `joined` says for each community whether the owner belongs to it."""
+    context = default_context() + [c2s_terms(user)]
+    extra = f"&q={quote(query)}" if query else ''
+    if 'page' not in request.args:
+        return {"@context": context, "type": "OrderedCollection", "id": address + (f"?q={quote(query)}" if query else ''),
+                "first": f"{address}?page=true{extra}"}
+    document = {"@context": context, "type": "OrderedCollectionPage",
+                "id": f"{address}?page=true{extra}" + (f"&max_id={cursor}" if cursor is not None else ''),
+                "partOf": address, "orderedItems": [community_item(user, row, joined(row)) for row in rows]}
+    if more:
+        document['next'] = f"{address}?page=true{extra}&max_id={rows[-1].id}"
+    return document
+
+
+@bp.route('/u/<actor>/communities', methods=['GET'])
+def user_communities(actor):
+    """The communities the owner joined (C2S stage 6, spec 2026-12-20-c2s-communities-read-design K3), by title."""
+    actor = actor.strip()
+    if not is_activitypub_request():   # D177, as the outbox
+        return redirect(url_for('activitypub.user_profile', actor=actor))
+    user = local_actor_user(actor)
+    if (refused := c2s.communities_reader_refused(user, 'read:follows')) is not None:   # K6
+        return refused
+    rows, cursor, more = c2s.joined_communities_page(user, OUTBOX_PAGE_SIZE) if 'page' in request.args \
+        else ([], None, False)
+    return _owner_collection(_community_collection(user, communities_url(user), rows, cursor, more,
+                                                   lambda row: True))
+
+
+@bp.route('/u/<actor>/communities/all', methods=['GET'])
+def user_community_directory(actor):
+    """The communities this server knows that the owner may see (K4), most members first; `q` searches them."""
+    actor = actor.strip()
+    if not is_activitypub_request():
+        return redirect(url_for('activitypub.user_profile', actor=actor))
+    user = local_actor_user(actor)
+    if (refused := c2s.communities_reader_refused(user, 'read:follows')) is not None:
+        return refused
+    rows, cursor, more = c2s.directory_page(user, OUTBOX_PAGE_SIZE) if 'page' in request.args else ([], None, False)
+    return _owner_collection(_community_collection(user, directory_url(user), rows, cursor, more,
+                                                   lambda row: c2s.is_joined(user, row), c2s.directory_search()))
+
+
+@bp.route('/u/<actor>/communities/<int:community_id>', methods=['GET'])
+def user_community_posts(actor, community_id):
+    """A community's posts as the owner is shown them (K5), newest first, joined or not; 404 for one they may not
+    see."""
+    actor = actor.strip()
+    if not is_activitypub_request():
+        return redirect(url_for('activitypub.user_profile', actor=actor))
+    user = local_actor_user(actor)
+    if (refused := c2s.communities_reader_refused(user, 'read:statuses')) is not None:
+        return refused
+    community = c2s.seen_community(user, community_id)
+    if community is None:
+        abort(404)
+    address = community_posts_url(user, community)
+    context = default_context() + [c2s_terms(user)]
+    if 'page' not in request.args:
+        return _owner_collection({"@context": context, "type": "OrderedCollection", "id": address,
+                                  "first": f"{address}?page=true"})
+    rows, cursor, more = c2s.community_posts_page(user, community, OUTBOX_PAGE_SIZE)
+    document = {"@context": context, "type": "OrderedCollectionPage",
+                "id": f"{address}?page=true" + (f"&max_id={cursor}" if cursor is not None else ''),
+                "partOf": address, "orderedItems": [readers_create(row) for row in rows]}
+    if more:
+        document['next'] = f"{address}?page=true&max_id={status_id(rows[-1])}"
+    return _owner_collection(document)
 
 
 @bp.route('/u/<actor>/featured_tags', methods=['GET'])

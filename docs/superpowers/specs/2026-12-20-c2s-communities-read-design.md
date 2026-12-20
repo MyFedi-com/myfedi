@@ -71,15 +71,15 @@ new JSON-LD terms use stage 5's namespace (`<domain>/ns#`).
   `OrderedCollection` (`id`, `first`, no `totalItems`); `?page=true` is the first `OrderedCollectionPage` (`id`,
   `partOf`) of at most 50 items, ordered by title (case ignored), then id; `next` is `?page=true&max_id=<cursor>`
   (keyset on that order), present while more remain. It holds what F3 holds of communities: every community the owner
-  belongs to, local-only or not, not banned or deleted on its home server, not one the owner is banned from, not
-  hidden here. A join still waiting for approval is not in it. Scope `read:follows` (as `following`).
+  belongs to, local-only or not, not banned or deleted on its home server, not one the owner is banned from. A join still waiting for approval is not in it. Scope `read:follows` (as `following`).
 - **K4, the directory.** A GET of `communityDirectory`, as K3 but scope `read:follows`, ordered by members (most
   first), then id; `next` is a keyset on that order. It holds every community this server knows (local or remote)
   that the owner may see, by the alpha API's community-list gates for a signed-in person: not banned; a private one
   only when the owner is a member; local-only ones as the owner may see them; not one the owner is banned from, nor
-  one on an instance or of a community the owner blocked; an NSFW or NSFL community only when the owner's setting
-  shows it (`hide_nsfw`/`hide_nsfl` not 1). `?q=<text>` keeps those whose name or title contains the text, case
-  ignored (at most 100 characters; a longer one is cut); the page's `id` and `next` keep `q`.
+  one on an instance or of a community the owner blocked; an NSFW, NSFL or AI-generated community only when the
+  owner's setting shows it (`hide_nsfw`, `hide_nsfl`, `hide_gen_ai` not 1). Members are its total subscriptions
+  (`total_subscriptions_count`, the alpha API's "TopSubscribers"; none counts as 0). `?q=<text>` keeps those whose
+  name, title or id contains the text, case ignored (at most 100 characters; a longer one is cut); the page's `id` and `next` keep `q`.
 - **K5, a community's posts.** `<actor id>/communities/<community id>` (the address K2 gives) is a collection of the
   community's posts as this server shows them to the owner, newest first: K3's collection and page shape, items each
   the `Create` of a post rendered as the owner's other reads render it (stage 2 I4), comments not included. It holds

@@ -16,20 +16,42 @@ from app.profiles import field_html
 
 
 def c2s_terms(user) -> dict:
-    """The JSON-LD terms of the owner's notifications collection (spec 2026-12-19-c2s-notifications-read-design N1,
-    N4): `notifications`, the actor's link to it, and `unread`, on an item not yet read. ActivityStreams has neither
-    and no extension is settled (FEP-34ec is disputed and unimplemented), so they live in a namespace under the
-    account's own domain, which needs no registry; a client reads the compacted names."""
+    """The JSON-LD terms of the owner's C2S reads: `notifications`, the actor's link to that collection, and `unread`,
+    on an item not yet read (spec 2026-12-19-c2s-notifications-read-design N1, N4); `communities`,
+    `communityDirectory`, `posts` and `joined` (spec 2026-12-20-c2s-communities-read-design K1, K2). ActivityStreams
+    has none of them and no extension is settled (FEP-34ec is disputed and unimplemented), so they live in a
+    namespace under the account's own domain, which needs no registry; a client reads the compacted names."""
     base = domain_base_url(owner_domain(user))
     return {'c2s': f'{base}/ns#', 'notifications': {'@id': 'c2s:notifications', '@type': '@id'},
-            'unread': {'@id': 'c2s:unread', '@type': 'xsd:boolean'}}
+            'unread': {'@id': 'c2s:unread', '@type': 'xsd:boolean'},
+            # the owner's community reads (spec 2026-12-20-c2s-communities-read-design K1, K2)
+            'communities': {'@id': 'c2s:communities', '@type': '@id'},
+            'communityDirectory': {'@id': 'c2s:communityDirectory', '@type': '@id'},
+            'posts': {'@id': 'c2s:posts', '@type': '@id'},
+            'joined': {'@id': 'c2s:joined', '@type': 'xsd:boolean'}}
 
 
 def notifications_url(user) -> str:
     return f'{user.public_url()}/notifications'
 
 
-def _image(url: str, base: str) -> dict:
+def communities_url(user) -> str:
+    """The communities the owner joined (K1, K3)."""
+    return f'{user.public_url()}/communities'
+
+
+def directory_url(user) -> str:
+    """The communities this server knows, for the owner (K1, K4)."""
+    return f'{user.public_url()}/communities/all'
+
+
+def community_posts_url(user, community) -> str:
+    """A community's posts as the owner is shown them (K2, K5)."""
+    return f'{user.public_url()}/communities/{community.id}'
+
+
+def image_object(url: str, base: str) -> dict:
+    """An Image with its absolute url (`url` may be a path on `base`)."""
     return {'type': 'Image', 'url': url if url.startswith('http') else f'{base}{url}'}
 
 
@@ -66,15 +88,18 @@ def person_document(user) -> dict:
     # N1: the owner's notifications, under its own term and in ActivityStreams' `streams`, the supplementary
     # collections a client without the term can still find
     actor['notifications'] = notifications_url(user)
-    actor['streams'] = [notifications_url(user)]
+    # K1: the owner's community reads, likewise
+    actor['communities'] = communities_url(user)
+    actor['communityDirectory'] = directory_url(user)
+    actor['streams'] = [notifications_url(user), communities_url(user), directory_url(user)]
     if user.also_known_as:
         # Account migration: Mastodon moves an account only to one that names it here (a back-reference)
         actor['alsoKnownAs'] = list(user.also_known_as)
         actor['@context'].append({'alsoKnownAs': {'@id': 'as:alsoKnownAs', '@type': '@id'}})
     if user.avatar_id is not None:
-        actor['icon'] = _image(user.avatar_image(), base)
+        actor['icon'] = image_object(user.avatar_image(), base)
     if user.cover_id is not None:
-        actor['image'] = _image(user.cover_image(), base)
+        actor['image'] = image_object(user.cover_image(), base)
     silenced = user.is_local() and user.ban_posts
     if user.about_html and not silenced:
         actor['summary'] = user.about_html

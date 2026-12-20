@@ -341,9 +341,10 @@ MINIMAL_ACTOR_ENDPOINTS = ('activitypub.user_profile', 'activitypub.community_pr
 # stage 3); the collection, its public count included, stays refused unsigned (the Owner, 2026-12-19). following
 # the same way, for the person's C2S client to read whom they follow (C2S stage 4, the Owner, 2026-12-19). And
 # notifications, a person's own (C2S stage 5, spec 2026-12-19-c2s-notifications-read-design N6): its address only, and
-# `streams`, which lists the same address, is left out.
+# `streams`, which lists the same address, is left out. And communities and communityDirectory, the person's own
+# community reads (C2S stage 6, spec 2026-12-20-c2s-communities-read-design K1): their addresses only.
 MINIMAL_ACTOR_FIELDS = ('@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'followers', 'following',
-                        'liked', 'notifications', 'publicKey', 'alsoKnownAs')
+                        'liked', 'notifications', 'communities', 'communityDirectory', 'publicKey', 'alsoKnownAs')
 # The endpoints a minimal document keeps: the shared inbox, and the OAuth endpoints a C2S client needs before it has
 # a token (C2S spec 2026-12-18 §1); all name the domain, none the actor.
 MINIMAL_ACTOR_ENDPOINT_NAMES = ('sharedInbox', 'oauthAuthorizationEndpoint', 'oauthTokenEndpoint')
@@ -354,7 +355,9 @@ MINIMAL_ACTOR_ENDPOINT_NAMES = ('sharedInbox', 'oauthAuthorizationEndpoint', 'oa
 # spec 2026-12-19-c2s-liked-read-design L5) and the following collection's items (stage 4, spec
 # 2026-12-19-c2s-following-read-design F5) and the notifications (stage 5, N5) are read by their owner only.
 BEARER_READ_ENDPOINTS = ('activitypub.user_outbox', 'activitypub.read_user_inbox', 'activitypub.user_liked',
-                         'activitypub.user_following', 'activitypub.user_notifications')
+                         'activitypub.user_following', 'activitypub.user_notifications',
+                         'activitypub.user_communities', 'activitypub.user_community_directory',
+                         'activitypub.user_community_posts')
 
 # Set in the WSGI environ, which is per request (g is not, while a test keeps an app context pushed).
 _MINIMAL_ACTOR_FLAG = 'pyfedi.minimal_actor_document'

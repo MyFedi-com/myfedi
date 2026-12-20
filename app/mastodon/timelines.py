@@ -193,11 +193,18 @@ def joined(user_id: int, community_id: int) -> Community | None:
     return community if community is not None and not hidden_here(community, True) else None
 
 
+def community_sources(community_id: int) -> list[Source]:
+    """A community's posts as the viewer is shown them, joined or not (the caller decides whether they may see it):
+    the list timeline's source, and the C2S read of a community's posts (spec 2026-12-20-c2s-communities-read-design
+    K5)."""
+    return _without_muted([Source(_posts(Listing(sort='', community_id=community_id, ignore_sticky=True)), Post)])
+
+
 def list_sources(list_id: int) -> list[Source] | None:
     """The list's statuses, or None when it is not one of the viewer's lists."""
     if joined(g.oauth_user.id, list_id) is None:
         return None
-    return _without_muted([Source(_posts(Listing(sort='', community_id=list_id, ignore_sticky=True)), Post)])
+    return community_sources(list_id)
 
 
 @bp.route('/api/v1/timelines/list/<int:list_id>')

@@ -110,9 +110,9 @@ class TestActorDocument:
         assert 'attachment' not in document and 'summary' not in document
 
     def test_images_relative_or_absolute(self, world):
-        from app.activitypub.person import _image
-        assert _image('https://cdn.example/a.png', 'https://b.example') == {'type': 'Image', 'url': 'https://cdn.example/a.png'}
-        assert _image('/static/a.png', 'https://b.example') == {'type': 'Image', 'url': 'https://b.example/static/a.png'}
+        from app.activitypub.person import image_object
+        assert image_object('https://cdn.example/a.png', 'https://b.example') == {'type': 'Image', 'url': 'https://cdn.example/a.png'}
+        assert image_object('/static/a.png', 'https://b.example') == {'type': 'Image', 'url': 'https://b.example/static/a.png'}
 
 
 class TestPersonUpdate:

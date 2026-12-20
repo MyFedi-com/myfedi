@@ -111,7 +111,7 @@ def test_a_browser_is_sent_to_the_persons_page(world):
 def test_the_person_document_links_the_collection_and_lists_it_in_streams(world):
     document = _get(world, f"/u/{world['me'].user_name}").get_json()
     notifications = f"{document['id']}/notifications"
-    assert document['notifications'] == notifications and document['streams'] == [notifications]
+    assert document['notifications'] == notifications and document['streams'][0] == notifications
     assert any(isinstance(part, dict) and 'notifications' in part for part in document['@context'])
 
 

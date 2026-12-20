@@ -592,6 +592,116 @@ def following_cursor(kind: str, key: int) -> str:
     return f"{kind}{key}"
 
 
+# ------------------------------------------------------------------------------------------- reading communities
+
+
+_SEARCH_LIMIT = 100
+
+
+def communities_reader_refused(user: User, scope: str):
+    """None when this GET of one of `user`'s community reads is its owner's, with a Bearer token covering `scope`
+    (spec 2026-12-20-c2s-communities-read-design K6: `read:follows` for the joined list and the directory,
+    `read:statuses` for a community's posts), else the refusal, as the other owner reads'."""
+    if bearer_credentials(request.headers.get('Authorization')) is None:
+        return _invalid_token()
+    refused = _owner_reader_refused(user, scope, 'communities')
+    if refused is None:
+        g.oauth_user = user   # the post sources read the viewer from here (K5), as the inbox's do
+    return refused
+
+
+def _int_arg(name: str) -> int | None:
+    value = request.args.get(name, '')
+    return int(value) if value.isdigit() and 0 < int(value) <= _PG_INT_MAX else None
+
+
+def joined_communities_page(user: User, size: int) -> tuple[list[Community], int | None, bool]:
+    """One page of the communities the owner joined (K3): what F3 holds of communities, by title (case ignored) then
+    id, at most `size`; the community id it continues after (None for the first page); and whether more remain."""
+    title = func.lower(Community.title)
+    query = (db.session.query(Community).join(CommunityMember, CommunityMember.community_id == Community.id)
+             .filter(CommunityMember.user_id == user.id, CommunityMember.is_banned.isnot(True),
+                     Community.banned.isnot(True), Community.ap_deleted_at.is_(None)))
+    after = _int_arg('max_id')
+    cursor = query.filter(Community.id == after).first() if after is not None else None
+    if cursor is not None:
+        at = cursor.title.lower()
+        query = query.filter((title > at) | ((title == at) & (Community.id > cursor.id)))
+    rows = query.order_by(title, Community.id).limit(size + 1).all()
+    return rows[:size], cursor.id if cursor is not None else None, len(rows) > size
+
+
+def visible_communities(user: User):
+    """The communities this server knows that the owner may see (K4), by the alpha API's community-list gates for a
+    signed-in person (app.api.alpha.utils.community.get_community_list): not banned; a private one only to a member;
+    local-only ones as the owner may see them; not one they are banned from, nor one on an instance or of a community
+    they blocked; NSFW, NSFL and AI-generated ones only when their settings show them."""
+    from app.local_only import without_local_only_actors
+    from app.utils import blocked_communities, blocked_or_banned_instances, communities_banned_from
+    member_of = db.session.query(CommunityMember.community_id).filter(CommunityMember.user_id == user.id,
+                                                                      CommunityMember.is_banned.isnot(True))
+    query = Community.query.filter(Community.banned.isnot(True),
+                                   (Community.private.isnot(True)) | Community.id.in_(member_of))
+    query = without_local_only_actors(query, Community, visible=True)
+    for excluded, column in ((communities_banned_from(user.id), Community.id),
+                             (blocked_or_banned_instances(user.id), Community.instance_id),
+                             (blocked_communities(user.id), Community.id)):
+        if excluded:
+            query = query.filter(column.not_in(excluded))
+    for setting, column in ((user.hide_nsfw, Community.nsfw), (user.hide_nsfl, Community.nsfl),
+                            (user.hide_gen_ai, Community.ai_generated)):
+        if setting == 1:
+            query = query.filter(column.isnot(True))
+    return query
+
+
+def directory_search() -> str:
+    """The directory's `q` (K4), cut to its limit, without surrounding spaces."""
+    return request.args.get('q', '')[:_SEARCH_LIMIT].strip()
+
+
+def directory_page(user: User, size: int) -> tuple[list[Community], int | None, bool]:
+    """One page of the directory (K4): the communities the owner may see, matching `q` when given, most members first
+    then id, at most `size`; the community id it continues after (None for the first page); whether more remain."""
+    members = func.coalesce(Community.total_subscriptions_count, 0)
+    query = visible_communities(user)
+    if text := directory_search():
+        pattern = '%' + text.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+        query = query.filter(Community.title.ilike(pattern, escape='\\') | Community.name.ilike(pattern, escape='\\')
+                             | Community.ap_id.ilike(pattern, escape='\\'))
+    after = _int_arg('max_id')
+    cursor = query.filter(Community.id == after).first() if after is not None else None
+    if cursor is not None:
+        count = cursor.total_subscriptions_count or 0
+        query = query.filter((members < count) | ((members == count) & (Community.id < cursor.id)))
+    rows = query.order_by(members.desc(), Community.id.desc()).limit(size + 1).all()
+    return rows[:size], cursor.id if cursor is not None else None, len(rows) > size
+
+
+def seen_community(user: User, community_id: int) -> Community | None:
+    """The community `community_id` when the owner may see it (K5: K4's gates), else None (a 404)."""
+    if not 0 < community_id <= _PG_INT_MAX:
+        return None
+    return visible_communities(user).filter(Community.id == community_id).first()
+
+
+def is_joined(user: User, community: Community) -> bool:
+    """Whether the owner belongs to `community` (K2 `joined`): a membership they are not banned from."""
+    return db.session.query(CommunityMember.user_id).filter(CommunityMember.user_id == user.id,
+                                                       CommunityMember.community_id == community.id,
+                                                       CommunityMember.is_banned.isnot(True)).first() is not None
+
+
+def community_posts_page(user: User, community: Community, size: int) -> tuple[list, str | None, bool]:
+    """One page of a community's posts as the owner is shown them (K5), newest first, at most `size`; the `max_id` it
+    continues from (None for the first page); and whether older posts remain. The inbox's paging over the Mastodon
+    API's list source for the community."""
+    cursor = bound(request.args.get('max_id', ''), lambda row: readable(row, user.id))
+    window = Window(max_id=cursor, since_id=None, min_id=None, limit=size + 1)
+    rows = page(timelines.community_sources(community.id), window)
+    return rows[:size], request.args['max_id'] if cursor is not None else None, len(rows) > size
+
+
 # ------------------------------------------------------------------------------------------ reading one's notifications
 
 
