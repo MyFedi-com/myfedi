@@ -345,3 +345,28 @@ def test_without_about_text_the_descriptions_fall_back(app, branded):
 def test_the_about_text_describes_the_about_page(app, branded):
     onion_branding(branded, **ONION_VALUES)
     assert '<meta name="description" content="The onion about" />' in page(app, '/about', onion=True)
+
+
+@pytest.mark.parametrize('html, text', [
+    ('<p>One thought.\nStill it.</p>\n<h2>Next</h2>\n<p>Another.</p>', 'One thought. Still it.'),
+    ('<h2>A heading first</h2><p>Then the paragraph.</p>', 'Then the paragraph.'),
+    ('<ul><li>no</li><li>paragraph</li></ul>', 'noparagraph'),
+    ('', ''),
+    (None, ''),
+])
+def test_a_description_is_the_first_paragraph(html, text):
+    from app.main.routes import first_paragraph_text
+    assert first_paragraph_text(html) == text
+
+
+def test_a_long_about_text_describes_the_pages_with_its_first_paragraph_only(app, branded):
+    default_branding(about_html='<p>The golden opening sentence.</p>\n<h2>What you get</h2>\n<ul><li>More</li></ul>')
+    for path in ('/', '/about'):
+        assert '<meta name="description" content="The golden opening sentence." />' in page(app, path)
+
+
+def test_an_about_cms_page_describes_it_with_its_first_paragraph(app, branded):
+    db.session.add(CmsPage(url='/about', title='About', body='x',
+                           body_html='<h2>Who we are</h2><p>The page\nopening.</p><p>The rest.</p>'))
+    db.session.commit()
+    assert '<meta name="description" content="The page opening." />' in page(app, '/about')

@@ -645,8 +645,9 @@ or a link's `[text](url)` no longer shows as markup.
 A post or community from another server carries `noindex`: its canonical link names its origin, but search
 engines ignored that, indexed the copy and left the instance's own pages out. The home and About pages add
 schema.org `Organization` and `WebSite` data (name, URL and logo from the domain's branding; the tagline as the
-site's description), and their description is the domain's About text, else (home) its sidebar or (About) its
-tagline, where it used to be the sidebar or tagline alone. The communities listing has a canonical link keeping only
+site's description), and their description is the first paragraph of the domain's About text (of the About CMS
+page first, on `/about`), else (home) its sidebar or (About) its tagline, where it used to be the sidebar or tagline
+alone. The communities listing has a canonical link keeping only
 the page number. robots.txt no longer refuses YandexBot, SeznamBot, Baiduspider, PetalBot or Sogou, search engines
 whose crawlers can be verified; 360Spider, Yisouspider, Bytespider and the AI crawlers stay refused.
 A video's poster, wherever it plays (post page, Tube player, feeds, both UIs

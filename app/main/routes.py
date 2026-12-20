@@ -87,6 +87,7 @@ from app.models import Community, CommunityMember, Post, Site, User, utcnow, Top
 from app.ldap_utils import test_ldap_connection, sync_user_to_ldap, login_with_ldap
 from app.rss_extras import RSSFeed
 import boto3
+from bs4 import BeautifulSoup
 from app.activitypub.routes import replay_inbox_request, paged_outbox, AP_CACHE_COLLECTION, ap_media_type
 import app as app_pkg
 from app.form_choices import select_choices
@@ -280,9 +281,17 @@ def site_json_ld(branding) -> dict:
     return {'@context': 'https://schema.org', '@graph': [organization, website]}
 
 
+def first_paragraph_text(html: str | None) -> str:
+    """The text of `html`'s first paragraph, else of all of it: a search description is one thought, and the whole text
+    cut at 150 characters ran from the opening sentence into the next heading ("...the fediverse.\nWhat you ge...")."""
+    paragraph = BeautifulSoup(html or '', 'html.parser').find('p')
+    text = paragraph.get_text() if paragraph is not None else html_to_text(html or '')
+    return ' '.join(text.split())
+
+
 def site_description(branding) -> str:
-    """A domain's summary for search results and link previews: its About text, else its sidebar."""
-    return shorten_string(html_to_text(branding.about_html or '') or html_to_text(branding.sidebar), 150)
+    """A domain's summary for search results and link previews: its About text's first paragraph, else its sidebar."""
+    return shorten_string(first_paragraph_text(branding.about_html) or html_to_text(branding.sidebar), 150)
 
 
 def home_page(sort, view_filter, page, result_id, low_bandwidth, tag, live=False):
@@ -957,12 +966,13 @@ def about_page():
     instance = db.session.get(Instance, current_instance_id())
 
     # A search result and a link preview show the title and description: the page's own words where a CMS page gives
-    # them, else the domain's About text (a sentence or more), else its tagline and sidebar, as the home page does.
+    # them, else the domain's About text, else its tagline and sidebar, as the home page does. Of a page or the About
+    # text, only the first paragraph.
     branding = current_branding()
-    summary = html_to_text(cms_page.body_html) if cms_page and cms_page.body_html else ''
+    summary = first_paragraph_text(cms_page.body_html) if cms_page else ''
     facts = _('%(site_name)s is a PieFed instance with %(users)d users and %(communities)d communities.',
               site_name=branding.name, users=user_amount, communities=community_amount)
-    description = shorten_string(summary or html_to_text(branding.about_html or '') or branding.description
+    description = shorten_string(summary or first_paragraph_text(branding.about_html) or branding.description
                                  or html_to_text(branding.sidebar) or facts, 150)
     return render_template('about.html', user_amount=user_amount, mau=MAU, posts_amount=posts_amount,
                            domains_amount=domains_amount, community_amount=community_amount, instance=instance,
