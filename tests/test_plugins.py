@@ -29,9 +29,9 @@ from app.plugins import hooks
 def clean_hooks():
     """An empty registry for the test, and the app's own hooks restored after.
 
-    The example plugin registers seven handlers when the application imports
-    it, and other tests in this suite fire hooks -- so the fixture saves what
-    was there, clears, and puts it back.
+    A plugin registers its handlers when it is imported, and other tests in
+    this suite fire hooks -- so the fixture saves what was there, clears, and
+    puts it back.
     """
     saved_hooks = {name: list(handlers) for name, handlers in hooks._hooks.items()}
     saved_plugin_hooks = {plugin: {hook: list(names) for hook, names in registered.items()}
@@ -92,7 +92,7 @@ def test_the_flag_is_off_when_it_is_not_set_at_all(app, clean_hooks):
         assert debug_logging_enabled() is False
 
 
-def test_a_plugin_loads_with_the_flag_in_a_word(app, clean_hooks):
+def test_a_plugin_loads_with_the_flag_in_a_word(app, clean_registry, example_dir):
     """P1's real consequence, end to end: the example plugin is imported by
     load_plugins, and before the repair that import raised inside the loader's
     own exception handler.
@@ -100,7 +100,7 @@ def test_a_plugin_loads_with_the_flag_in_a_word(app, clean_hooks):
     from app import plugins
 
     with patch.dict(os.environ, {'FLASK_DEBUG': 'true'}):
-        loaded = plugins.load_plugins()
+        loaded = plugins.load_plugins(example_dir)
 
     assert 'example_plugin' in loaded
     assert loaded['example_plugin']['info']['name'] == 'Example Plugin'
@@ -336,6 +336,21 @@ def clean_registry(clean_hooks):
     plugins._loaded_plugins.update(saved)
 
 
+@pytest.fixture
+def example_dir(tmp_path):
+    """A plugins directory holding a copy of the example under a name the loader
+    takes. In the tree it is `_example_plugin`, which the loader skips: it is
+    the file plugin authors copy from, not a plugin any instance should run.
+    """
+    import shutil
+    from pathlib import Path
+    import app.plugins
+    source = Path(app.plugins.__file__).parent / '_example_plugin' / '__init__.py'
+    (tmp_path / 'example_plugin').mkdir()
+    shutil.copy(source, tmp_path / 'example_plugin' / '__init__.py')
+    return str(tmp_path)
+
+
 def _write_plugin(directory, name, body):
     plugin_dir = directory / name
     plugin_dir.mkdir()
@@ -343,16 +358,19 @@ def _write_plugin(directory, name, body):
     return plugin_dir
 
 
-def test_the_loader_finds_the_example_plugin_and_reads_its_metadata(app, clean_registry):
+def test_the_loader_finds_the_example_plugin_and_reads_its_metadata(app, clean_registry, example_dir):
     plugins = clean_registry
 
-    loaded = plugins.load_plugins()
+    loaded = plugins.load_plugins(example_dir)
 
     assert 'example_plugin' in loaded
     info = plugins.get_plugin_info('example_plugin')
     assert info['name'] == 'Example Plugin'
     assert info['license'] == 'AGPL-3.0'
     assert loaded['example_plugin']['path'].endswith('example_plugin')
+    # and the copy's metadata is the file in the tree's, which the loader no longer reads
+    from app.plugins import _example_plugin
+    assert _example_plugin.plugin_info() == info
 
 
 def test_a_missing_plugins_directory_is_reported_and_empty(app, clean_registry, tmp_path):
@@ -587,16 +605,29 @@ def test_a_reload_whose_file_has_vanished_answers_false(app, clean_registry, tmp
 # --------------------------------------------------------------------------
 
 
-def test_the_example_plugin_registers_every_hook_it_documents(app, clean_hooks):
+def test_the_default_load_skips_the_example_plugin(app, clean_registry):
+    """The example ships in the tree but runs on no instance: it listed itself
+    on every admin home page and, under FLASK_DEBUG, printed user names, post
+    titles and webhook payloads to the log. Its folder starts with `_`, which
+    the loader skips.
+    """
+    plugins = clean_registry
+
+    loaded = plugins.load_plugins()
+
+    assert 'example_plugin' not in loaded
+    assert '_example_plugin' not in loaded
+    assert hooks.get_registered_hooks() == {}
+
+
+def test_the_example_plugin_registers_every_hook_it_documents(app, clean_registry, example_dir):
     """The file plugin authors copy from, so its handlers are named here: a
     hook quietly dropped from it is a hook no new plugin knows about.
     """
     from app import plugins
 
-    # loaded the way the application loads it, rather than by importlib.reload:
-    # the module is already in sys.modules from the app's own import, and
-    # reloading it runs the decorators AGAIN on top of whatever is registered
-    plugins.load_plugins()
+    # loaded the way the application loads a plugin, from its folder
+    plugins.load_plugins(example_dir)
 
     assert hooks.get_registered_hooks() == {
         'after_post_create': ['example_after_post_creation'],
@@ -619,7 +650,7 @@ def test_every_example_handler_returns_what_it_was_given(app, clean_hooks, flag)
     break every plugin chained after it.
     """
     from types import SimpleNamespace
-    from app.plugins import example_plugin
+    from app.plugins import _example_plugin as example_plugin
 
     post_data = {'title': 'a post', 'content': 'x' * 80}
     post = SimpleNamespace(title='a post')
@@ -644,7 +675,7 @@ def test_the_after_post_handler_tolerates_being_given_nothing(app, clean_hooks):
     `if hasattr(post_data, "title")` -- three ways through, and the two false
     arms are what stop a hook firing on a failed create from raising.
     """
-    from app.plugins import example_plugin
+    from app.plugins import _example_plugin as example_plugin
 
     with patch.dict(os.environ, {'FLASK_DEBUG': '1'}):
         assert example_plugin.example_after_post_creation(None) is None
@@ -837,6 +868,6 @@ def test_four_guards_in_this_package_are_belt_and_braces(app, clean_registry, tm
     assert plugins.reload_plugin('never_loaded') is False
 
     # 4: the after-create handler tolerates no data with the flag on
-    from app.plugins import example_plugin
+    from app.plugins import _example_plugin as example_plugin
     with patch.dict(os.environ, {'FLASK_DEBUG': '1'}):
         assert example_plugin.example_after_post_creation(None) is None

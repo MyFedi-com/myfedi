@@ -1109,6 +1109,12 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   Where the server cannot fetch the file (some hosts refuse servers), a modern
   UI Tube card shows the video's first frame, read by the reader's browser as
   the post's player would; low-bandwidth mode and audio keep the placeholder.
+- **The example plugin no longer loads.** `app/plugins/example_plugin` is now
+  `app/plugins/_example_plugin`, which the loader skips as it skips every folder
+  whose name starts with `_`. It used to load on every instance, list itself on
+  the admin home page and, with `FLASK_DEBUG` on, print user names, post titles
+  and every webhook's payload to the log. It stays in the tree as the file
+  plugin authors copy from: copy it to a folder without the underscore to try it.
 
 ### 2.4 API contract changes (for client developers)
 

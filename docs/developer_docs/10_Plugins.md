@@ -13,7 +13,7 @@ app/
 │  │  ├─ __init__.py
 ```
 
-Then, there are some required elements of the `__init__.py` file. Specifically, there must be a `plugin_info` function that returns some information about the plugin. This information is used to populate the list of loaded plugins on the instance admin dashboard. Looking at the example plugin included in the PieFed codebase gives you an idea of what this function should look like:
+Then, there are some required elements of the `__init__.py` file. Specifically, there must be a `plugin_info` function that returns some information about the plugin. This information is used to populate the list of loaded plugins on the instance admin dashboard. Looking at the example plugin included in the PieFed codebase (`app/plugins/_example_plugin`, which does not load because its folder name starts with `_`; the loader skips any such folder) gives you an idea of what this function should look like:
 
 ```python
 def plugin_info():
