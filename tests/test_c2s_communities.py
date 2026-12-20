@@ -249,7 +249,9 @@ def test_a_communitys_posts_newest_first_joined_or_not_without_comments(world, m
     assert first['partOf'] == f"{_base(world)}/{suffix}" and 'next' in first
     items = _all(world, suffix, world['statuses'])
     assert [item['object']['id'] for item in items] == [post.ap_id for post in reversed(posts)]
-    assert items[0] == create_activity_of(posts[2])
+    expected = create_activity_of(posts[2])
+    expected['object']['comments'] = f"{_base(world)}/posts/{posts[2].id}/comments"   # stage 7's C1
+    assert items[0] == expected
 
 
 def test_a_community_they_may_not_see_or_that_does_not_exist_is_404(world):

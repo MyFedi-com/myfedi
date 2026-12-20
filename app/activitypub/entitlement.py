@@ -357,7 +357,7 @@ MINIMAL_ACTOR_ENDPOINT_NAMES = ('sharedInbox', 'oauthAuthorizationEndpoint', 'oa
 BEARER_READ_ENDPOINTS = ('activitypub.user_outbox', 'activitypub.read_user_inbox', 'activitypub.user_liked',
                          'activitypub.user_following', 'activitypub.user_notifications',
                          'activitypub.user_communities', 'activitypub.user_community_directory',
-                         'activitypub.user_community_posts')
+                         'activitypub.user_community_posts', 'activitypub.user_post_comments')
 
 # Set in the WSGI environ, which is per request (g is not, while a test keeps an app context pushed).
 _MINIMAL_ACTOR_FLAG = 'pyfedi.minimal_actor_document'

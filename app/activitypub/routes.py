@@ -31,8 +31,8 @@ from app.onion_store import onion_store_optional
 from app.activitypub.actor import find_actor_by_url
 from app.activitypub import featured_collections
 from app.activitypub.featured_collections import FEATURED_CONTEXT_TERMS
-from app.activitypub.person import c2s_terms, communities_url, community_posts_url, directory_url, notifications_url, \
-    person_document, image_object
+from app.activitypub.person import c2s_terms, comments_url, communities_url, community_posts_url, directory_url, \
+    notifications_url, person_document, image_object
 from app.activitypub.entitlement import PRIVATE_HEADERS, actor_document, addressees_of, audience_entitles, bearer_read_refused, signed_requester_actor, \
     without_blind_addressing
 from app.activitypub.signature import POST_REQUIRED, HttpSignature, publish_async_posts, signed_at, VerificationError, VerificationFormatError, default_context, LDSignature, \
@@ -778,9 +778,10 @@ def user_outbox_rows(user: User, owner: bool = False):
     return union_all(posts, replies).subquery()
 
 
-def user_outbox_page(rows, offset: int, limit: int) -> list[dict]:
+def user_outbox_page(rows, offset: int, limit: int, owner=None) -> list[dict]:
     """One page of a user outbox, newest first, as Create activities. One bounded query picks the page's rows out of
-    the union (the (user_id, posted_at DESC) indexes serve both halves), then one query per kind loads them."""
+    the union (the (user_id, posted_at DESC) indexes serve both halves), then one query per kind loads them. `owner`:
+    the owner reading their own view, whose items name their comments (C1 of 2026-12-20-c2s-comments-read-design)."""
     page = db.session.execute(select(rows.c.kind, rows.c.id)
                               .order_by(desc(rows.c.posted_at).nulls_last(), desc(rows.c.id), rows.c.kind)
                               .offset(offset).limit(limit)).all()
@@ -789,7 +790,7 @@ def user_outbox_page(rows, offset: int, limit: int) -> list[dict]:
                PostReply.query.filter(PostReply.id.in_([row.id for row in page if row.kind == 'reply']))}
     # Task 10 review M3: a row hard-purged between the two queries is left out, not a KeyError
     loaded = [(posts if row.kind == 'post' else replies).get(row.id) for row in page]
-    return [readers_create(obj) for obj in loaded if obj is not None]
+    return [readers_create(obj, owner) for obj in loaded if obj is not None]
 
 
 @bp.route('/u/<actor>/outbox', methods=['GET'])
@@ -809,7 +810,9 @@ def user_outbox(actor):
     rows = user_outbox_rows(user, owner=owner)
     total = db.session.scalar(select(func.count()).select_from(rows))
     outbox = paged_outbox(f"{user.public_url()}/outbox", total,
-                          lambda offset, limit: user_outbox_page(rows, offset, limit))
+                          lambda offset, limit: user_outbox_page(rows, offset, limit, user if owner else None))
+    if owner:
+        outbox['@context'] = default_context() + [c2s_terms(user)]   # its items' `comments` (C1)
     resp = jsonify(outbox)
     resp.content_type = ap_media_type()
     resp.headers.set('Cache-Control', 'private, no-store' if owner else AP_CACHE_COLLECTION)
@@ -833,8 +836,8 @@ def read_user_inbox(actor):
     else:
         rows, cursor, more = c2s.inbox_page(user, OUTBOX_PAGE_SIZE)
         this_page = f"{inbox}?page=true" + (f"&max_id={cursor}" if cursor is not None else '')
-        document = {"@context": default_context(), "type": "OrderedCollectionPage", "id": this_page,
-                    "partOf": inbox, "orderedItems": [readers_create(row) for row in rows]}
+        document = {"@context": default_context() + [c2s_terms(user)], "type": "OrderedCollectionPage",
+                    "id": this_page, "partOf": inbox, "orderedItems": [readers_create(row, user) for row in rows]}
         if more:
             document['next'] = f"{inbox}?page=true&max_id={status_id(rows[-1])}"
     resp = jsonify(document)
@@ -3189,7 +3192,7 @@ def notification_item(user, notification, author, subject) -> dict:
         item = {"id": f"{notifications_url(user)}#{notification.id}", "type": "Follow", "actor": author.public_url(),
                 "object": user.public_url(), "published": ap_datetime(notification.created_at)}
     else:
-        item = readers_create(subject)
+        item = readers_create(subject, user)
     if not notification.read:
         item['unread'] = True
     return item
@@ -3283,9 +3286,33 @@ def user_community_posts(actor, community_id):
     rows, cursor, more = c2s.community_posts_page(user, community, OUTBOX_PAGE_SIZE)
     document = {"@context": context, "type": "OrderedCollectionPage",
                 "id": f"{address}?page=true" + (f"&max_id={cursor}" if cursor is not None else ''),
-                "partOf": address, "orderedItems": [readers_create(row) for row in rows]}
+                "partOf": address, "orderedItems": [readers_create(row, user) for row in rows]}
     if more:
         document['next'] = f"{address}?page=true&max_id={status_id(rows[-1])}"
+    return _owner_collection(document)
+
+
+@bp.route('/u/<actor>/posts/<int:post_id>/comments', methods=['GET'])
+def user_post_comments(actor, post_id):
+    """A post's comments as the owner is shown them (C2S stage 7, spec 2026-12-20-c2s-comments-read-design C2-C5):
+    depth first, each level oldest first, in numbered pages; 404 for a post they may not open."""
+    actor = actor.strip()
+    if not is_activitypub_request():   # D177: a browser goes to the post's page
+        return redirect(url_for('activitypub.post_ap', post_id=post_id))
+    user = local_actor_user(actor)
+    if (refused := c2s.comments_reader_refused(user)) is not None:   # C5
+        return refused
+    post = c2s.seen_post(user, post_id)
+    if post is None:
+        abort(404)
+    address = comments_url(user, post)
+    thread = c2s.post_thread(user, post)
+    if 'page' not in request.args:   # the collection names its first page and lists nothing itself (C2)
+        document = {"type": "OrderedCollection", "id": address, "totalItems": len(thread), "first": f"{address}?page=1"}
+    else:
+        document = paged_outbox(address, len(thread),
+                                lambda offset, limit: [readers_create(row, user) for row in thread[offset:offset + limit]])
+    document['@context'] = default_context() + [c2s_terms(user)]
     return _owner_collection(document)
 
 
@@ -3437,7 +3464,16 @@ def stays_here(obj: Post | PostReply) -> bool:
     return bool(obj.local_only or post.local_only or community.local_only or community.private)
 
 
-def readers_create(obj) -> dict:
+def readers_create(obj, owner=None) -> dict:
+    """The Create of `obj` as an owner's C2S read lists it (`_readers_create`); with the `owner` reading, its object
+    names the address of its post's comments as they are shown them (spec 2026-12-20-c2s-comments-read-design C1)."""
+    activity = _readers_create(obj)
+    if owner is not None:
+        activity['object']['comments'] = comments_url(owner, obj if isinstance(obj, Post) else obj.post)
+    return activity
+
+
+def _readers_create(obj) -> dict:
     """The Create of `obj` as an owner's C2S read lists it (spec 2026-12-19-c2s-inbox-read-design I4): an open object
     as the outbox always rendered it, unless it stays on this server (L3 of 2026-12-20-c2s-outbox-local-only-design):
     then to its community alone, never Public; a followers-only one never to Public and with no community audience

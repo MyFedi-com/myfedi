@@ -356,7 +356,8 @@ def _snapshot_world(app, world):
 
 ALICE_ACTOR = (b'{"@context":["https://www.w3.org/ns/activitystreams","https://w3id.org/security/v1",{"Hashtag":"as:Hashtag","end'
     b'orsements":{"@id":"toot:endorsements","@type":"@id"},"featuredTags":{"@id":"toot:featuredTags","@type":"@id"},"t'
-    b'oot":"http://joinmastodon.org/ns#"},{"c2s":"https://test.piefed.local/ns#","communities":{"@id":"c2s:communities'
+    b'oot":"http://joinmastodon.org/ns#"},{"c2s":"https://test.piefed.local/ns#","comments":{"@id":"c2s:comments","@'
+    b'type":"@id"},"communities":{"@id":"c2s:communities'
     b'","@type":"@id"},"communityDirectory":{"@id":"c2s:communityDirectory","@type":"@id"},"joined":{"@id":"c2s:joined'
     b'","@type":"xsd:boolean"},"notifications":{"@id":"c2s:notifications","@type":"@id"},"posts":{"@id":"c2s:posts","@'
     b'type":"@id"},"unread":{"@id":"c2s:unread","@type":"xsd:boolean"}}],"acceptPrivateMessages":3,"attributionDomains'

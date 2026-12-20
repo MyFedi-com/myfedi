@@ -1174,6 +1174,13 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   inbox, a community's posts) addresses an open object that stays on this server to its community alone, never to
   Public, with only its author approving a quote. The public view and server-to-server answers are unchanged (spec
   `2026-12-20-c2s-outbox-local-only-design.md`, L1-L4).
+- **The C2S comment read.** Every post and comment an owner read lists (the owner's view of the outbox, the inbox,
+  notifications, a community's posts) names `comments`, the address of `GET /u/<name>/posts/<post id>/comments`
+  (`read:statuses`): the post's comments as this server shows them to the owner, the thread the Mastodon API's
+  context gives (depth first, each level oldest first; deleted comments, those the owner may not view and everything
+  below them left out; at most 2000), each the `Create` of the comment, in numbered pages of 50. A post they may not
+  open is 404; 401 without a usable token, 403 another's or one without the scope; never cached. Replying and liking
+  stay the outbox's (spec `2026-12-20-c2s-comments-read-design.md`, C1-C6).
 - **`notif_type` 15, a moderation notice.** `GET /api/alpha/user/notifications`
   now returns it. `notif_subtype` is the modlog action, such as
   `delete_post`; `notif_body` is the notice; `reason`, `post_id` and sometimes

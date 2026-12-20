@@ -66,7 +66,7 @@ def test_the_exempt_and_ap_only_lists_are_pinned():
     assert BEARER_READ_ENDPOINTS == ('activitypub.user_outbox', 'activitypub.read_user_inbox', 'activitypub.user_liked',
                                      'activitypub.user_following', 'activitypub.user_notifications',
                                      'activitypub.user_communities', 'activitypub.user_community_directory',
-                                     'activitypub.user_community_posts')
+                                     'activitypub.user_community_posts', 'activitypub.user_post_comments')
 
 
 def _refusal(app, path='/post/1', method='GET', accept=AP_ACCEPT, secure=True):

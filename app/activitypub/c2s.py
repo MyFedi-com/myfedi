@@ -32,6 +32,9 @@ from app.bearer import bearer_credentials
 from app.models import ActivityPubLog, Community, CommunityMember, Language, Notification, Post, PostReply, PostReplyVote, PostVote, \
     User, UserFollower
 from app.oauth_scopes import covers
+from app.reads.replies import WHOLE_THREAD, reply_tree, thread_replies
+from app.reads.viewer import Restrictions
+from app.visibility import can_view
 from app.oauth_server.protect import bearer_token, insufficient_scope, record_use
 from app.shared import community as shared_community
 from app.shared import post as shared_post
@@ -698,6 +701,43 @@ def community_posts_page(user: User, community: Community, size: int) -> tuple[l
     window = Window(max_id=cursor, since_id=None, min_id=None, limit=size + 1)
     rows = page(timelines.community_sources(community.id), window)
     return rows[:size], request.args['max_id'] if cursor is not None else None, len(rows) > size
+
+
+# ------------------------------------------------------------------------------------------ reading a post's comments
+
+
+def comments_reader_refused(user: User):
+    """None when this GET of a post's comments is its owner's, with a Bearer token covering `read:statuses` (spec
+    2026-12-20-c2s-comments-read-design C5, as stage 6's K6), else the refusal."""
+    if bearer_credentials(request.headers.get('Authorization')) is None:
+        return _invalid_token()
+    refused = _owner_reader_refused(user, 'read:statuses', 'comments')
+    if refused is None:
+        g.oauth_user = user   # as communities_reader_refused
+    return refused
+
+
+def seen_post(user: User, post_id: int) -> Post | None:
+    """The post `post_id` when the owner may open it (C4: `readable`), local or remote, else None (a 404)."""
+    if not 0 < post_id <= _PG_INT_MAX:
+        return None
+    post = db.session.get(Post, post_id)
+    return post if readable(post, user.id) else None
+
+
+def post_thread(user: User, post: Post) -> list[PostReply]:
+    """`post`'s comments as the owner is shown them (C2, C3), depth first, each level oldest first: the Mastodon API
+    context's (app.mastodon.timelines.status_context), the web's thread less deleted comments and those the owner may
+    not view; a comment whose parent is left out hangs from nothing, so reply_tree leaves it out with its own."""
+    shown = [reply for reply in thread_replies(post, user, Restrictions(user.id), 'old', WHOLE_THREAD)
+             if not reply.deleted and can_view(reply, user.id)]
+    return list(_depth_first(reply_tree(shown)))
+
+
+def _depth_first(entries: list[dict]):
+    for entry in entries:
+        yield entry['comment']
+        yield from _depth_first(entry['replies'])
 
 
 # ------------------------------------------------------------------------------------------ reading one's notifications
