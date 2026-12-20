@@ -737,7 +737,8 @@ def user_outbox_rows(user: User, owner: bool = False):
 
     `owner`: the outbox its owner reads with a token (C2S, spec 2026-12-18-c2s-api-design §3): their followers-only
     microblog posts too, whose Create is addressed to their followers, and whatever their feed setting; and their
-    comments under those posts (spec 2026-12-19-c2s-inbox-read-design I6), which inherit followers-only."""
+    comments under any followers-only microblog post they can still open, theirs or another's (spec
+    2026-12-19-c2s-inbox-read-design I6), which inherit followers-only."""
     shown = and_(visible_to_clause(Post, None), listable_clause(Post))
     own_followers_only = and_(Post.visibility == VISIBILITY_FOLLOWERS,
                               Post.community_id.in_(microblog_feed.microblog_community_ids()))
@@ -753,8 +754,8 @@ def user_outbox_rows(user: User, owner: bool = False):
     if not owner and not microblog_feed.shows_replies(user):
         return posts.subquery()
     replies_shown = and_(visible_to_clause(Post, None), visible_to_clause(PostReply, None), listable_clause(PostReply))
-    if owner:
-        replies_shown = or_(replies_shown, and_(Post.user_id == user.id, own_followers_only,
+    if owner:   # under their own followers-only posts, or under one they can still open (I6, the Owner, 2026-12-19)
+        replies_shown = or_(replies_shown, and_(own_followers_only, visible_to_clause(Post, user.id),
                                                 PostReply.visibility == VISIBILITY_FOLLOWERS))
     replies = (select(literal_column("'reply'").label('kind'), PostReply.id.label('id'),
                       PostReply.posted_at.label('posted_at'))

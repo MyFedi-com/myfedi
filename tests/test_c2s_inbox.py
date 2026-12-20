@@ -272,3 +272,24 @@ def test_the_owners_outbox_lists_their_comments_under_their_followers_only_posts
     assert PUBLIC not in created['to'] + created['cc'] + created['object']['to'] + created['object']['cc']
     public = _get(world, f"/u/{world['me'].user_name}/outbox").get_json()
     assert public['totalItems'] == 0
+
+
+def test_the_owners_outbox_lists_their_comments_under_followers_only_posts_they_can_open(world):
+    followed = _post(world, world['microblogs'], world['friend'], minutes=1)
+    unfollowed = _post(world, world['microblogs'], world['stranger'], minutes=2)
+    for post in (followed, unfollowed):
+        post.visibility = VISIBILITY_FOLLOWERS
+    db.session.commit()
+    open_reply = _comment(followed, world['me'], minutes=3)
+    closed_reply = _comment(unfollowed, world['me'], minutes=4)
+    for reply in (open_reply, closed_reply):
+        reply.visibility = VISIBILITY_FOLLOWERS
+    db.session.commit()
+    own = _get(world, f"/u/{world['me'].user_name}/outbox", world['token']).get_json()
+    items = {item['object']['id']: item for item in own['orderedItems']}
+    assert set(items) == {open_reply.ap_id}, 'not the one under a post they can no longer open'
+    created = items[open_reply.ap_id]
+    assert PUBLIC not in created['to'] + created['cc'] + created['object']['to'] + created['object']['cc']
+    assert created['object']['inReplyTo'] == followed.ap_id
+    public = _get(world, f"/u/{world['me'].user_name}/outbox").get_json()
+    assert public['totalItems'] == 0

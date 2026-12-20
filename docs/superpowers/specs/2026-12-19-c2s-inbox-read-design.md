@@ -89,9 +89,13 @@ Policy values come from existing settings: the page size is the outbox's (50); n
   Bearer read through to the route (stage 1's `BEARER_READ_ENDPOINTS` gains the inbox); there a token not the
   owner's gets secure mode's own signature refusal, as on the outbox, and an unsigned request without a Bearer gets
   it before the route, as any other ActivityPub GET.
-- **I6, the owner's outbox read.** With the owner's token, the outbox also lists the owner's comments under their
-  own followers-only microblog posts, as it already lists those posts (stage 1 §3), each addressed as I4 has it; a
-  logged-out reader still sees neither.
+- **I6, the owner's outbox read.** With the owner's token, the outbox also lists the owner's followers-only comments
+  under any followers-only microblog post the owner can still open (their own, or one by someone they follow), as it
+  already lists their followers-only posts (stage 1 §3), each addressed as I4 has it; a logged-out reader still sees
+  neither. Until 2026-12-19 it listed only those under the owner's own posts, so a comment under someone else's was
+  in no list of the owner's and the app could not delete it (the Owner widened it, 2026-12-19). One under a post
+  they can no longer open stays out: C2S Delete refuses what the owner cannot open, so listing it would offer a
+  delete that fails.
 
 ## 6. Not in this stage
 
