@@ -485,7 +485,7 @@ def staff_role() -> Role:
     app.roles.seed_default_roles. Staff is an ordinary role found by its permissions, never by its name (RB16)."""
     role = Role.query.filter_by(name='Staff').first()
     if role is None:
-        role = Role(name='Staff', listed_publicly=True)
+        role = Role(name='Staff', listed_publicly=True, listed_on_about=True)
         for permission in STAFF_PERMISSIONS:
             if permission != 'administer all users':
                 role.permissions.append(RolePermission(permission=permission))

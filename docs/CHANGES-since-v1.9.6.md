@@ -395,6 +395,7 @@ scan. The backfill `UPDATE`s touch only rows that are actually NULL.
 | 60 | `c3e8a1f5d9b2` delivery_count_and_alert | Creates `delivery_count` (outbound deliveries per hour, host and status, kept 21 days) and `delivery_alert` (episodes of peers refusing them). | No |
 | 61 | `c8e4a2f6d1b9` calm_reading | Adds `user.home_seen_at` (nullable: when the member last opened the Community home's New list), `user.reading_style` (NOT NULL, default `standard`) and `community_member.feed_level` (NOT NULL, default 0, Front page). Applies after `f2b7d9a4c6e8`, the v1.9.6 merge. The defaults keep every member's feeds as they were. | No |
 | 62 | `a3d7f2c9e1b4` member_subscription_reward_columns | Adds `member_subscription.renewal_noticed_at` (nullable: when the member was told a reward period will not follow) and `reward_stopped_at` (nullable: when the organizer reward stopped the row's renewal at its provider). Applies after `c8e4a2f6d1b9`, calm reading. Both stay NULL until the reward is turned on. | No |
+| 63 | `e7b3c9a1d5f2` role_listed_on_about | Adds `role.listed_on_about` (NOT NULL, default false): whether a role's holders are named as the site's moderators on `/about` and beside the admins in the API's site document. Applies after `c4e8b2d6f1a9`. Starts true for each non-built-in role listed publicly that no subscription tier carries (the seeded Staff role among them), so a tier's badge role stops naming its subscribers as moderators. | No |
 
 Downgrades remove defaults, constraints, columns and the new tables, but do
 not restore the NULLs, invented counters, rankings, cross-post links or
@@ -1991,6 +1992,12 @@ now used, and a handler returning `None` no longer nulls the data (D811,
 
 Residues of earlier fixes, found after the register was closed:
 
+- **/about named subscribers as moderators.** "It is moderated by" and the admins in the API's site document listed
+  the holders of every role listed publicly, the setting that puts a role's name on profiles. A badge role that a
+  subscription tier carries therefore named every subscriber as a moderator, and as a site admin in apps. A role now
+  has a separate setting, "Name those who hold it as the site's moderators" (`role.listed_on_about`), and only that
+  one lists its holders there; migration `e7b3c9a1d5f2` turns it on for the listed roles no tier carries (found
+  2026-12-19).
 - **"You're caught up" on a Microblog timeline named the wrong time.** The divider gave the time of the current visit,
   because the timeline recorded the visit before rendering the page. It now names the previous visit (found during
   the calm reading work, 2026-12-17).

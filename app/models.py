@@ -6169,7 +6169,9 @@ class Role(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(50))
     built_in = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
-    listed_publicly = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
+    listed_publicly = db.Column(db.Boolean, nullable=False, default=False, server_default='false')   # on profiles
+    # Its holders are named as the site's moderators: on /about and beside the admins in the API's site document
+    listed_on_about = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
     description = db.Column(db.String(512))
     created_at = db.Column(db.DateTime, default=utcnow, server_default=text("timezone('utc', now())"))
     updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow, server_default=text("timezone('utc', now())"))
@@ -6695,11 +6697,12 @@ class Site(db.Model):
 
     @staticmethod
     def listed_role_holders() -> List[User]:
-        """Who /about and the API's site admins name beside the admins: each holder of an ordinary role listed
-        publicly, instance-wide (spec 2026-11-03-rbac-design.md, Public display of roles). The seeded Staff role is
-        listed, so this is Staff's holders until an admin edits it."""
+        """Who /about names as the site's moderators and the API's site document lists beside the admins: each
+        holder, instance-wide, of an ordinary role marked `listed_on_about` (spec 2026-11-03-rbac-design.md, Public
+        display of roles). Not `listed_publicly`, which only puts a role's name on profiles: a badge a subscription
+        tier carries would make every subscriber a moderator. The seeded Staff role is marked."""
         return db.session.query(User).filter_by(deleted=False, banned=False).filter(
-            User.roles.any(and_(Role.built_in.is_(False), Role.listed_publicly.is_(True)))).order_by(User.id).all()
+            User.roles.any(and_(Role.built_in.is_(False), Role.listed_on_about.is_(True)))).order_by(User.id).all()
 
     def active_now(self):
         return db.session.execute(text(

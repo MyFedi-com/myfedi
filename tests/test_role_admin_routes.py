@@ -125,8 +125,8 @@ def test_the_list_pins_admin_first_with_only_a_view_action(env):
     admin_row, staff_row = body.split('<tr>')[2:4]
     assert 'Built-in' in admin_row and 'Edit' not in admin_row and 'Delete' not in admin_row
     assert 'Staff' in staff_row and 'Edit' in staff_row and 'Duplicate' in staff_row and 'Delete' in staff_row
-    cells = [cell.strip() for cell in staff_row.split('<td class="text-center">')[1:5]]
-    assert [c.split('<')[0] for c in cells] == [str(len(staff.permissions)), '0', 'Yes', '1']
+    cells = [cell.strip() for cell in staff_row.split('<td class="text-center">')[1:6]]
+    assert [c.split('<')[0] for c in cells] == [str(len(staff.permissions)), '0', 'Yes', 'Yes', '1']
 
 
 def test_the_list_counts_the_permissions_limited_to_some_domains(env):

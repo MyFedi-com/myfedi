@@ -21,6 +21,7 @@
                 <th class="text-center">{{ _('Permissions') }}</th>
                 <th class="text-center">{{ _('Limited to some domains') }}</th>
                 <th class="text-center">{{ _('Listed publicly') }}</th>
+                <th class="text-center">{{ _('Named as moderators') }}</th>
                 <th class="text-center">{{ _('Holders') }}</th>
                 <th>{{ _('Given by subscriptions') }}</th>
                 <th></th>
@@ -33,6 +34,7 @@
                 <td class="text-center">{% if row.role.built_in %}{{ _('All') }}{% else %}{{ row.permission_count }}{% endif %}</td>
                 <td class="text-center">{{ row.limited if not row.role.built_in else _('None') }}</td>
                 <td class="text-center">{{ _('Yes') if row.role.listed_publicly else _('No') }}</td>
+                <td class="text-center">{{ _('Yes') if row.role.listed_on_about else _('No') }}</td>
                 <td class="text-center">{{ row.holders }}</td>
                 <td>{{ row.tiers|join(', ') }}</td>
                 <td class="text-end">

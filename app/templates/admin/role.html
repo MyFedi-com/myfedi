@@ -23,6 +23,7 @@
         </div>
         {% if role.description %}<p>{{ role.description }}</p>{% endif %}
         <p>{{ _('Shown on the profiles of those who hold it.') if role.listed_publicly else _('Not shown on profiles.') }}</p>
+        <p>{{ _("Its holders are named as the site's moderators.") if role.listed_on_about else _('Its holders are not named as moderators.') }}</p>
 
         <h2>{{ _('Permissions') }}</h2>
         {% if role.built_in -%}

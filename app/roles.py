@@ -36,7 +36,7 @@ def seed_default_roles() -> dict[str, Role]:
     """Add Admin and Staff to the session, and return them by name. The caller commits. Staff's scopable permissions
     reach the primary domain alone; with no such row yet they reach nowhere, rather than everywhere."""
     admin = Role(name='Admin', built_in=True)
-    staff = Role(name='Staff', listed_publicly=True)
+    staff = Role(name='Staff', listed_publicly=True, listed_on_about=True)
     first = db.session.query(SiteDomain.id).filter(SiteDomain.is_primary.is_(True)).scalar()
     for permission in STAFF_PERMISSIONS:
         scoped = permission in STAFF_SCOPABLE_PERMISSIONS
@@ -167,11 +167,12 @@ def _log(action: str, actor: User, *, role_name: str, role: Role | None = None, 
 # Roles
 # --------------------------------------------------------------------------
 
-def create_role(actor: User, name: str, description: str, listed_publicly: bool, permissions) -> Role:
+def create_role(actor: User, name: str, description: str, listed_publicly: bool, permissions, *,
+                listed_on_about: bool = False) -> Role:
     _must_be_admin(actor)
     scopes = _clean_scopes(permissions)
     role = Role(name=_clean_name(name), description=(description or '').strip()[:512],
-                listed_publicly=bool(listed_publicly))
+                listed_publicly=bool(listed_publicly), listed_on_about=bool(listed_on_about))
     _write_permissions(role, scopes)
     db.session.add(role)
     db.session.commit()
@@ -179,8 +180,10 @@ def create_role(actor: User, name: str, description: str, listed_publicly: bool,
     return role
 
 
-def update_role(actor: User, role: Role, name: str, description: str, listed_publicly: bool, permissions) -> Role:
-    """Replace the role's name, description, listing and permissions, each with the domains it reaches."""
+def update_role(actor: User, role: Role, name: str, description: str, listed_publicly: bool, permissions, *,
+                listed_on_about: bool | None = None) -> Role:
+    """Replace the role's name, description, listing and permissions, each with the domains it reaches. Whether its
+    holders are named as moderators is kept unless `listed_on_about` is given."""
     _must_be_admin(actor)
     if role.built_in:
         raise RoleError('The built-in Admin role holds every permission and cannot be edited.')
@@ -189,6 +192,8 @@ def update_role(actor: User, role: Role, name: str, description: str, listed_pub
     role.permissions.clear()
     db.session.flush()   # the old rows go before rows with the same keys arrive
     role.name, role.description, role.listed_publicly = name, (description or '').strip()[:512], bool(listed_publicly)
+    if listed_on_about is not None:
+        role.listed_on_about = bool(listed_on_about)
     _write_permissions(role, scopes)
     db.session.commit()
     permissions_changed(*holder_ids(role))

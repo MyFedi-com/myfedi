@@ -2,7 +2,8 @@
 
 Spec docs/superpowers/specs/2026-11-03-rbac-design.md, Public display of roles: the profile badge and the user
 preview show Admin plus every role with `listed_publicly`, by the role's own name. The seeded Staff role is listed,
-so nothing visible changes until an admin edits it.
+so nothing visible changes until an admin edits it. /about and the API's site admins name the holders of the roles
+marked `listed_on_about` instead (amended 2026-12-19; tests/test_about_moderators.py).
 """
 from datetime import timedelta
 
@@ -41,8 +42,8 @@ def badge_lines(client, user):
     return lines
 
 
-def role(name, listed):
-    made = Role(name=name, listed_publicly=listed)
+def role(name, listed, about=False):
+    made = Role(name=name, listed_publicly=listed, listed_on_about=about)
     db.session.add(made)
     db.session.commit()
     return made
@@ -93,7 +94,7 @@ def test_listed_role_names_are_in_name_order(people):
 
 
 # --------------------------------------------------------------------------
-# /about and the API's site admins name the listed roles' holders, not Staff by name
+# /about and the API's site admins name the holders of the roles listed on /about, not Staff by name
 # --------------------------------------------------------------------------
 
 def about_names(client):
@@ -102,11 +103,11 @@ def about_names(client):
     return line
 
 
-def test_about_lists_the_holders_of_each_listed_role(people):
+def test_about_lists_the_holders_of_each_role_listed_on_about(people):
     client, founder, holder = people
     other = make_user(holder.instance, 'unlisted', local=True)
-    grant_role(holder, role('Helpers', listed=True))
-    grant_role(other, role('Quiet ones', listed=False))
+    grant_role(holder, role('Helpers', listed=False, about=True))
+    grant_role(other, role('Quiet ones', listed=True))   # on profiles only
     line = about_names(client)
     assert 'holder' in line and 'unlisted' not in line
 
@@ -116,7 +117,7 @@ def test_about_drops_staff_once_an_admin_unlists_it(people):
     staff = staff_role()
     grant_role(holder, staff)
     assert 'holder' in about_names(client)
-    staff.listed_publicly = False
+    staff.listed_on_about = False
     db.session.commit()
     assert 'holder' not in about_names(client)
 
@@ -130,7 +131,7 @@ def test_listed_role_holders_are_each_listed_once_and_skip_the_banned(people):
     domain = SiteDomain(domain='x.listed.example', scheme='https', federates=False)
     db.session.add(domain)
     db.session.commit()
-    first, second = role('Helpers', listed=True), role('Greeters', listed=True)
+    first, second = role('Helpers', listed=False, about=True), role('Greeters', listed=False, about=True)
     for user in (holder, banned):
         grant_role(user, first)
     grant_role(holder, second)

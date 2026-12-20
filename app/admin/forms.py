@@ -636,6 +636,7 @@ class RoleForm(FlaskForm):
     name = StringField(_l('Name'), validators=[DataRequired(), Length(max=50)])
     description = TextAreaField(_l('Description'), validators=[Length(max=512)], render_kw={'rows': 2})
     listed_publicly = BooleanField(_l('Show this role on the profiles of those who hold it'))
+    listed_on_about = BooleanField(_l("Name those who hold it as the site's moderators, on the About page and in apps"))
     submit = SubmitField(_l('Save'))
 
 

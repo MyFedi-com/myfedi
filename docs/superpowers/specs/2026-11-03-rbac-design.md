@@ -352,6 +352,13 @@ Today the profile badge (`show_profile.html` 157, `user_preview.html` 15), the `
 show Admin plus every role with `listed_publicly`, by role name, under today's `hidden_here` rules. The seeded Staff
 role is listed publicly, so nothing visible changes until an admin edits it.
 
+Amended 2026-12-19: the profile badge and the two lists are separate settings. `listed_publicly` puts a role's name on
+its holders' profiles and previews; `listed_on_about` ("Name those who hold it as the site's moderators") lists its
+holders on `/about` and beside the admins in the API's site document (`Site.listed_role_holders`). One flag for both
+made every subscriber a moderator once a tier carried a badge role (tier roles, plan 2026-11-16-tier-roles.md). The
+seeded Staff role has both. The role form, the role's page and the roles list show the new setting, and a duplicate
+copies it. Migration `e7b3c9a1d5f2` turns it on for each role listed publicly that no tier carries.
+
 ### Settings that named Staff
 
 - Referral setting "Who can generate referral codes?" (`referral.py` 24/55, `admin/forms.py` 105): the value

@@ -154,10 +154,12 @@ def admin_role_new():
             form.name.data = _('Copy of %(name)s', name=source.name)[:50]
             form.description.data = source.description
             form.listed_publicly.data = source.listed_publicly
+            form.listed_on_about.data = source.listed_on_about
             scopes = dict.fromkeys(p.name for p in CATALOGUE) if source.built_in else permission_scopes(source)
     elif form.validate_on_submit():
         try:
-            role = create_role(current_user, form.name.data, form.description.data, form.listed_publicly.data, scopes)
+            role = create_role(current_user, form.name.data, form.description.data, form.listed_publicly.data, scopes,
+                               listed_on_about=form.listed_on_about.data)
         except RoleError as refused:
             form.name.errors.append(str(refused))
         else:
@@ -182,7 +184,8 @@ def admin_role_edit(role_id):
             # A second look before access changes for people (spec, Admin UI: Edit)
             return _role_form_page(form, role, scopes, _('Edit role'), confirm=holders)
         try:
-            update_role(current_user, role, form.name.data, form.description.data, form.listed_publicly.data, scopes)
+            update_role(current_user, role, form.name.data, form.description.data, form.listed_publicly.data, scopes,
+                        listed_on_about=form.listed_on_about.data)
         except RoleError as refused:
             db.session.rollback()
             form.name.errors.append(str(refused))
