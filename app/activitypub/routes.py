@@ -18,7 +18,7 @@ from furl import furl
 # the whole inbox request down with a 500 instead of logging the membership as
 # already existing.
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy import and_, desc, or_, text, func, select, union_all, literal_column
+from sqlalchemy import and_, desc, exists, not_, or_, text, func, select, union_all, literal_column
 
 from app import db, cache, celery, limiter
 from app.atproto import actors as atproto_actors
@@ -73,7 +73,7 @@ from app.discovery import SYNC_ACCEPTED, SYNC_REJECTED
 from app.discovery.instance_answers import instance_actor_answer, record_answer
 from app.relays import current_relay_id
 from app.relays import inbound as relay_inbound
-from app.local_only import community_local_only, federated_mentions, federating_clause, \
+from app.local_only import community_local_only, federated_mentions, federating_clause, hidden_here_clause, \
     refused_outbound, user_local_only, without_hidden_here
 from app.local_names import actor_handle, local_clause, split_local_name
 import app.client_identity as client_identity
@@ -739,17 +739,26 @@ def user_outbox_rows(user: User, owner: bool = False):
     `owner`: the outbox its owner reads with a token (C2S, spec 2026-12-18-c2s-api-design §3): their followers-only
     microblog posts too, whose Create is addressed to their followers, and whatever their feed setting; and their
     comments under any followers-only microblog post they can still open, theirs or another's (spec
-    2026-12-19-c2s-inbox-read-design I6), which inherit followers-only."""
+    2026-12-19-c2s-inbox-read-design I6), which inherit followers-only; and their local-only posts and comments, which
+    the public view leaves out (spec 2026-12-20-c2s-outbox-local-only-design L1, L2): stamped local-only, under a post
+    stamped so, or in a local-only or private community, unless this storefront hides them from a signed-in reader
+    (hidden_here) or, in a private community, the owner is no longer a member there who is not banned. readers_create
+    addresses them to their community, never to Public (L3)."""
     shown = and_(visible_to_clause(Post, None), listable_clause(Post))
     own_followers_only = and_(Post.visibility == VISIBILITY_FOLLOWERS,
                               Post.community_id.in_(microblog_feed.microblog_community_ids()))
     if owner:
         shown = or_(shown, own_followers_only)
+    if owner:   # L1, L2: what stays on this server too, as far as its owner may still see it
+        member = exists().where(CommunityMember.community_id == Community.id, CommunityMember.user_id == user.id,
+                                CommunityMember.is_banned.isnot(True))
+        stays = [or_(Community.private.isnot(True), member), not_(hidden_here_clause(Post, True))]
+    else:
+        stays = [Post.local_only.isnot(True), Community.private.isnot(True), Community.local_only.isnot(True)]
     posts = (select(literal_column("'post'").label('kind'), Post.id.label('id'), Post.posted_at.label('posted_at'))
              .join(Community, Community.id == Post.community_id)
-             .where(Post.user_id == user.id, Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
-                    Post.local_only.isnot(True), shown,
-                    Community.private.isnot(True), Community.local_only.isnot(True), Community.banned.isnot(True)))
+             .where(Post.user_id == user.id, Post.deleted == False, Post.status > POST_STATUS_REVIEWING, shown,
+                    Community.banned.isnot(True), *stays))
     if not owner and not microblog_feed.shows_community_posts(user):
         posts = posts.where(Post.community_id.in_(microblog_feed.microblog_community_ids()))
     if not owner and not microblog_feed.shows_replies(user):
@@ -763,9 +772,9 @@ def user_outbox_rows(user: User, owner: bool = False):
                .join(Post, Post.id == PostReply.post_id)
                .join(Community, Community.id == Post.community_id)   # as the view routes judge it: post.community
                .where(PostReply.user_id == user.id, PostReply.deleted == False, Post.deleted == False,
-                      PostReply.local_only.isnot(True), Post.local_only.isnot(True),
-                      Post.status > POST_STATUS_REVIEWING, replies_shown,
-                      Community.private.isnot(True), Community.local_only.isnot(True), Community.banned.isnot(True)))
+                      Post.status > POST_STATUS_REVIEWING, replies_shown, Community.banned.isnot(True),
+                      *((not_(hidden_here_clause(PostReply, True)),) if owner else (PostReply.local_only.isnot(True),)),
+                      *stays))
     return union_all(posts, replies).subquery()
 
 
@@ -3420,12 +3429,27 @@ def addressed_as_pushed(document: dict, obj) -> dict:
     return document
 
 
+def stays_here(obj: Post | PostReply) -> bool:
+    """Whether `obj` stays on this server: stamped local-only, under a post stamped so, or in a local-only or private
+    community (spec 2026-12-20-c2s-outbox-local-only-design L3)."""
+    post = obj if isinstance(obj, Post) else obj.post
+    community = post.community
+    return bool(obj.local_only or post.local_only or community.local_only or community.private)
+
+
 def readers_create(obj) -> dict:
     """The Create of `obj` as an owner's C2S read lists it (spec 2026-12-19-c2s-inbox-read-design I4): an open object
-    as the outbox always rendered it; a followers-only one never to Public and with no community audience on the
-    object, a local one addressed as it was pushed, a remote one to its author's followers."""
+    as the outbox always rendered it, unless it stays on this server (L3 of 2026-12-20-c2s-outbox-local-only-design):
+    then to its community alone, never Public; a followers-only one never to Public and with no community audience
+    on the object, a local one addressed as it was pushed, a remote one to its author's followers."""
     if is_open(obj):
-        return create_activity_of(obj)
+        if not stays_here(obj):
+            return create_activity_of(obj)
+        document = post_to_page(obj) if isinstance(obj, Post) else comment_model_to_json(obj)
+        document.update({'to': [obj.community.public_url()], 'cc': [],   # only the author approves a quote, as for a
+                         'interactionPolicy': {'canQuote': {'automaticApproval': [obj.author.public_url()]}}})   # followers-only one
+        document.pop('searchableBy', None)
+        return create_activity_of(obj, document)
     document = post_to_page(obj) if isinstance(obj, Post) else comment_model_to_json(obj)
     if obj.author.is_local():
         return create_activity_of(obj, addressed_as_pushed(document, obj))

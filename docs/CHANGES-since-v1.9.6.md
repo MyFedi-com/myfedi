@@ -1161,6 +1161,13 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   by keyset `max_id`; 401 without a usable token, 403 another's or one without the scope; never cached. Secure
   mode's minimal actor document keeps both addresses. Joining and posting stay the outbox's (spec
   `2026-12-20-c2s-communities-read-design.md`).
+- **The owner's outbox lists their local-only posts and comments.** Read with the owner's token, `GET
+  /u/<name>/outbox` also lists what the public view leaves out for being local-only: stamped local-only, under a post
+  stamped so, or in a local-only or private community, unless this storefront hides it from a signed-in reader, and
+  in a private community only while the owner is a member there who is not banned. Every owner read (the outbox, the
+  inbox, a community's posts) addresses an open object that stays on this server to its community alone, never to
+  Public, with only its author approving a quote. The public view and server-to-server answers are unchanged (spec
+  `2026-12-20-c2s-outbox-local-only-design.md`, L1-L4).
 - **`notif_type` 15, a moderation notice.** `GET /api/alpha/user/notifications`
   now returns it. `notif_subtype` is the modlog action, such as
   `delete_post`; `notif_body` is the notice; `reason`, `post_id` and sometimes
