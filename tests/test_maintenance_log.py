@@ -16,15 +16,14 @@ def write(path, *entries):
 
 
 @pytest.fixture
-def log(app, tmp_path):
+def log(app, tmp_path, monkeypatch):
     path = tmp_path / 'maintenance.log'
-    app.config['MAINTENANCE_LOG'] = str(path)
-    yield path
-    app.config['MAINTENANCE_LOG'] = ''
+    monkeypatch.setitem(app.config, 'MAINTENANCE_LOG', str(path))
+    return path
 
 
-def test_nothing_is_counted_without_a_log_configured(app):
-    app.config['MAINTENANCE_LOG'] = ''
+def test_nothing_is_counted_without_a_log_configured(app, monkeypatch):
+    monkeypatch.setitem(app.config, 'MAINTENANCE_LOG', '')
     with app.app_context():
         assert maintenance_page_24h(NOW) is None
 
@@ -56,13 +55,10 @@ def test_a_log_not_written_yet_is_no_pages(app, log):
         assert maintenance_page_24h(NOW) == MaintenanceUsage(0, [])
 
 
-def test_a_log_directory_that_cannot_be_read_is_unavailable(app, tmp_path, caplog):
-    app.config['MAINTENANCE_LOG'] = str(tmp_path / 'missing' / 'maintenance.log')
-    try:
-        with app.app_context():
-            assert maintenance_page_24h(NOW) is None
-    finally:
-        app.config['MAINTENANCE_LOG'] = ''
+def test_a_log_directory_that_cannot_be_read_is_unavailable(app, tmp_path, caplog, monkeypatch):
+    monkeypatch.setitem(app.config, 'MAINTENANCE_LOG', str(tmp_path / 'missing' / 'maintenance.log'))
+    with app.app_context():
+        assert maintenance_page_24h(NOW) is None
     assert 'cannot be read' in caplog.text
 
 

@@ -739,14 +739,11 @@ def test_the_admin_home_says_when_the_anonymous_count_is_unavailable(admin_home)
     assert _text(html, 'usage-ran-script') is None
 
 
-def test_the_admin_home_counts_the_maintenance_pages_by_status(admin_home, app):
-    app.config['MAINTENANCE_LOG'] = '/logs/maintenance.log'
-    try:
-        html = home(admin_home, None, maintenance=MaintenanceUsage(5, [(502, 3), (503, 2)]))
-        none_served = home(admin_home, None, maintenance=MaintenanceUsage(0, []))
-        unreadable = home(admin_home, None, maintenance=None)
-    finally:
-        app.config['MAINTENANCE_LOG'] = ''
+def test_the_admin_home_counts_the_maintenance_pages_by_status(admin_home, app, monkeypatch):
+    monkeypatch.setitem(app.config, 'MAINTENANCE_LOG', '/logs/maintenance.log')
+    html = home(admin_home, None, maintenance=MaintenanceUsage(5, [(502, 3), (503, 2)]))
+    none_served = home(admin_home, None, maintenance=MaintenanceUsage(0, []))
+    unreadable = home(admin_home, None, maintenance=None)
     assert _text(html, 'usage-maintenance') == \
         'Maintenance page served (the site was down, restarting or in planned maintenance): 5 (502: 3, 503: 2)'
     assert _text(none_served, 'usage-maintenance') == \
@@ -754,8 +751,8 @@ def test_the_admin_home_counts_the_maintenance_pages_by_status(admin_home, app):
     assert _text(unreadable, 'usage-maintenance') == 'Maintenance page served: unavailable'
 
 
-def test_the_admin_home_has_no_maintenance_line_without_a_log(admin_home, app):
-    app.config['MAINTENANCE_LOG'] = ''
+def test_the_admin_home_has_no_maintenance_line_without_a_log(admin_home, app, monkeypatch):
+    monkeypatch.setitem(app.config, 'MAINTENANCE_LOG', '')
     assert _text(home(admin_home, None), 'usage-maintenance') is None
 
 
