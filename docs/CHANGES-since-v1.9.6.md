@@ -1181,6 +1181,13 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   below them left out; at most 2000), each the `Create` of the comment, in numbered pages of 50. A post they may not
   open is 404; 401 without a usable token, 403 another's or one without the scope; never cached. Replying and liking
   stay the outbox's (spec `2026-12-20-c2s-comments-read-design.md`, C1-C6).
+- **The C2S notifications read state.** Each notifications item names `notification`, the address
+  `<notifications>#<id>` of its row. An outbox POST of `{"type": "Read", "object": "<that address>"}` with
+  `write:statuses` (the scope Mastodon's markers ask for) marks read every reply, mention and follow notification of
+  the owner up to that row, as Mastodon's "read up to here" marker, and sets the unread count. Anything but the
+  owner's own row is 422 `unknown object`; an `Undo` of a `Read` is unsupported. The Read is logged without
+  addressing, so served to no one, and never delivered (spec `2026-12-20-c2s-notifications-read-state-design.md`,
+  R1-R4).
 - **`notif_type` 15, a moderation notice.** `GET /api/alpha/user/notifications`
   now returns it. `notif_subtype` is the modlog action, such as
   `delete_post`; `notif_body` is the notice; `reason`, `post_id` and sometimes

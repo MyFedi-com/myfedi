@@ -32,7 +32,7 @@ from app.activitypub.actor import find_actor_by_url
 from app.activitypub import featured_collections
 from app.activitypub.featured_collections import FEATURED_CONTEXT_TERMS
 from app.activitypub.person import c2s_terms, comments_url, communities_url, community_posts_url, directory_url, \
-    notifications_url, person_document, image_object
+    notifications_url, notification_url, person_document, image_object
 from app.activitypub.entitlement import PRIVATE_HEADERS, actor_document, addressees_of, audience_entitles, bearer_read_refused, signed_requester_actor, \
     without_blind_addressing
 from app.activitypub.signature import POST_REQUIRED, HttpSignature, publish_async_posts, signed_at, VerificationError, VerificationFormatError, default_context, LDSignature, \
@@ -3199,12 +3199,14 @@ def user_notifications(actor):
 def notification_item(user, notification, author, subject) -> dict:
     """One notification as an activity (N4): a new follower or follow request as their Follow of the owner, with the
     notification's time; a reply or mention as the Create of the comment or post, as the owner's other reads render
-    it. `unread` marks one the owner has not read."""
+    it. `unread` marks one the owner has not read; `notification` is the row's address, which a Read names (spec
+    2026-12-20-c2s-notifications-read-state-design R1)."""
     if notification.notif_type in c2s.FOLLOW_KINDS:
-        item = {"id": f"{notifications_url(user)}#{notification.id}", "type": "Follow", "actor": author.public_url(),
+        item = {"id": notification_url(user, notification.id), "type": "Follow", "actor": author.public_url(),
                 "object": user.public_url(), "published": ap_datetime(notification.created_at)}
     else:
         item = readers_create(subject, user)
+    item['notification'] = notification_url(user, notification.id)
     if not notification.read:
         item['unread'] = True
     return item

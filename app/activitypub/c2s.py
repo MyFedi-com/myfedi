@@ -15,6 +15,7 @@ from sqlalchemy import func
 from app import db
 from app.activitypub import actor as activitypub_actor
 from app.activitypub.entitlement import bearer_read_refused
+from app.activitypub.person import notification_url
 from app.activitypub.signature import default_context
 from app.activitypub.util import create_activity_of, find_liked_object, find_microblogging_community
 from app.constants import NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST, NOTIF_MENTION, NOTIF_POST, NOTIF_REPLY, \
@@ -53,9 +54,10 @@ _SERVED_ADDRESS_FIELDS = ('to', 'cc', 'audience')
 TITLE_MAX = 255
 _BLOCKS = ('p', 'div', 'li', 'blockquote', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol')
 
-# The Mastodon scope that covers each activity (spec §4); an Undo takes the scope of what it undoes
+# The Mastodon scope that covers each activity (spec §4); an Undo takes the scope of what it undoes. A Read takes the
+# scope Mastodon's markers ask for (spec 2026-12-20-c2s-notifications-read-state-design §4)
 SCOPES = {'Create': 'write:statuses', 'Delete': 'write:statuses', 'Like': 'write:favourites',
-          'Dislike': 'write:favourites', 'Follow': 'write:follows'}
+          'Dislike': 'write:favourites', 'Follow': 'write:follows', 'Read': 'write:statuses'}
 UNDOABLE = frozenset(('Like', 'Dislike', 'Follow'))
 _DIRECTIONS = {'Like': 'upvote', 'Dislike': 'downvote'}
 
@@ -382,7 +384,27 @@ def _logged(activity: dict) -> dict:
     return activity
 
 
-_HANDLERS = {'Create': _create, 'Like': _vote, 'Dislike': _vote, 'Follow': _follow, 'Delete': _delete}
+def _read(activity: dict, owner: User, auth: Authorised) -> dict:
+    """The owner has read their notifications up to the one the object names (spec
+    2026-12-20-c2s-notifications-read-state-design R2-R4): every one of the kinds the collection lists, up to that
+    row, marked read, and the unread count set from what is left. Logged without addressing, so served to no one,
+    and never delivered."""
+    named = _url(activity.get('object'))
+    prefix = notification_url(owner, '')
+    marker = named[len(prefix):] if named is not None and named.startswith(prefix) else ''
+    if re.fullmatch(r'[0-9]{1,10}', marker) is None or not 0 < int(marker) <= _PG_INT_MAX:
+        raise _unknown()
+    mine = (Notification.user_id == owner.id, Notification.notif_type.in_(NOTIFICATION_KINDS))
+    if Notification.query.filter(Notification.id == int(marker), *mine).first() is None:
+        raise _unknown()
+    Notification.query.filter(Notification.id <= int(marker), Notification.read.isnot(True), *mine) \
+        .update({'read': True}, synchronize_session=False)
+    owner.unread_notifications = Notification.query.filter(Notification.user_id == owner.id,
+                                                           Notification.read.isnot(True)).count()
+    return _logged({'type': 'Read', 'actor': activity['actor'], 'object': named})
+
+
+_HANDLERS = {'Create': _create, 'Like': _vote, 'Dislike': _vote, 'Follow': _follow, 'Delete': _delete, 'Read': _read}
 
 
 def _scope_of(activity: dict, owner: User) -> tuple[str, dict | None]:

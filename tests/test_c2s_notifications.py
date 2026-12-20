@@ -185,7 +185,8 @@ def test_replies_mentions_and_followers_are_listed_as_activities(world):
     me, other = world['me'].public_url(), world['other'].public_url()
     notifications = f'{me}/notifications'
     assert items[0] == {'id': f'{notifications}#{request.id}', 'type': 'Follow', 'actor': other, 'object': me,
-                        'published': items[0]['published'], 'unread': True}
+                        'published': items[0]['published'], 'unread': True,
+                        'notification': f'{notifications}#{request.id}'}   # stage 8 R1
     assert items[1]['id'] == f'{notifications}#{follow.id}' and items[1]['type'] == 'Follow'
     assert [item['id'] for item in items[2:]] == [_created(mentioning_comment), _created(mentioning_post),
                                                   _created(reply), _created(on_post)]

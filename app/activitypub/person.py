@@ -19,7 +19,8 @@ def c2s_terms(user) -> dict:
     """The JSON-LD terms of the owner's C2S reads: `notifications`, the actor's link to that collection, and `unread`,
     on an item not yet read (spec 2026-12-19-c2s-notifications-read-design N1, N4); `communities`,
     `communityDirectory`, `posts` and `joined` (spec 2026-12-20-c2s-communities-read-design K1, K2); `comments` (spec
-    2026-12-20-c2s-comments-read-design C1). ActivityStreams
+    2026-12-20-c2s-comments-read-design C1); `notification`, an item's read position (spec
+    2026-12-20-c2s-notifications-read-state-design R1). ActivityStreams
     has none of them and no extension is settled (FEP-34ec is disputed and unimplemented), so they live in a
     namespace under the account's own domain, which needs no registry; a client reads the compacted names."""
     base = domain_base_url(owner_domain(user))
@@ -31,11 +32,19 @@ def c2s_terms(user) -> dict:
             'posts': {'@id': 'c2s:posts', '@type': '@id'},
             'joined': {'@id': 'c2s:joined', '@type': 'xsd:boolean'},
             # a post's comments as the owner is shown them (spec 2026-12-20-c2s-comments-read-design C1)
-            'comments': {'@id': 'c2s:comments', '@type': '@id'}}
+            'comments': {'@id': 'c2s:comments', '@type': '@id'},
+            # the notification row an item shows, what a Read names (spec 2026-12-20-c2s-notifications-read-state-design R1)
+            'notification': {'@id': 'c2s:notification', '@type': '@id'}}
 
 
 def notifications_url(user) -> str:
     return f'{user.public_url()}/notifications'
+
+
+def notification_url(user, notification_id: int) -> str:
+    """One notification row's address, the read position a Read names (spec
+    2026-12-20-c2s-notifications-read-state-design R1)."""
+    return f'{notifications_url(user)}#{notification_id}'
 
 
 def communities_url(user) -> str:
