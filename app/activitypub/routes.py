@@ -65,6 +65,7 @@ import app.community.live as community_live
 import app.microblog_feed as microblog_feed
 import app.profile_privacy as profile_privacy
 import app.community.routes as community_routes
+import app.fediverse_preview as fediverse_preview
 import app.plain_names as plain_names
 # The module, not the name, as app.community.routes above: safe whichever of the two is imported first
 import app.blocklist.routes as blocklist_routes
@@ -656,6 +657,11 @@ def user_profile(actor):
                              f'<{base}/u/{actor}>; rel="alternate"; type="text/html"')
             return resp
         else:
+            if fediverse_preview.wants_preview() and user.ap_id is None and not user.deleted and not user.banned \
+                    and not user_local_only(user) and not owned_elsewhere(user):
+                # what the ActivityPub branch above serves an unsigned fetch, as a page a link preview reads
+                return fediverse_preview.preview_response(
+                    '@' + user.lemmy_link(), _('An account on %(site)s', site=g.site.name))
             return user_routes.show_profile(user)
     else:
         abort(404)
@@ -905,6 +911,12 @@ def community_profile(actor):
                              f'<{owner_base(community)}/c/{actor.lower()}>; rel="alternate"; type="text/html"')
             return resp
         else:  # browser request - return html
+            if fediverse_preview.wants_preview() and community.ap_id is None and not community.local_only \
+                    and not community.private and not community_local_only(community) \
+                    and not owned_elsewhere(community):
+                # what the ActivityPub branch above serves an unsigned fetch, as a page a link preview reads
+                return fediverse_preview.preview_response(
+                    community.lemmy_link(), _('A community on %(site)s', site=g.site.name))
             return community_routes.show_community(community, merged=merged_view(actor, community))
     else:
         # A server view of the microblogs community (spec 2026-10-08). An ActivityPub request for an

@@ -447,6 +447,7 @@ DIRECT_RENDERERS = {
     'app/cli.py': 'emails',
     'app/community/routes.py': 'emails and htmx fragments',
     'app/email.py': 'emails',
+    'app/fediverse_preview.py': "a fediverse server's link preview: Open Graph tags and no UI",
     'app/errors/handlers.py': 'error pages before a request is set up, and the 500 page; the rest go through '
                               'app.utils.render_template',
     'app/main/routes.py': 'emails',

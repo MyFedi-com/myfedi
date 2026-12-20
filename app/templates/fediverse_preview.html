@@ -1,0 +1,24 @@
+<!doctype html>
+{#- A fediverse server's link preview of a page on a members-only domain: the handle and the site's name only, as an
+    unsigned ActivityPub fetch shows them (spec 2026-12-20-fediverse-link-preview-design.md F2). No script, no
+    stylesheet, nothing else of the actor. -#}
+<html lang="{{ page_language() }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex">
+  <title>{{ handle }} – {{ site_name }}</title>
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="{{ handle }}">
+  <meta property="og:description" content="{{ description }}">
+  <meta property="og:site_name" content="{{ site_name }}">
+  <meta property="og:url" content="{{ url }}">
+  <meta name="description" content="{{ description }}">
+</head>
+<body>
+  <main>
+    <h1>{{ handle }}</h1>
+    <p>{{ description }}</p>
+    <p><a href="{{ url_for('auth.login', next=request.path) }}">{{ _('Log in to see it') }}</a></p>
+  </main>
+</body>
+</html>

@@ -2387,6 +2387,15 @@ choice, the owner ruled.
   as an `auth.login` page view. Signed-out GET and HEAD requests from a fediverse family answered with a redirect to
   `auth.login` are kept in hourly hashes (`LOGIN_REDIRECTS_KEY`, at most `LOGIN_REDIRECTS_PER_HOUR` pairs, further
   endpoints under Other), with no URL and no address, and the admin home lists the most redirected.
+- **Fediverse servers get a link preview on a members-only domain.** A signed-out GET for a community page
+  (`/c/<name>`) or a profile (`/u/<name>`) from fediverse software (`usage_stats.agent_family`), with a browser's
+  Accept header, on a domain that requires login to browse and federates, is answered 200 with a page of Open Graph
+  tags instead of the login redirect: the actor's handle (`!name@host`, `@name@host`) and "A community on" or "An
+  account on" the site's name, no script and `noindex`, with `Cache-Control: no-store` and `Vary: Accept,
+  User-Agent`. Anyone can send such a User-Agent, so it shows only what an unsigned ActivityPub fetch of the actor
+  shows under secure mode: no display name, summary or icon. An actor that fetch refuses (local-only, private,
+  another hosted domain's, remote, deleted or banned) and a domain that does not federate keep the login page (spec
+  `2026-12-20-fediverse-link-preview-design.md`).
 - **The bot challenge checks its proof.** `ANOOBIS`'s challenge page solved a puzzle nobody checked and set
   `anoobis3=ok` itself, and `check_anoobis` only asked whether the cookie existed, so any client could skip it. Now
   the page gets a challenge signed by the server (the onion forms' proof-of-work: `sha256("salt:nonce")` with leading
