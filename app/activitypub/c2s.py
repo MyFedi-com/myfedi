@@ -19,7 +19,7 @@ from app.activitypub.person import notification_url
 from app.activitypub.signature import default_context
 from app.activitypub.util import create_activity_of, find_liked_object, find_microblogging_community
 from app.constants import NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST, NOTIF_MENTION, NOTIF_POST, NOTIF_REPLY, \
-    POST_TYPE_ARTICLE, SRC_API, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
+    POST_TYPE_ARTICLE, POST_TYPE_LINK, SRC_API, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
 from app.local_only import hidden_here, without_local_only_actors
 from app.mastodon.chats import DirectRefused, visible_person, write_direct_to
 from app.mastodon.notifications import shown
@@ -168,6 +168,21 @@ def _language_id(obj: dict) -> int | None:
     return site_language_id()
 
 
+def _link(obj: dict) -> str | None:
+    """The link a post shares (spec 2026-12-20-c2s-link-posts-design P1): the `href` of the first `Link` in
+    `attachment`, as Lemmy and this server federate a link post, else `url`, a string or a `Link`."""
+    attachments = obj.get('attachment')
+    for attachment in attachments if isinstance(attachments, list) else [attachments]:
+        if isinstance(attachment, dict) and attachment.get('type') == 'Link':
+            href = attachment.get('href')
+            if isinstance(href, str) and href.strip():
+                return href.strip()
+    url = obj.get('url')
+    if isinstance(url, dict) and url.get('type') == 'Link':
+        url = url.get('href')
+    return url.strip() if isinstance(url, str) and url.strip() else None
+
+
 def _title(obj: dict, text: str) -> str:
     """The object's `name`, else, as the Mastodon API titles a status, its first sentence or its text."""
     name = obj.get('name')
@@ -210,7 +225,8 @@ def _create(activity: dict, owner: User, auth: Authorised) -> dict:
     if not isinstance(obj, dict) or obj.get('type') not in OBJECT_TYPES:
         raise Refused('a Create needs a Note, Article or Page')
     text = _text(obj)
-    if not text.strip():
+    link = None if 'inReplyTo' in obj else _link(obj)   # P3: a reply shares no link
+    if not text.strip() and link is None:
         raise Refused("Validation failed: Text can't be blank")
     if len(text) > MAX_CHARACTERS:
         raise Refused(f'Validation failed: Text is longer than {MAX_CHARACTERS} characters')
@@ -235,10 +251,14 @@ def _create(activity: dict, owner: User, auth: Authorised) -> dict:
     if communities or public or followers in recipients:
         community = communities[0] if communities else find_microblogging_community(owner.home_domain())
         visibility = VISIBILITY_PUBLIC if public or communities else VISIBILITY_FOLLOWERS
-        fields = {'title': _title(obj, text), 'body': text, 'url': None, 'nsfw': obj.get('sensitive') is True,
+        named = isinstance(obj.get('name'), str) and obj['name'].strip() != ''
+        if not named and not text.strip():   # P2: a link post with neither a name nor text
+            raise Refused("Validation failed: Title can't be blank")
+        fields = {'title': _title(obj, text), 'body': text, 'url': link, 'nsfw': obj.get('sensitive') is True,
                   'language_id': language_id, 'notify_author': True, 'ai_generated': False,
                   'visibility': visibility, 'content_warning': warning}
-        _uid, row = shared_post.make_post(fields, community, POST_TYPE_ARTICLE, SRC_API, auth)
+        _uid, row = shared_post.make_post(fields, community, POST_TYPE_LINK if link else POST_TYPE_ARTICLE, SRC_API,
+                                          auth)
         return _created(row)
     people = [actor for actor in actors if isinstance(actor, User) and actor.id != owner.id]
     if len(people) != 1 or len(others) != 1:
@@ -246,6 +266,8 @@ def _create(activity: dict, owner: User, auth: Authorised) -> dict:
     person = visible_person(people[0])
     if person is None:
         raise _unknown()
+    if not text.strip():   # P3: a direct message's link is ignored, so it needs text
+        raise Refused("Validation failed: Text can't be blank")
     try:
         message = write_direct_to(person, text, [])
     except DirectRefused as refusal:

@@ -1188,6 +1188,11 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   owner's own row is 422 `unknown object`; an `Undo` of a `Read` is unsupported. The Read is logged without
   addressing, so served to no one, and never delivered (spec `2026-12-20-c2s-notifications-read-state-design.md`,
   R1-R4).
+- **C2S link posts.** An outbox `Create` that makes a post whose object names a link, Lemmy's
+  `attachment: [{"type": "Link", "href": ...}]` or a plain `url`, makes a link post with that URL, through the
+  shared action the alpha API's link posts use (http or https only; its preview is read as for any link post). A link
+  post may have no body; one with neither a `name` nor body text is 422 "Title can't be blank". Replies and direct
+  messages share no link (spec `2026-12-20-c2s-link-posts-design.md`, P1-P4).
 - **`notif_type` 15, a moderation notice.** `GET /api/alpha/user/notifications`
   now returns it. `notif_subtype` is the modlog action, such as
   `delete_post`; `notif_body` is the notice; `reason`, `post_id` and sometimes
