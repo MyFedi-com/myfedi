@@ -51,17 +51,18 @@ def register_app():
 
 
 SCOPE_LABELS = {
-    'read': _l('Read everything your account can see'),
-    'write': _l('Post, vote, and change your account and its settings'),
+    'read': _l('Read everything your account can see, including your private messages'),
+    'write': _l('Post, vote, send private messages, and change your account and its settings'),
     'follow': _l('Follow, block and mute people and communities'),
     'push': _l('Receive notifications'),
     'profile': _l('See your profile'),
     # the granular scopes an ActivityPub client-to-server app asks for (C2S spec 2026-12-18)
-    'read:statuses': _l('Read the posts and comments your account can see'),
-    'write:statuses': _l('Post, edit and delete your posts and comments'),
+    'read:statuses': _l('Read the posts and comments your account can see, and your private messages'),
+    'write:statuses': _l('Write, edit and delete your posts, comments and private messages'),
     'read:favourites': _l('See the posts and comments you have upvoted'),
     'read:notifications': _l('See your notifications'),
     'write:favourites': _l('Upvote and downvote posts and comments, and undo your votes'),
+    'read:follows': _l('See the people, communities and hashtags you follow'),
     'write:follows': _l('Follow and unfollow people and communities'),
     'read:blocks': _l('See the people and servers you have blocked'),
     'write:blocks': _l('Block and unblock people and servers'),
