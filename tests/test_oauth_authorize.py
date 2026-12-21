@@ -90,11 +90,19 @@ def test_the_vote_and_follow_scopes_are_labelled(world):
     assert 'Follow and unfollow people and communities <code>write:follows</code>' in page
 
 
+def test_the_block_and_report_scopes_are_labelled(world):
+    query = _query(world, scope='read:blocks write:blocks write:reports')
+    page = _signed_in(world).get('/oauth/authorize', query_string=query).get_data(as_text=True)
+    assert 'See the people and servers you have blocked <code>read:blocks</code>' in page
+    assert 'Block and unblock people and servers <code>write:blocks</code>' in page
+    assert 'Report posts, comments, conversations, people and communities <code>write:reports</code>' in page
+
+
 def test_every_scope_a_client_to_server_app_needs_has_a_label():
     """A C2S app asks for exactly the scopes its activities and reads need; none is shown by its code alone."""
     from app.activitypub.c2s import SCOPES
     from app.oauth_server.routes import SCOPE_LABELS
-    needed = set(SCOPES.values()) | {'read:statuses', 'read:favourites', 'read:notifications'}
+    needed = set(SCOPES.values()) | {'read:statuses', 'read:favourites', 'read:notifications', 'read:blocks'}
     assert needed - set(SCOPE_LABELS) == set()
 
 
