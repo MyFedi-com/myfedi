@@ -2,7 +2,7 @@
 
 Two clusters in `app/models.py`.
 
-`Post.new` is the federated ingest path: a peer's Create becomes a Post here. Two of its
+`new_post` is the federated ingest path: a peer's Create becomes a Post here. Two of its
 blocks had no rows, and both act on somebody else's content:
 
     the cross-post stripper   Lemmy inserts a "cross-posted from: https://..." line into
@@ -34,10 +34,10 @@ PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 
 @pytest.fixture
 def ingest(db_session, http_mock):
-    """An author, a community, and the Site row `Post.new` reaches through
+    """An author, a community, and the Site row `new_post` reaches through
     `blocked_phrases()`.
 
-    `Post.new` runs `fixup_url` / `is_image_url` over the peer's link, and those issue a
+    `new_post` runs `fixup_url` / `is_image_url` over the peer's link, and those issue a
     HEAD request -- respx refuses anything unmocked, so the link's host is served here.
     `assert_all_called=False` because not every row in this file reaches the fetch.
     """
@@ -53,7 +53,7 @@ def ingest(db_session, http_mock):
 
 
 def a_link_create(url, body='a shared story', title='A shared link'):
-    """A Create wrapping a Page with a link, which is what makes `Post.new` take the
+    """A Create wrapping a Page with a link, which is what makes `new_post` take the
     POST_TYPE_LINK branch the cross-post stripper lives in.
 
     `body` has a default because `create_post` refuses an object with no `content` at all;
@@ -65,12 +65,12 @@ def a_link_create(url, body='a shared story', title='A shared link'):
         'name': title,
         'attributedTo': 'https://m.example/users/alice',
         'to': [PUBLIC],
-        # `Post.new` takes the url from an ATTACHMENT, not from the object's own `url`
+        # `new_post` takes the url from an ATTACHMENT, not from the object's own `url`
         # key -- a Link attachment is the Lemmy < 0.19.4 shape.
         'attachment': [{'type': 'Link', 'href': url}],
     }
     if body is not None:
-        # `Post.new` reads the body only when `content` is present; `source` is what makes
+        # `new_post` reads the body only when `content` is present; `source` is what makes
         # it prefer the peer's own markdown over the rendered HTML (D1346).
         obj['content'] = f'<p>{body}</p>'
         obj['source'] = {'content': body, 'mediaType': 'text/markdown'}

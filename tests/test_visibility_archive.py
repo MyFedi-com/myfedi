@@ -8,7 +8,7 @@ import pytest
 
 from app import db
 from app.post.util import convert_archived_replies_to_tree, post_replies
-from app.utils import archive_post
+from app.shared.archive import archive_post
 from app.visibility import RestrictedReply
 from tests.factories import bearer, make_post_reply
 from tests.test_visibility_single_object import client_as
@@ -23,7 +23,7 @@ def archived(app, visibility_single_object_world):
     w = visibility_single_object_world
     written = set(glob.glob(f'{ARCHIVED_DIR}/*'))
     w.reply_id, w.child_id = w.reply.id, w.public_child.id  # the rows are deleted by archiving
-    # the factory leaves path empty; a real reply gets it from PostReply.new
+    # the factory leaves path empty; a real reply gets it from new_reply
     w.reply.path = [0, w.reply_id]
     w.public_child.path = [0, w.reply_id, w.child_id]
     # a direct reply (never shown) and an unlisted one (open, so it keeps its body), both top level

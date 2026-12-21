@@ -40,7 +40,7 @@ def deleted_keys(monkeypatch):
     """Every key handed to `delete_from_s3`, by either arm of the DEBUG split."""
     seen = []
     monkeypatch.setattr(
-        'app.shared.tasks.maintenance.delete_from_s3',
+        'app.shared.tasks.s3.delete_from_s3',
         type('_Task', (), {'delay': staticmethod(lambda keys: seen.extend(keys)),
                            '__call__': staticmethod(lambda keys: seen.extend(keys))})())
     return seen
@@ -135,7 +135,7 @@ class TestTheMirroredVideo:
 
 
 class TestTheArchivedReplyTree:
-    """`archived` is written by `archive_post` in `app/utils.py` and by nothing
+    """`archived` is written by `archive_post` in `app/shared/archive.py` and by nothing
     else, so unlike `url` it is never a peer's string. It goes through the same
     helper anyway: one reading of what an S3 URL of ours is, rather than six.
     """

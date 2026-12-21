@@ -30,7 +30,7 @@ A trailing newline passes the guard and reaches Postgres inside the bit-string l
                (psycopg2.errors.InvalidTextRepresentation)
 
 Not an injection -- the newline stays inside the quotes -- but a `DataError` that
-poisons the transaction. `Post.new` (app/models.py:2685) calls this, so a federated post
+poisons the transaction. `new_post` (app/models.py:2685) calls this, so a federated post
 was lost and the aborted transaction took the rest of the inbox request with it;
 `app/shared/post.py:570` calls it on a local upload, where it is a 500. Reachable
 because `retrieve_image_hash` returned the hashing endpoint's `pdq_hash_binary`
@@ -130,7 +130,7 @@ class TestTheBlockedImageHash:
 
     def test_the_session_is_still_usable_afterwards(self, app, db_session):
         """What the DataError actually cost. A poisoned transaction takes the rest of
-        the request with it -- for `Post.new` that is the federated post being
+        the request with it -- for `new_post` that is the federated post being
         ingested, for an upload it is a 500. Asserted by using the session after."""
         assert hash_matches_blocked_image(A_HASH + '\n') is False
 

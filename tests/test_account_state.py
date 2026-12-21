@@ -18,6 +18,7 @@ from app.models import AccountWarning, ModLog, Notification, Post, Report, Role,
 from app.oauth_server import admin_scopes, tokens
 from app.shared import account_state
 from app.utils import set_setting
+from app.shared.new_content import new_post
 from tests.factories import grant_role, make_admin, make_community, make_instance, make_user
 from tests.schema_history import load_revision
 
@@ -228,7 +229,7 @@ def test_what_arrives_from_a_sensitized_account_is_marked(world):
     document = {'id': 'https://remote.example.test/p/1', 'type': 'Page', 'name': 'a post',
                 'attributedTo': author.ap_profile_id, 'to': [public], 'published': '2026-01-01T00:00:00Z',
                 'content': '<p>body</p>', 'sensitive': False}
-    post = Post.new(author, community, {'id': 'https://remote.example.test/c/1', 'type': 'Create', 'to': [public],
+    post = new_post(author, community, {'id': 'https://remote.example.test/c/1', 'type': 'Create', 'to': [public],
                                         'object': document})
     assert post.nsfw is True
     from app.activitypub.util import update_post_from_activity

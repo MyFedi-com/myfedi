@@ -1,4 +1,4 @@
-"""C4: Post.new maps Audio, Image, Document and Video objects onto post types."""
+"""C4: new_post maps Audio, Image, Document and Video objects onto post types."""
 import contextlib
 
 import pytest
@@ -10,6 +10,7 @@ from app.activitypub.util import update_post_from_activity
 from app.constants import POST_TYPE_IMAGE, POST_TYPE_LINK, POST_TYPE_VIDEO
 from app.models import Post
 from app.utils import utcnow
+from app.shared.new_content import new_post
 from tests.factories import make_community, make_community_member, make_instance, make_site, make_user
 
 PEER = 'remote.test'
@@ -47,7 +48,7 @@ def test_funkwhale_audio_becomes_a_link_post_with_the_marker(world):
     obj = _media(1, 'Audio', name='A song', content='<p>liner notes</p>',
                  url=[{'type': 'Link', 'href': 'https://tunes.example/library/tracks/1', 'mediaType': 'text/html'},
                       {'type': 'Link', 'href': AUDIO, 'mediaType': 'audio/ogg'}])
-    post = Post.new(author, community, _create(obj))
+    post = new_post(author, community, _create(obj))
     assert (post.type, post.url, post.title) == (POST_TYPE_LINK, AUDIO, 'A song')
     assert post.extensions == {'media_type': 'audio'}
     assert 'liner notes' in post.body_html
@@ -55,7 +56,7 @@ def test_funkwhale_audio_becomes_a_link_post_with_the_marker(world):
 
 def test_image_without_an_extension_is_an_image_post_with_alt_text(world):
     community, author = world
-    post = Post.new(author, community, _create(_media(2, 'Image', name='Sunset', url='https://pics.example/media/9')))
+    post = new_post(author, community, _create(_media(2, 'Image', name='Sunset', url='https://pics.example/media/9')))
     assert post.type == POST_TYPE_IMAGE and post.url == 'https://pics.example/media/9'
     assert post.image is not None and post.image.source_url == 'https://pics.example/media/9'
     assert post.image.alt_text == 'Sunset'
@@ -63,7 +64,7 @@ def test_image_without_an_extension_is_an_image_post_with_alt_text(world):
 
 def test_document_is_a_link_post(world):
     community, author = world
-    post = Post.new(author, community, _create(_media(3, 'Document', name='Paper',
+    post = new_post(author, community, _create(_media(3, 'Document', name='Paper',
                                                       url='https://docs.example/paper.pdf')))
     assert (post.type, post.url) == (POST_TYPE_LINK, 'https://docs.example/paper.pdf')
     assert not (post.extensions or {}).get('media_type')
@@ -71,13 +72,13 @@ def test_document_is_a_link_post(world):
 
 def test_a_bare_media_object_is_titled_by_its_type(world):
     community, author = world
-    assert Post.new(author, community, _create(_media(4, 'Document', url='https://docs.example/a.pdf'))).title \
+    assert new_post(author, community, _create(_media(4, 'Document', url='https://docs.example/a.pdf'))).title \
         == 'Document'
 
 
 def test_a_media_object_without_a_name_takes_the_body_title(world):
     community, author = world
-    post = Post.new(author, community, _create(_media(5, 'Image', url='https://pics.example/1.png',
+    post = new_post(author, community, _create(_media(5, 'Image', url='https://pics.example/1.png',
                                                       content='<p>Look at this. More text.</p>')))
     assert post.title.startswith('Look at this')
     assert post.url == 'https://pics.example/1.png'  # the media URL, not a link from the content
@@ -85,18 +86,18 @@ def test_a_media_object_without_a_name_takes_the_body_title(world):
 
 def test_a_media_object_whose_body_gives_no_title_is_titled_by_its_type(world):
     community, author = world
-    post = Post.new(author, community, _create(_media(6, 'Audio', url=AUDIO, content='<p></p>')))
+    post = new_post(author, community, _create(_media(6, 'Audio', url=AUDIO, content='<p></p>')))
     assert post.title == 'Audio'
 
 
 def test_no_usable_url_creates_nothing(world):
     community, author = world
-    assert Post.new(author, community, _create(_media(7, 'Image', name='x', url='javascript:alert(1)'))) is None
+    assert new_post(author, community, _create(_media(7, 'Image', name='x', url='javascript:alert(1)'))) is None
 
 
 def test_peertube_video_is_unchanged(world):
     community, author = world
-    post = Post.new(author, community, _create(_media(8, 'Video', name='Clip', content='<p>desc</p>',
+    post = new_post(author, community, _create(_media(8, 'Video', name='Clip', content='<p>desc</p>',
                                                       mediaType='text/markdown')))
     assert post.type == POST_TYPE_VIDEO and post.url == f'https://{PEER}/m/8'
 
@@ -104,10 +105,9 @@ def test_peertube_video_is_unchanged(world):
 def test_audio_ingest_fetches_nothing(world, monkeypatch):
     community, author = world
     calls = []
-    monkeypatch.setattr('app.models.opengraph_parse', lambda *a, **k: calls.append(a), raising=False)
-    monkeypatch.setattr('app.utils.opengraph_parse', lambda *a, **k: calls.append(a))
-    Post.new(author, community, _create(_media(9, 'Audio', name='s', url=AUDIO)))
-    Post.new(author, community, _create(_media(10, 'Document', name='d', url='https://docs.example/b.pdf')))
+    monkeypatch.setattr('app.shared.new_content.opengraph_parse', lambda *a, **k: calls.append(a))
+    new_post(author, community, _create(_media(9, 'Audio', name='s', url=AUDIO)))
+    new_post(author, community, _create(_media(10, 'Document', name='d', url='https://docs.example/b.pdf')))
     assert calls == []
 
 
@@ -129,7 +129,7 @@ def redis_lock_only_double(monkeypatch):
 
 def _stored(world, n, kind, **fields):
     community, author = world
-    post = Post.new(author, community, _create(_media(n, kind, **fields)))
+    post = new_post(author, community, _create(_media(n, kind, **fields)))
     db.session.add(post)
     db.session.commit()
     return post
@@ -214,10 +214,10 @@ def test_a_plain_link_without_an_audio_extension_has_no_player(world, app, monke
 @pytest.mark.parametrize('blank', ['', '   ', ' \n\t '])
 def test_a_blank_name_on_a_media_object_is_no_name_in_create(world, blank):
     community, author = world
-    with_body = Post.new(author, community, _create(_media(40, 'Image', name=blank, url='https://pics.example/1.png',
+    with_body = new_post(author, community, _create(_media(40, 'Image', name=blank, url='https://pics.example/1.png',
                                                            content='<p>Look at this. More text.</p>')))
     assert with_body.title.startswith('Look at this')
-    bare = Post.new(author, community, _create(_media(41, 'Document', name=blank, url='https://docs.example/a.pdf')))
+    bare = new_post(author, community, _create(_media(41, 'Document', name=blank, url='https://docs.example/a.pdf')))
     assert bare.title == 'Document'
 
 
@@ -233,7 +233,7 @@ def test_a_blank_name_on_a_media_object_is_no_name_in_update(world, redis_lock_o
 
 def test_a_long_media_name_is_shortened_to_the_title_width_in_create(world):
     community, author = world
-    post = Post.new(author, community, _create(_media(44, 'Image', name='n' * 300, url='https://pics.example/1.png')))
+    post = new_post(author, community, _create(_media(44, 'Image', name='n' * 300, url='https://pics.example/1.png')))
     assert len(post.title) <= 255 and post.title.endswith('…')
 
 

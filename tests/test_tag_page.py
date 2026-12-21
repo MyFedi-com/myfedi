@@ -787,7 +787,7 @@ def test_a_reader_who_reads_bots_is_served_them_in_the_feed(app, db_session):
     (None, b'/post/'),
 ])
 def test_each_entry_links_to_the_posts_own_address(app, db_session, slug, expected):
-    """Post.slug is set by Post.new() and is None for anything that predates it
+    """Post.slug is set by new_post() and is None for anything that predates it
     or whose title would not slugify, so both arms are reachable.
     """
     instance, alice, bob = _seed()

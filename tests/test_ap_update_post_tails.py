@@ -3005,7 +3005,7 @@ class TestUrlChangeYoutubeFixup:
 #
 # Two things the arbitration turned up that the register did not have:
 #
-#   - the admin loop in app/models.py `Post.new` REASSIGNED `targets_data` to
+#   - the admin loop in app/models.py `new_post` REASSIGNED `targets_data` to
 #     `{'gen', 'post_id'}`, so an admin's notification for a federated post lost
 #     the title and the body that a moderator's for the same post carried. The
 #     precedent this banner cites for "dropping the key" was that reassignment --
@@ -3482,7 +3482,7 @@ class TestSuspiciousDomainTargetsSerialisation:
     def test_the_moderator_row_cannot_be_serialised_for_a_post_with_a_domain(
             self, app, db_session, http_mock, redis_lock_only_double):
         """`:3517`. The post starts on the domain its own url is on -- what every remote
-        link post built by `Post.new` holds (`app/models.py:2100`) -- and moves
+        link post built by `new_post` holds (`app/models.py:2100`) -- and moves
         to a domain that notifies mods.
 
         THE BLAST RADIUS is what the assertions are for, and it is a half-applied
@@ -3635,7 +3635,7 @@ class TestSuspiciousDomainReassignment:
         `post.domain = new_domain`, both against contrary baselines.
 
         The post starts on the domain its OWN url is on, which is what a post
-        created through `Post.new` holds, so `post.domain_id` is not merely
+        created through `new_post` holds, so `post.domain_id` is not merely
         NULL-to-something here. Both notify flags are off, and that is
         load-bearing rather than incidental: `:3517` would put this seeded
         `Domain` OBJECT into `Notification.targets`, a JSON column, and the
@@ -3962,7 +3962,7 @@ class TestUrlClearedToArticle:
 # ---------------------------------------------------------------------------
 
 # A url for an EVENT-typed post, which `_seed_event_post` deliberately does not
-# give one. That combination is not a fabricated state: `Post.new` writes
+# give one. That combination is not a fabricated state: `new_post` writes
 # `post.url` from the object's attachment at app/models.py:1968-1996 and its
 # Event branch at app/models.py:2212-2213 then sets `post.type` to
 # POST_TYPE_EVENT without clearing it, so a Mobilizon Event whose object carried

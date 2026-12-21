@@ -510,7 +510,7 @@ class TestFederationDoesNotStoreAnUnparseableMicroblogLink:
 
 HOSTLESS = 'https:///x'
 
-# The keys Post.new()'s Event branch (app/models.py) reads unconditionally.
+# The keys new_post()'s Event branch (app/models.py) reads unconditionally.
 EVENT_KEYS = {
     'startTime': '2030-01-01T10:00:00',
     'endTime': '2030-01-01T12:00:00',
@@ -534,7 +534,7 @@ def federated_create(db_session):
     """An author and a community for a federated Create.
 
     The Site row comes from this module's `site` usefixtures mark;
-    Post.new() -> blocked_phrases() needs it.
+    new_post() -> blocked_phrases() needs it.
     """
     author = make_user(make_instance('create.example'), 'createauthor')
     community = make_community('createcomm')
@@ -563,7 +563,7 @@ def create_activity(obj_extra, seq=1):
 
 
 class TestTheFederatedCreatePathRefusesAnUnparseableUrl:
-    """`Post.new()` is the Create twin of `update_post_from_activity`, and it
+    """`new_post()` is the Create twin of `update_post_from_activity`, and it
     was left unguarded when the Update path was fixed.
 
     It writes a peer-supplied url from seven places (`app/models.py:1907,
@@ -656,7 +656,7 @@ class TestADomainThatCannotBeResolvedIsNotDereferenced:
 
 
 class TestFederatedEventUrlsAreCheckedToo:
-    """`Post.new()`'s Event branch (`app/models.py:2182`) assigns
+    """`new_post()`'s Event branch (`app/models.py:2182`) assigns
     `post.url = attachment_item['href']` AFTER the domain block above it, so
     nothing validated it at all.
 

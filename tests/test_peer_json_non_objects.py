@@ -68,6 +68,7 @@ import pytest
 
 from app import db
 from app.models import CommunityMember, Post, PollChoice, _as_dict, utcnow
+from app.shared.new_content import new_post
 from tests.factories import (make_community, make_instance, make_poll, make_post,
                              make_post_reply, make_site, make_user,
                              seed_community_owner)
@@ -634,7 +635,7 @@ class TestPollVotes:
 
 
 # --------------------------------------------------------------------------
-# Post.new's two readers
+# new_post's two readers
 # --------------------------------------------------------------------------
 
 
@@ -653,7 +654,7 @@ class TestPostNew:
                                                               element):
         """This loop runs with the Post already added to the session, so the
         TypeError took a half-written row with it."""
-        post = Post.new(ingest.author, ingest.community,
+        post = new_post(ingest.author, ingest.community,
                         self._activity(ingest.community, ingest.author,
                                        tag=[element]))
 
@@ -664,7 +665,7 @@ class TestPostNew:
     def test_an_attachment_entry_that_is_not_an_object(self, ingest, element):
         """`attachment_item['type']` with no membership test at all, so a dict
         without `type` was a KeyError as well as a string being a TypeError."""
-        post = Post.new(ingest.author, ingest.community,
+        post = new_post(ingest.author, ingest.community,
                         self._activity(ingest.community, ingest.author,
                                        attachment=[element]))
 
@@ -672,12 +673,12 @@ class TestPostNew:
         assert post.url is None
 
     def test_a_real_link_attachment_still_sets_the_url(self, ingest, http_mock):
-        """`http_mock` because `Post.new` HEADs a url it is given, to learn the
+        """`http_mock` because `new_post` HEADs a url it is given, to learn the
         content type -- the only outbound call in this file."""
         http_mock.head('https://example.test/a').respond(
             200, headers={'Content-Type': 'text/html'})
 
-        post = Post.new(ingest.author, ingest.community,
+        post = new_post(ingest.author, ingest.community,
                         self._activity(ingest.community, ingest.author,
                                        attachment=[{'type': 'Link',
                                                     'href': 'https://example.test/a'}]))
@@ -685,13 +686,13 @@ class TestPostNew:
         assert post.url == 'https://example.test/a'
 
     def test_a_link_after_a_junk_entry_is_found(self, ingest, http_mock):
-        """R202, fixed (owner ruling): `Post.new`'s attachment pre-check scans
+        """R202, fixed (owner ruling): `new_post`'s attachment pre-check scans
         every element, as the Update twin's now does, so a junk first entry no
         longer hides the Link behind it."""
         http_mock.head('https://example.test/a').respond(
             200, headers={'Content-Type': 'text/html'})
 
-        post = Post.new(ingest.author, ingest.community,
+        post = new_post(ingest.author, ingest.community,
                         self._activity(ingest.community, ingest.author,
                                        attachment=[42, {'type': 'Link',
                                                         'href': 'https://example.test/a'}]))
@@ -701,13 +702,13 @@ class TestPostNew:
     @pytest.mark.parametrize('element', BAD_ATTACHMENTS)
     def test_an_events_attachment_entry_that_is_not_an_object(self, ingest,
                                                              element):
-        """`Post.new`'s SECOND attachment loop, inside the Event branch, which is
+        """`new_post`'s SECOND attachment loop, inside the Event branch, which is
         where Mobilizon puts a link. It has no element-0 pre-check in front of it,
         so a single junk entry reaches the subscript directly -- and it is reached
         only by an object of type `Event` carrying a `startTime`, which is why the
         Page rows above left this one unproven.
         """
-        post = Post.new(ingest.author, ingest.community,
+        post = new_post(ingest.author, ingest.community,
                         self._activity(ingest.community, ingest.author,
                                        type='Event',
                                        startTime='2050-01-01T00:00:00Z',
@@ -731,7 +732,7 @@ class TestPostNew:
         http_mock.head('https://example.test/an-event').respond(
             200, headers={'Content-Type': 'text/html'})
 
-        post = Post.new(ingest.author, ingest.community,
+        post = new_post(ingest.author, ingest.community,
                         self._activity(ingest.community, ingest.author,
                                        type='Event',
                                        startTime='2050-01-01T00:00:00Z',
@@ -746,7 +747,7 @@ class TestPostNew:
         HEADs it, which is why `http_mock` is here."""
         http_mock.head('https://example.test/an-event').respond(
             200, headers={'Content-Type': 'text/html'})
-        post = Post.new(ingest.author, ingest.community,
+        post = new_post(ingest.author, ingest.community,
                         self._activity(ingest.community, ingest.author,
                                        type='Event',
                                        startTime='2050-01-01T00:00:00Z',
@@ -1011,7 +1012,7 @@ class TestTheModeratorsCollection:
 
 
 class TestTheOutboxBackfill:
-    """The `ap_outbox_url` arm, and its `orderedItems` entries. `Post.new` is not
+    """The `ap_outbox_url` arm, and its `orderedItems` entries. `new_post` is not
     reached by any row here -- every document either has no usable entry or is
     refused -- so no outbound fetch is needed beyond the patched one.
     """

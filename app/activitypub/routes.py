@@ -1371,7 +1371,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                           signed_time=None):
     with current_app.app_context():
         session = get_task_session()
-        token = current_relay_id.set(relay_id)   # Post.new records it as post.relay_id; reset in the finally
+        token = current_relay_id.set(relay_id)   # new_post records it as post.relay_id; reset in the finally
         signed_at_token = current_signed_at.set(signed_time)   # an Undo's, for parked_request (R-UNDORELEASE)
         ld_token = current_ld_signed.set(ld_signed)   # log_incoming_ap marks this delivery's rows unreplayable
         as_sent_token = current_as_sent.set(None)   # set below once the dispatched copy is final

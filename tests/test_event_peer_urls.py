@@ -9,7 +9,7 @@ about its scheme. One of them is rendered as a link (`post/_post_full.html:219`)
     </a>
 
 so a peer sending `onlineLink: "javascript:alert(document.domain)"` got a clickable
-`javascript:` href on the post page. Measured straight out of `Post.new`:
+`javascript:` href on the post page. Measured straight out of `new_post`:
 
     PROBE  stored online_link:                'javascript:alert(document.domain)'
            stored external_participation_url: 'javascript:alert(2)'
@@ -26,7 +26,7 @@ requires a scheme -- `CreateEventForm.online_link` carries
 `Regexp(r'^https?://', message='URLs need to start with "http://"" or "https://"')` and
 round 207 gave it `validate_online_link` on top -- while the federated path read the
 same field through `_as_text`. `_as_url` is now the rule for both, at all six ingest
-sites: three in `Post.new` and three in `update_post_from_activity`.
+sites: three in `new_post` and three in `update_post_from_activity`.
 
 WHY A BAD URL IS DROPPED RATHER THAN REFUSED. The rest of the event is still worth
 ingesting, and None is exactly what these columns hold for an event that named no link
@@ -48,6 +48,7 @@ from flask import g
 
 from app import db
 from app.models import Event, Post, Site, _as_url
+from app.shared.new_content import new_post
 from tests.factories import make_community, make_instance, make_user
 
 pytestmark = pytest.mark.usefixtures('site')
@@ -133,7 +134,7 @@ def _event_activity(env, **object_fields):
 
 
 def _ingested(env, **object_fields):
-    post = Post.new(env.author, env.community, _event_activity(env, **object_fields))
+    post = new_post(env.author, env.community, _event_activity(env, **object_fields))
     db.session.commit()
     return Event.query.filter_by(post_id=post.id).first()
 
@@ -174,7 +175,7 @@ class TestTheCoercion:
 
 
 # --------------------------------------------------------------------------
-# Post.new, the first ingest path
+# new_post, the first ingest path
 # --------------------------------------------------------------------------
 
 

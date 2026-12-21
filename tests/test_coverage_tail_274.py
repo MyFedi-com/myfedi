@@ -247,13 +247,13 @@ class TestTheActiveUserCounts:
     """
 
     def test_each_reader_delegates_to_its_own_window(self, env):
-        from app.activitypub import util as ap_util
+        from app import local_only
 
         site = db.session.get(Site, 1)
-        with patch.object(ap_util, 'active_day', return_value=11), \
-                patch.object(ap_util, 'active_week', return_value=22), \
-                patch.object(ap_util, 'active_month', return_value=33), \
-                patch.object(ap_util, 'active_half_year', return_value=44):
+        with patch.object(local_only, 'active_day', return_value=11), \
+                patch.object(local_only, 'active_week', return_value=22), \
+                patch.object(local_only, 'active_month', return_value=33), \
+                patch.object(local_only, 'active_half_year', return_value=44):
             assert site.active_daily() == 11
             assert site.active_weekly() == 22
             assert site.active_monthly() == 33

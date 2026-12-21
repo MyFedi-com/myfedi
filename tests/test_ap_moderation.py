@@ -433,7 +433,7 @@ def test_deleting_a_bots_reply_leaves_the_posts_reply_count_alone(
     reply is deleted and only its AUTHOR's counter falls.
 
     This asserted `community.post_reply_count == 4` -- the community counter
-    falling for a bot's reply -- and that was D1361. `PostReply.new` only
+    falling for a bot's reply -- and that was D1361. `new_reply` only
     increments it `if not user.bot` (app/models.py), and
     `app/shared/reply.py`'s local delete keeps the decrement inside the same
     gate, so the federated path was taking one off a count the reply had never

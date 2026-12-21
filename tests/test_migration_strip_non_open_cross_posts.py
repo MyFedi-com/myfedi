@@ -88,7 +88,7 @@ def test_a_list_left_empty_counts_only_the_posts_own_replies(posts):
 
 
 def test_a_null_reply_count_counts_as_zero(posts):
-    """PostReply.new's sum() skips NULLs; the recount must not turn the whole total NULL."""
+    """new_reply's sum() skips NULLs; the recount must not turn the whole total NULL."""
     a = _get(posts, 'a')
     a.reply_count = None
     db.session.commit()

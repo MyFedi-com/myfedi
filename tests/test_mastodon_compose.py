@@ -196,7 +196,7 @@ def test_a_fault_is_logged_and_its_text_never_sent(world, monkeypatch):
 
 
 def test_a_duplicate_reply_is_refused_with_its_reason_not_a_fault(world):
-    """PostReply.new's own refusal (PostReplyValidationError) is a refusal, as the alpha API answers it."""
+    """new_reply's own refusal (PostReplyValidationError) is a refusal, as the alpha API answers it."""
     post = make_post(world['cooking'], world['other'], ap_id=f'https://test.piefed.local/post/c{next(_SERIAL)}')
     body = {'status': 'Same words', 'in_reply_to_id': ids.status_id(post)}
     assert _send(world, json=body).status_code == 200

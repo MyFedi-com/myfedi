@@ -11,6 +11,7 @@ from app.activitypub.util import (create_post_reply, notify_about_post_reply, no
 from app.constants import NOTIF_COMMUNITY, NOTIF_FEED, NOTIF_POST, NOTIF_REPLY, NOTIF_TOPIC, NOTIF_USER
 from app.models import Notification, PostReply, Site, Topic
 from app.utils import utcnow
+from app.shared.new_content import new_reply
 from tests.factories import (make_community_member, make_feed, make_feed_item, make_follow,
                              make_notification_subscription, make_post_reply, make_user, make_visibility_world)
 
@@ -211,15 +212,15 @@ def test_a_followers_only_post_edit_mentions_only_a_follower(world):
 def test_a_created_followers_only_reply_mentions_only_a_follower(world, monkeypatch):
     w = world
     w.author.instance.software = 'lemmy'
-    original = PostReply.new.__func__
+    original = new_reply
 
-    def new_followers_only(cls, *args, **kwargs):
-        reply = original(cls, *args, **kwargs)
+    def new_followers_only(*args, **kwargs):
+        reply = original(*args, **kwargs)
         reply.visibility = 'followers'
         db.session.commit()
         return reply
 
-    monkeypatch.setattr(PostReply, 'new', classmethod(new_followers_only))
+    monkeypatch.setattr('app.shared.new_content.new_reply', new_followers_only)
     follower, stranger = _local_recipient('mia', follows=w.author), _local_recipient('gus')
     document = {'id': 'https://m.example/create/1', 'object': {
         'id': 'https://m.example/note/1', 'type': 'Note', 'content': '<p>hello</p>',

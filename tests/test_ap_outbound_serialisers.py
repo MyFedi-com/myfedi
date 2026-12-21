@@ -108,7 +108,7 @@ class TestAPollThisInstanceCannotDescribe:
         required and `end_poll` not. `ap_datetime(None)` was
         `AttributeError: 'NoneType' object has no attribute 'isoformat'`.
 
-        It goes out as a Page: `Post.new` refuses a Question with no endTime
+        It goes out as a Page: `new_post` refuses a Question with no endTime
         (D1330), so sending one asks the other end to drop the poll anyway."""
         a_poll(env.post, end_poll=None)
         page = post_to_page(env.post)
@@ -287,7 +287,7 @@ class TestAnEventGoingOut:
         assert page['timezone'] == 'Europe/London'
 
     def test_an_event_with_no_end_time(self, env):
-        """An end time is optional in the document, and `Post.new` reads it with
+        """An end time is optional in the document, and `new_post` reads it with
         `.get` (D1339), so a peer running PieFed takes the event without one."""
         self.an_event(env.post, end=None)
         page = post_to_page(env.post)

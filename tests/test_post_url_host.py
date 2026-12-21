@@ -1,7 +1,7 @@
 """A peer's url must not reach `Post.url` when a browser would visit a different host
 from the one the domain-ban check reads.
 
-`Post.new` bans a link post by `domain_from_url(post.url)`, which reads
+`new_post` bans a link post by `domain_from_url(post.url)`, which reads
 `urlparse(url.lower()).hostname`. A browser reads the host by the WHATWG URL rules
 instead, and for the special schemes (http, https, ws, wss, ftp) the two disagree:
 
@@ -35,6 +35,7 @@ from flask import g
 from app import db
 from app.models import Post, Site
 from app.utils import MAX_URL_HOST_LENGTH, url_is_storable
+from app.shared.new_content import new_post
 from tests.factories import make_community, make_domain, make_instance, make_user
 
 pytestmark = pytest.mark.usefixtures('site')
@@ -180,7 +181,7 @@ def _create(env, url, slug):
                            'name': 'A link post', 'attributedTo': env.author.ap_profile_id,
                            'audience': env.community.ap_profile_id,
                            'attachment': [{'type': 'Link', 'href': url}]}}
-    return Post.new(env.author, env.community, activity)
+    return new_post(env.author, env.community, activity)
 
 
 class TestIngestingANewPost:

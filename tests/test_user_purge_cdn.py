@@ -317,7 +317,7 @@ class TestAFileAlreadyGoneFromDisk:
         it."""
         monkeypatch.setitem(current_app.config, 'S3_PUBLIC_URL', 'cdn.example')
         monkeypatch.setattr('app.models._store_files_in_s3', lambda: True)
-        monkeypatch.setattr('app.shared.tasks.maintenance.delete_from_s3',
+        monkeypatch.setattr('app.shared.tasks.s3.delete_from_s3',
                             type('_Task', (), {
                                 'delay': staticmethod(lambda keys: None),
                                 '__call__': staticmethod(lambda keys: None)})())

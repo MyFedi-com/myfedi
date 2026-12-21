@@ -5,10 +5,10 @@ filtering `Post.private == False`, and the aggregate-feed gate moved onto the
 community disjunct. Both are safe only if `Post.private` marks microblogs rather
 than non-public content. That claim has three parts, and each has a test here:
 
-1. `Post.new()` (app/models.py:1834) is the ONLY writer of the column, and it
+1. `new_post()` (app/models.py:1834) is the ONLY writer of the column, and it
    sets it inside `if 'name' not in request_json['object']:` -- so a titled post is
    never private.
-2. `Post.new()` is reachable only through `create_post()`
+2. `new_post()` is reachable only through `create_post()`
    (app/activitypub/util.py ~2496), which refuses `followers` and `direct`
    object-level visibility first (pinned by tests/test_visibility_ingest.py). So
    the flag can never be the thing keeping non-public content out of a listing --
@@ -41,7 +41,7 @@ FOLLOWERS = 'https://m.example/users/alice/followers'
 
 @pytest.fixture
 def ingest(db_session):
-    """An author, a community and the Site row Post.new() -> blocked_phrases() needs."""
+    """An author, a community and the Site row new_post() -> blocked_phrases() needs."""
     author = make_user(make_instance('m.example'), 'alice')
     community = make_community()
     make_site()
@@ -76,7 +76,7 @@ def create_activity(obj_extra, activity_to=None, activity_cc=None):
 
 
 def test_a_titled_post_is_never_private(ingest):
-    """The column is written only inside Post.new()'s titleless branch."""
+    """The column is written only inside new_post()'s titleless branch."""
     author, community = ingest
 
     post = create_post(False, community, create_activity({'name': 'A titled article'}), author)
@@ -131,9 +131,9 @@ def test_post_new_is_reached_only_through_create_post():
     """A source scan, because the safety argument is about paths, not one call.
 
     `create_post` refuses followers-only and direct objects before calling
-    `Post.new` (tests/test_visibility_ingest.py). That refusal is what keeps
+    `new_post` (tests/test_visibility_ingest.py). That refusal is what keeps
     non-public content out of the database, and it only covers everything for as
-    long as `create_post` is the sole route to `Post.new`. A new caller elsewhere in
+    long as `create_post` is the sole route to `new_post`. A new caller elsewhere in
     app/ would reintroduce exactly the exposure the removed listing filters were
     wrongly credited with preventing, and nothing else in the suite would notice.
     """
@@ -141,23 +141,22 @@ def test_post_new_is_reached_only_through_create_post():
     body, first_line = inspect.getsourcelines(create_post)
     create_post_lines = range(first_line, first_line + len(body))
 
-    # Parsed, not grepped: `Post.new()` appears in prose in three docstrings and
+    # Parsed, not grepped: `new_post()` appears in prose in three docstrings and
     # comments (app/activitypub/util.py's activitypub_visibility, app/models.py's
     # ScheduledPost), and a scan that counted those could never reach 1.
     callers = []
     for path, _source, tree in app_trees():
         for node in ast.walk(tree):
-            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                    and node.func.attr == 'new' and isinstance(node.func.value, ast.Name)
-                    and node.func.value.id == 'Post'):
+            if isinstance(node, ast.Call) and 'new_post' in (getattr(node.func, 'id', None),
+                                                             getattr(node.func, 'attr', None)):
                 callers.append((path, node.lineno))
 
-    assert len(callers) == 1, f'expected one Post.new() call site in app/, found {callers}'
+    assert len(callers) == 1, f'expected one new_post() call site in app/, found {callers}'
     path, lineno = callers[0]
     assert path == create_post_file and lineno in create_post_lines, (
-        f'Post.new() is called from {path}:{lineno}, which is outside create_post(). '
+        f'new_post() is called from {path}:{lineno}, which is outside create_post(). '
         'Any caller must perform the same activitypub_visibility refusal create_post '
-        'does before calling Post.new.'
+        'does before calling new_post.'
     )
 
 
@@ -168,4 +167,4 @@ def test_the_visibility_refusal_still_guards_create_post():
 
     assert 'activitypub_visibility(request_json.get(\'object\'))' in normalized
     assert "if visibility == 'direct'" in normalized
-    assert normalized.index("if visibility == 'direct'") < normalized.index('Post.new(')
+    assert normalized.index("if visibility == 'direct'") < normalized.index('new_post(')

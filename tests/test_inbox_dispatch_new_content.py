@@ -961,7 +961,7 @@ def test_the_id_truncation_leaves_the_callers_activity_untouched(app, db_session
 
     The truncation itself is load-bearing and deliberately kept: the
     (truncated) `activity_json` is passed into `create_post` /
-    `create_post_reply`, which forward it into `Post.new`/`PostReply.new`,
+    `create_post_reply`, which forward it into `new_post`/`new_reply`,
     where it is stored as `ap_create_id` (app/models.py:1861 and :2968
     respectively) -- a `db.String(100)` column on both `Post` and `PostReply`
     (app/models.py:1722 and :2893). That width is what the comment above the
@@ -1004,7 +1004,7 @@ def test_the_id_truncation_leaves_the_callers_activity_untouched(app, db_session
     assert activity['object']['id'] == long_id
 
     # ...and the truncated value still reaches create_post, whose `request_json`
-    # argument is what Post.new stores as the String(100) `ap_create_id`.
+    # argument is what new_post stores as the String(100) `ap_create_id`.
     args, kwargs = calls[0]
     assert args[2]['id'] == long_id[:97] + '…'
     assert len(args[2]['id']) == 98

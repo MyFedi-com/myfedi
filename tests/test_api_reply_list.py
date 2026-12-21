@@ -33,7 +33,7 @@ def token(user):
 
 
 def a_child(parent, author, body='a child'):
-    """A reply under `parent`, with the `path` and `root_id` `PostReply.new`
+    """A reply under `parent`, with the `path` and `root_id` `new_reply`
     would give it."""
     child = make_post_reply(db.session.get(Post, parent.post_id), author,
                             body=body)
@@ -59,7 +59,7 @@ def env(app, api_baseline):
     db.session.commit()
     # `make_post_reply` leaves `path` and `root_id` unset on purpose (fact
     # 561), and the depth-first branch walks every row's path, so every
-    # comment this file builds is given the pair `PostReply.new` would.
+    # comment this file builds is given the pair `new_reply` would.
     reply.path = [0, reply.id]
     reply.root_id = reply.id
     db.session.commit()

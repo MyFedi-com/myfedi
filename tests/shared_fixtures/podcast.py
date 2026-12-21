@@ -23,7 +23,7 @@ from tests.peertube_video_fixtures import _remote
 @pytest.fixture
 def podcast_env(request, app, db_session, monkeypatch):
     """A local instance with a founder, a community 'general' and a remote author on the test module's PEER host,
-    for tests that feed a peer's activity to `Post.new`. No network: the HEAD request is answered with no type."""
+    for tests that feed a peer's activity to `new_post`. No network: the HEAD request is answered with no type."""
     monkeypatch.setattr('app.utils.mime_type_using_head', lambda url: '')
     site = db.session.get(Site, 1) or make_site()
     db.session.add(site)

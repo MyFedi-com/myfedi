@@ -135,7 +135,7 @@ def test_mark_restricted_keeps_children(db_session):
 
 
 def test_mark_restricted_takes_a_replys_own_path(db_session):
-    """Audit L4: every reply PostReply.new makes has a path, and that is the branch the placeholder's path comes from
+    """Audit L4: every reply new_reply makes has a path, and that is the branch the placeholder's path comes from
     in production. The world's replies carry one now, so this is the branch the tests take."""
     w = make_visibility_world()
     marked = mark_restricted([{'comment': w.reply, 'replies': []}], w.stranger.id)

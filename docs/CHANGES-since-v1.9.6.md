@@ -2778,6 +2778,12 @@ is described in 2.3 to 2.5:
 
 **`task_selector` finds tasks by name.** It imported every task module when called, and each of those imports nearly everything, so whatever queued a task was in one import cycle with them all. It now looks a task up in Celery's registry through `TASKS` (key → module and function; a new task needs a line there), and `app/__init__.py` imports the task modules so that every process has them registered. The names the tasks are queued under did not change. The largest import cycle went from 122 modules to 101.
 
+**The models no longer import what imports them.** `app/models.py` read `app.utils`, `app.activitypub.util`, `app.community.util`, `app.shared.blocklist` and the maintenance tasks from inside its functions, and each of them imports the models, so most of the app was one cycle. Nothing below the models does now, and the largest import cycle went from 101 modules to 19. What moved:
+
+- `Post.new` and `PostReply.new` are the functions `new_post` and `new_reply` in `app/shared/new_content.py`, with the same arguments and bodies. **When merging upstream, port its changes to either method there**: git reports them as a conflict in, or silently re-adds the methods to, `app/models.py`. `tests/test_new_content.py` fails if a model has a `new` again.
+- Helpers that read no model (`html_to_text`, `has_unsafe_url_scheme`, `recently_upvoted_posts`, `humanize_number` and others) are in `app/model_helpers.py`; those that do (`blocked_users`, `blocked_instances`, `blocklist_membership`, `rss_token_user`, `get_community_theme_allowed`, `remove_blocklist_locally`) are at the foot of `app/models.py`; the active-user counts are in `app/local_only.py`. Each can still be imported from the module it was in.
+- `archive_post` is in `app/shared/archive.py`, `delete_from_s3` in `app/shared/tasks/s3.py` and the ATProto `backfill_task` in `app/atproto/ingest.py`. Both tasks keep the names they were queued under, so nothing queued before an update is lost.
+
 **Import cycles.** The circular import between `community.routes` and
 `activitypub.routes` was broken (`5ab17738`), then six further cycles
 (`a3f0ee6c`, `c09958a4`, `8e980532`, `ad9ec615`, `16e931a3`, `92b20374`) and

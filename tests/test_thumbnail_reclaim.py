@@ -147,7 +147,7 @@ class TestInTheBucket:
     def deleted_keys(self, monkeypatch, file):
         seen = []
         monkeypatch.setattr(
-            'app.shared.tasks.maintenance.delete_from_s3',
+            'app.shared.tasks.s3.delete_from_s3',
             type('_Task', (), {'delay': staticmethod(lambda keys: seen.extend(keys)),
                                '__call__': staticmethod(lambda keys: seen.extend(keys))})())
         file.delete_from_disk()

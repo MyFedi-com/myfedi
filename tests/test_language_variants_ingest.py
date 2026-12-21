@@ -7,6 +7,7 @@ from app import db
 from app.activitypub.util import create_post_reply, update_post_from_activity, update_post_reply_from_activity
 from app.models import Language, Post
 from app.utils import site_language_id, utcnow
+from app.shared.new_content import new_post
 from tests.factories import make_community, make_community_member, make_instance, make_post, make_site, make_user
 
 PEER = 'remote.test'
@@ -69,7 +70,7 @@ def _new_reply(world, n, **fields):
 
 def test_post_new_stores_variants_and_the_matching_language(world):
     community, author, _ = world
-    post = Post.new(author, community, _create(_note(2, **MAPS)))
+    post = new_post(author, community, _create(_note(2, **MAPS)))
     assert post.language.code == 'en'
     assert post.language_variants == {'fr': {'title': 'Bonjour', 'body_html': '<p>bonjour</p>', 'cw': None}}
 
@@ -77,7 +78,7 @@ def test_post_new_stores_variants_and_the_matching_language(world):
 def test_post_new_with_bare_text_content_matches_its_map_key_and_leaves_the_callers_dict(world):
     community, author, _ = world
     activity = _create(_note(30, content='Hello', contentMap={'de': 'Hallo', 'en': 'Hello'}))
-    post = Post.new(author, community, activity)
+    post = new_post(author, community, activity)
     assert post.language.code == 'en'
     assert post.language_variants == {'de': {'title': None, 'body_html': '<p>Hallo</p>', 'cw': None}}
     assert post.body_html == '<p>Hello</p>'
@@ -86,19 +87,19 @@ def test_post_new_with_bare_text_content_matches_its_map_key_and_leaves_the_call
 
 def test_mastodon_single_key_map_is_unchanged(world):
     community, author, _ = world
-    post = Post.new(author, community, _create(_note(3, contentMap={'fr': '<p>hello there friends</p>'})))
+    post = new_post(author, community, _create(_note(3, contentMap={'fr': '<p>hello there friends</p>'})))
     assert post.language.code == 'fr' and post.language_variants is None
 
 
 def test_post_new_unknown_map_language_has_no_language(world):
     community, author, _ = world
-    post = Post.new(author, community, _create(_note(4, contentMap={'xx': '<p>hello there friends</p>'})))
+    post = new_post(author, community, _create(_note(4, contentMap={'xx': '<p>hello there friends</p>'})))
     assert post.language_id is None
 
 
 def test_post_new_without_maps_uses_the_site_language(world):
     community, author, _ = world
-    assert Post.new(author, community, _create(_note(5))).language_id == site_language_id()
+    assert new_post(author, community, _create(_note(5))).language_id == site_language_id()
 
 
 def test_reply_stores_variants_and_the_matching_language(world, redis_lock_only_double):
@@ -118,7 +119,7 @@ def test_reply_with_a_new_language_property_gets_its_id(world, redis_lock_only_d
 
 def test_post_update_sets_changes_and_clears(world, redis_lock_only_double):
     community, author, _ = world
-    post = Post.new(author, community, _create(_note(9)))
+    post = new_post(author, community, _create(_note(9)))
     db.session.add(post)
     db.session.commit()
     update_post_from_activity(post, {'id': 'u1', 'type': 'Update', 'object': _note(9, **MAPS)})
@@ -139,23 +140,23 @@ def test_reply_update_sets_and_clears(world, redis_lock_only_double):
 
 @pytest.fixture
 def blocked(monkeypatch):
-    monkeypatch.setattr('app.utils.blocked_phrases', lambda: ['forbidden'])
+    monkeypatch.setattr('app.shared.new_content.blocked_phrases', lambda: ['forbidden'])
 
 
 def test_post_with_a_blocked_phrase_only_in_a_variant_body_is_discarded(world, blocked):
     community, author, _ = world
     maps = dict(MAPS, contentMap={'fr': '<p>this is forbidden</p>', 'en': '<p>hello there</p>'})
-    assert Post.new(author, community, _create(_note(20, **maps))) is None
+    assert new_post(author, community, _create(_note(20, **maps))) is None
 
 
 def test_post_with_a_blocked_phrase_only_in_a_variant_title_is_discarded(world, blocked):
     community, author, _ = world
-    assert Post.new(author, community, _create(_note(21, **dict(MAPS, nameMap={'fr': 'forbidden'})))) is None
+    assert new_post(author, community, _create(_note(21, **dict(MAPS, nameMap={'fr': 'forbidden'})))) is None
 
 
 def test_post_with_clean_variants_is_kept_under_a_blocklist(world, blocked):
     community, author, _ = world
-    assert Post.new(author, community, _create(_note(22, **MAPS))) is not None
+    assert new_post(author, community, _create(_note(22, **MAPS))) is not None
 
 
 def test_reply_with_a_blocked_phrase_only_in_a_variant_body_is_rejected(world, blocked, redis_lock_only_double):

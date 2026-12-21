@@ -38,6 +38,7 @@ from app.onion import apply_audit, is_onion_request, stamp_activity
 from app.onion_account import audit_ip
 from app.storefront import is_upload_link, link_on, stored_link
 from app.shared.tasks import task_selector
+import app.shared.tasks.s3 as s3_tasks
 import app.shared.tasks.boosts as boosts_task   # the module: it reaches this one through app.activitypub (cycle)
 from app.shared.upload import open_uploaded_image
 from app.visibility import is_open, post_title_for
@@ -876,11 +877,10 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
                 if domain:
                     domain.post_count -= 1
                 if post.type == POST_TYPE_VIDEO and store_files_in_s3() and post.url.startswith(f'https://{current_app.config["S3_PUBLIC_URL"]}'):
-                    from app.shared.tasks.maintenance import delete_from_s3  # cycle: app.shared.tasks.maintenance imports delete_post from this module
                     if current_app.debug:
-                        delete_from_s3([post.url])
+                        s3_tasks.delete_from_s3([post.url])
                     else:
-                        delete_from_s3.delay([post.url])
+                        s3_tasks.delete_from_s3.delay([post.url])
 
         # remove any old tags
         post.tags.clear()
@@ -1186,7 +1186,7 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
         event.participant_count = event_data.get('participant_count', 0)
         event.full = event_data.get('full', False)
         event.online = event_data.get('online', False)
-        # D1407. The same rule the federated path applies in `Post.new` and
+        # D1407. The same rule the federated path applies in `new_post` and
         # `update_post_from_activity` (D1403), at the LOCAL producer of the same three
         # columns. This block serves both the web form and the API: the form validates
         # `online_link` with `Regexp(r'^https?://')` and does not offer the other two at

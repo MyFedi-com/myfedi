@@ -11,11 +11,11 @@ with
 and later runs the whole "the url changed" arm whenever `old_url != new_url`.
 The `''` is deliberate -- its own comment says events have no url and it exists
 "to avoid triggering the 'this url has changed' code". It works only because
-`Post.new()`'s Event branch (`app/models.py`) writes `''` as ITS "no url" value.
+`new_post()`'s Event branch (`app/models.py`) writes `''` as ITS "no url" value.
 
 Two writers disagree with that. `app/shared/post.py:613` stores `None` for a
 locally created event that has a banner image ("Events don't have URLs when they
-have banner images"), and aligning `Post.new()`'s Event branch to `None` -- the
+have banner images"), and aligning `new_post()`'s Event branch to `None` -- the
 column's own no-url value, and what `post_to_page` needs so it stops federating
 `{"href": ""}` -- makes every federated event agree with it. Either way
 `old_url` is `None` while `new_url` is `''`, `None != ''` is true, the arm runs,
@@ -34,14 +34,14 @@ comparison true whatever the stored sentinel is:
 `old_url` is `post.url` captured two lines above and nothing writes `post.url`
 in between, so for an Event with no Link attachment this compares a value to
 itself -- true for `None`, for `''`, and for a legacy row holding either. That
-is what lets `Post.new()` switch to `None` with no migration for rows already
+is what lets `new_post()` switch to `None` with no migration for rows already
 holding `''`.
 
 REPORTED AND NOT FIXED, because it is a type-derivation question and needs
 product input: an Event whose Update carries a *genuinely different* Link
 attachment does enter the arm legitimately, and the arm then overwrites
 `post.type` with LINK/IMAGE/VIDEO -- there is no `POST_TYPE_EVENT` case in it at
-all. `Post.new()` keeps POST_TYPE_EVENT while setting `post.url` from the same
+all. `new_post()` keeps POST_TYPE_EVENT while setting `post.url` from the same
 attachment, so the create and update paths disagree about what an event with a
 website link is. `test_a_changed_link_attachment_still_retypes_the_event` pins
 that as observed behaviour, deliberately: it is a record of the defect, not a
@@ -59,7 +59,7 @@ from tests.factories import make_community, make_instance, make_user
 
 pytestmark = pytest.mark.usefixtures('site')
 
-# The keys Post.new()'s Event branch and update_post_from_activity's Event
+# The keys new_post()'s Event branch and update_post_from_activity's Event
 # branch both read unconditionally.
 EVENT_KEYS = {
     'startTime': '2030-01-01T10:00:00',
@@ -175,7 +175,7 @@ def test_an_event_with_a_null_url_keeps_the_banner_its_update_supplies(
 
 def test_a_legacy_event_holding_the_empty_string_still_keeps_its_type(
         app, db_session, federated_event):
-    """No migration accompanies the `Post.new()` change, so rows written before
+    """No migration accompanies the `new_post()` change, so rows written before
     it still hold `''`. Comparing `old_url` to itself tolerates both sentinels;
     a fix that merely swapped the literal `''` for a literal `None` would pass
     the test above and fail this one, corrupting every event already stored."""
@@ -191,7 +191,7 @@ def test_a_legacy_event_holding_the_empty_string_still_keeps_its_type(
 
 def test_an_event_whose_link_attachment_is_unchanged_keeps_its_type(
         app, db_session, federated_event):
-    """An event CAN carry a url: `Post.new()` reads the first Link attachment
+    """An event CAN carry a url: `new_post()` reads the first Link attachment
     into `post.url` and keeps POST_TYPE_EVENT. Re-sending the same attachment
     must be a no-op, which a fix that hard-coded `new_url = None` for events
     would break -- it would read as "the url was removed"."""
@@ -212,7 +212,7 @@ def test_a_changed_link_attachment_still_retypes_the_event(
 
     The "url changed" arm has no POST_TYPE_EVENT case: it derives the type from
     the url's shape and overwrites whatever was there. So an event that
-    genuinely changes its website link is retyped to LINK, while `Post.new()`
+    genuinely changes its website link is retyped to LINK, while `new_post()`
     handed the same attachment keeps POST_TYPE_EVENT. Which of the two is right
     is a product question about what an event with a website link is, and
     guessing at type derivation is out of scope here. The url itself is stored

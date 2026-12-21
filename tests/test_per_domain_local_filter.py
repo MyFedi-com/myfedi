@@ -19,6 +19,7 @@ from app.activitypub.util import active_month, local_communities, local_posts, u
 from app.community.live import live_feed_keys
 from app.main.routes import home_feed_source
 from app.utils import get_deduped_post_ids
+from app.shared.new_content import new_reply
 from tests.conftest import forget_login
 from tests.factories import bearer, make_community, make_instance, make_post, make_post_reply, make_user
 from tests.test_local_only_invisible import _post, _reply
@@ -325,7 +326,7 @@ def test_a_post_in_any_hosted_community_wakes_the_local_feeds(app, scene):
 def test_a_reply_made_by_an_onion_account_is_listed_as_local_on_the_onion(app, scene):
     """The real creation path stores an onion account's reply on the primary domain's base URL, as before plan C3: a
     local-only domain's host is never stored (`storefront.federating_base`); it never federates, being local-only."""
-    reply = PostReply.new(scene.world.onionite, scene.posts.onion, None, 'real', '<p>real</p>', True, None, False, False)
+    reply = new_reply(scene.world.onionite, scene.posts.onion, None, 'real', '<p>real</p>', True, None, False, False)
     db.session.commit()
     assert reply.ap_id == f'{storefront.domain_base_url(storefront.primary_domain())}/comment/{reply.id}'
     assert reply.is_local()

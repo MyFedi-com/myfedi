@@ -36,7 +36,7 @@ def write(author, community, title):
 
 
 def reply_to(post, parent, author):
-    """`author`'s reply to `parent` (a reply, or None for the post), with the path and stamp PostReply.new gives it."""
+    """`author`'s reply to `parent` (a reply, or None for the post), with the path and stamp new_reply gives it."""
     reply = make_post_reply(post, author)
     reply.parent_id = parent.id if parent is not None else None
     reply.path = [*(parent.path if parent is not None else [0]), reply.id]

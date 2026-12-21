@@ -163,7 +163,7 @@ class TestTheDeliberateRefusals:
         assert not sentry.called
 
     def test_a_post_reply_refusal_reaches_the_caller(self, app):
-        """`PostReply.new` refuses with its own exception type, which reaches the
+        """`new_reply` refuses with its own exception type, which reaches the
         API uncaught; its text is written for the user."""
         from app.models import PostReplyValidationError
 

@@ -50,7 +50,7 @@ def _seed():
 def _post(community, author, title, **kwargs):
     """A post the search can find: indexable, public and past review.
 
-    make_post leaves status at Post.new()'s implicit value and indexable at the
+    make_post leaves status at new_post()'s implicit value and indexable at the
     column default, and the search filters on both -- so a fixture that skips
     these is invisible to every assertion in this file.
     """

@@ -14,6 +14,7 @@ from app.connections import Permanent
 from app.connections.tokens import seal_tokens
 from app.models import AtprotoRecord, Instance, Post, PostBoost, PostReply, SocialConnection, SocialCrosspost, User, \
     UserFollower
+from app.shared.new_content import new_reply
 from tests.atproto_fake import cid, plc
 
 QUOTED = f"at://{plc('q')}/app.bsky.feed.post/3kq"   # a post another account quotes
@@ -225,14 +226,14 @@ def test_following_and_unfollowing_from_the_profile_page(inbound):
 
 def test_the_backfill_task(inbound, monkeypatch):
     user = bob(inbound)
-    actors.backfill_task(inbound.author.id)   # not an ATProto actor: nothing
+    ingest.backfill_task(inbound.author.id)   # not an ATProto actor: nothing
     inbound.pds.fail['com.atproto.repo.listRecords'] = httpx.Response(502)
-    actors.backfill_task(user.id)   # logged, not raised
+    ingest.backfill_task(user.id)   # logged, not raised
     ran = []
-    monkeypatch.setattr(actors.backfill_task, 'delay', lambda *args: ran.append(args))
+    monkeypatch.setattr(ingest.backfill_task, 'delay', lambda *args: ran.append(args))
     actors.followed(inbound.author.id, user.id)
     monkeypatch.setattr(inbound.app, 'debug', True)
-    monkeypatch.setattr(actors, 'backfill_task', lambda *args: ran.append(args))
+    monkeypatch.setattr(ingest.backfill_task, 'run', lambda *args: ran.append(args))
     actors.followed(None, user.id, 5)
     assert ran == [(user.id, actors.FOLLOW_BACKFILL), (user.id, 5)]
 
@@ -559,11 +560,11 @@ def test_a_login_only_account_and_its_replies_are_hidden_from_strangers(inbound,
     under = ingest.post(carol, '3ku', note('carol answers', reply={'parent': {'uri': f'at://{inbound.bob}/{POST}/3kp'}}))
     author = reply.author
     from app.models import Language
-    member_reply = PostReply.new(inbound.author, own, None, 'mine too', '<p>mine too</p>', False,
+    member_reply = new_reply(inbound.author, own, None, 'mine too', '<p>mine too</p>', False,
                                  Language.query.first().id, False, False)
-    deeper = PostReply.new(inbound.author, reply.post, reply, 'deeper', '<p>deeper</p>', False,
+    deeper = new_reply(inbound.author, reply.post, reply, 'deeper', '<p>deeper</p>', False,
                            Language.query.first().id, False, False)
-    elsewhere = PostReply.new(inbound.author, reply.post, None, 'elsewhere', '<p>elsewhere</p>', False,
+    elsewhere = new_reply(inbound.author, reply.post, None, 'elsewhere', '<p>elsewhere</p>', False,
                               Language.query.first().id, False, False)
     db.session.commit()
     assert not member_reply.local_only and not deeper.local_only

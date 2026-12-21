@@ -14,6 +14,7 @@ from app.activitypub.util import create_post_reply, language_variants_from, upda
 from app.models import Emoji, Post, BannedInstances, AllowedInstances
 from app.utils import allowlist_html, emoji_as_text, emoji_img, emoji_url_filtered, forget_emoji, \
     get_emoji_replacements, instance_emoji, markdown_to_html, name_emoji, replace_emoji, set_setting
+from app.shared.new_content import new_post
 from tests.factories import make_community, make_community_member, make_instance, make_post, make_site, make_user
 
 PEER = 'toot.example'
@@ -357,7 +358,7 @@ def _other_instances_elsewhere(other):
 def test_a_new_post_draws_and_learns_its_own_emoji(world, fields):
     community, author, _, peer, other = world
     _other_instances_elsewhere(other)
-    post = Post.new(author, community, _create(_note(2, **fields)))
+    post = new_post(author, community, _create(_note(2, **fields)))
     assert 'src="https://toot.example/emoji/blobcat.png"' in post.body_html
     assert ':elsewhere:' in post.body_html and 'other.example' not in post.body_html
     assert _rows(peer) == {(':blobcat:', BLOB)}

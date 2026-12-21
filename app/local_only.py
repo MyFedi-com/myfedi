@@ -24,12 +24,6 @@ import app.storefront as storefront
 logger = logging.getLogger(__name__)
 
 
-def _app_utils():
-    """app.utils, looked up when called: it imports this module, so it cannot be imported above."""
-    import app.utils as app_utils   # cycle: app.utils imports this module
-    return app_utils
-
-
 # A domain owns the local rows stamped with its id. The primary domain also owns the local rows no domain was
 # stamped on (legacy rows); remote rows carry an ap_id and never count. Nor does the domain's own microblogs community
 # while nothing was posted in it: the site makes it, not a member (spec 2026-12-09-per-domain-microblogs-design.md).
@@ -109,8 +103,7 @@ def local_only_visible() -> bool:
 def local_only_visible_rss() -> bool:
     """local_only_visible for an RSS view: the account the reader's `?token=` names. The session is ignored, so a
     cached feed depends only on its key, which holds the token."""
-    # app.utils at call time: it imports app.models, which imports this module (import cycle: models)
-    return _app_utils().rss_token_user() is not None
+    return models.rss_token_user() is not None
 
 
 def without_local_only(query, model, visible: bool | None = None):
@@ -855,3 +848,37 @@ def restamp_notifications(since_id: int | None = None, since=None, batch: int = 
         db.session.commit()
         changed, last = changed + len(missing), rows[-1].id
     return changed
+
+
+# Counts of active local users. federated=True where another server reads them (NodeInfo, /api/v1/instance, /api/v3/site):
+# local-only accounts do not exist to other servers, so they are left out.
+
+def _federating_users(federated: bool, instance_id: int | None = None) -> str:
+    """The extra conditions on a count of local users: only federating ones, and only `instance_id`'s row (a hosted
+    domain's own; every domain's when None)."""
+    return (' AND ' + federating_sql('"user"') if federated else '') + \
+        (f' AND instance_id = {int(instance_id)}' if instance_id is not None else '')
+
+
+def active_half_year(federated: bool = False, instance_id: int | None = None):
+    return db.session.execute(text(
+        "SELECT COUNT(*) as c FROM \"user\" WHERE last_seen >= CURRENT_DATE - INTERVAL '6 months' AND ap_id is null AND verified is true AND banned is false AND deleted is false"  # noqa: S608 - fixed SQL; instance_id is an int
+        + _federating_users(federated, instance_id))).scalar()
+
+
+def active_month(federated: bool = False, instance_id: int | None = None):
+    return db.session.execute(text(
+        "SELECT COUNT(*) as c FROM \"user\" WHERE last_seen >= CURRENT_DATE - INTERVAL '1 month' AND ap_id is null AND verified is true AND banned is false AND deleted is false"  # noqa: S608 - fixed SQL; instance_id is an int
+        + _federating_users(federated, instance_id))).scalar()
+
+
+def active_week(federated: bool = False, instance_id: int | None = None):
+    return db.session.execute(text(
+        "SELECT COUNT(*) as c FROM \"user\" WHERE last_seen >= CURRENT_DATE - INTERVAL '1 week' AND ap_id is null AND verified is true AND banned is false AND deleted is false"  # noqa: S608 - fixed SQL; instance_id is an int
+        + _federating_users(federated, instance_id))).scalar()
+
+
+def active_day(federated: bool = False, instance_id: int | None = None):
+    return db.session.execute(text(
+        "SELECT COUNT(*) as c FROM \"user\" WHERE last_seen >= CURRENT_DATE - INTERVAL '1 day' AND ap_id is null AND verified is true AND banned is false AND deleted is false"  # noqa: S608 - fixed SQL; instance_id is an int
+        + _federating_users(federated, instance_id))).scalar()

@@ -33,7 +33,7 @@ def verdict():
 def test_an_em_dash_report_stores_the_accounts_id(models_post_reply_new_env):
     models_post_reply_new_env.replier.created = utcnow()
     db.session.commit()
-    with patch('app.utils.notify_admin') as notify:
+    with patch('app.shared.new_content.notify_admin') as notify:
         a_reply(models_post_reply_new_env, body='a reply — with an em dash')
     assert notify.call_args.args[1] == f'/user/{models_post_reply_new_env.replier.id}'
 
@@ -42,10 +42,9 @@ def test_the_ban_after_ai_replies_stores_the_accounts_id(models_post_reply_new_e
     monkeypatch.setitem(current_app.config, 'DETECT_AI_ENDPOINT', 'https://ai.example/check')
     models_post_reply_new_env.replier.created = utcnow()
     db.session.commit()
-    with patch('app.models.get_request', return_value=verdict(), create=True), \
-            patch('app.utils.get_request', return_value=verdict()), \
-            patch('app.models.recent_ai_detections', return_value=THREE_AI), \
-            patch('app.utils.notify_admin') as notify:
+    with patch('app.shared.new_content.get_request', return_value=verdict()), \
+            patch('app.shared.new_content.recent_ai_detections', return_value=THREE_AI), \
+            patch('app.shared.new_content.notify_admin') as notify:
         a_reply(models_post_reply_new_env, body='x' * 300)
     assert notify.call_args.args[1] == f'/user/{models_post_reply_new_env.replier.id}'
 
@@ -54,9 +53,9 @@ def test_the_ban_after_ai_posts_stores_the_accounts_id(models_post_new_branches_
     monkeypatch.setitem(current_app.config, 'DETECT_AI_ENDPOINT', 'https://ai.example/check')
     models_post_new_branches_env.author.created = utcnow()
     db.session.commit()
-    with patch('app.utils.get_request', return_value=verdict()), \
-            patch('app.models.recent_ai_detections', return_value=THREE_AI), \
-            patch('app.utils.notify_admin') as notify:
+    with patch('app.shared.new_content.get_request', return_value=verdict()), \
+            patch('app.shared.new_content.recent_ai_detections', return_value=THREE_AI), \
+            patch('app.shared.new_content.notify_admin') as notify:
         new(models_post_new_branches_env, content='x' * 300)
     assert notify.call_args.args[1] == f'/user/{models_post_new_branches_env.author.id}'
 

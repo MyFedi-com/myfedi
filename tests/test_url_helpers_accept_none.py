@@ -1,6 +1,6 @@
 """Every url-shaped helper must answer for `None`, not raise.
 
-This branch made a NULL `post.url` an ordinary state. `Post.new()`
+This branch made a NULL `post.url` an ordinary state. `new_post()`
 (`app/models.py`) and `update_post_from_activity`
 (`app/activitypub/util.py`) both store `post.url = None` for a url they will
 not keep, and neither resets `post.type` -- so a VIDEO or LINK post can reach

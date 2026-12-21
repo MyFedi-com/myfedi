@@ -12,12 +12,12 @@ that stood one guard, `url_is_parseable`, whose own docstring says what it does 
 `urlparse('javascript:alert(1)')` does not raise, so it passed. Measured, for every
 attachment shape this codebase reads and for the Update path:
 
-    PROBE Post.new   Link/href (Lemmy < 0.19.4)  post.url='javascript:alert(document.domain)' type=1
-    PROBE Post.new   Link/url (NodeBB)           post.url='javascript:alert(document.domain)' type=1
-    PROBE Post.new   Document/url (Mastodon)     post.url='javascript:alert(document.domain)' type=1
-    PROBE Post.new   Audio/url (WordPress)       post.url='javascript:alert(document.domain)' type=1
-    PROBE Post.new   Image/url (PixelFed)        post.url='javascript:alert(document.domain)' type=1
-    PROBE Post.new   dict (a.gup.pe)             post.url='javascript:alert(document.domain)' type=1
+    PROBE new_post   Link/href (Lemmy < 0.19.4)  post.url='javascript:alert(document.domain)' type=1
+    PROBE new_post   Link/url (NodeBB)           post.url='javascript:alert(document.domain)' type=1
+    PROBE new_post   Document/url (Mastodon)     post.url='javascript:alert(document.domain)' type=1
+    PROBE new_post   Audio/url (WordPress)       post.url='javascript:alert(document.domain)' type=1
+    PROBE new_post   Image/url (PixelFed)        post.url='javascript:alert(document.domain)' type=1
+    PROBE new_post   dict (a.gup.pe)             post.url='javascript:alert(document.domain)' type=1
     PROBE update     before='https://ok.example/x' after='javascript:alert(document.domain)'
 
 `type=1` is POST_TYPE_LINK, which is the type whose templates render the url most
@@ -45,6 +45,7 @@ from app.activitypub.util import post_to_page, update_post_from_activity
 from app.constants import POST_TYPE_ARTICLE, POST_TYPE_LINK
 from app.models import Post
 from app.utils import url_is_storable
+from app.shared.new_content import new_post
 
 pytestmark = pytest.mark.usefixtures('site')
 PEER = 'peer.test'
@@ -114,12 +115,12 @@ def _created(env, attachment, slug='1'):
                            'name': 'A link post', 'attributedTo': env.author.ap_profile_id,
                            'audience': env.community.ap_profile_id,
                            'attachment': attachment}}
-    post = Post.new(env.author, env.community, activity)
+    post = new_post(env.author, env.community, activity)
     db.session.commit()
     return post
 
 
-# Every attachment shape `Post.new` reads, each named for the software that sends it.
+# Every attachment shape `new_post` reads, each named for the software that sends it.
 # A fix applied to one branch and not the others is the failure this table exists for.
 SHAPES = {
     'Link/href, Lemmy < 0.19.4': lambda url: [{'type': 'Link', 'href': url}],
@@ -168,7 +169,7 @@ class TestTheRule:
 
 
 # --------------------------------------------------------------------------
-# Post.new
+# new_post
 # --------------------------------------------------------------------------
 
 
@@ -207,7 +208,7 @@ class TestIngestingANewPost:
         assert post.type == POST_TYPE_LINK
 
     def test_an_events_link_attachment_uses_the_same_rule(self, podcast_env):
-        """`Post.new`'s Event branch has its OWN url write and its own guard, below the
+        """`new_post`'s Event branch has its OWN url write and its own guard, below the
         Page path's -- the comment there records that a Mobilizon event's link once had
         no check at all. The two must not diverge on which schemes they accept."""
         activity = {'id': f'https://{PEER}/activities/ev', 'type': 'Create',
@@ -218,7 +219,7 @@ class TestIngestingANewPost:
                                'audience': podcast_env.community.ap_profile_id,
                                'startTime': '2050-01-01T00:00:00Z',
                                'attachment': [{'type': 'Link', 'href': HOSTILE}]}}
-        post = Post.new(podcast_env.author, podcast_env.community, activity)
+        post = new_post(podcast_env.author, podcast_env.community, activity)
         db.session.commit()
 
         assert post.url is None

@@ -1321,7 +1321,7 @@ def test_an_event_note_carries_its_start_localised_to_the_event_timezone(db_sess
 
 def test_an_event_with_no_timezone_is_localised_to_utc(db_session, http_mock):
     """D307, fixed: a peer can store an event with a start and a null timezone
-    (Post.new writes it straight from the activity), and `ZoneInfo(None)`
+    (new_post writes it straight from the activity), and `ZoneInfo(None)`
     raised TypeError mid-delivery. A missing timezone now reads as UTC, the
     same default edit_post writes."""
     from datetime import datetime

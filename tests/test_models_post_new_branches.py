@@ -1,4 +1,4 @@
-"""`Post.new`'s last three branches: a mention, a poll, and the AI check.
+"""`new_post`'s last three branches: a mention, a poll, and the AI check.
 
 Sub-project 119, continuing 103's work on the same method. Everything here
 arrives in a Create from a peer, and each of these reads used to lose the whole
@@ -26,6 +26,7 @@ from app import db
 from app.constants import POST_TYPE_ARTICLE, POST_TYPE_POLL
 from app.models import (Notification, Poll, PollChoice, Post, PostReply, Site, User,
                         UserBlock, parse_ap_timestamp)
+from app.shared.new_content import new_post, new_reply
 from tests.factories import (make_community, make_community_member, make_user)
 from tests.two_domains import register_local_only_onion
 
@@ -43,7 +44,7 @@ def an_activity(**overrides):
 
 
 def new(env, **overrides):
-    return Post.new(env.author, env.community, an_activity(**overrides))
+    return new_post(env.author, env.community, an_activity(**overrides))
 
 
 class TestAPostThatMentionsSomebodyHere:
@@ -403,7 +404,7 @@ class TestTheVerdictReader:
 
 
 class TestTheSameCheckOnAComment:
-    """`PostReply.new` carries the same block, and it had no guard at all."""
+    """`new_reply` carries the same block, and it had no guard at all."""
 
     @pytest.fixture
     def configured(self, models_post_new_branches_env, monkeypatch):
@@ -424,7 +425,7 @@ class TestTheSameCheckOnAComment:
     def a_reply(self, models_post_new_branches_env):
         from app.models import PostReply
         post = new(models_post_new_branches_env, name='a post')
-        return PostReply.new(models_post_new_branches_env.author, post, in_reply_to=None, body='x' * 300,
+        return new_reply(models_post_new_branches_env.author, post, in_reply_to=None, body='x' * 300,
                              body_html='<p>' + 'x' * 300 + '</p>',
                              notify_author=False, language_id=None,
                              distinguished=False, answer=None,
@@ -511,11 +512,11 @@ class TestAPostWithNoBodyAtAll:
         assert len(http_mock.calls) == 0
 
     def test_a_comment_with_no_body_is_the_same_shape(self, configured):
-        """`PostReply.new`'s copy of the gate reads `len(reply.body)`."""
+        """`new_reply`'s copy of the gate reads `len(reply.body)`."""
         from app.models import PostReply
 
         post = new(configured, name='a post')
-        reply = PostReply.new(configured.author, post, in_reply_to=None, body=None,
+        reply = new_reply(configured.author, post, in_reply_to=None, body=None,
                               body_html='', notify_author=False, language_id=None,
                               distinguished=False, answer=None,
                               request_json={'id': 'https://remote.test/c/3',
@@ -540,7 +541,7 @@ class TestAPostWithNoBodyAtAll:
 
 
 class TestACommentWhoseBodyIsNull:
-    """D1333. `body` reaches `PostReply.new` from a peer's Note, and
+    """D1333. `body` reaches `new_reply` from a peer's Note, and
     `request_json['object']['source']['content']` is whatever the peer put there.
     `null` gave `body = None`, and `reply_is_just_link_to_gif_reaction(body)` --
     two lines into the method -- did `body.strip()`.
@@ -573,7 +574,7 @@ class TestACommentWhoseBodyIsNull:
         from app.models import PostReply
 
         post = new(models_post_new_branches_env, name='a post')
-        reply = PostReply.new(models_post_new_branches_env.author, post, in_reply_to=None, body=None,
+        reply = new_reply(models_post_new_branches_env.author, post, in_reply_to=None, body=None,
                               body_html='', notify_author=False, language_id=None,
                               distinguished=False, answer=None,
                               request_json={'id': 'https://remote.test/c/9',
@@ -621,7 +622,7 @@ class TestTheAuthorTheNotificationNames:
 
 
 class TestAnEventFromAPeer:
-    """D1339. `Post.new`'s Event branch read FOURTEEN keys out of the peer's
+    """D1339. `new_post`'s Event branch read FOURTEEN keys out of the peer's
     document with `[...]`, so an Event missing any one of them was a KeyError that
     lost the whole post.
 
@@ -805,7 +806,7 @@ class TestAnEventFromAPeer:
 
 
 class TestAVideoFromAPeer:
-    """D1341. `Post.new`'s Video branch read
+    """D1341. `new_post`'s Video branch read
     `request_json['object']['icon'][-1]['url']` behind a bare
     `isinstance(..., list)`, which says nothing about the list being non-empty or
     its entries being objects.
@@ -855,7 +856,7 @@ class TestAVideoFromAPeer:
 
 
 class TestAPostsLanguage:
-    """D1355's `Post.new` site. The guard here tested that `identifier` and `name`
+    """D1355's `new_post` site. The guard here tested that `identifier` and `name`
     were PRESENT and said nothing about their types, so `identifier: 5` reached a
     String(5) column as `ProgrammingError: operator does not exist: character
     varying = integer` and a long one was a DataError -- both at the commit, which

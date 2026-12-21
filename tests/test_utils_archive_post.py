@@ -1,6 +1,6 @@
 """Archiving an old post, and what it takes out of the database.
 
-Sub-project 121 -- `archive_post` in `app/utils.py`. It moves a post's body and
+Sub-project 121 -- `archive_post` in `app/shared/archive.py`. It moves a post's body and
 all of its replies into a gzipped JSON file, nulls the columns they came from,
 records an `ArchivedPostReply` row per reply, deletes the reply rows, and purges
 the post's generated image files. `archive_old_posts` calls it for every post
@@ -26,7 +26,7 @@ from flask import current_app, g
 from app import db
 from app.models import (ArchivedPostReply, File, Post, PostReply,
                         PostReplyBookmark, Site)
-from app.utils import archive_post
+from app.shared.archive import archive_post
 from tests.factories import (make_community, make_community_member, make_post,
                              make_post_reply, make_user)
 
@@ -263,14 +263,14 @@ class TestThePostsGeneratedImages:
         """`if image_file:` guards a row a foreign key says must exist --
         `post_image_id_fkey` refuses `image_id = 999999` outright -- so the
         absence is simulated at the session, the way round 145 does for
-        `Post.new`'s author lookup (fact 653)."""
+        `new_post`'s author lookup (fact 653)."""
         post = a_post(env, body='x' * 300, suffix='imagemissing')
         image = self.an_image(post)
         post_id, image_id = post.id, image.id
 
-        import app.utils as utils
+        import app.shared.archive as archive
 
-        real_get_task_session = utils.get_task_session
+        real_get_task_session = archive.get_task_session
 
         def session_without_the_file():
             session = real_get_task_session()
@@ -284,7 +284,7 @@ class TestThePostsGeneratedImages:
             session.get = get
             return session
 
-        monkeypatch.setattr(utils, 'get_task_session', session_without_the_file)
+        monkeypatch.setattr(archive, 'get_task_session', session_without_the_file)
         archive_post(post_id, None)
         monkeypatch.undo()
 
@@ -378,7 +378,7 @@ class TestTheImagesKeptInS3:
     def bucket(self, monkeypatch):
         monkeypatch.setitem(current_app.config, 'S3_PUBLIC_URL', 'cdn.example')
         monkeypatch.setitem(current_app.config, 'S3_BUCKET', 'pyfedi-test')
-        monkeypatch.setattr('app.utils.store_files_in_s3', lambda: True)
+        monkeypatch.setattr('app.shared.archive.store_files_in_s3', lambda: True)
 
         class Connection:
             """`archive_post` also PUTS the gzipped archive when S3 is on, so the
@@ -440,7 +440,7 @@ class TestTheImagesKeptInS3:
         assert bucket.deleted == []
 
     def test_an_instance_not_using_s3(self, env, bucket, monkeypatch):
-        monkeypatch.setattr('app.utils.store_files_in_s3', lambda: False)
+        monkeypatch.setattr('app.shared.archive.store_files_in_s3', lambda: False)
         post = a_post(env, body='x' * 300, suffix='s3off')
         self.an_s3_image(post, 'https://cdn.example/posts/ab/cd/a.png',
                          'https://cdn.example/posts/ab/cd/t.png')

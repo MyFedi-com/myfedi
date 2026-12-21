@@ -1,6 +1,6 @@
 """Turning another instance's Create activity into a Post row.
 
-Sub-project 103 -- `Post.new` in `app/models.py`. This is where a post that
+Sub-project 103 -- `new_post` in `app/models.py`. This is where a post that
 arrives over ActivityPub becomes a row: the title, the body, the attachments,
 the tags, the licence, the language, and which of five post types it is. Every
 value in it is JSON somebody else sent, and a raise here means the post never
@@ -33,6 +33,7 @@ from app.constants import (POST_TYPE_ARTICLE, POST_TYPE_IMAGE, POST_TYPE_LINK,
                            POST_TYPE_VIDEO)
 from app.models import Language, Post, Site, Tag
 from app.utils import site_language_id
+from app.shared.new_content import new_post
 from tests.factories import (make_community, make_community_flair,
                              make_community_member, make_user)
 
@@ -76,7 +77,7 @@ def an_image_head(http_mock, url='https://example.test/photo.png'):
 
 
 def new(env, **overrides):
-    return Post.new(env.author, env.community, an_activity(**overrides))
+    return new_post(env.author, env.community, an_activity(**overrides))
 
 
 class TestAttachmentsThatAreNotWhatTheyClaim:
@@ -239,7 +240,7 @@ class TestWhichKindOfPostItIs:
         http_mock.head('https://pixelfed.social/p/someone/1').mock(
             return_value=httpx.Response(200,
                                         headers={'content-type': 'text/html'}))
-        with patch('app.utils.opengraph_parse', return_value=opengraph):
+        with patch('app.shared.new_content.opengraph_parse', return_value=opengraph):
             post = new(env, attachment=[{
                 'type': 'Link',
                 'href': 'https://pixelfed.social/p/someone/1'}])
@@ -251,7 +252,7 @@ class TestWhichKindOfPostItIs:
         http_mock.head('https://pixelfed.social/p/someone/1').mock(
             return_value=httpx.Response(200,
                                         headers={'content-type': 'text/html'}))
-        with patch('app.utils.opengraph_parse', return_value=None):
+        with patch('app.shared.new_content.opengraph_parse', return_value=None):
             post = new(env, attachment=[{
                 'type': 'Link',
                 'href': 'https://pixelfed.social/p/someone/1'}])
@@ -259,14 +260,14 @@ class TestWhichKindOfPostItIs:
         assert post.image is None
 
     def test_a_pixelfed_uno_post(self, env, http_mock):
-        """D478 residue, fixed (owner ruling): Post.new's pixelfed classifier
+        """D478 residue, fixed (owner ruling): new_post's pixelfed classifier
         is the same host_of(url) in {'pixelfed.social', 'pixelfed.uno'} test as
         edit_post's two (f525c8f41). It tested `startswith('pixelfed.uno')` --
         with no scheme -- so an https pixelfed.uno link was never an image."""
         http_mock.head('https://pixelfed.uno/p/someone/1').mock(
             return_value=httpx.Response(200,
                                         headers={'content-type': 'text/html'}))
-        with patch('app.utils.opengraph_parse', return_value=None):
+        with patch('app.shared.new_content.opengraph_parse', return_value=None):
             post = new(env, attachment=[{
                 'type': 'Link',
                 'href': 'https://pixelfed.uno/p/someone/1'}])
@@ -278,7 +279,7 @@ class TestWhichKindOfPostItIs:
         http_mock.head('https://loops.video/v/1').mock(
             return_value=httpx.Response(200,
                                         headers={'content-type': 'text/html'}))
-        with patch('app.utils.opengraph_parse', return_value=opengraph):
+        with patch('app.shared.new_content.opengraph_parse', return_value=opengraph):
             post = new(env, attachment=[{
                 'type': 'Link', 'href': 'https://loops.video/v/1'}])
         assert post.type == POST_TYPE_VIDEO
@@ -288,7 +289,7 @@ class TestWhichKindOfPostItIs:
         http_mock.head('https://loops.video/v/1').mock(
             return_value=httpx.Response(200,
                                         headers={'content-type': 'text/html'}))
-        with patch('app.utils.opengraph_parse', return_value={}):
+        with patch('app.shared.new_content.opengraph_parse', return_value={}):
             post = new(env, attachment=[{
                 'type': 'Link', 'href': 'https://loops.video/v/1'}])
         assert post.type == POST_TYPE_VIDEO
@@ -446,25 +447,25 @@ class TestTheLicenceAndTheLanguage:
 
 class TestWhatIsRefusedOutright:
     def test_a_post_whose_title_carries_a_blocked_phrase(self, env):
-        with patch('app.utils.blocked_phrases', return_value=['buy now']):
+        with patch('app.shared.new_content.blocked_phrases', return_value=['buy now']):
             assert new(env, name='buy now, cheap') is None
 
     def test_one_whose_body_does(self, env):
-        with patch('app.utils.blocked_phrases', return_value=['buy now']):
+        with patch('app.shared.new_content.blocked_phrases', return_value=['buy now']):
             assert new(env, content='<p>buy now, cheap</p>') is None
 
     def test_a_microblog_with_no_content(self, env):
         activity = an_activity()
         del activity['object']['name']
-        assert Post.new(env.author, env.community, activity) is None
+        assert new_post(env.author, env.community, activity) is None
 
     def test_an_image_whose_hash_is_blocked(self, env, monkeypatch,
                                             http_mock):
         an_image_head(http_mock)
         monkeypatch.setitem(current_app.config, 'IMAGE_HASHING_ENDPOINT',
                             'https://hashing.test')
-        with patch('app.utils.retrieve_image_hash', return_value='1' * 256), \
-                patch('app.utils.hash_matches_blocked_image',
+        with patch('app.shared.new_content.retrieve_image_hash', return_value='1' * 256), \
+                patch('app.shared.new_content.hash_matches_blocked_image',
                       return_value=True):
             post = new(env, attachment=[{
                 'type': 'Document',
@@ -475,8 +476,8 @@ class TestWhatIsRefusedOutright:
         an_image_head(http_mock)
         monkeypatch.setitem(current_app.config, 'IMAGE_HASHING_ENDPOINT',
                             'https://hashing.test')
-        with patch('app.utils.retrieve_image_hash', return_value='1' * 256), \
-                patch('app.utils.hash_matches_blocked_image',
+        with patch('app.shared.new_content.retrieve_image_hash', return_value='1' * 256), \
+                patch('app.shared.new_content.hash_matches_blocked_image',
                       return_value=False):
             post = new(env, attachment=[{
                 'type': 'Document',
@@ -490,7 +491,7 @@ class TestAMicroblogPost:
         activity = an_activity(**overrides)
         del activity['object']['name']
         activity['object']['type'] = 'Note'
-        return Post.new(env.author, env.community, activity)
+        return new_post(env.author, env.community, activity)
 
     def test_its_title_comes_from_its_body(self, env):
         post = self.a_note(env, content='<p>something worth reading</p>')
@@ -514,7 +515,7 @@ class TestAMicroblogPost:
         del activity['object']['name']
         activity['to'] = []
         activity['object']['to'] = []
-        post = Post.new(env.author, env.community, activity)
+        post = new_post(env.author, env.community, activity)
         assert post.private is True
 
     def test_one_public_only_by_its_cc(self, env):
@@ -522,7 +523,7 @@ class TestAMicroblogPost:
         del activity['object']['name']
         activity['to'] = ['https://remote.test/u/someone/followers']
         activity['cc'] = [PUBLIC]
-        post = Post.new(env.author, env.community, activity)
+        post = new_post(env.author, env.community, activity)
         assert post.private is False
 
     @pytest.mark.parametrize('marker,attribute', [

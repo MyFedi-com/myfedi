@@ -70,8 +70,9 @@ from app.models import InstanceChooser
 from app.utils import set_setting
 from app.shared.tasks.maintenance import (
     add_remote_communities, add_remote_community_from_post, clean_up_tmp,
-    delete_from_s3, refresh_instance_chooser,
+    refresh_instance_chooser,
 )
+from app.shared.tasks.s3 import delete_from_s3
 
 
 class _Recorder:
@@ -153,7 +154,7 @@ class TestDeleteFromS3:
         `client(...)` hands back the stub.
         """
         stub = _StubBoto3Session(client)
-        monkeypatch.setattr('app.shared.tasks.maintenance.boto3',
+        monkeypatch.setattr('app.shared.tasks.s3.boto3',
                             SimpleNamespace(session=SimpleNamespace(Session=stub)))
         return stub
 

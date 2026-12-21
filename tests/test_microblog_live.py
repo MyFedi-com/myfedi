@@ -16,6 +16,7 @@ from app import db
 from app.constants import COMMUNITY_KIND_MICROBLOGS, POST_STATUS_REVIEWING, POST_TYPE_IMAGE
 from app.models import Instance, Language, Post, Site
 from app.utils import utcnow
+from app.shared.new_content import new_post
 from tests.factories import (make_community, make_community_member, make_instance, make_instance_block,
                              make_post, make_user, make_user_block)
 
@@ -549,7 +550,7 @@ def test_the_live_wake_up_is_registered_as_a_post_stored_hook():
 
 
 class TestPostNewAnnounces:
-    """Post.new is where an inbound Create becomes a Post; the wake-up goes out after its commit."""
+    """new_post is where an inbound Create becomes a Post; the wake-up goes out after its commit."""
 
     PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
     AUTHOR = 'https://remote.test/u/tooter'
@@ -570,7 +571,7 @@ class TestPostNewAnnounces:
         db.session.commit()
         make_community_member(author, community)
         calls = []
-        monkeypatch.setattr('app.models.post_stored_hooks',
+        monkeypatch.setattr('app.shared.new_content.post_stored_hooks',
                             [lambda post, community, backfill: calls.append((post.id, community.id, backfill))])
         return SimpleNamespace(community=community, author=author, calls=calls)
 
@@ -578,7 +579,7 @@ class TestPostNewAnnounces:
         document = {'id': f'https://remote.test/p/{number}', 'type': 'Page', 'name': 'a post',
                     'attributedTo': self.AUTHOR, 'to': [self.PUBLIC],
                     'published': '2026-01-01T00:00:00Z', 'content': '<p>body</p>'}
-        return Post.new(env.author, env.community,
+        return new_post(env.author, env.community,
                         {'id': f'https://remote.test/c/{number}', 'type': 'Create', 'to': [self.PUBLIC],
                          'object': document}, backfill=backfill)
 
@@ -595,18 +596,18 @@ class TestPostNewAnnounces:
     def test_hooks_run_after_the_ai_detection_block(self, app, env, monkeypatch):
         order = []
         monkeypatch.setitem(app.config, 'DETECT_AI_ENDPOINT', 'https://ai.example/detect')
-        monkeypatch.setattr('app.models.post_stored_hooks', [lambda post, community, backfill: order.append('hook')])
+        monkeypatch.setattr('app.shared.new_content.post_stored_hooks', [lambda post, community, backfill: order.append('hook')])
         monkeypatch.setattr(type(env.author), 'created_very_recently', lambda self: True)
 
         def fake_get(url):
             order.append('ai')
             return None
 
-        monkeypatch.setattr('app.utils.get_request', fake_get)
+        monkeypatch.setattr('app.shared.new_content.get_request', fake_get)
         document = {'id': 'https://remote.test/p/20', 'type': 'Page', 'name': 'a post',
                     'attributedTo': self.AUTHOR, 'to': [self.PUBLIC], 'published': '2026-01-01T00:00:00Z',
                     'content': '<p>' + 'long ' * 100 + '</p>'}
-        Post.new(env.author, env.community, {'id': 'https://remote.test/c/20', 'type': 'Create',
+        new_post(env.author, env.community, {'id': 'https://remote.test/c/20', 'type': 'Create',
                                              'to': [self.PUBLIC], 'object': document})
 
         assert order == ['ai', 'hook']
@@ -615,7 +616,7 @@ class TestPostNewAnnounces:
         def broken(post, community, backfill):
             raise RuntimeError('boom')
 
-        monkeypatch.setattr('app.models.post_stored_hooks', [broken, lambda *args: env.calls.append(args)])
+        monkeypatch.setattr('app.shared.new_content.post_stored_hooks', [broken, lambda *args: env.calls.append(args)])
 
         post = self.create(env, 3)
 

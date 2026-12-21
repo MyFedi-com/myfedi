@@ -97,7 +97,6 @@ CANONICAL_USES: dict[str, dict[str, int]] = {
         'File.evict_local_copies': 1,   # the CDN purge URL of a local copy, as delete_from_disk's
         'File.local_path_for_url': 2,
         'Post.generate_slug': 1,
-        'Post.new': 1,
         'User.encode_jwt_token': 1,
         'is_local_url': 1,
         'media_local_path': 1,
@@ -131,6 +130,9 @@ CANONICAL_USES: dict[str, dict[str, int]] = {
         'invite_with_email': 1,
     },
     'app/shared/feed.py': {
+    },
+    'app/shared/new_content.py': {
+        'new_post': 1,
     },
     'app/shared/post.py': {
         'report_post': 1,

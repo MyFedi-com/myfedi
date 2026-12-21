@@ -48,7 +48,7 @@ def flatten(tree):
 def env(app, api_baseline):
     """One post with a three-deep thread in it: top -> child -> grand.
 
-    The factory does not set `path`, `depth` or `root_id` -- `PostReply.new`
+    The factory does not set `path`, `depth` or `root_id` -- `new_reply`
     does, and nothing else does (fact 561) -- so this fixture sets them, which
     is what the tree walk reads.
     """

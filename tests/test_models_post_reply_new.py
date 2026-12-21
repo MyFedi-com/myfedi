@@ -1,6 +1,6 @@
 """Every reason a reply is refused, and what a reply that is accepted does.
 
-Sub-project 104 -- `PostReply.new` in `app/models.py`. Post.new was the
+Sub-project 104 -- `new_reply` in `app/models.py`. new_post was the
 previous round; this is its sibling, and the interesting half of it is the
 eight refusals: comments closed, an account banned from commenting, the
 recipient having blocked the replier, a duplicate, a gif reaction, a low-effort
@@ -29,6 +29,7 @@ from app import db
 from app.models import (NotificationSubscription, Post, PostReply,
                         PostReplyValidationError, PostReplyVote, Site, User,
                         UserBlock)
+from app.shared.new_content import new_reply
 from tests.cache_doubles import calls_for, get_for
 from tests.factories import (make_community, make_community_member, make_post,
                              make_post_reply, make_user)
@@ -37,7 +38,7 @@ PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 
 
 def a_reply(env, body='a reply', **kwargs):
-    return PostReply.new(kwargs.pop('user', env.replier),
+    return new_reply(kwargs.pop('user', env.replier),
                          kwargs.pop('post', env.post),
                          kwargs.pop('in_reply_to', None),
                          body, f'<p>{body}</p>',
@@ -83,7 +84,7 @@ class TestTheReasonsAReplyIsRefused:
             a_reply(models_post_reply_new_env, body='the same words')
 
     def test_a_blocked_phrase(self, models_post_reply_new_env):
-        with patch('app.utils.blocked_phrases', return_value=['buy now']):
+        with patch('app.shared.new_content.blocked_phrases', return_value=['buy now']):
             with pytest.raises(PostReplyValidationError,
                                match='Blocked phrase'):
                 a_reply(models_post_reply_new_env, body='buy now, cheap')
@@ -91,7 +92,7 @@ class TestTheReasonsAReplyIsRefused:
     def test_a_gif_reaction_when_the_instance_discourages_them(self, models_post_reply_new_env):
         g.site.enable_gif_reply_rep_decrease = True
         db.session.commit()
-        with patch('app.utils.reply_is_just_link_to_gif_reaction',
+        with patch('app.shared.new_content.reply_is_just_link_to_gif_reaction',
                    return_value=True):
             with pytest.raises(PostReplyValidationError,
                                match='Gif comment ignored'):
@@ -100,14 +101,14 @@ class TestTheReasonsAReplyIsRefused:
     def test_and_when_it_does_not(self, models_post_reply_new_env):
         g.site.enable_gif_reply_rep_decrease = False
         db.session.commit()
-        with patch('app.utils.reply_is_just_link_to_gif_reaction',
+        with patch('app.shared.new_content.reply_is_just_link_to_gif_reaction',
                    return_value=True):
             assert a_reply(models_post_reply_new_env, body='https://giphy.test/a.gif') is not None
 
     def test_a_low_effort_reply_when_the_filter_is_on(self, models_post_reply_new_env):
         g.site.enable_this_comment_filter = True
         db.session.commit()
-        with patch('app.utils.reply_is_low_effort', return_value=True):
+        with patch('app.shared.new_content.reply_is_low_effort', return_value=True):
             with pytest.raises(PostReplyValidationError,
                                match='Low quality reply'):
                 a_reply(models_post_reply_new_env, body='this')
@@ -115,7 +116,7 @@ class TestTheReasonsAReplyIsRefused:
     def test_and_when_it_is_off(self, models_post_reply_new_env):
         g.site.enable_this_comment_filter = False
         db.session.commit()
-        with patch('app.utils.reply_is_low_effort', return_value=True):
+        with patch('app.shared.new_content.reply_is_low_effort', return_value=True):
             assert a_reply(models_post_reply_new_env, body='this') is not None
 
 
@@ -259,7 +260,7 @@ class TestTheEmDashReport:
         return models_post_reply_new_env.replier
 
     def test_a_new_account_using_one_is_reported(self, models_post_reply_new_env, newcomer):
-        with patch('app.utils.notify_admin') as notify:
+        with patch('app.shared.new_content.notify_admin') as notify:
             a_reply(models_post_reply_new_env, body='a reply — with an em dash')
         assert notify.call_count == 1
         assert 'em-dash' in notify.call_args.args[0]
@@ -270,19 +271,19 @@ class TestTheEmDashReport:
         from app.utils import utcnow
         models_post_reply_new_env.replier.created = utcnow() - timedelta(days=90)
         db.session.commit()
-        with patch('app.utils.notify_admin') as notify:
+        with patch('app.shared.new_content.notify_admin') as notify:
             a_reply(models_post_reply_new_env, body='a reply — with an em dash')
         assert notify.call_count == 0
 
     def test_a_reply_with_no_em_dash_is_not(self, models_post_reply_new_env, newcomer):
-        with patch('app.utils.notify_admin') as notify:
+        with patch('app.shared.new_content.notify_admin') as notify:
             a_reply(models_post_reply_new_env, body='a reply with no em dash')
         assert notify.call_count == 0
 
     def test_the_setting_turned_off(self, models_post_reply_new_env, newcomer):
         from app.utils import set_setting
         set_setting('enable_report_em_dash_replies', False)
-        with patch('app.utils.notify_admin') as notify:
+        with patch('app.shared.new_content.notify_admin') as notify:
             a_reply(models_post_reply_new_env, body='a reply — with an em dash')
         assert notify.call_count == 0
 
@@ -295,7 +296,7 @@ class TestTheEmDashReport:
         from app.utils import set_setting
         set_setting('limit_one_em_report_per_user', True)
         with patch('app.models.cache.get', side_effect=get_for('em-dash_used_by_', True)), \
-                patch('app.utils.notify_admin') as notify:
+                patch('app.shared.new_content.notify_admin') as notify:
             a_reply(models_post_reply_new_env, body='a reply — with an em dash')
         assert notify.call_count == 0
 
@@ -304,7 +305,7 @@ class TestTheEmDashReport:
         set_setting('limit_one_em_report_per_user', True)
         with patch('app.models.cache.get', side_effect=get_for('em-dash_used_by_', None)), \
                 patch('app.models.cache.set') as store, \
-                patch('app.utils.notify_admin') as notify:
+                patch('app.shared.new_content.notify_admin') as notify:
             a_reply(models_post_reply_new_env, body='a reply — with an em dash')
         assert notify.call_count == 1
         flags = calls_for(store, 'em-dash_used_by_')
@@ -314,7 +315,7 @@ class TestTheEmDashReport:
     def test_and_every_time_when_not(self, models_post_reply_new_env, newcomer):
         from app.utils import set_setting
         set_setting('limit_one_em_report_per_user', False)
-        with patch('app.utils.notify_admin') as notify:
+        with patch('app.shared.new_content.notify_admin') as notify:
             a_reply(models_post_reply_new_env, body='the first — em dash')
             a_reply(models_post_reply_new_env, body='the second — em dash')
         assert notify.call_count == 2

@@ -142,7 +142,7 @@ class TestWhenAPostsVideoIsDeletedFromTheBucket:
         post = self._video_post(in_s3, 'debug')
         deleted = []
 
-        with patch('app.shared.tasks.maintenance.delete_from_s3',
+        with patch('app.shared.tasks.s3.delete_from_s3',
                    side_effect=lambda keys: deleted.append(keys)):
             post.delete_dependencies()
 
@@ -161,7 +161,7 @@ class TestWhenAPostsVideoIsDeletedFromTheBucket:
             def delay(keys):
                 queued.append(keys)
 
-        with patch('app.shared.tasks.maintenance.delete_from_s3', Task()):
+        with patch('app.shared.tasks.s3.delete_from_s3', Task()):
             post.delete_dependencies()
 
         assert queued == [['videos/ab/cd/clip_longname.mp4']]
@@ -176,7 +176,7 @@ class TestWhenAPostsVideoIsDeletedFromTheBucket:
         db.session.commit()
         deleted = []
 
-        with patch('app.shared.tasks.maintenance.delete_from_s3',
+        with patch('app.shared.tasks.s3.delete_from_s3',
                    side_effect=lambda keys: deleted.append(keys)):
             post.delete_dependencies()
 

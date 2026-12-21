@@ -218,28 +218,11 @@ def refresh_task(user_id: int) -> None:
 def followed(user_id: int | None, actor_id: int, limit: int = FOLLOW_BACKFILL) -> None:
     """Someone here followed the actor: read its latest posts into their feed (§7). The consumer takes its DID up
     the next time it reads the follows, and asks again then (`limit` posts) for what came in between."""
+    task = celery.tasks['app.atproto.actors.backfill_task']   # in app.atproto.ingest, which imports this module
     if current_app.debug:
-        backfill_task(actor_id, limit)
+        task(actor_id, limit)
     else:
-        backfill_task.delay(actor_id, limit)
-
-
-@celery.task
-def backfill_task(actor_id: int, limit: int = FOLLOW_BACKFILL) -> None:
-    from app.atproto import ingest   # cycle: app.atproto.ingest imports this module
-    session = get_task_session()
-    try:
-        with patch_db_session(session):
-            user = session.get(User, actor_id)
-            if user is None or not is_atproto(user):
-                return
-            try:
-                ingest.backfill(user, limit)
-            except ServiceError as failure:
-                current_app.logger.info(f'atproto: backfill of {user.ap_id} failed: {failure.message}')
-    finally:
-        session.close()
-
+        task.delay(actor_id, limit)
 
 
 # --------------------------------------------------------------------------

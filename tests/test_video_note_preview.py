@@ -11,6 +11,7 @@ from app import db
 from app.activitypub.util import update_post_from_activity
 from app.constants import POST_TYPE_VIDEO
 from app.models import Post, Site, video_preview
+from app.shared.new_content import new_post
 
 AUTHOR = 'https://loops.example/ap/users/1'
 PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
@@ -54,7 +55,7 @@ def video_note(counter=[0], **fields):
 
 
 def create(env, note):
-    return Post.new(env.author, env.community, {'id': note['id'] + '/activity', 'type': 'Create',
+    return new_post(env.author, env.community, {'id': note['id'] + '/activity', 'type': 'Create',
                                                 'to': [PUBLIC], 'object': note})
 
 

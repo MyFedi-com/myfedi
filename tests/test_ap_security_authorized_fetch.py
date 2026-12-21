@@ -18,6 +18,7 @@ from app.models import Language, PostReply
 from app.shared.post import make_post as shared_make_post
 from app.shared.tasks.notes import send_reply
 from app.shared.tasks.pages import send_post
+from app.shared.new_content import new_reply
 from tests.factories import (make_community, make_follow, make_instance, make_instance_block, make_post,
                              make_post_reply, make_site, make_user)
 from tests.test_ap_content_objects import AP_ACCEPT, ap_get, signed_ap_get
@@ -69,7 +70,7 @@ def world(app, db_session, monkeypatch):
         m.setattr('app.shared.post.authorise_api_user', lambda *a, **k: author)
         _, post = shared_make_post(_api_input(visibility='followers', title='for friends'), community,
                                    POST_TYPE_ARTICLE, SRC_API, auth='t')
-    reply = PostReply.new(author, post, None, 'reply', '<p>reply</p>', True, None, False, False)
+    reply = new_reply(author, post, None, 'reply', '<p>reply</p>', True, None, False, False)
     assert reply.visibility == 'followers'
     follower_host = _peer('peer2.example')
     follower = make_user(follower_host, 'bob', with_keys=True)
@@ -232,7 +233,7 @@ def test_a_mention_does_not_unlock_it_for_a_stranger(app, world, mentioned):
 def test_a_remote_parent_author_who_does_not_follow_gets_the_comment(app, world):
     rob = make_user(_peer('peer5.example'), 'rob', with_keys=True)
     parent = make_post_reply(world.post, rob)
-    reply = PostReply.new(world.author, world.post, parent, 'yes', '<p>yes</p>', True, None, False, False)
+    reply = new_reply(world.author, world.post, parent, 'yes', '<p>yes</p>', True, None, False, False)
     assert reply.visibility == 'followers'
 
     response = signed_ap_get(app, f'/comment/{reply.id}', rob, UA)
@@ -307,7 +308,7 @@ def test_a_fetched_post_is_addressed_as_its_pushed_create(app, world, monkeypatc
 
 
 def test_a_fetched_comment_is_addressed_as_its_pushed_create(app, world, monkeypatch):
-    reply = PostReply.new(world.author, world.post, world.reply, 'hi @eve@peer3.example',
+    reply = new_reply(world.author, world.post, world.reply, 'hi @eve@peer3.example',
                           '<p>hi @eve@peer3.example</p>', True, None, False, False)
     sent = Sent()
     monkeypatch.setattr('app.shared.tasks.notes.send_post_request', sent)

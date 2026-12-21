@@ -30,10 +30,11 @@ from app.activitypub.util import find_actor_or_create, actor_json_to_model, \
 from app.community.forms import CreateLinkForm
 from app.constants import SRC_WEB, POST_TYPE_LINK, NOTIF_NEW_POST, AP_FETCH_ACCEPT
 from app.federation_urls import activity_id
-from app.models import Community, File, PostReply, Post, utcnow, CommunityMember, \
+from app.models import get_community_theme_allowed, Community, File, PostReply, Post, utcnow, CommunityMember, \
     Instance, User, Tag, CommunityFlair, CommunityThemeAllowed, Notification, markdown_source, language_from_ap, _as_dict, _as_url, parse_ap_published
 from app.domain_config import any_domain
 from app.local_names import local_named, named_by_actor
+from app.shared.new_content import new_reply
 from app.storefront import domain_for_host, is_hosted_server
 from app.utils import get_request, gibberish, ensure_directory_exists, ap_datetime, instance_banned, get_task_session, \
     store_files_in_s3, guess_mime_type, patch_db_session, instance_allowed, get_setting, scale_gif, theme_choices, \
@@ -400,7 +401,7 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                                 continue
                             if post:
                                 if 'published' in activity:
-                                    # Post.new dated and ranked the post by its arrival; date and rank it by when it
+                                    # new_post dated and ranked the post by its arrival; date and rank it by when it
                                     # was published, or a backfilled channel sorts by ingestion order (hot = ranking).
                                     # An unreadable date keeps the arrival date rather than reaching the column raw.
                                     published = parse_ap_published(activity['published'])
@@ -499,7 +500,7 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                                                     continue
                                                 try:
                                                     reply_data['object'] = {'id': reply_data['id']}
-                                                    post_reply = PostReply.new(reply_author, post, in_reply_to, body, body_html,
+                                                    post_reply = new_reply(reply_author, post, in_reply_to, body, body_html,
                                                                                False, language_id, distinguished, answer, reply_data, session=session)
                                                     session.add(post_reply)
                                                     community.post_reply_count += 1
@@ -1124,14 +1125,6 @@ def set_community_theme_allowed(community_id: int, user_id: int, allowed:bool):
     else:
         community_theme_allowed.allowed = allowed
     db.session.commit()
-
-@cache.memoize(timeout=86400)
-def get_community_theme_allowed(community_id: int, user_id: int) ->bool:
-    community_theme_allowed = CommunityThemeAllowed.query.filter_by(community_id=community_id,user_id=user_id).first()
-    if community_theme_allowed is None:
-        return True
-    return community_theme_allowed.allowed
-
 
 # NB this always signs POSTs as the community so is only suitable for Announce activities
 def send_to_remote_instance(instance_id: int, community_id: int, payload):

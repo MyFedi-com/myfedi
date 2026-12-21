@@ -1008,14 +1008,14 @@ def _seed_microblog_chain(length=2):
     populated by hand.
 
     Two facts about `path` this helper exists to supply. First, its shape:
-    `PostReply.new` (app/models.py) sets `path` to `[0, reply.id]` for a
+    `new_reply` (app/models.py) sets `path` to `[0, reply.id]` for a
     top-level comment, and to `parent.path[:] + [reply.id]` for a child -- so a
     chain's path is a leading 0 followed by every ancestor's id in order,
     ending with the row's own id. Second, `tests.factories.make_post_reply`
     sets neither `path` nor `parent_id`; the column has no default, so a
     factory-made reply's `path` is NULL. Production's de-duplication block does
     `for element in reply.path`, which would raise TypeError on None, so this
-    helper sets both columns to what `PostReply.new` would have written.
+    helper sets both columns to what `new_reply` would have written.
 
     `length` is the number of comments in the chain. Returns them oldest-first;
     the LAST element is the reply to hand to `update_post_reply_from_activity`,
@@ -1320,7 +1320,7 @@ def test_a_top_level_microblog_reply_mention_skips_the_ancestor_lookup(app, db_s
     """Rule 4's `if ids:` guard -- the reason a top-level comment survives this
     block at all.
 
-    A top-level comment's `path` is `[0, reply.id]` (`PostReply.new`,
+    A top-level comment's `path` is `[0, reply.id]` (`new_reply`,
     app/models.py). Rule 3's loop skips both entries -- `if element == 0 or
     element == reply.id: continue` -- so `ids` is still empty when rule 4 does
     `ids = tuple(ids)`. Without the guard the empty tuple was interpolated into

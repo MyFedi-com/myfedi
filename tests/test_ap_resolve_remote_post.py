@@ -65,7 +65,7 @@ Both are covered below, because they are different production events -- one is
 one" -- and `not post_data` is what collapses them into the same answer.
 
 Helpers commit, so an assertion that a Post exists proves nothing about who
-wrote it: create_post commits through Post.new, and find_actor_or_create
+wrote it: create_post commits through new_post, and find_actor_or_create
 commits when it creates an actor. Every assertion below is therefore on the
 CONTENTS of the row -- its ap_id, which comes from the fetched document -- or
 on the identity of the object returned, never on a row's mere existence, and

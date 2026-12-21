@@ -436,6 +436,23 @@ def backfill(user: User, limit: int) -> int:
     return taken
 
 
+# Named after app.atproto.actors, which queues it by this name (`followed`): this module imports that one.
+@celery.task(name='app.atproto.actors.backfill_task')
+def backfill_task(actor_id: int, limit: int = actors.FOLLOW_BACKFILL) -> None:
+    session = get_task_session()
+    try:
+        with patch_db_session(session):
+            user = session.get(User, actor_id)
+            if user is None or not actors.is_atproto(user):
+                return
+            try:
+                backfill(user, limit)
+            except ServiceError as failure:
+                current_app.logger.info(f'atproto: backfill of {user.ap_id} failed: {failure.message}')
+    finally:
+        session.close()
+
+
 # --------------------------------------------------------------------------
 # the consumer's events
 # --------------------------------------------------------------------------

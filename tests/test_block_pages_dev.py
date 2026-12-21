@@ -25,7 +25,7 @@ def no_memoized_answers():
 
 @pytest.fixture(autouse=True)
 def no_link_preview(monkeypatch):
-    monkeypatch.setattr('app.utils.opengraph_parse', lambda url: None)
+    monkeypatch.setattr('app.shared.new_content.opengraph_parse', lambda url: None)
     monkeypatch.setattr('app.shared.post.opengraph_parse', lambda url: None)
     monkeypatch.setattr('app.utils.mime_type_using_head', lambda url: 'text/html')
 

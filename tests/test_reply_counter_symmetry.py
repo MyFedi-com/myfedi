@@ -1,6 +1,6 @@
 """One gate, three paths: who counts as a reply for a community's counters.
 
-`PostReply.new` increments `post.reply_count`, `post.reply_count_cross_posted` and
+`new_reply` increments `post.reply_count`, `post.reply_count_cross_posted` and
 `community.post_reply_count` only `if not user.bot` (`app/models.py`), and
 `author.post_reply_count` always. Whatever creates a count has to be the same thing
 that removes it, and a reply can be deleted by three different routes:
@@ -11,7 +11,7 @@ that removes it, and a reply can be deleted by three different routes:
     from the peer that hosts the author.
 
 D1361. The third one kept `community.post_reply_count` OUTSIDE the gate, on both the
-delete and the restore. `PostReply.new` never added a bot's reply to that count, so
+delete and the restore. `new_reply` never added a bot's reply to that count, so
 every bot reply deleted through federation took one off a count it had never been in.
 Measured: a community at 0 went to -1. Its restore had the mirror error, so a
 delete-then-restore pair was lossless and only a plain delete -- the normal case --
@@ -27,6 +27,7 @@ from flask import g
 from app import db
 from app.constants import SRC_WEB
 from app.models import Community, Post, PostReply, Site, User, utcnow
+from app.shared.new_content import new_reply
 from tests.factories import (make_community, make_community_member, make_instance,
                              make_post, make_post_reply, make_user)
 
@@ -65,14 +66,14 @@ def counters(env):
 
 
 def a_reply_through_new(env, body='a reply'):
-    """Through `PostReply.new`, which is where the gate is set."""
+    """Through `new_reply`, which is where the gate is set."""
     request_json = {'id': 'https://remote.test/c/1', 'type': 'Create',
                     'to': [PUBLIC],
                     'object': {'id': f'https://remote.test/r/{abs(hash(body)) % 99999}',
                                'type': 'Note', 'attributedTo': AUTHOR,
                                'to': [PUBLIC], 'inReplyTo': env.post.ap_id,
                                'content': f'<p>{body}</p>'}}
-    return PostReply.new(env.author, env.post, in_reply_to=None, body=body,
+    return new_reply(env.author, env.post, in_reply_to=None, body=body,
                          body_html=f'<p>{body}</p>', notify_author=False,
                          language_id=None, distinguished=False, answer=None,
                          request_json=request_json)
@@ -205,7 +206,7 @@ class TestTheDeleteThatArrivesFromThePeer:
 
 class TestTheCrossPostedFloor:
     """`if to_delete.post.reply_count_cross_posted:` on the federated delete -- the
-    one counter with a floor rather than a gate, because `PostReply.new` recomputes
+    one counter with a floor rather than a gate, because `new_reply` recomputes
     it from the cross-post set instead of incrementing it."""
 
     def test_it_does_not_go_below_zero(self, env):

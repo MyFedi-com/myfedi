@@ -78,7 +78,7 @@ def test_reply_update_cannot_widen_visibility(db_session, author):
 
 
 def test_followers_only_mention_notifies_only_the_follower(app, db_session):
-    """Post.new must not hand a followers-only body to a mentioned non-follower."""
+    """new_post must not hand a followers-only body to a mentioned non-follower."""
     w = make_visibility_world()
     for u in (w.follower, w.stranger):
         u.ap_profile_id = f"{current_app.config['SERVER_URL']}/u/{u.user_name}".lower()

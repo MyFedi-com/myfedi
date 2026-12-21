@@ -10,7 +10,7 @@ checked, so four answers an endpoint can give with a 200 raised instead of
 answering: a `quality` that is a string or null (`TypeError`), a body that is not
 JSON (`JSONDecodeError`), and a JSON list (`AttributeError`). None of them is an
 `httpx.HTTPError`, so none was caught -- and this function is called from
-`Post.new`, where the exception loses the whole federated post, and from the post
+`new_post`, where the exception loses the whole federated post, and from the post
 and admin routes, where it is a 500 (D1336).
 
 A hash this instance cannot obtain is no hash, which is what every caller already

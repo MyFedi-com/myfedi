@@ -117,7 +117,7 @@ def test_inward_follow_does_not_open_visibility(db_session):
 def test_boosted_microblog_post_is_visible(db_session):
     """A boosted post in the shape ingestion really creates appears in the feed.
 
-    Regression test: the feed clause gated on p.private is false, but Post.new sets
+    Regression test: the feed clause gated on p.private is false, but new_post sets
     private for every titleless object, so every ingested Mastodon post was excluded
     and boosted posts never appeared.
     """
@@ -139,7 +139,7 @@ def test_the_boost_disjunct_carries_no_microblog_gate():
     """The boost source must stay ungated on p.private.
 
     Adding the gate here excluded every ingested Mastodon post from the feed --
-    Post.new() sets private for any titleless object -- which is the regression
+    new_post() sets private for any titleless object -- which is the regression
     test_boosted_microblog_post_is_visible above exists to catch. This asserts the
     same thing structurally, so it fails on the edit rather than on the data, and it
     names the one place the gate does belong.

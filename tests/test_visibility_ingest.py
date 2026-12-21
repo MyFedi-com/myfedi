@@ -52,7 +52,7 @@ def note_activity(visibility_to, visibility_cc):
 def test_followers_only_post_is_stored_as_followers(db_session, author, log_spy):
     """A followers-only post is stored, with visibility 'followers'"""
     community = make_community()
-    make_site()  # Post.new() -> blocked_phrases() looks up Site id 1 unconditionally
+    make_site()  # new_post() -> blocked_phrases() looks up Site id 1 unconditionally
 
     result = create_post(False, community, note_activity([FOLLOWERS], []), author)
 
@@ -75,7 +75,7 @@ def test_direct_post_is_refused(db_session, author, log_spy):
 def test_public_post_is_accepted(db_session, author, log_spy):
     """A public post is stored"""
     community = make_community()
-    make_site()  # Post.new() -> blocked_phrases() looks up Site id 1 unconditionally
+    make_site()  # new_post() -> blocked_phrases() looks up Site id 1 unconditionally
 
     result = create_post(False, community, note_activity([PUBLIC], [FOLLOWERS]), author)
 
@@ -86,7 +86,7 @@ def test_public_post_is_accepted(db_session, author, log_spy):
 def test_unlisted_post_is_accepted(db_session, author, log_spy):
     """An unlisted post is stored"""
     community = make_community()
-    make_site()  # Post.new() -> blocked_phrases() looks up Site id 1 unconditionally
+    make_site()  # new_post() -> blocked_phrases() looks up Site id 1 unconditionally
 
     result = create_post(False, community, note_activity([FOLLOWERS], [PUBLIC]), author)
 

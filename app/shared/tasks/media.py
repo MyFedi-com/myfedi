@@ -32,7 +32,7 @@ from app.shared.post import feature_published_post
 from app.shared.media import (COPY, FRAME, MEDIA_DIRECTORY, NEW, can_upload_media, media_local_path, media_of, queue_probe,
                               video_thumbnail_kind, video_thumbnails_enabled, with_media, youtube_thumbnail_url)
 from app.shared.tasks import task_selector
-from app.shared.tasks.maintenance import delete_from_s3
+from app.shared.tasks.s3 import delete_from_s3
 from app.utils import (MEDIA_MAX_BYTES, MEDIA_MAX_SECONDS, _capped_get, can_create_post, download_from_s3,
                        ensure_directory_exists, get_recipient_language, get_setting, get_task_session, gibberish,
                        guess_mime_type, is_invalid_get_request_uri, patch_db_session, save_image_without_metadata,

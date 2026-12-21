@@ -1,12 +1,12 @@
 """Two things a peer puts in a document that were read as if they had to be there.
 
 `markdown_source` and the five `parse_ap_timestamp` calls in
-`app/activitypub/util.py`, plus the one in `app/models.py`'s `Post.new`.
+`app/activitypub/util.py`, plus the one in `app/models.py`'s `new_post`.
 
 D1346. Eleven sites preferred the markdown in an object's `source` over the HTML
 in its `content`, in three spellings, and every one subscripted `content`
 outright. `source` is optional in ActivityPub and its shape is the peer's choice,
-so each read was a way to lose the whole object. Measured against `Post.new`:
+so each read was a way to lose the whole object. Measured against `new_post`:
 
     source={}                                KeyError: 'mediaType'
     source={'content': 'x'}                  KeyError: 'mediaType'
@@ -28,6 +28,7 @@ import pytest
 
 from app import db
 from app.models import Community, Feed, Site, User, markdown_source
+from app.shared.new_content import new_post
 from tests.app_source import app_trees
 
 
@@ -104,7 +105,7 @@ def env(app, api_baseline):
 
 
 class TestAPostWhoseSourceIsUnusable:
-    """Through `Post.new`, which is where the shape was measured. The post has to
+    """Through `new_post`, which is where the shape was measured. The post has to
     arrive: the peer offered markdown this instance cannot read, and the HTML in
     `content` is the fallback every one of these sites already had.
     """
@@ -138,7 +139,7 @@ class TestAPostWhoseSourceIsUnusable:
                     'content': '<p>the html body</p>'}
         if source is not None:
             document['source'] = source
-        return Post.new(author_and_community.author, author_and_community.community,
+        return new_post(author_and_community.author, author_and_community.community,
                         {'id': 'https://remote.test/c/1', 'type': 'Create',
                          'to': [self.PUBLIC], 'object': document})
 

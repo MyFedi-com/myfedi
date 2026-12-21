@@ -210,7 +210,7 @@ deduplication -- changes behaviour, and the suite now says so from both sides.
 `object.post` runs only for a reply, and D35 meant no reply could be created.
 It was left surviving rather than chased, with TestTheReturnShape saying so in
 place of pretending otherwise, and the recorded prediction was that fixing D35
-would kill it. It does: with the guard added to `PostReply.new` on 2026-08-29,
+would kill it. It does: with the guard added to `new_reply` on 2026-08-29,
 `return object` unconditionally fails
 `TestTheReturnShape::test_a_reply_resolves_to_its_parent_post`. Task 6's region is ten of
 ten today rather than nine of ten, with no test written to chase it.
@@ -821,12 +821,12 @@ class TestTheReplyPathWorksHereToo:
 
     This resolver synthesises the same typeless activity as
     `create_resolved_object`, so it failed identically: every remote reply
-    raised KeyError('type') inside `PostReply.new`, was swallowed by
+    raised KeyError('type') inside `new_reply`, was swallowed by
     `create_post_reply`, and came back as None. Task 3 predicted this from
     source before it was measured here, and the prediction held.
 
     Production change that fails these: removing the `'type' in request_json`
-    guard from `PostReply.new`.
+    guard from `new_reply`.
     """
 
     def test_a_well_formed_public_reply_is_created(self, app, peer_author, http_mock):
@@ -928,7 +928,7 @@ class TestTheEnrichment:
         PostReply if it ran, which is exactly why the guard survived mutation
         while the reply arm did nothing: neither branch was observable.
 
-        What this asserts now is the repair. `PostReply.new` bumps the parent's
+        What this asserts now is the repair. `new_reply` bumps the parent's
         `last_active` to local NOW while creating the reply, so before D1342 a
         reply published in 2024 and resolved from search today left its thread
         ordered as if it had just been active. The earlier version of this test

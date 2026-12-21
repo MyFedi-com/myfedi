@@ -39,7 +39,7 @@ ALLOWED = {
                                                    'a local one), never a bare local name',
     ('app/models.py', 'Community.flair_tag_id'): "a flair's federated id, on the community's own home domain's "
                                                  'origin (a full URL, so the host names the domain; plan C3)',
-    ('app/utils.py', 'archive_post.serialize_tree'): "an archived reply's author: author_site_domain_id beside it says "
+    ('app/shared/archive.py', 'archive_post.serialize_tree'): "an archived reply's author: author_site_domain_id beside it says "
                                                      'which domain the name is on, and the author read back links by it',
 }
 

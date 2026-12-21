@@ -513,3 +513,4 @@ from app.tokens.routes import bp as tokens_bp   # down here, as above: it import
 from app.ui_routes import bp as ui_bp   # down here, as above
 from app.shared.tasks import adds, blocks, deletes, flags, follows, groups, likes, locks, media, notes, pages, \
     people, removes, users   # noqa: F401 -- registers their tasks: task_selector finds them by name
+from app.atproto import ingest   # noqa: F401 -- likewise: app.atproto.actors queues its backfill_task by name

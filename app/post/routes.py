@@ -59,6 +59,7 @@ from app.post.util import post_type_to_form_url_type
 import app.shared.post as shared_post
 import app.shared.site_hidden as site_hidden
 import app.shared.reply as shared_reply
+from app.shared.new_content import new_reply
 from app.shared.reply import make_reply, edit_reply, bookmark_reply, remove_bookmark_reply, subscribe_reply, \
     delete_reply, mod_remove_reply, vote_for_reply, lock_post_reply, report_reply, choose_answer, unchoose_answer, \
     set_collapse_post_reply
@@ -1283,7 +1284,7 @@ def add_reply_inline(post_id: int, comment_id: int, nonce):
             return f'<div id="reply_to_{comment_id}" class="hidable"></div>'  # do nothing, just hide the form
         try:
             base = owner_base(current_user)   # the author's federating base names the comment (plan C3)
-            reply = PostReply.new(current_user, post, in_reply_to=in_reply_to,
+            reply = new_reply(current_user, post, in_reply_to=in_reply_to,
                                   body=piefed_markdown_to_lemmy_markdown(content, base),
                                   body_html=markdown_to_html(content, link_base=base), notify_author=True,
                                   language_id=language_id, distinguished=False, answer=False)

@@ -205,7 +205,7 @@ def test_unlocking_a_comment_re_enables_the_descendant_subtree(app, db_session, 
     propagates to a child reply; no test on the unlock side seeded a child at
     all, so this statement was executed but never behaviourally checked.
 
-    `child_reply.path` follows PostReply.new()'s own convention
+    `child_reply.path` follows new_reply()'s own convention
     (app/models.py:3016-3023): a root reply's path is `[0, self.id]`, a
     child's is its parent's path with its own id appended -- the same
     convention tests/test_inbox_dispatch_lock_delete.py's

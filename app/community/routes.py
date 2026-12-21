@@ -375,7 +375,7 @@ def community_post_query(community: Community, content_type: str, flair: str = '
     every community it shows, `community` among them. A post cross-posted to several of them is listed once, as its
     oldest copy among them that is still up.
     """
-    # No Post.private filter: private is the microblog marker (Post.new() sets it
+    # No Post.private filter: private is the microblog marker (new_post() sets it
     # for any titleless object), not a privacy flag -- non-public objects are
     # refused at ingest by create_post(). Filtering it here hid every microblog
     # from the community that carries them, e.g. another PieFed's /c/microblogs@<host>.

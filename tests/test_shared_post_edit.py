@@ -5,7 +5,7 @@
 sub-project 17; two of that sub-project's findings (D287 and D286) are
 statements about how the two copies disagree, and both were found by reading
 this function without ever executing it. This file executes it. (The other
-finding formerly mislabelled here is a different, still-open one -- `Post.new`'s
+finding formerly mislabelled here is a different, still-open one -- `new_post`'s
 unguarded `choice_ap['name']` read at `app/models.py:2205-2209`, the
 create-path sibling of D284 -- and has no test in this file.)
 
@@ -1185,7 +1185,7 @@ def test_web_branch_leaves_event_data_none_for_a_non_event_type(db_session):
 
 # ---------------------------------------------------------------------------
 # The domain and notify block, :565-598 -- D286 (the finding formerly
-# mislabelled here is a different, still-open one: Post.new's
+# mislabelled here is a different, still-open one: new_post's
 # app/models.py:2205-2209 unguarded choice_ap['name'] read)
 # ---------------------------------------------------------------------------
 

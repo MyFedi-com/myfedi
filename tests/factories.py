@@ -377,16 +377,16 @@ def make_post(community, user, ap_id: str, title: str = 'a post', private: bool 
               microblog: bool = False) -> Post:
     """Build a Post.
 
-    microblog=True reproduces the columns Post.new() sets for a Mastodon Note with
+    microblog=True reproduces the columns new_post() sets for a Mastodon Note with
     no 'name': title='', private=True, microblog=True, and a non-empty body_html.
-    It does NOT reproduce Post.new()'s activity-level Public check that can clear
+    It does NOT reproduce new_post()'s activity-level Public check that can clear
     private back to False for a genuinely unlisted post (app/models.py:1834-1846)
     -- private here is exactly the object-titleless default, nothing more. status is
     left at the column default (POST_STATUS_PUBLISHED = 1), which already matches
-    what Post.new() implicitly leaves it at, since Post.new() never sets status
+    what new_post() implicitly leaves it at, since new_post() never sets status
     itself.
 
-    title='' is the WORST case Post.new() can leave, not the usual one: it derives a
+    title='' is the WORST case new_post() can leave, not the usual one: it derives a
     title from the body via microblog_content_to_title(), which returns '' for a
     body with no paragraph of five characters or more (an image-only toot, say).
     body_html is what makes that case survivable -- app/community/routes.py's RSS
@@ -396,7 +396,7 @@ def make_post(community, user, ap_id: str, title: str = 'a post', private: bool 
 
     Post.private is the microblog marker, NOT a followers-only flag: no non-public
     object ever becomes a Post, because create_post() refuses `followers` and
-    `direct` visibility before Post.new() is reached
+    `direct` visibility before new_post() is reached
     (tests/test_post_private_is_only_the_microblog_marker.py). It filters the
     discovery surfaces -- search, tags, domains, user profiles -- and, in the
     aggregate feeds, the community source only, so a microblog arrives there via a
@@ -434,7 +434,7 @@ def make_post(community, user, ap_id: str, title: str = 'a post', private: bool 
 
 def make_site() -> Site:
     """The Site row with id 1 that app.utils.blocked_phrases() (called from
-    Post.new()) unconditionally looks up. Not created automatically by
+    new_post()) unconditionally looks up. Not created automatically by
     db_session, which only truncates tables -- callers that exercise the
     post-creation path must call this first.
     """
@@ -629,9 +629,9 @@ def make_post_reply(post: Post, user: User, body: str = 'a reply') -> PostReply:
     db.session.add(reply)
     db.session.commit()
     # `path` and `root_id` are deliberately NOT set here, although
-    # `PostReply.new` always sets them: tests/test_shared_reply_make.py's
+    # `new_reply` always sets them: tests/test_shared_reply_make.py's
     # `test_replying_to_a_parent_sets_the_path_and_the_parent_id` uses a
-    # path-less parent to witness `PostReply.new`'s own else-branch
+    # path-less parent to witness `new_reply`'s own else-branch
     # (app/models.py:3095), and that witness disappears if this factory
     # pre-builds one. A test that needs a realistic path sets it itself --
     # see tests/test_api_reply_list.py's `a_child` (fact 561).
@@ -1504,7 +1504,7 @@ def make_visibility_world():
     public_post = make_post(community, author, 'https://m.example/s/2')
     reply = make_post_reply(public_post, author, 'secret reply')
     reply.visibility = 'followers'
-    reply.path, reply.root_id = [0, reply.id], reply.id   # as PostReply.new sets them (app/models.py), so
+    reply.path, reply.root_id = [0, reply.id], reply.id   # as new_reply sets them (app/models.py), so
     db.session.commit()                                      # mark_restricted takes the branch production takes
     public_child = make_post_reply(public_post, stranger, 'public child')
     public_child.parent_id = reply.id

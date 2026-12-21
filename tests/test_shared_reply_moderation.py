@@ -1359,7 +1359,7 @@ class TestSetCollapsePostReply:
 
     THE COLUMN DEFAULT IS A FALSE-WITNESS TRAP HERE AND EVERY TEST BELOW
     SEEDS AROUND IT. `PostReply.collapsible` defaults to **True**
-    (app/models.py:2931) and `PostReply.new` sets it to
+    (app/models.py:2931) and `new_reply` sets it to
     `user.id != post.user_id` (`:3006`), so a test that asserts
     `collapsible is True` without seeding False first would pass with `:540`
     deleted -- mechanism (a), asserting on state something else set

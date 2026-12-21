@@ -29,7 +29,7 @@ Six defects, measured first:
 One equivalent mutant: removing the `filter_by(ap_id=...)` skip above each
 reply survives, because `PostReply.ap_id` is unique, so the second copy is
 refused by the database, the IntegrityError is caught by the `except` around
-`PostReply.new`, and the loop carries on. The guard's value is avoiding that
+`new_reply`, and the loop carries on. The guard's value is avoiding that
 round trip and the rollback it costs, which no assertion can see.
 """
 from unittest.mock import patch
@@ -147,7 +147,7 @@ class TestTheOutbox:
         assert post.posted_at.year == 2026
 
     def test_the_rank_follows_the_date_the_remote_gave_it(self, env):
-        """The hot sort orders by `ranking`. Post.new ranks a post by when it arrived; the backfill then dates it
+        """The hot sort orders by `ranking`. new_post ranks a post by when it arrived; the backfill then dates it
         by `published`, and must rank it by that date too, or a backfilled channel sorts by ingestion order."""
         from datetime import datetime
         backfill(env.community, {MODS: EMPTY_MODS,
@@ -535,8 +535,8 @@ class TestWhatTheRemoteSaysAboutReplies:
         assert bodies(env.community) == set()
 
     def test_a_reply_the_instance_refuses_does_not_stop_the_rest(self, env):
-        with patch.object(PostReply, 'new',
-                          side_effect=Exception('refused')):
+        with patch('app.community.util.new_reply',
+                   side_effect=Exception('refused')):
             backfill(env.community,
                      {MODS: EMPTY_MODS,
                       OUTBOX: outbox(self.announce_with_replies()),
@@ -751,6 +751,7 @@ def test_a_backfilled_post_notifies_nobody(env, monkeypatch):
     is wrong, and on the primary domain each one queued a notify task (38% of a ~17,000-task backlog)."""
     notified = []
     monkeypatch.setattr('app.activitypub.util.notify_about_post', notified.append)
+    monkeypatch.setattr('app.shared.new_content.notify_about_post', notified.append)
     backfill(env.community, {MODS: EMPTY_MODS, OUTBOX: outbox(an_announce())})
     assert titles(env.community) == {'a post'}
     assert notified == []

@@ -16,6 +16,7 @@ from app.models import Notification, NotificationSubscription, Post, PostReply, 
     Report, Site, User, utcnow, Instance, votes_cast_today
 from app.onion import apply_audit
 from app.onion_account import audit_ip
+from app.shared.new_content import new_reply
 from app.shared.tasks import task_selector
 from app.visibility import post_title_for
 from app.utils import recipients_for
@@ -243,7 +244,7 @@ def make_reply(input, post, parent_id, src, auth=None):
 
     # WEBFORM would call 'make_reply' in a try block, so any exception from 'new' would bubble-up for it to handle
     base = owner_base(user)   # the author's domain names the comment (plan C3)
-    reply = PostReply.new(user, post, in_reply_to=parent_reply, body=piefed_markdown_to_lemmy_markdown(content, base),
+    reply = new_reply(user, post, in_reply_to=parent_reply, body=piefed_markdown_to_lemmy_markdown(content, base),
                           body_html=markdown_to_html(content, link_base=base), notify_author=notify_author,
                           language_id=language_id, distinguished=distinguished, answer=answer)
     if src == SRC_API and input.get('content_warning'):   # before it federates (Mastodon's spoiler_text, plan W1.3)

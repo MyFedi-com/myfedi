@@ -745,7 +745,7 @@ def test_a_refused_inline_reply_names_the_element_it_replaces(app, env):
     client = as_user(app, author)
     token = csrf(app, client)
 
-    with patch('app.models.PostReply.new',
+    with patch('app.post.routes.new_reply',
                side_effect=PostReplyValidationError('no good')):
         response = client.post(
             f'/post/{post.id}/comment/{parent.id}/reply_inline/abc',

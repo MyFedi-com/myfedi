@@ -10,7 +10,7 @@ keys:
 
 and four places build the dict that has to supply them:
 
-    app/models.py           Post.new            -- the federated create
+    app/shared/new_content.py new_post          -- the federated create
     app/activitypub/util.py update_post_from_activity -- the federated edit
     app/shared/post.py      make_post / edit_post -- the local paths
 
@@ -22,7 +22,7 @@ D1391 is what happens when those two lists are never compared.
 rendered `/u/` with no text, on every path, for every recipient. Jinja renders a
 missing key as empty rather than raising, which is why it was never noticed.
 
-**`Post.new`'s admin branch reassigned the dict** to `{'gen', 'post_id'}`, so an
+**`new_post`'s admin branch reassigned the dict** to `{'gen', 'post_id'}`, so an
 admin's notification for a federated post lost the title and the body that a
 moderator's for the *same post* carried -- on the path where the post came from a
 peer and the context matters most. The other two writers give admins the
@@ -54,7 +54,7 @@ SUBTYPE = 'post_from_suspicious_domain'
 
 # The writers, as (file, the name of the dict variable they build).
 WRITERS = [
-    'app/models.py',
+    'app/shared/new_content.py',
     'app/activitypub/util.py',
     'app/shared/post.py',
 ]
@@ -120,7 +120,7 @@ def keys_the_template_reads() -> set:
 
 class TestTheWritersAgreeWithEachOther:
     def test_every_writer_produces_the_same_keys(self):
-        """D1391's first half: `Post.new`'s admin branch reassigned the dict to
+        """D1391's first half: `new_post`'s admin branch reassigned the dict to
         two keys, so one recipient of one event got a different shape from
         another."""
         shapes = {}

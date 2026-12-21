@@ -2,7 +2,7 @@
 
 Two clusters in `app/models.py`.
 
-`Post.new`'s microblog branch has no `name` to use as a title, so it DERIVES one from the body --
+`new_post`'s microblog branch has no `name` to use as a title, so it DERIVES one from the body --
 and then reads that derived title for the `[NSFL]` / `[NSFW]` markers a Mastodon poster writes by
 hand. Those two lines are content labels set from a peer's text.
 
@@ -42,7 +42,7 @@ def env(app, api_baseline):
 
 @pytest.fixture
 def ingest(db_session, http_mock):
-    """A remote author and a community `Post.new` can attach a microblog to.
+    """A remote author and a community `new_post` can attach a microblog to.
 
     `http_mock` is present because the ingest path fetches any link it finds in the body;
     `assert_all_called` is relaxed since most rows here have no link.
@@ -69,7 +69,7 @@ def _delete_recording_s3(post):
         def delay(self, keys):
             asked.append(keys)
 
-    with patch('app.shared.tasks.maintenance.delete_from_s3', Recorder()), \
+    with patch('app.shared.tasks.s3.delete_from_s3', Recorder()), \
             patch.object(File, 'delete_from_disk',
                          lambda self, *args, **kwargs: None):
         post.delete_dependencies()
@@ -78,7 +78,7 @@ def _delete_recording_s3(post):
 
 
 def a_note(content, fields=None):
-    """A Create wrapping a titleless Note, which is what makes `Post.new` derive a title."""
+    """A Create wrapping a titleless Note, which is what makes `new_post` derive a title."""
     obj = {
         'id': 'https://m.example/users/alice/statuses/1',
         'type': 'Note',

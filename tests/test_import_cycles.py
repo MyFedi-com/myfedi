@@ -18,8 +18,8 @@ from app import extensions
 from tests.import_graph import cycles, import_graph, main
 
 # every import, those inside functions too: the modules in the largest cycle, and in any
-LARGEST = 101
-IN_CYCLES = 188
+LARGEST = 19
+IN_CYCLES = 119
 # the imports that run when a module loads
 LARGEST_AT_LOAD = 14
 IN_CYCLES_AT_LOAD = 106

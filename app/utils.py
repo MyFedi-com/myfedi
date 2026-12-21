@@ -3,13 +3,11 @@ from __future__ import annotations
 import base64
 import bisect
 import copy
-import gzip
 import hashlib
 from html import escape as html_escape
 import io
 import logging
 import mimetypes
-import math
 import random
 import time
 import unicodedata
@@ -67,6 +65,9 @@ from app.onion import is_onion_request, stamp_activity
 from app.onion_store import onion_store_needed, onion_store_optional, request_redis
 from app.pinned_http import fetch_deadline, is_refused_address
 from app.rsa_keys import RsaKeys
+from app.model_helpers import UNSAFE_URL_SCHEMES, boost_cache_entries, guess_mime_type, has_unsafe_url_scheme, \
+    html_to_text, humanize_number, mastodon_extra_field_link, recently_downvoted_post_replies, recently_downvoted_posts, \
+    recently_upvoted_post_replies, recently_upvoted_posts, url_scheme, wilson_confidence_lower_bound
 from app.feed_domains import feeds_on_domain_clause
 from app.local_only import hidden_here, hidden_here_clause, hidden_here_sql, shown_here, without_local_only_actors
 from app import plain_names   # its names are read at call time: it imports this module too
@@ -82,12 +83,13 @@ from captcha.image import ImageCaptcha
 from app.complimentary import grant_to_new_account
 from app.email_address import normalised_ip
 from app.preview_cookies import ENVIRON as PREVIEW_ENVIRON   # no imports of its own: safe at the top
+from app.models import blocked_instances, blocked_users, blocklist_membership, rss_token_user
 from app.models import SETTING_COLUMNS, emoji_filter_patterns, CronJobLog, Settings, default_config, Domain, Instance, BannedInstances, User, Community, DomainBlock, IpBan, IP_BAN_FROM_BAN, user_email_refused, \
-    Site, Post, utcnow, Filter, CommunityMember, InstanceBlock, CommunityBan, Topic, UserBlock, Language, \
+    Site, Post, utcnow, Filter, CommunityMember, InstanceBlock, CommunityBan, Topic, Language, \
     File, ModLog, CommunityBlock, Feed, FeedMember, CommunityFlair, CommunityJoinRequest, Notification, UserNote, \
-    PostReply, PostReplyBookmark, AllowedInstances, InstanceBan, Tag, Emoji, UserExtraField, ArchivedPostReply, \
-    RevokedToken, CommunityFavorite, UserFollower, CommunityFlairBlock, s3_key_from_url, Role, RolePermission, \
-    ServerViewMember, federation_base, served_path, Blocklist
+    PostReply, PostReplyBookmark, AllowedInstances, InstanceBan, Tag, Emoji, UserExtraField, \
+    RevokedToken, CommunityFavorite, UserFollower, CommunityFlairBlock, Role, RolePermission, \
+    ServerViewMember, federation_base, served_path
 from app.local_names import local_named
 from app.storefront import ON_DOMAIN_PARAM, URL_STRIPPED_BY_BROWSERS, DomainInfo, current_storefront, primary_domain, default_domain, canonicalise_links, canonicalise_text, domain_base_url, \
     act_in_this_request, acting_as_primary, acting_domain, domain_authority, \
@@ -747,7 +749,7 @@ def is_image_url(url):
         # malformed STRINGS is blind to None.
         #
         # A None url is a normal state in this codebase now, not an error: this
-        # branch made Post.url NULL-able in practice (Post.new() and
+        # branch made Post.url NULL-able in practice (new_post() and
         # update_post_from_activity both store None for a url they will not
         # keep, without resetting post.type). So it belongs in a plain
         # conditional and not in exception handling.
@@ -951,60 +953,6 @@ PERSON_PATTERN = re.compile(r"(?<![\/])@([a-zA-Z0-9_.-]*)@([a-zA-Z0-9_.-]*)\b")
 COMMUNITY_PATTERN = re.compile(r"(?<![\/<])!([a-zA-Z0-9_.-]*)@([a-zA-Z0-9_.-]*)\b")
 FEED_PATTERN = re.compile(r"(?<![\/])~([a-zA-Z0-9_.-]*)@([a-zA-Z0-9_.-]*)\b")
 
-# The WHATWG URL Standard's basic URL parser normalises a URL BEFORE it reads
-# the scheme (https://url.spec.whatwg.org/#concept-basic-url-parser):
-#
-#   step 1 - "remove any leading and trailing C0 control or space from input";
-#            a C0 control or space is U+0000 to U+001F, or U+0020.
-#   step 2 - "remove all ASCII tab or newline from input", from anywhere in it;
-#            an ASCII tab or newline is U+0009, U+000A or U+000D.
-#
-# So a browser resolves href=" jav<TAB>ascript:alert(1)" to javascript:alert(1)
-# and runs it on click. Deciding the scheme from the raw attribute value - which
-# is what furl(href).scheme does, since furl performs none of this - misses every
-# padded spelling. These two constants are that normalisation, and nothing else
-# in this module may decide a scheme without applying them first.
-_URL_LEADING_TRAILING_STRIP = ''.join(chr(c) for c in range(0x21))
-_URL_TAB_OR_NEWLINE = str.maketrans('', '', '\t\n\r')
-
-# WHATWG URL Standard, scheme start state and scheme state: a scheme is an ASCII
-# alpha followed by any number of ASCII alphanumerics, '+', '-' and '.', ending
-# at the first ':'. It is ASCII-lowercased before it is compared to anything,
-# which is why the comparison below is case-insensitive.
-_URL_SCHEME_PATTERN = re.compile(r'\A([A-Za-z][A-Za-z0-9+.\-]*):')
-
-# Schemes an anchor's href may never carry out of sanitisation.
-#
-# THIS IS A BLOCKLIST, AND A BLOCKLIST IS THE WEAKER DESIGN. Its whole failure
-# mode is the entry nobody thought of: 'livescript' and 'mocha' were missing
-# until they were noticed in review, and there is no argument that the set is
-# now complete - only that nothing else is currently known to be missing. An
-# ALLOWLIST of known-safe schemes (http, https, mailto, and whatever else is
-# genuinely needed) would be strictly stronger, because an unknown scheme would
-# then be refused rather than admitted.
-#
-# It was not changed to an allowlist here, and the reason is scope rather than
-# preference: allowlisting means auditing every scheme that legitimately appears
-# in federated content across the fediverse - matrix:, xmpp:, gemini:, magnet:,
-# ipfs:, tel:, ftp:, and the long tail of app-specific schemes remote software
-# emits - and getting that audit wrong silently destroys legitimate links in
-# every remote post, comment and profile that carries one. That audit is a
-# separate piece of work with its own evidence and its own review. Until it
-# happens this stays a blocklist, documented as one.
-#
-# What is in it and why:
-#
-# 'javascript' and 'vbscript' execute script in the current document's origin.
-# 'livescript' (Netscape 4) and 'mocha' (Netscape 2/3) are the two legacy
-# spellings of the same thing; no current browser executes either, so they are
-# not a live hole - they are here because the set is a blocklist and they belong
-# in it.
-# 'data' lets an attacker supply the whole document (data:text/html,... or
-# data:image/svg+xml,...); current browsers block top-level navigation to a
-# data: URL, so blocking it here is defence in depth rather than a live hole,
-# but PieFed has no reason to carry a data: URL in a link.
-UNSAFE_URL_SCHEMES = frozenset({'javascript', 'vbscript', 'livescript', 'mocha', 'data'})
-
 # Schemes a `src` may never carry out of sanitisation.
 #
 # The same set MINUS 'data', because href and src are not the same control:
@@ -1026,34 +974,6 @@ UNSAFE_URL_SCHEMES = frozenset({'javascript', 'vbscript', 'livescript', 'mocha',
 # added above is blocked in both places by default and only the deliberate
 # exception needs stating.
 UNSAFE_SRC_SCHEMES = UNSAFE_URL_SCHEMES - {'data'}
-
-
-def url_scheme(url: str) -> str:
-    """The scheme a browser would read from `url`, lowercased, or '' if it has none.
-
-    Applies the WHATWG normalisation described above before looking, so
-    url_scheme(' jav\\tascript:alert(1)') is 'javascript'.
-    """
-    normalized = url.strip(_URL_LEADING_TRAILING_STRIP).translate(_URL_TAB_OR_NEWLINE)
-    match = _URL_SCHEME_PATTERN.match(normalized)
-    return match.group(1).lower() if match else ''
-
-
-def has_unsafe_url_scheme(url: str, unsafe_schemes: frozenset = UNSAFE_URL_SCHEMES) -> bool:
-    """True if `url` names a scheme that must not survive sanitisation.
-
-    The comparison is against a whole scheme, never a prefix: 'javascriptic:'
-    and a path segment spelt 'javascript:' inside an https URL are both safe and
-    must keep working.
-
-    `unsafe_schemes` selects WHICH set to compare against; it does not change
-    how the URL is read. There is deliberately one implementation of the
-    normalisation and one implementation of the comparison, with href and src
-    differing only in the set they pass (see UNSAFE_SRC_SCHEMES). Two
-    implementations of one control is exactly what produced the back()/referrer()
-    divergence this branch had to unpick.
-    """
-    return url_scheme(url) in unsafe_schemes
 
 
 def url_is_storable(url) -> bool:
@@ -1113,7 +1033,7 @@ _ENDS_IN_A_NUMBER = re.compile(r'[0-9]+|0x[0-9a-f]*')
 def _host_reads_alike(url: str) -> bool:
     """Whether a browser visits the host `domain_from_url` reads from `url`.
 
-    The ban check in `Post.new` bans by `urlparse(url.lower()).hostname`, and for the
+    The ban check in `new_post` bans by `urlparse(url.lower()).hostname`, and for the
     special schemes a browser reads a different host from some urls that string can
     hold: 'https:///banned.example' (urlparse: no host), 'https://banned.example\\@good.example'
     (urlparse: good.example), 'https://banned%2Eexample', a fullwidth letter, a trailing
@@ -2453,13 +2373,6 @@ def markdown_to_text(markdown_text) -> str:
     return markdown_text.replace("# ", '')
 
 
-def html_to_text(html) -> str:
-    if html is None or html == '':
-        return ''
-    soup = BeautifulSoup(html, 'html.parser')
-    return soup.get_text()
-
-
 def _emoji_filter_patterns() -> list[str]:
     """The admin's emoji filter: URL fragments (SQL LIKE syntax) whose emoji are never shown."""
     return emoji_filter_patterns(get_setting('emoji_filter', ''))
@@ -2538,50 +2451,6 @@ def emoji_as_text(text: str) -> str:
         alt = _EMOJI_ALT_RE.search(m.group(0))
         return alt.group(1) if alt else m.group(0)
     return EMOJI_IMG_RE.sub(token, text) if text else text
-
-
-def mastodon_extra_field_link(extra_field: str) -> str:
-    """The href of the first anchor in a Mastodon PropertyValue field.
-
-    Returns `extra_field` unchanged when the value carries no anchor with an
-    href. A str in every path, so a caller may .strip() the result without
-    checking it -- which is what app/activitypub/util.py:648 and :1157 do.
-
-    Both of those call sites reach this function whenever the literal '<a '
-    appears in a remote actor's attachment value, which is a substring test and
-    not HTML validation. Two remote-controlled inputs used to get past it and
-    crash:
-
-      '<a class="x">link</a>'  -> KeyError('href') on tag['href'] here
-      'text <a '               -> None here, then AttributeError on the
-                                  caller's .strip()
-
-    An anchor without an href does not hide a later one that has it: the first
-    href found wins, which is what the callers want from a profile field.
-    """
-    soup = BeautifulSoup(extra_field, 'html.parser')
-    for tag in soup.find_all('a'):
-        href = tag.get('href')
-        if href is not None:
-            return href
-    return extra_field
-
-
-def boost_cache_entries(rows) -> list:
-    """Shape (user_id, ap_id, display_name, created_at) rows into the post_boosts cache.
-
-    Kept separate from the query so the stored JSON shape can be tested without
-    a database. Input order is preserved; the caller chooses the ordering.
-    """
-    return [
-        {
-            'user_id': user_id,
-            'ap_id': ap_id if ap_id else '',
-            'display_name': display_name,
-            'created_at': created_at.isoformat() if created_at else '',
-        }
-        for user_id, ap_id, display_name, created_at in rows
-    ]
 
 
 def _text_with_whole_links(tag) -> str:
@@ -3453,13 +3322,6 @@ def feed_membership(user: User, feed: Feed) -> int:
     return feed.subscribed(user.id)
 
 
-@cache.memoize(timeout=10)
-def blocklist_membership(user: User, blocklist: Blocklist) -> int:
-    if blocklist is None:
-        return False
-    return blocklist.subscribed(user.id)
-
-
 @cache.memoize(timeout=86400)
 def communities_banned_from(user_id: int) -> List[int]:
     if user_id == 0:
@@ -3526,32 +3388,16 @@ def blocked_or_banned_instances(user_id) -> List[int]:
 
 
 @cache.memoize(timeout=86400)
-def blocked_instances(user_id) -> List[int]:
-    if user_id == 0:
-        return []
-    blocks = db.session.query(InstanceBlock).filter_by(user_id=user_id)
-    return [block.instance_id for block in blocks]
-
-
-@cache.memoize(timeout=86400)
-def blocked_users(user_id) -> List[int]:
-    if user_id == 0:
-        return []
-    blocks = db.session.query(UserBlock).filter_by(blocker_id=user_id)
-    return sorted([block.blocked_id for block in blocks])  # sorted so that in_sorted_list can be used
-
-
-@cache.memoize(timeout=86400)
 def blocked_phrases() -> List[str]:
     site = db.session.get(Site, 1)
     # D1429. `site.blocked_phrases` was read outright, so with no Site row this
     # raised `AttributeError: 'NoneType' object has no attribute
-    # 'blocked_phrases'` -- and `PostReply.new` two lines above its own
+    # 'blocked_phrases'` -- and `new_reply` two lines above its own
     # `if site is None: site = Site()` calls this, so that default could only
     # ever be reached by a reply with an EMPTY BODY. The row is written by
     # `flask init-db`, and an instance whose migrations have run but whose setup
     # has not can already be delivered to: every incoming post and reply with a
-    # body was lost, `Post.new` and `PostReply.new` alike. No row means no
+    # body was lost, `new_post` and `new_reply` alike. No row means no
     # blocked phrases, which is the same answer as an empty setting.
     if site and site.blocked_phrases:
         blocked_phrases = []
@@ -3885,29 +3731,6 @@ def ensure_rss_token(user) -> str:
         user.rss_token = gibberish(20)
         db.session.commit()
     return user.rss_token
-
-
-def rss_token_user():
-    """The local account whose RSS token this request's `?token=` carries, or None.
-
-    R219 (owner ruling): an RSS reader presents no session, so on a private instance the
-    token in the url is how a member's reader gets in; anonymous readers still get 404.
-    D1356's rules for the token: a banned or deleted account's token no longer works.
-    """
-    rss_token = request.args.get('token')
-    if not rss_token:
-        return None
-    # Asked up to three times per RSS request (refuse_if_private_instance, as_rss_reader, local_only_visible_rss), so
-    # the answer is kept on g for this request object: g can outlive one request where an app context stays open
-    request_now = request._get_current_object()
-    kept = g.get('_rss_token_user')
-    if kept is None or kept[0] is not request_now:
-        kept = g._rss_token_user = (request_now, User.query.filter(
-            User.rss_token == rss_token.strip(),
-            User.ap_id == None,  # noqa: E711 -- a local account
-            User.banned == False,  # noqa: E712
-            User.deleted == False).first())  # noqa: E712
-    return None if kept[1] is not None and kept[1].access_has_lapsed() else kept[1]
 
 
 def as_rss_reader(func):
@@ -4560,24 +4383,6 @@ def banned_ip_addresses() -> List[str]:
         raise
     finally:
         session.close()
-
-
-def guess_mime_type(file_path: str) -> str:
-    # D1435. An `if content_type is None:` arm stood above this, duplicating the
-    # fallback below it, and it was unreachable: `mimetypes.guess_type` returns a
-    # (type, encoding) TUPLE and never None, so the tuple's own `[0] is None` was
-    # always the live test. The duplicate is gone rather than both being kept in
-    # step by hand.
-    try:
-        guessed_type = mimetypes.guess_type(file_path)[0]
-    except ValueError:
-        # mimetypes urlparses its argument, which refuses an unbalanced IPv6 bracket ('https://[x/e.png'). A peer's
-        # custom emoji url is one such argument; its type is then guessed from the extension, as for an unknown one.
-        guessed_type = None
-    if guessed_type is None:
-        ext = os.path.splitext(file_path)[1].lower().lstrip('.')  # get extension without dot
-        return f'image/{ext}' if ext else 'application/octet-stream'
-    return guessed_type
 
 
 def can_downvote(user, community: Community, communities_banned_from_list=None, incoming: bool = False) -> bool:
@@ -5911,38 +5716,6 @@ def in_sorted_list(arr, target):
     return index < len(arr) and arr[index] == target
 
 
-@cache.memoize(timeout=600)
-def recently_upvoted_posts(user_id) -> List[int]:
-    post_ids = db.session.execute(
-        text('SELECT post_id FROM "post_vote" WHERE user_id = :user_id AND effect > 0 ORDER BY id DESC LIMIT 3000'),
-        {'user_id': user_id}).scalars()
-    return sorted(post_ids)  # sorted so that in_sorted_list can be used
-
-
-@cache.memoize(timeout=600)
-def recently_downvoted_posts(user_id) -> List[int]:
-    post_ids = db.session.execute(
-        text('SELECT post_id FROM "post_vote" WHERE user_id = :user_id AND effect < 0 ORDER BY id DESC LIMIT 3000'),
-        {'user_id': user_id}).scalars()
-    return sorted(post_ids)
-
-
-@cache.memoize(timeout=600)
-def recently_upvoted_post_replies(user_id) -> List[int]:
-    reply_ids = db.session.execute(text(
-        'SELECT post_reply_id FROM "post_reply_vote" WHERE user_id = :user_id AND effect > 0 ORDER BY id DESC LIMIT 3000'),
-                                   {'user_id': user_id}).scalars()
-    return sorted(reply_ids)  # sorted so that in_sorted_list can be used
-
-
-@cache.memoize(timeout=600)
-def recently_downvoted_post_replies(user_id) -> List[int]:
-    reply_ids = db.session.execute(text(
-        'SELECT post_reply_id FROM "post_reply_vote" WHERE user_id = :user_id AND effect < 0 ORDER BY id DESC LIMIT 3000'),
-                                   {'user_id': user_id}).scalars()
-    return sorted(reply_ids)
-
-
 def languages_for_form(all_languages=False):
     used_languages = []
     if current_user.is_authenticated:
@@ -6682,21 +6455,6 @@ class CaptchaField(StringField):
 user2_cache = {}
 
 
-def wilson_confidence_lower_bound(ups, downs, z = 1.281551565545) -> float:
-    if ups is None or ups < 0:
-        ups = 0
-    if downs is None or downs < 0:
-        downs = 0
-    n = ups + downs
-    if n == 0:
-        return 0.0
-    p = float(ups) / n
-    left = p + 1 / (2 * n) * z * z
-    right = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
-    under = 1 + 1 / n * z * z
-    return (left - right) / under
-
-
 def jaccard_similarity(user1_upvoted: set, user2_id: int):
     if user2_id not in user2_cache:
         user2_upvoted_posts = ['post/' + str(id) for id in recently_upvoted_posts(user2_id)]
@@ -6793,7 +6551,7 @@ def paginate_post_ids(post_ids, page: int, page_length: int):
 # followers-only audience.
 #
 # NEITHER carries a `p.private is false` gate, deliberately. p.private is the
-# microblog marker (Post.new(), app/models.py ~1796), and gating these excluded
+# microblog marker (new_post(), app/models.py ~1796), and gating these excluded
 # every ingested Mastodon post from the feed -- a boosted microblog SHOULD appear
 # when you follow the booster. The gate belongs on the community source instead;
 # see MICROBLOG_GATE below.
@@ -7470,7 +7228,7 @@ def retrieve_image_hash(image_url):
         #   a json list         -> AttributeError: 'list' object has no attribute 'get'
         #
         # None of those is an `httpx.HTTPError`, so all four escaped the clauses
-        # below -- and this function is called from `Post.new`, so a federated post
+        # below -- and this function is called from `new_post`, so a federated post
         # was lost, and from `app/post/routes.py` and `app/admin/routes.py`, where
         # it is a 500. A hash this instance cannot obtain is no hash, which is what
         # every caller already handles.
@@ -7536,7 +7294,7 @@ def hash_matches_blocked_image(hash: str) -> bool:
     #         (psycopg2.errors.InvalidTextRepresentation)
     #
     # The newline stays inside the quoted literal, so it is not an injection -- it is a
-    # DataError that poisons the transaction. `Post.new` (app/models.py:2685) calls
+    # DataError that poisons the transaction. `new_post` (app/models.py:2685) calls
     # this, so a federated post was lost and the aborted transaction took the rest of
     # the inbox request; `app/shared/post.py:570` calls it on a local upload, where it
     # is a 500. Reachable because `retrieve_image_hash` returns the hashing endpoint's
@@ -8125,224 +7883,6 @@ def is_valid_xml_utf8(pystring):
     return _XML_FORBIDDEN_CHAR_RE.search(pystring) is None
 
 
-def archive_post(post_id: int, s3_connection):
-    session = get_task_session()  # noqa: F811
-    try:
-        with patch_db_session(session):
-            if current_app.debug:
-                filename = f'post_{post_id}{gibberish(5)}.json'
-            else:
-                filename = f'post_{post_id}.json'
-            post = session.get(Post, post_id)
-
-            if post is None:
-                return
-
-            # D1335. Archiving moves the post's body and every reply INTO the
-            # archive and removes them from the database, so a second run starts
-            # from a post that has nothing left: it writes `body: null` and
-            # `replies: []` over the archive the first run made, at the same
-            # path, and the text is then gone from both places. Measured:
-            #
-            #   PROBE pi after one archive:    body='wwwwwwwwwwww' replies=1
-            #   PROBE pj after a second archive: path_same=True body=None replies=0
-            #
-            # `archive_old_posts` selects `WHERE p.archived IS NULL`, so nothing
-            # reaches here twice today. That is the caller's care, not this
-            # function's, and the cost of being wrong about it is unrecoverable.
-            if post.archived:
-                return
-
-            # Spec §3.4: an archive is a public file (under S3_PUBLIC_URL or app/static/media/archived), so a
-            # local-only post, or a thread holding a local-only reply, stays in the database instead
-            if post.local_only or session.query(PostReply.id).filter(PostReply.post_id == post.id,
-                                                                     PostReply.local_only.is_(True)).first():
-                return
-
-            # Delete thumbnail and medium sized versions if post has an image
-            if post.image_id is not None:
-
-                image_file = session.get(File, post.image_id)
-                if image_file:
-
-                    # Delete thumbnail
-                    if image_file.thumbnail_path:
-                        if image_file.thumbnail_path.startswith('app/'):
-                            # Local file deletion
-                            try:
-                                os.unlink(image_file.thumbnail_path)
-                            except (OSError, FileNotFoundError):
-                                pass
-                        elif store_files_in_s3() and s3_key_from_url(image_file.thumbnail_path):
-                            # S3 file deletion. `s3_key_from_url` is the one
-                            # reading of what an S3 URL of ours is and which key
-                            # it names; this used to be
-                            # `.split(S3_PUBLIC_URL)[-1].lstrip('/')` behind a
-                            # prefix test with no boundary (D1343).
-                            try:
-                                s3_connection.delete_object(
-                                    Bucket=current_app.config['S3_BUCKET'],
-                                    Key=s3_key_from_url(image_file.thumbnail_path))
-                            except Exception:
-                                pass
-                        image_file.thumbnail_path = None
-
-                    # Delete medium sized version (file_path)
-                    if image_file.file_path:
-                        if image_file.file_path.startswith('app/'):
-                            # Local file deletion
-                            try:
-                                os.unlink(image_file.file_path)
-                            except (OSError, FileNotFoundError):
-                                pass
-                        elif store_files_in_s3() and s3_key_from_url(image_file.file_path):
-                            # S3 file deletion. `s3_key_from_url` is the one
-                            # reading of what an S3 URL of ours is and which key
-                            # it names; this used to be
-                            # `.split(S3_PUBLIC_URL)[-1].lstrip('/')` behind a
-                            # prefix test with no boundary (D1343).
-                            try:
-                                s3_connection.delete_object(
-                                    Bucket=current_app.config['S3_BUCKET'],
-                                    Key=s3_key_from_url(image_file.file_path))
-                            except Exception:
-                                pass
-                        image_file.file_path = None
-
-                session.commit()
-
-            if post.reply_count == 0 and (post.body is None or len(post.body) < 200):  # don't save to json when the url of the json will be longer than the savings from removing the body
-                return
-
-            save_this = {}
-
-            save_this['id'] = post.id
-            save_this['version'] = 1
-            save_this['body'] = post.body
-            save_this['body_html'] = post.body_html
-            save_this['replies'] = []
-            post.body = None
-            post.body_html = None
-            if post.reply_count:
-                from app.post.util import post_replies  # cycle: app.post.util imports from this module
-                # Get replies sorted by 'hot' with scores preserved - keep hierarchical structure
-                hot_replies = post_replies(post, 'hot', None, db_only=True)  # No viewer to get all replies
-
-                # Serialization of hierarchical tree
-                def serialize_tree(reply_tree):
-                    result = []
-                    for reply_dict in reply_tree:
-                        comment = reply_dict['comment']
-                        if comment.visibility not in (VISIBILITY_PUBLIC, VISIBILITY_UNLISTED):
-                            # D18: an archive keeps the position of a non-public reply, never its content
-                            result.append({
-                                'id': int(comment.id),
-                                'parent_id': int(comment.parent_id) if comment.parent_id else None,
-                                'depth': int(comment.depth) if comment.depth else 0,
-                                'post_id': int(comment.post_id),
-                                'visibility': comment.visibility,
-                                'path': list(comment.path) if comment.path else [],
-                                'replies': serialize_tree(reply_dict['replies'])
-                            })
-                            continue
-                        serialized = {
-                            'id': int(comment.id) if comment.id else None,
-                            'visibility': comment.visibility,
-                            'local_only': bool(comment.local_only),
-                            'body': str(comment.body) if comment.body else '',
-                            'body_html': str(comment.body_html) if comment.body_html else '',
-                            'posted_at': comment.posted_at.isoformat() if comment.posted_at else None,
-                            'edited_at': comment.edited_at.isoformat() if comment.edited_at else None,
-                            'score': int(comment.score) if comment.score else 0,
-                            'ranking': float(comment.ranking) if comment.ranking else 0.0,
-                            'parent_id': int(comment.parent_id) if comment.parent_id else None,
-                            'distinguished': bool(comment.distinguished),
-                            'deleted': bool(comment.deleted),
-                            'deleted_by': int(comment.deleted_by) if comment.deleted_by else None,
-                            'user_id': int(comment.user_id) if comment.user_id else None,
-                            'depth': int(comment.depth) if comment.depth else 0,
-                            'language_id': int(comment.language_id) if comment.language_id else None,
-                            'replies_enabled': bool(comment.replies_enabled),
-                            'community_id': int(comment.community_id) if comment.community_id else None,
-                            'up_votes': int(comment.up_votes) if comment.up_votes else 0,
-                            'down_votes': int(comment.down_votes) if comment.down_votes else 0,
-                            'child_count': int(comment.child_count) if comment.child_count else 0,
-                            'path': list(comment.path) if comment.path else [],
-                            'answer': bool(comment.answer),
-                            'author_name': str(comment.author.display_name()) if comment.author and comment.author.display_name() else 'Unknown',
-                            'author_id': int(comment.author.id) if comment.author and comment.author.id else None,
-                            'author_indexable': bool(comment.author.indexable) if comment.author else True,
-                            'author_deleted': bool(comment.author.deleted) if comment.author else False,
-                            'author_user_name': comment.author.user_name if comment.author else False,
-                            # the domain a local author's name is on (C1): read back, the author links by it
-                            'author_site_domain_id': comment.author.site_domain_id if comment.author else None,
-                            'author_ap_id': comment.author.ap_id if comment.author else False,
-                            'author_ap_profile_id': comment.author.ap_profile_id if comment.author else False,
-                            'author_reputation': comment.author.reputation if comment.author else 0,
-                            'author_created': comment.author.created.isoformat() if comment.author else None,
-                            'author_ap_domain': comment.author.ap_domain if comment.author else '',
-                            'author_bot': comment.author.bot if comment.author else False,
-                            'author_banned': comment.author.banned if comment.author else False,
-                            'replies': serialize_tree(reply_dict['replies'])
-                        }
-                        result.append(serialized)
-                    return result
-
-                save_this['replies'] = serialize_tree(hot_replies)
-
-            if store_files_in_s3():
-                # upload orjson(save_this) to a file in S3 named f'archived/{filename}'
-                # save url to  new file into s3_url variable
-                s3_key = f'archived/{filename}.gz'
-                json_data = orjson.dumps(save_this)
-                compressed_data = gzip.compress(json_data)
-
-                s3_connection.put_object(
-                    Bucket=current_app.config['S3_BUCKET'],
-                    Key=s3_key,
-                    Body=compressed_data,
-                    ContentType='application/gzip',
-                    ContentEncoding='gzip'
-                )
-
-                s3_url = f"https://{current_app.config['S3_PUBLIC_URL']}/{s3_key}"
-
-                post.archived = s3_url
-            else:
-                ensure_directory_exists('app/static/media/archived')
-                file_path = f'app/static/media/archived/{filename}'
-                with gzip.open(file_path + '.gz', 'wb') as f:
-                    f.write(orjson.dumps(save_this))
-                post.archived = file_path + '.gz'
-
-            session.commit()
-
-            # Delete all post_replies associated with the post
-            # First, get all reply IDs that have bookmarks by users other than the reply author
-            bookmarked_reply_ids = set(
-                session.execute(text('''
-                    SELECT DISTINCT prb.post_reply_id
-                    FROM post_reply_bookmark prb
-                    JOIN post_reply pr ON prb.post_reply_id = pr.id
-                    WHERE pr.post_id = :post_id
-                '''), {'post_id': post.id}).scalars()
-            )
-
-            for reply in session.query(PostReply).filter(PostReply.post_id == post.id).order_by(desc(PostReply.created_at)):
-                session.add(ArchivedPostReply(user_id=reply.user_id, post_id=post.id, post_reply_id=reply.id,
-                                              created_at=reply.created_at))
-                if reply.id not in bookmarked_reply_ids:
-                    reply.delete_dependencies()
-                    session.delete(reply)
-                session.commit()
-
-    except Exception:
-        session.rollback()
-        raise
-    finally:
-        session.close()
-
-
 def user_in_restricted_country(user: User) -> bool:
     restricted_countries = get_setting('nsfw_country_restriction', '').split('\n')
     return user.ip_address_country and user.ip_address_country in [country_code.strip() for country_code in restricted_countries]
@@ -8655,15 +8195,6 @@ def compaction_level():
     if current_app.config['HTTP_PROTOCOL'] == 'mixed' and compact_level is None:
         compact_level = 'compact-min compact-max'
     return compact_level
-
-
-def humanize_number(value):
-    """Return an abbreviated, human-readable number (e.g. 1.2k instead of 1215)"""
-
-    if not value:
-        return "0"
-
-    return format_compact_decimal(value, locale=g.locale)
 
 
 def round_invisible_digits(value):

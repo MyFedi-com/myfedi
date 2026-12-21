@@ -172,14 +172,14 @@ GIF = 'https://giphy.test/a.gif'
 def test_an_incoming_gif_reply_is_kept_while_a_sister_keeps_them(models_post_reply_new_env, sister):
     settings(enable_gif_reply_rep_decrease=True)
     settings(sister, enable_gif_reply_rep_decrease=False)
-    with patch('app.utils.reply_is_just_link_to_gif_reaction', return_value=True):
+    with patch('app.shared.new_content.reply_is_just_link_to_gif_reaction', return_value=True):
         reply = a_reply(models_post_reply_new_env, body=GIF, request_json=an_activity())
     assert isinstance(reply, PostReply)
 
 
 def test_an_incoming_gif_reply_is_dropped_when_every_domain_drops_them(models_post_reply_new_env, sister):
     settings(enable_gif_reply_rep_decrease=True)
-    with patch('app.utils.reply_is_just_link_to_gif_reaction', return_value=True):
+    with patch('app.shared.new_content.reply_is_just_link_to_gif_reaction', return_value=True):
         with pytest.raises(PostReplyValidationError, match='Gif comment ignored'):
             a_reply(models_post_reply_new_env, body=GIF, request_json=an_activity())
 
@@ -188,7 +188,7 @@ def test_a_local_reply_is_held_to_the_filter_of_the_domain_it_is_written_on(mode
     settings(enable_this_comment_filter=False)
     settings(sister, enable_this_comment_filter=True)
     app = current_app._get_current_object()
-    with patch('app.utils.reply_is_low_effort', return_value=True):
+    with patch('app.shared.new_content.reply_is_low_effort', return_value=True):
         with request_on(app, sister), pytest.raises(PostReplyValidationError, match='Low quality reply'):
             a_reply(models_post_reply_new_env, body='this')
         with request_on(app, domain_for_host(app.config['SERVER_NAME'])):

@@ -166,7 +166,7 @@ NEW, COPY, FRAME = 'new', 'copy', 'frame'   # what video_thumbnail does for a po
 
 def video_thumbnail_kind(post) -> str | None:
     """What a video post needs for a picture of its own, or None. NEW: it has none, and its URL is a YouTube video or a
-    video file. COPY: its peer's picture (PeerTube's, Loops' preview, the one Lemmy sends) is not copied here yet; Post.new
+    video file. COPY: its peer's picture (PeerTube's, Loops' preview, the one Lemmy sends) is not copied here yet; new_post
     leaves a video post's picture to this. FRAME: its picture is the video file itself (a loops.video link, played from
     it), which needs a frame for its thumbnail. Never an upload: probe_media makes its thumbnail, and its URL names a
     file of ours."""

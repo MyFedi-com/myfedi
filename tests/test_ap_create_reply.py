@@ -8,7 +8,7 @@ Entry is a direct call. `create_post_reply` takes an already-resolved
 string contains 'comment' or 'post'.
 
 Both functions reach `redis_client.lock` -- `notify_about_post_reply` opens it
-directly, `create_post_reply` through `PostReply.new`. The shared
+directly, `create_post_reply` through `new_reply`. The shared
 `redis_double` fixture cannot serve a lock: fakeredis without lupa has no Lua
 scripting and redis-py's `Lock.release()` issues an EVALSHA. Every test here
 takes `redis_lock_only_double`, whose `.lock()` is a nullcontext.
@@ -30,6 +30,7 @@ from app.activitypub.util import create_post_reply, notify_about_post_reply
 from app.constants import MICROBLOG_APPS, NOTIF_MENTION, NOTIF_POST, NOTIF_REPLY
 from app.models import ActivityPubLog, Language, Notification, PostReply, User, UserFlair
 from app.utils import utcnow
+from app.shared.new_content import new_reply
 from tests.factories import (make_community, make_instance, make_instance_block,
                              make_notification_subscription, make_post, make_post_reply,
                              make_site, make_user, make_user_block)
@@ -334,7 +335,7 @@ def test_a_reply_from_a_blocked_user_is_refused(app, db_session, redis_lock_only
     direction the method reads, not reversed. So the post's author blocking
     the replier is `make_user_block(post.author, replier)`.
 
-    Asserts the message EXACTLY, not by substring. `PostReply.new`
+    Asserts the message EXACTLY, not by substring. `new_reply`
     (app/models.py:3030-3031) independently re-checks
     `notification_target.author.has_blocked_user(reply.user_id)` -- the SAME
     author, SAME user -- and raises `PostReplyValidationError('Replier
@@ -740,7 +741,7 @@ def test_a_reply_from_a_blocked_instance_is_refused(app, db_session, redis_lock_
     `make_instance_block(post.author, replier.instance)`. Needed because the
     guard's `or` has two operands and a test that only ever blocks the USER
     cannot prove the INSTANCE half still matters -- and, unlike the user half,
-    `PostReply.new` has no downstream instance-block check to independently
+    `new_reply` has no downstream instance-block check to independently
     reproduce the same outcome, so this one does not need the same
     exact-match defence to be a real kill (kept exact anyway, for symmetry
     with the test above and because both fire the same log message).
@@ -764,7 +765,7 @@ def test_a_reply_from_a_blocked_instance_is_refused(app, db_session, redis_lock_
 # parent_comment.replies_enabled:`. Both run only inside `if
 # parent_comment_id:`, which needs `in_reply_to` to resolve to a genuine
 # PostReply -- `_seed_chain_comment` (below, in the mention section) builds
-# one with `path`/`root_id` set the way `find_reply_parent` and `PostReply.new`
+# one with `path`/`root_id` set the way `find_reply_parent` and `new_reply`
 # expect, and its `ap_id` carries 'comment' so `find_reply_parent`'s `if
 # 'comment' in in_reply_to:` hint fires.
 #
@@ -788,7 +789,7 @@ def test_a_reply_to_a_comment_whose_author_has_blocked_the_replier_is_refused(ap
     `self` is the blocker, so the parent comment's author blocking the
     replier is `make_user_block(parent.author, replier)`.
 
-    Unlike the post-author guard's `has_blocked_user` test, `PostReply.new`'s
+    Unlike the post-author guard's `has_blocked_user` test, `new_reply`'s
     downstream `notification_target.author.has_blocked_user(...)` check
     (app/models.py ~3030) does NOT reproduce this: `notification_target` is
     `post` whenever the parent comment being replied to is itself top-level
@@ -796,7 +797,7 @@ def test_a_reply_to_a_comment_whose_author_has_blocked_the_replier_is_refused(ap
     `_seed_chain_comment` with no `parent=` builds exactly that. `post`'s
     author is a different user from the parent comment's author here, and is
     not blocked, so a mutant that deletes this guard would let
-    `PostReply.new` run to completion and actually create a reply -- there is
+    `new_reply` run to completion and actually create a reply -- there is
     no duplicate downstream check to mask the deletion. The exact-message
     assertion is kept anyway, for the same reason every other guard test here
     keeps it: several guards produce the identical `None` / zero-rows
@@ -827,7 +828,7 @@ def test_a_reply_to_a_comment_whose_author_has_blocked_the_repliers_instance_is_
     instance_id=instance.id)`, so the parent comment's author blocking the
     replier's instance is `make_instance_block(parent.author,
     replier.instance)`. As with the `has_blocked_user` half above,
-    `PostReply.new` has no downstream instance-block check on
+    `new_reply` has no downstream instance-block check on
     `parent.author` to independently reproduce the same outcome (its check
     is scoped to `notification_target`, which resolves to `post` here, not
     `parent`), so this is a real kill of this guard's own site, not a
@@ -925,12 +926,12 @@ def test_a_create_without_replies_enabled_keeps_the_default(app, db_session, red
 
 def test_the_tail_exception_handler_pins_a_postreply_new_validation_error(app, db_session, redis_lock_only_double,
                                                                           ap_log):
-    """A `PostReplyValidationError` from `PostReply.new` is this function's
+    """A `PostReplyValidationError` from `new_reply` is this function's
     normal refusal path: logged with its own message, and None returned.
 
     D263's fix narrowed the handler to this class; everything else now
     propagates (see the test below). 'Comments are disabled on this post' is
-    a real path a remote reply can hit, and it is `PostReply.new`'s first
+    a real path a remote reply can hit, and it is `new_reply`'s first
     check, so no other guard can raise in its place.
     """
     community, post, replier = _seed_scenario()
@@ -958,7 +959,7 @@ def test_a_database_error_in_the_tail_is_rolled_back_logged_and_raised(app, db_s
     def broken_new(*args, **kwargs):
         db.session.execute(text('SELECT * FROM no_such_table'))
 
-    monkeypatch.setattr(PostReply, 'new', broken_new)
+    monkeypatch.setattr('app.shared.new_content.new_reply', broken_new)
 
     with pytest.raises(ProgrammingError):
         _create(community, post, replier)
@@ -979,7 +980,7 @@ def test_a_database_error_in_the_tail_is_rolled_back_logged_and_raised(app, db_s
 # assert, only how they get there: in the twin, `body` is a column read back
 # off the row before the loop runs. Here it is a local the content arm just
 # built (`body = body_html = ''`, then the `'content' in ...` arm sets it),
-# and the loop mutates that local before `PostReply.new(..., body=body, ...)`
+# and the loop mutates that local before `new_reply(..., body=body, ...)`
 # ever persists it. Every assertion below still reads the persisted
 # `PostReply`, not the local -- there is no other way to observe it.
 
@@ -1126,7 +1127,7 @@ def test_a_non_empty_attachment_list_regenerates_body_html(app, db_session, redi
 # twin): the tag scan (app/activitypub/util.py, right after the attachment
 # loop) only APPENDS matching profile ids to a local, `local_users_to_notify`;
 # the actual `Notification` rows are created later, in the `for lutn in
-# local_users_to_notify:` loop nested inside `PostReply.new`'s try block.
+# local_users_to_notify:` loop nested inside `new_reply`'s try block.
 # `local_users_to_notify` is a local, so every assertion below reads the
 # resulting `Notification` rows, never the list.
 
@@ -1196,7 +1197,7 @@ def _use_a_non_microblog_instance(replier):
 def test_a_mention_of_a_local_user_produces_a_notification(app, db_session, redis_lock_only_double):
     """The Mention block's normal job, start to finish: collected into
     `local_users_to_notify` during the tag scan, then turned into a
-    `Notification` row in the loop after `PostReply.new`.
+    `Notification` row in the loop after `new_reply`.
 
     A second, typeless tag (`{'name': 'decoy'}`) rides along in the list --
     once needed to clear a `len(...) > 1` gate since removed (D244 sibling,
@@ -1443,7 +1444,7 @@ def test_the_self_mention_exclusion_produces_no_notification(app, db_session, re
 # The tests above prove `local_users_to_notify` gets populated (or not).
 # Everything below is the loop that CONSUMES it (app/activitypub/util.py,
 # `for lutn in local_users_to_notify:`, nested inside the `try` that wraps
-# `PostReply.new`): resolving each profile id to a local `User`, the
+# `new_reply`): resolving each profile id to a local `User`, the
 # blocked-sender check, the `Notification` row itself, the unread counter,
 # and the `force_locale(get_recipient_language(...))` wrapper.
 #
@@ -1655,7 +1656,7 @@ def test_the_recipient_language_wrapper_is_reached(app, db_session, redis_lock_o
 # --- User flair ------------------------------------------------------------
 #
 # `request_json['object']['flair']` (Lemmy-style user flair on a comment),
-# applied only after `PostReply.new` has accepted the reply. `UserFlair`
+# applied only after `new_reply` has accepted the reply. `UserFlair`
 # (app/models.py) has no factory in tests/factories.py -- it is a bare
 # `id`/`user_id`/`community_id`/`flair` row with no timestamps or ap_id, so
 # every test below seeds it by hand.
@@ -1702,7 +1703,7 @@ def test_a_flair_on_a_user_with_an_existing_flair_updates_it(app, db_session, re
 @pytest.mark.parametrize('seeded', [False, True])
 def test_a_refused_reply_does_not_change_the_repliers_flair(app, db_session, redis_lock_only_double, seeded):
     """A refused reply must not change flair (owner ruling): the flair was
-    committed BEFORE `PostReply.new` could refuse the reply, so a peer could
+    committed BEFORE `new_reply` could refuse the reply, so a peer could
     set a user's flair in a community with a reply that was never accepted.
     It is now applied only once the reply exists."""
     from unittest.mock import patch
@@ -1713,7 +1714,7 @@ def test_a_refused_reply_does_not_change_the_repliers_flair(app, db_session, red
         db.session.commit()
     document = _reply_doc(content='hello', flair='gold')
 
-    with patch('app.activitypub.util.PostReply.new', side_effect=PostReplyValidationError('refused')):
+    with patch('app.shared.new_content.new_reply', side_effect=PostReplyValidationError('refused')):
         reply = _create(community, post, replier, document=document)
 
     assert reply is None
@@ -1829,7 +1830,7 @@ def test_a_falsy_flair_value_leaves_an_existing_flair_unchanged(app, db_session,
 # (`ids = tuple(ids)` followed by `if ids:`) and this copy had not. Task 9
 # copied that guard across, so the two blocks now agree on rule 4 as well.
 #
-# The shape of `post_reply.path`. `PostReply.new` (app/models.py) ends with
+# The shape of `post_reply.path`. `new_reply` (app/models.py) ends with
 #
 #     if in_reply_to and in_reply_to.path:
 #         reply.path = in_reply_to.path[:]
@@ -1872,16 +1873,16 @@ def test_a_falsy_flair_value_leaves_an_existing_flair_unchanged(app, db_session,
 
 def _seed_chain_comment(post, author, slug, parent=None):
     """A PostReply in `post`'s comment chain with the columns
-    `create_post_reply` and `PostReply.new` actually read set explicitly.
+    `create_post_reply` and `new_reply` actually read set explicitly.
 
     `ap_id` carries 'comment' because `find_reply_parent` tests
     `if 'comment' in in_reply_to:` before it tests for 'post'.
 
     `path` is the load-bearing one, for the reason set out in the block
-    comment above: `make_post_reply` leaves it None, and `PostReply.new`
+    comment above: `make_post_reply` leaves it None, and `new_reply`
     copies a parent's path only `if in_reply_to and in_reply_to.path`.
     A root comment here gets `[0, self.id]`; a child gets its parent's path
-    with its own id appended, which is exactly what `PostReply.new` builds.
+    with its own id appended, which is exactly what `new_reply` builds.
     """
     reply = make_post_reply(post, author)
     reply.ap_id = f'https://{PEER}/comment/{slug}'
@@ -2261,7 +2262,7 @@ def test_a_top_level_microblog_mention_skips_the_ancestor_lookup(app, db_session
     `syntax error at or near ")"`; `create_post_reply`'s tail
     `except Exception as ex: log_incoming_ap(...); return None` swallowed
     that, so a caller saw None and the mentioned local user got nothing --
-    even though `PostReply.new` had already committed the reply row.
+    even though `new_reply` had already committed the reply row.
 
     This test was written by Task 6 as a crash pin (`reply is None`, the row
     persisted anyway, zero Notifications) and inverted here in the commit
@@ -2356,14 +2357,14 @@ def test_a_post_subscriber_is_notified_of_a_top_level_reply(app, db_session, red
     """
     community, post, replier = _seed_scenario()
     subscriber = _seed_post_subscriber(post)
-    new_reply = make_post_reply(post, replier, body='a top level reply')
+    reply_now = make_post_reply(post, replier, body='a top level reply')
 
-    notify_about_post_reply(None, new_reply)
+    notify_about_post_reply(None, reply_now)
 
     notification = Notification.query.filter_by(user_id=subscriber.id).one()
     assert notification.notif_type == NOTIF_POST
     assert notification.subtype == 'top_level_comment_on_followed_post'
-    assert notification.url == f'/post/{post.id}/comment/{new_reply.id}#comment_{new_reply.id}'
+    assert notification.url == f'/post/{post.id}/comment/{reply_now.id}#comment_{reply_now.id}'
     assert notification.targets == {
         'gen': '0',
         'post_id': post.id,
@@ -2372,8 +2373,8 @@ def test_a_post_subscriber_is_notified_of_a_top_level_reply(app, db_session, red
         'community_name': community.name,
         'author_id': replier.id,
         'author_user_name': replier.ap_id,
-        'comment_id': new_reply.id,
-        'comment_body': new_reply.body,
+        'comment_id': reply_now.id,
+        'comment_body': reply_now.body,
     }
 
 
@@ -2392,9 +2393,9 @@ def test_a_community_with_an_ap_id_is_named_by_it_in_a_top_level_notification(ap
     community.ap_id = f'microblogs@{PEER}'
     db.session.commit()
     subscriber = _seed_post_subscriber(post)
-    new_reply = make_post_reply(post, replier, body='a top level reply')
+    reply_now = make_post_reply(post, replier, body='a top level reply')
 
-    notify_about_post_reply(None, new_reply)
+    notify_about_post_reply(None, reply_now)
 
     notification = Notification.query.filter_by(user_id=subscriber.id).one()
     assert notification.targets['community_name'] == f'microblogs@{PEER}'
@@ -2419,9 +2420,9 @@ def test_a_top_level_notification_names_an_ap_id_less_author_by_user_name(app, d
     replier.ap_id = None
     db.session.commit()
     subscriber = _seed_post_subscriber(post)
-    new_reply = make_post_reply(post, replier, body='a top level reply')
+    reply_now = make_post_reply(post, replier, body='a top level reply')
 
-    notify_about_post_reply(None, new_reply)
+    notify_about_post_reply(None, reply_now)
 
     notification = Notification.query.filter_by(user_id=subscriber.id).one()
     assert notification.targets['author_user_name'] == replier.user_name
@@ -2429,7 +2430,7 @@ def test_a_top_level_notification_names_an_ap_id_less_author_by_user_name(app, d
 
 
 def test_the_replier_is_not_notified_of_their_own_top_level_reply(app, db_session, redis_lock_only_double):
-    """The `new_reply.user_id != notify_id` guard's False side: the replier
+    """The `reply_now.user_id != notify_id` guard's False side: the replier
     subscribed to their own post (a plausible case -- someone subscribes,
     then later comments on the same post themselves) gets no Notification
     for their own comment even though `notification_subscribers` returns
@@ -2437,9 +2438,9 @@ def test_the_replier_is_not_notified_of_their_own_top_level_reply(app, db_sessio
     """
     community, post, replier = _seed_scenario()
     make_notification_subscription(replier, post.id, NOTIF_POST)
-    new_reply = make_post_reply(post, replier, body='a top level reply')
+    reply_now = make_post_reply(post, replier, body='a top level reply')
 
-    notify_about_post_reply(None, new_reply)
+    notify_about_post_reply(None, reply_now)
 
     assert Notification.query.filter_by(user_id=replier.id).count() == 0
 
@@ -2455,9 +2456,9 @@ def test_the_subscriber_unread_count_is_incremented_not_reassigned(app, db_sessi
     subscriber = _seed_post_subscriber(post)
     subscriber.unread_notifications = 5
     db.session.commit()
-    new_reply = make_post_reply(post, replier, body='a top level reply')
+    reply_now = make_post_reply(post, replier, body='a top level reply')
 
-    notify_about_post_reply(None, new_reply)
+    notify_about_post_reply(None, reply_now)
 
     assert subscriber.unread_notifications == 6
 
@@ -2481,9 +2482,9 @@ def test_no_subscribers_creates_no_notification_for_the_reply(app, db_session, r
     db.session.commit()
     before = Notification.query.count()
     assert before == 1
-    new_reply = make_post_reply(post, replier, body='a top level reply')
+    reply_now = make_post_reply(post, replier, body='a top level reply')
 
-    notify_about_post_reply(None, new_reply)
+    notify_about_post_reply(None, reply_now)
 
     assert Notification.query.count() == before
 
@@ -2520,7 +2521,7 @@ def test_no_subscribers_creates_no_notification_for_the_reply(app, db_session, r
 
 def test_the_parents_notification_is_marked_read_for_the_new_replys_author(app, db_session, redis_lock_only_double):
     """The branch's opening UPDATE, read from source: `Notification.user_id
-    == new_reply.user_id` (the new reply's author -- not `parent_reply`'s own
+    == reply_now.user_id` (the new reply's author -- not `parent_reply`'s own
     author) AND `Notification.targets['comment_id'].as_string() ==
     str(parent_reply.id)`.
 
@@ -2531,7 +2532,7 @@ def test_the_parents_notification_is_marked_read_for_the_new_replys_author(app, 
     community, post, replier = _seed_scenario()
     parent = _seed_chain_comment(post, post.author, 'parent')
     author = make_user(None, 'author', local=True)
-    new_reply = _seed_chain_comment(post, author, 'child', parent=parent)
+    reply_now = _seed_chain_comment(post, author, 'child', parent=parent)
     notif = Notification(user_id=author.id, author_id=replier.id,
                          title='a notification about the parent comment',
                          url=f'/comment/{parent.id}',
@@ -2540,7 +2541,7 @@ def test_the_parents_notification_is_marked_read_for_the_new_replys_author(app, 
     db.session.add(notif)
     db.session.commit()
 
-    notify_about_post_reply(parent, new_reply)
+    notify_about_post_reply(parent, reply_now)
 
     assert db.session.get(Notification, notif.id).read is True
 
@@ -2555,7 +2556,7 @@ def test_a_notification_about_a_different_comment_is_left_unread(app, db_session
     parent = _seed_chain_comment(post, post.author, 'parent')
     other = _seed_chain_comment(post, post.author, 'other')
     author = make_user(None, 'author', local=True)
-    new_reply = _seed_chain_comment(post, author, 'child', parent=parent)
+    reply_now = _seed_chain_comment(post, author, 'child', parent=parent)
     notif = Notification(user_id=author.id, author_id=replier.id,
                          title='a notification about a different comment',
                          url=f'/comment/{other.id}',
@@ -2564,7 +2565,7 @@ def test_a_notification_about_a_different_comment_is_left_unread(app, db_session
     db.session.add(notif)
     db.session.commit()
 
-    notify_about_post_reply(parent, new_reply)
+    notify_about_post_reply(parent, reply_now)
 
     assert db.session.get(Notification, notif.id).read is False
 
@@ -2572,7 +2573,7 @@ def test_a_notification_about_a_different_comment_is_left_unread(app, db_session
 def test_a_matching_notification_for_a_different_user_is_left_unread(app, db_session, redis_lock_only_double):
     """The `user_id` conjunct, isolated: a Notification naming `parent`'s id
     (the matching comment) but belonging to a DIFFERENT user stays unread.
-    Proves the update is scoped to `new_reply.user_id`, not to every
+    Proves the update is scoped to `reply_now.user_id`, not to every
     notification about `parent` regardless of owner -- a mutant that drops
     this conjunct would mark this row read too.
     """
@@ -2580,7 +2581,7 @@ def test_a_matching_notification_for_a_different_user_is_left_unread(app, db_ses
     parent = _seed_chain_comment(post, post.author, 'parent')
     author = make_user(None, 'author', local=True)
     bystander = make_user(None, 'bystander', local=True)
-    new_reply = _seed_chain_comment(post, author, 'child', parent=parent)
+    reply_now = _seed_chain_comment(post, author, 'child', parent=parent)
     notif = Notification(user_id=bystander.id, author_id=replier.id,
                          title='a notification about the parent for someone else',
                          url=f'/comment/{parent.id}',
@@ -2589,7 +2590,7 @@ def test_a_matching_notification_for_a_different_user_is_left_unread(app, db_ses
     db.session.add(notif)
     db.session.commit()
 
-    notify_about_post_reply(parent, new_reply)
+    notify_about_post_reply(parent, reply_now)
 
     assert db.session.get(Notification, notif.id).read is False
 
@@ -2605,7 +2606,7 @@ def test_the_authors_unread_total_is_recounted_not_incremented(app, db_session, 
     The one unread Notification names a comment OTHER than `parent` (`other`),
     so the branch's own mark-read step -- proven separately above -- does not
     touch it, and it survives to be the sole row the recount finds. `author`
-    is excluded from the subscriber loop by its own `new_reply.user_id !=
+    is excluded from the subscriber loop by its own `reply_now.user_id !=
     notify_id` guard (no subscription is seeded for `parent` here anyway), so
     no new Notification for `author` is created after the mark-read step.
     """
@@ -2613,7 +2614,7 @@ def test_the_authors_unread_total_is_recounted_not_incremented(app, db_session, 
     parent = _seed_chain_comment(post, post.author, 'parent')
     other = _seed_chain_comment(post, post.author, 'other')
     author = make_user(None, 'author', local=True)
-    new_reply = _seed_chain_comment(post, author, 'child', parent=parent)
+    reply_now = _seed_chain_comment(post, author, 'child', parent=parent)
     unrelated = Notification(user_id=author.id, author_id=replier.id,
                              title='an unrelated unread notification',
                              url=f'/comment/{other.id}',
@@ -2624,7 +2625,7 @@ def test_the_authors_unread_total_is_recounted_not_incremented(app, db_session, 
     author.unread_notifications = 9
     db.session.commit()
 
-    notify_about_post_reply(parent, new_reply)
+    notify_about_post_reply(parent, reply_now)
 
     assert author.unread_notifications == Notification.query.filter_by(
         user_id=author.id, read=False).count()
@@ -2637,7 +2638,7 @@ def test_a_parent_subscriber_is_notified_of_a_reply(app, db_session, redis_lock_
     NOTIF_REPLY)`, with fields read straight from source -- `notif_type` is
     the NOTIF_REPLY passed in, `subtype` is the literal
     'new_reply_on_followed_comment', `url` is built from the post id and
-    `new_reply.parent_id` (which is `parent`'s id, since `_seed_chain_comment`
+    `reply_now.parent_id` (which is `parent`'s id, since `_seed_chain_comment`
     sets it), and `targets` carries `parent`'s post id and body plus the new
     reply's id, body, author id and `author_user_name` (the replier's
     `ap_id`, set because `_seed_scenario`'s replier is remote).
@@ -2646,22 +2647,22 @@ def test_a_parent_subscriber_is_notified_of_a_reply(app, db_session, redis_lock_
     parent = _seed_chain_comment(post, post.author, 'parent')
     subscriber = make_user(None, 'subscriber', local=True)
     make_notification_subscription(subscriber, parent.id, NOTIF_REPLY)
-    new_reply = _seed_chain_comment(post, replier, 'child', parent=parent)
+    reply_now = _seed_chain_comment(post, replier, 'child', parent=parent)
 
-    notify_about_post_reply(parent, new_reply)
+    notify_about_post_reply(parent, reply_now)
 
     notification = Notification.query.filter_by(user_id=subscriber.id).one()
     assert notification.notif_type == NOTIF_REPLY
     assert notification.subtype == 'new_reply_on_followed_comment'
-    assert notification.url == f'/post/{post.id}/comment/{new_reply.parent_id}#comment_{new_reply.id}'
+    assert notification.url == f'/post/{post.id}/comment/{reply_now.parent_id}#comment_{reply_now.id}'
     assert notification.targets == {
         'gen': '0',
         'post_id': parent.post.id,
-        'parent_comment_id': new_reply.parent_id,
+        'parent_comment_id': reply_now.parent_id,
         'parent_reply_body': parent.body,
-        'comment_id': new_reply.id,
-        'comment_body': new_reply.body,
-        'author_id': new_reply.user_id,
+        'comment_id': reply_now.id,
+        'comment_body': reply_now.body,
+        'author_id': reply_now.user_id,
         'author_user_name': replier.ap_id,
     }
 
@@ -2683,9 +2684,9 @@ def test_a_reply_notification_names_an_ap_id_less_author_by_user_name(app, db_se
     parent = _seed_chain_comment(post, post.author, 'parent')
     subscriber = make_user(None, 'subscriber', local=True)
     make_notification_subscription(subscriber, parent.id, NOTIF_REPLY)
-    new_reply = _seed_chain_comment(post, replier, 'child', parent=parent)
+    reply_now = _seed_chain_comment(post, replier, 'child', parent=parent)
 
-    notify_about_post_reply(parent, new_reply)
+    notify_about_post_reply(parent, reply_now)
 
     notification = Notification.query.filter_by(user_id=subscriber.id).one()
     assert notification.targets['author_user_name'] == replier.user_name
@@ -2693,7 +2694,7 @@ def test_a_reply_notification_names_an_ap_id_less_author_by_user_name(app, db_se
 
 
 def test_the_replier_is_not_notified_of_their_own_reply_to_a_comment(app, db_session, redis_lock_only_double):
-    """The `new_reply.user_id != notify_id` guard's False side: the replier
+    """The `reply_now.user_id != notify_id` guard's False side: the replier
     subscribed to `parent` (a plausible case -- someone subscribes to a
     comment, then later replies to it themselves) gets no Notification for
     their own reply even though `notification_subscribers` returns their id.
@@ -2701,8 +2702,8 @@ def test_the_replier_is_not_notified_of_their_own_reply_to_a_comment(app, db_ses
     community, post, replier = _seed_scenario()
     parent = _seed_chain_comment(post, post.author, 'parent')
     make_notification_subscription(replier, parent.id, NOTIF_REPLY)
-    new_reply = _seed_chain_comment(post, replier, 'child', parent=parent)
+    reply_now = _seed_chain_comment(post, replier, 'child', parent=parent)
 
-    notify_about_post_reply(parent, new_reply)
+    notify_about_post_reply(parent, reply_now)
 
     assert Notification.query.filter_by(user_id=replier.id).count() == 0

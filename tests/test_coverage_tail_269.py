@@ -27,7 +27,8 @@ from flask import current_app, g
 
 from app import db
 from app.models import CronJobLog, Emoji, File, Instance, Post, Site, Tag, utcnow
-from app.utils import (allowed_instance_domains, allowlist_html, archive_post, instance_banned,
+from app.shared.archive import archive_post
+from app.utils import (allowed_instance_domains, allowlist_html, instance_banned,
                        instance_redirect_allowed, log_cron_task_to_db)
 from tests.factories import (make_community, make_community_member, make_instance, make_post,
                              make_post_reply, make_user)
@@ -197,7 +198,7 @@ class TestWhenArchivingRaisesPartWayThrough:
         """
         post = a_post(env, 'raising', body='y' * 300)
 
-        with patch('app.utils.gzip.open', side_effect=RuntimeError('disk went away')):
+        with patch('app.shared.archive.gzip.open', side_effect=RuntimeError('disk went away')):
             with pytest.raises(RuntimeError, match='disk went away'):
                 archive_post(post.id, None)
 

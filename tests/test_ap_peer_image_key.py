@@ -1,13 +1,13 @@
 """A peer's `image` key, at the four sites that turn it into a File.
 
-`Post.new` (twice) in `app/models.py`, and `update_post_from_activity` and
+`new_post` (twice) in `app/models.py`, and `update_post_from_activity` and
 `create_post`'s thumbnail fallback in `app/activitypub/util.py`.
 
 D1352. Two of the four read `request_json['object']['image']['url']` with no guard
 at all. The other two were guarded by `'url' in request_json['object']['image']`,
 which is a guard that subscripts what it guards: on a bare-string `image` that is a
 SUBSTRING test, so a url containing the letters "url" passed it and the subscript
-below raised anyway. Measured through `Post.new`:
+below raised anyway. Measured through `new_post`:
 
     image='https://peer.test/pic.png'            TypeError: string indices must
                                                  be integers, not 'str'
@@ -29,7 +29,7 @@ the commonest spelling outside Lemmy, so this was most of the fediverse's link
 posts.
 
 `image_url_from` is the one reading of `icon` and `image` -- D1325's helper, which
-D1341 extended to `Post.new`'s Video branch. This round is the third copy of the
+D1341 extended to `new_post`'s Video branch. This round is the third copy of the
 same key it did not yet cover.
 """
 from datetime import datetime
@@ -39,6 +39,7 @@ from flask import current_app, g
 
 from app import db
 from app.models import File, Post, Site, image_url_from
+from app.shared.new_content import new_post
 
 AUTHOR = 'https://remote.test/u/someone'
 PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
@@ -81,7 +82,7 @@ def link_target(http_mock):
 
 @pytest.fixture
 def opengraph(http_mock):
-    """The fallback fetch `Post.new` makes when the peer gave it no usable image."""
+    """The fallback fetch `new_post` makes when the peer gave it no usable image."""
     http_mock.get(ARTICLE).respond(200, headers={'Content-Type': 'text/html'},
                                    text='<html><head></head><body></body></html>')
     return ARTICLE
@@ -95,13 +96,13 @@ def a_link_post(env, image, counter=[0]):
                 'attachment': [{'type': 'Link', 'href': ARTICLE}]}
     if image is not ...:
         document['image'] = image
-    return Post.new(env.author, env.community,
+    return new_post(env.author, env.community,
                     {'id': 'https://remote.test/c/1', 'type': 'Create',
                      'to': [PUBLIC], 'object': document})
 
 
 class TestTheShapesThatUsedToLoseThePost:
-    """Every one of these raised out of `Post.new` before the repair. The post has
+    """Every one of these raised out of `new_post` before the repair. The post has
     to arrive: an image this instance cannot read is not a reason to drop a peer's
     article."""
 
@@ -199,7 +200,7 @@ class TestTheHelperReadsBothKeysOneWay:
 class TestAnEventEdit:
     """`update_post_from_activity`'s Event branch, which is where the fourth
     `image` read lives -- and D1353: the same thirteen keys round 150 repaired in
-    `Post.new`'s Event branch (D1339) were still read outright here.
+    `new_post`'s Event branch (D1339) were still read outright here.
 
     Every one was `request_json['object'][...]`, so an Event edit missing ANY key
     was a KeyError, and nine of the thirteen are optional in the vocabulary. The

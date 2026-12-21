@@ -176,7 +176,7 @@ def test_successful_boost_creates_post_and_records_boost(db_session, fetch_spy, 
     from app.models import Post, PostBoost
     fake_fetch, calls = fetch_spy
 
-    make_site()  # Post.new() -> blocked_phrases() looks up Site id 1 unconditionally
+    make_site()  # new_post() -> blocked_phrases() looks up Site id 1 unconditionally
     author = make_user(make_instance('other.example'), 'alice')
     note_uri = 'https://other.example/notes/42'
     fake_fetch.result = {

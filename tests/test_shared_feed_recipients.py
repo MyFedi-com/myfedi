@@ -115,7 +115,7 @@ class TestWhoIsSkipped:
     def test_a_member_whose_user_row_has_gone(self, scene, monkeypatch):
         """`member_user is None`. `FeedMember.user_id` has a foreign key, so a
         membership naming a user that does not exist cannot be committed -- the
-        absence is simulated at the session, the way round 145 does for `Post.new`'s
+        absence is simulated at the session, the way round 145 does for `new_post`'s
         author lookup (fact 653).
 
         The first version of this test deleted the membership and re-added it, which

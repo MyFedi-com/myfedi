@@ -15,7 +15,7 @@ from app import db
 from app.local_only import content_local_only
 from app.models import Community, CommunityBlock, Language, Post, Report, Site, UserBlock
 from app.post.util import convert_archived_replies_to_tree, retrieve_archived_post
-from app.utils import archive_post
+from app.shared.archive import archive_post
 from tests.factories import make_post, make_post_reply
 from tests.test_community_lifecycle import _add_payload as add_payload
 from tests.test_community_lifecycle import able_to_create

@@ -23,7 +23,7 @@ Measured end to end, through `actor_json_to_model`:
 
 So a remote actor whose `icon` named a `javascript:` url had a clickable javascript: link
 on its own profile page, for every visitor. The same reader serves `actor_json_to_model`,
-the three profile-refresh tasks and `Post.new`'s image and icon branches (18 call sites
+the three profile-refresh tasks and `new_post`'s image and icon branches (18 call sites
 between them), which is why the rule goes in the reader and not in any of them.
 
 AN ALLOWLIST HERE, WHERE `Post.url` GOT A BLOCKLIST ONE ROUND EARLIER (D1404), and the
@@ -52,6 +52,7 @@ from flask import g
 
 from app import db
 from app.models import File, Site, User, image_url_from
+from app.shared.new_content import new_post
 from tests.factories import make_community, make_instance, make_user
 
 pytestmark = pytest.mark.usefixtures('site')
@@ -112,6 +113,7 @@ def no_image_fetch(monkeypatch):
     fetches the url. Nothing here is about that fetch, and a control row would otherwise
     need a route registered for it."""
     monkeypatch.setattr('app.activitypub.util.make_image_sizes', lambda *a, **k: None)
+    monkeypatch.setattr('app.shared.new_content.make_image_sizes', lambda *a, **k: None)
 
 
 # --------------------------------------------------------------------------
@@ -317,18 +319,18 @@ class TestAnOpengraphImage:
         def _set(value):
             page = {'og:image': value, 'og:title': 'A page'}
             # Two bindings, because the two call sites resolve the name differently:
-            # `Post.new` imports `opengraph_parse` from app.utils inside the method,
+            # `new_post` imports `opengraph_parse` from app.utils inside the method,
             # while app/activitypub/util.py imports it at module level. Patching only
             # app.utils left the Update path calling the real one -- which made the
             # first version of the Update rows measure nothing.
-            monkeypatch.setattr('app.utils.opengraph_parse', lambda url: page)
+            monkeypatch.setattr('app.shared.new_content.opengraph_parse', lambda url: page)
             monkeypatch.setattr('app.activitypub.util.opengraph_parse', lambda url: page)
-            # `Post.new` imports these from app.utils INSIDE the method, so the
+            # `new_post` imports these from app.utils INSIDE the method, so the
             # module attribute is what it looks up; patching app.models would be an
             # AttributeError, since the name never lands there.
-            monkeypatch.setattr('app.utils.is_image_url', lambda url: False)
-            monkeypatch.setattr('app.utils.is_video_url', lambda url: False)
-            monkeypatch.setattr('app.utils.is_video_hosting_site', lambda url: False)
+            monkeypatch.setattr('app.shared.new_content.is_image_url', lambda url: False)
+            monkeypatch.setattr('app.shared.new_content.is_video_url', lambda url: False)
+            monkeypatch.setattr('app.shared.new_content.is_video_hosting_site', lambda url: False)
 
         return _set
 
@@ -344,7 +346,7 @@ class TestAnOpengraphImage:
                                'name': 'A link post', 'attributedTo': author.ap_profile_id,
                                'audience': community.ap_profile_id,
                                'attachment': [{'type': 'Link', 'href': url}]}}
-        post = Post.new(author, community, activity)
+        post = new_post(author, community, activity)
         db.session.commit()
         return post
 
@@ -388,7 +390,7 @@ class TestAnOpengraphImage:
 
         THE POST IS CREATED WITH NO og:image AT ALL ('' fails the
         `opengraph.get('og:image', '') != ''` test both branches open with), because a
-        post that already has an image from `Post.new` satisfies any assertion about
+        post that already has an image from `new_post` satisfies any assertion about
         `image_id` without the Update path running at all. That is how the first version
         of this row was vacuous: a mutation of THIS line survived while both rows passed.
         """

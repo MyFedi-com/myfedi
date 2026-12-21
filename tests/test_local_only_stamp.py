@@ -10,6 +10,7 @@ from app.local_only import community_local_only, content_local_only, user_local_
 from app.models import Post, PostReply, SiteDomain
 from app.shared.post import make_post as shared_make_post
 from app.storefront import clear_domain_cache
+from app.shared.new_content import new_reply
 from tests.factories import make_community, make_instance, make_post, make_user
 from tests.test_shared_post_edit import _api_input
 from tests.test_shared_post_make import seed_make_context
@@ -47,7 +48,7 @@ def _post(env, community):
 
 
 def _reply(env, author, post, parent=None):
-    return PostReply.new(author, post, parent, body='hi', body_html='<p>hi</p>', notify_author=False,
+    return new_reply(author, post, parent, body='hi', body_html='<p>hi</p>', notify_author=False,
                          language_id=None, distinguished=False, answer=False)
 
 

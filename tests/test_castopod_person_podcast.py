@@ -359,7 +359,7 @@ def test_the_episode_link_may_be_the_notes_url_and_its_text_is_collapsed_and_cap
     post = deliver(bitcoin_audible, note)
 
     from app.utils import shorten_string
-    assert post.title == shorten_string('Folge 209. ' + 'x' * 300, 255)   # capped as Post.new caps a warning title
+    assert post.title == shorten_string('Folge 209. ' + 'x' * 300, 255)   # capped as new_post caps a warning title
 
 
 def test_a_podcast_note_without_an_episode_link_keeps_todays_title(bitcoin_audible):

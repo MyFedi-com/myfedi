@@ -29,6 +29,7 @@ from sqlalchemy.exc import IntegrityError
 from app import db
 from app.community.util import retrieve_mods_and_backfill
 from app.models import Community, CommunityMember, Post, PostReply, Site, User
+from app.shared.new_content import new_reply
 from tests.factories import make_community, make_instance, make_user
 from tests.app_source import app_trees
 
@@ -437,16 +438,16 @@ class TestABackfilledReplyThisInstanceWillNotStore:
         # scripted in call order: the post is read first.
         answers = iter([seeded.author, None])
         attempted = []
-        real_new = PostReply.new.__func__
+        real_new = new_reply
 
-        def recording_new(cls, user, *args, **kwargs):
+        def recording_new(user, *args, **kwargs):
             attempted.append(user)
-            return real_new(cls, user, *args, **kwargs)
+            return real_new(user, *args, **kwargs)
 
-        # Asserting on the absence of a reply row is not enough: without the guard, `PostReply.new`
+        # Asserting on the absence of a reply row is not enough: without the guard, `new_reply`
         # is called with None and the AttributeError is swallowed by the `except` around it, so both
         # versions store nothing. What distinguishes them is whether the call happens at all.
-        with patch.object(PostReply, 'new', classmethod(recording_new)):
+        with patch('app.community.util.new_reply', recording_new):
             self._run(seeded, [self._reply(f'https://{PEER}/r/2')],
                       resolve=lambda *a, **k: next(answers, None))
 

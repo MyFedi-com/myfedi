@@ -37,7 +37,7 @@ the rest of the event is still what the author asked for.
 
 WHERE THE EVENT RULE GOES. One block in `app/shared/post.py` writes those three columns
 for BOTH the web form and the API, so the check there covers both producers -- the fourth
-and fifth of five, after `Post.new`, `update_post_from_activity` and the form's own
+and fifth of five, after `new_post`, `update_post_from_activity` and the form's own
 `Regexp`.
 """
 import pytest

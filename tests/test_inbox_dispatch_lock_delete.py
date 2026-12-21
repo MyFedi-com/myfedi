@@ -210,7 +210,7 @@ def _seed_lockable_comment(instance_domain='peer.example'):
     via PostReply.get_by_ap_id) and `child_reply`, whose `path` contains
     `parent_reply.id` so the raw-SQL subtree UPDATE at routes.py:1382-1384
     (`where path @> ARRAY[:parent_id]`) reaches it too. `path` values follow
-    PostReply.new()'s own convention (app/models.py:3016-3023): a root
+    new_reply()'s own convention (app/models.py:3016-3023): a root
     reply's path is `[0, self.id]`; a child's is its parent's path with its
     own id appended.
 

@@ -1,5 +1,5 @@
 """How the Mastodon API answers a write that failed (plan W1.3), one rule for every route: a shared function's abort
-keeps its status; its deliberate refusal (a bare Exception carrying its reason, or PostReply.new's
+keeps its status; its deliberate refusal (a bare Exception carrying its reason, or new_reply's
 PostReplyValidationError, as the alpha API's handler reads them) is a 422 with that reason; anything else is a fault,
 logged here and answered 500 with no text, so an internal message never reaches an app."""
 from flask import current_app, jsonify

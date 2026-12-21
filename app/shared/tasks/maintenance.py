@@ -21,11 +21,12 @@ from app.constants import NOTIF_UNBAN, SRC_WEB
 from app.models import Notification, SendQueue, CommunityBan, CommunityMember, User, Community, Post, PostReply, \
     DefederationSubscription, Instance, ActivityPubLog, InstanceRole, utcnow, InstanceChooser, \
     InstanceBan, Emoji, RevokedToken, BotChallenge, File
+from app.shared.archive import archive_post
 from app.shared.post import delete_post, delete_rss_feed_post
 from app.local_names import local_named
 from app.storefront import acting_as_primary, primary_domain, hosted_instance_ids, is_local_host
 from app.utils import _capped_request, get_task_session, download_defeds, instance_banned, get_request_instance, get_request, \
-    shorten_string, patch_db_session, archive_post, get_setting, set_setting, communities_banned_from_all_users, \
+    shorten_string, patch_db_session, get_setting, set_setting, communities_banned_from_all_users, \
     banned_instances, blocked_or_banned_instances, forget_emoji, store_files_in_s3, ensure_directory_exists
 from app.utils import communities_banned_from, joined_communities, moderating_communities
 from app.models import flush_cdn_cache
@@ -1512,26 +1513,6 @@ def add_remote_community_from_post(post_data):
                     search_for_community(cl, retry=True)   # a Celery task: it may wait (D738)
                 except Exception:
                     pass
-
-
-@celery.task
-def delete_from_s3(s3_files_to_delete):
-    delete_payload = {
-        'Objects': [{'Key': key} for key in s3_files_to_delete],
-        'Quiet': True  # Optional: if True, successful deletions are not returned
-    }
-    boto3_session = boto3.session.Session()
-    s3 = boto3_session.client(
-        service_name='s3',
-        region_name=current_app.config['S3_REGION'],
-        endpoint_url=current_app.config['S3_ENDPOINT'],
-        aws_access_key_id=current_app.config['S3_ACCESS_KEY'],
-        aws_secret_access_key=current_app.config['S3_ACCESS_SECRET'],
-    )
-    try:
-        s3.delete_objects(Bucket=current_app.config['S3_BUCKET'], Delete=delete_payload)
-    finally:
-        s3.close()
 
 
 @celery.task

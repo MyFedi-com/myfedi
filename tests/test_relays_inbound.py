@@ -417,7 +417,7 @@ def logged(monkeypatch):
 
 @pytest.fixture
 def lockless_redis(redis_double, monkeypatch):
-    """fakeredis without lupa cannot release a lock (EVALSHA); PostReply.new takes one."""
+    """fakeredis without lupa cannot release a lock (EVALSHA); new_reply takes one."""
     monkeypatch.setattr(app_pkg.redis_client, 'lock', lambda *args, **kwargs: contextlib.nullcontext(),
                         raising=False)
 

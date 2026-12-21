@@ -11,9 +11,9 @@ WHERE THE HARNESS COMES FROM. `tests/test_shared_reply_interactions.py`
 cover the rest of this module; `tests/test_shared_post_make.py` covers the
 twins `make_post` (app/shared/post.py:175) and `edit_post` (`:262`).
 
-MAKE_REPLY'S WEIGHT IS `PostReply.new`, NOT `make_reply`. The function itself
+MAKE_REPLY'S WEIGHT IS `new_reply`, NOT `make_reply`. The function itself
 is plain control flow over rows -- no upload pipeline, no URL classification.
-`PostReply.new` runs the blocked-phrase, gif-reaction and low-effort filters,
+`new_reply` runs the blocked-phrase, gif-reaction and low-effort filters,
 builds the `path` array, moves three counters, recomputes
 `reply_count_cross_posted`, and raises `PostReplyValidationError` from SEVEN
 places, not the five the plan named -- re-enumerated against app/models.py at
@@ -78,7 +78,7 @@ TASK 4's PLAN NAMED THE WRONG LEVER FOR `:192`/`:193`. Its Step 2 draft set
 `s.actor.bot = True` to trip `can_create_post_reply`'s denial. `bot` is never
 read anywhere in that function's body (app/utils.py:2546-2578, confirmed by
 grep) -- that test would sail straight through `:192` into a real
-`PostReply.new` call and never raise. `user.ban_comments`
+`new_reply` call and never raise. `user.ban_comments`
 (app/utils.py:2550) is the lever used instead: checked ahead of the
 `is_local()`/`private_key` branch (no `_clear_creation_guards` needed), and
 read by neither `authorise_api_user` (app/utils.py:3628-3629, which checks
@@ -87,13 +87,13 @@ read by neither `authorise_api_user` (app/utils.py:3628-3629, which checks
 or `:174` the way `user.banned` did for Task 3.
 
 TASK 4's FINDING ON THE SEVEN `PostReplyValidationError` RAISES, via
-`make_reply` specifically (not `PostReply.new` in the abstract):
+`make_reply` specifically (not `new_reply` in the abstract):
 
     :2983  REACHABLE, covered here (`test_a_reply_is_rejected_when_the_
            post_has_comments_disabled`).
     :2986  STRUCTURALLY UNREACHABLE from `make_reply`. `can_create_post_
            reply` (app/utils.py:2550) already returns `False` for
-           `user.ban_comments` -- by the time `PostReply.new` could run,
+           `user.ban_comments` -- by the time `new_reply` could run,
            `:192` has already refused the same condition. Not a factory
            limitation; no seed can reach this line through `make_reply`.
     :3025  REACHABLE, covered here (`test_a_reply_containing_a_blocked_
@@ -135,8 +135,8 @@ observable and each needs an owner-not-moderator test
 on the returned row, which no factory parameter covers today).
 
 `:2983`/`:3025`/`:3039` close the reachable-and-worth-it slice of
-`PostReply.new`'s surface for this task; `:3036` is left to whichever task
-next touches `PostReply.new` directly, and the two flag-gated ones remain
+`new_reply`'s surface for this task; `:3036` is left to whichever task
+next touches `new_reply` directly, and the two flag-gated ones remain
 PROBE A's territory. None of the seven statements are in `make_reply`'s own
 `:156-213` range, so covering or skipping them does not move this task's
 measured target either way.
@@ -203,7 +203,7 @@ def make_moderator(s, user=None):
 
 def _clear_creation_guards(user):
     """TWO CORRECTIONS, established while writing Task 3, for every test that
-    reaches a REAL `PostReply.new` call rather than raising before it.
+    reaches a REAL `new_reply` call rather than raising before it.
 
     FIFTH CORRECTION: `make_reply:192`'s `can_create_post_reply`
     (app/utils.py:2546-2578) refuses ANY local user whose `private_key` is
@@ -211,7 +211,7 @@ def _clear_creation_guards(user):
     `tests/test_shared_reply_interactions.py:604` already document the
     identical trap for `can_create_post`, but nothing in `edit_reply`'s chain
     trips it, since `edit_reply` never calls either function. Without this,
-    every `TestMakeReply` test that reaches a real `PostReply.new` call dies
+    every `TestMakeReply` test that reaches a real `new_reply` call dies
     at `:193` with 'You are not permitted to comment in this community' --
     a message indistinguishable from `:174`'s or `:190`'s.
 
@@ -224,13 +224,13 @@ def _clear_creation_guards(user):
     call precisely because it generates a real keypair; a plain sentinel
     string is functionally identical for this guard and free.
 
-    SIXTH CORRECTION: past that guard, `PostReply.new` (app/models.py:3023)
+    SIXTH CORRECTION: past that guard, `new_reply` (app/models.py:3023)
     unconditionally calls `blocked_phrases()` (app/utils.py:1751-1754), which
     does `db.session.query(Site).get(1).blocked_phrases` with no `None`
     guard. `db_session` (tests/conftest.py) only truncates tables, so no
     `Site` row exists unless a test creates one -- exactly the situation
     `tests/factories.py:353-358`'s `make_site()` docstring already documents
-    for `Post.new()`; `PostReply.new()` shares the same unconditional call.
+    for `new_post()`; `new_reply()` shares the same unconditional call.
     Without a `Site` row, every test here dies with `AttributeError:
     'NoneType' object has no attribute 'blocked_phrases'` instead of
     reaching this task's actual target lines.
@@ -875,7 +875,7 @@ class TestEditReply:
 class TestMakeReply:
     """`make_reply` (app/shared/reply.py:156-213).
 
-    THE WEIGHT IS IN `PostReply.new`, WHICH THIS FUNCTION CALLS AT `:196`.
+    THE WEIGHT IS IN `new_reply`, WHICH THIS FUNCTION CALLS AT `:196`.
     `make_reply` itself is a source fork, four guards and a commit. The
     filters, the `path` construction, the three counter increments and the
     `reply_count_cross_posted` recompute all live in the model, and five
@@ -884,7 +884,7 @@ class TestMakeReply:
     """
 
     def test_the_api_arm_creates_a_reply_and_returns_the_pair(self, db_session):
-        """`:157` true, `:158`-`:165`, `:196`'s `PostReply.new`, `:211`.
+        """`:157` true, `:158`-`:165`, `:196`'s `new_reply`, `:211`.
 
         Asserts the row exists AND that `user.language_id` was written at
         `:200`, because `:211` returns a pair whose shape a mutant could
@@ -907,7 +907,7 @@ class TestMakeReply:
         FOUND EIGHT SURVIVORS BEHIND THIS ONE CALL. `reply.id is not None`
         and the returned pair say a row was created; they say nothing about
         what is IN it, and `:161`-`:165` and `:196`-`:198` carry seven
-        separate values into `PostReply.new`. Each assertion here kills a
+        separate values into `new_reply`. Each assertion here kills a
         named mutant:
 
           `reply.body` == the CONVERTED text   `:196`'s
@@ -943,7 +943,7 @@ class TestMakeReply:
             check that the deletion would also pass.
 
         `:202`'s `reply.ap_id = reply.profile_id()` IS DELIBERATELY NOT
-        ASSERTED. `PostReply.new` already does the identical assignment at
+        ASSERTED. `new_reply` already does the identical assignment at
         app/models.py:3087, unconditionally, before it returns, so deleting
         `:202` changes nothing observable -- a provably equivalent mutant
         (M044), registered by Task 8 rather than chased.
@@ -1068,7 +1068,7 @@ class TestMakeReply:
         be created. `_clear_creation_guards(s.actor)` is load-bearing for the
         kill, confirmed by the same mutation: with it applied, a neutered
         `:174`-`:175` lets the call run to a real, successful
-        `PostReply.new`, so a mutant deleting the guard is genuinely caught
+        `new_reply`, so a mutant deleting the guard is genuinely caught
         by the row-count assertion rather than passing on `can_create_post_reply`'s
         unrelated say-so.
 
@@ -1277,7 +1277,7 @@ class TestMakeReply:
         assert reply.distinguished is True
 
     def test_replying_to_a_parent_sets_the_path_and_the_parent_id(self, db_session):
-        """`:180`'s true arm, `:181`'s lookup, and `PostReply.new`'s path build.
+        """`:180`'s true arm, `:181`'s lookup, and `new_reply`'s path build.
 
         The seeded parent has no `path` of its own -- `make_post_reply` does
         not set one -- so this also witnesses the `else` at
@@ -1453,7 +1453,7 @@ class TestMakeReply:
         post_reply` (app/utils.py:2546-2578) never reads `.bot` anywhere in
         its body (confirmed with `grep -n "\\.bot\\b"` across app/utils.py) --
         a `bot=True` actor sails straight through `:192` into a real
-        `PostReply.new` call and this test would never raise, let alone at
+        `new_reply` call and this test would never raise, let alone at
         `:193` specifically. See the module docstring's "TASK 4's PLAN
         NAMED THE WRONG LEVER" note.
 
@@ -1475,7 +1475,7 @@ class TestMakeReply:
         PROVEN BY MUTATION (see this task's report): neutering `:192`
         (`if not can_create_post_reply(...)` -> `if False:`) makes this
         test fail, because the call then proceeds into a real
-        `PostReply.new` and returns a pair instead of raising.
+        `new_reply` and returns a pair instead of raising.
         """
         s = _seed_for_reply()
         s.actor.ban_comments = True
@@ -1499,7 +1499,7 @@ class TestMakeReply:
 
         `_clear_creation_guards(s.actor)` IS NEEDED, though the brief's
         given code omitted it: `parent_id=s.reply.id` means this call must
-        reach a REAL `PostReply.new` to ever get to `:208` at all, and
+        reach a REAL `new_reply` to ever get to `:208` at all, and
         `:192`'s `can_create_post_reply` guard refuses any local actor
         whose `private_key` is `None` -- see `_clear_creation_guards`'s
         docstring. Without it this test dies at `:193` before
@@ -1548,11 +1548,11 @@ class TestMakeReply:
         assert ('make_reply', reply.id, s.reply.id) in calls
 
     def test_a_reply_is_rejected_when_the_post_has_comments_disabled(self, db_session):
-        """`PostReply.new`'s FIRST guard, app/models.py:2982-2983
+        """`new_reply`'s FIRST guard, app/models.py:2982-2983
         ('Comments are disabled on this post') -- a callee raise, not one
         of `make_reply`'s own `:156-213` statements, but the reachable one
         cheapest to witness. `_clear_creation_guards` is still required so
-        the call reaches `PostReply.new` at all (`:192`'s `can_create_post_
+        the call reaches `new_reply` at all (`:192`'s `can_create_post_
         reply` guard); this guard itself runs before `blocked_phrases()`,
         so the blank `Site` row `_clear_creation_guards` creates is never
         even read on this path.
@@ -1571,7 +1571,7 @@ class TestMakeReply:
         assert db.session.query(PostReply).count() == before
 
     def test_a_reply_containing_a_blocked_phrase_is_rejected(self, db_session):
-        """`PostReply.new`'s guard at app/models.py:3025 ('Blocked phrase
+        """`new_reply`'s guard at app/models.py:3025 ('Blocked phrase
         in comment'), reached through `make_reply:196` once `:192`'s
         `can_create_post_reply` guard is cleared.
 
@@ -1600,7 +1600,7 @@ class TestMakeReply:
         assert db.session.query(PostReply).count() == before
 
     def test_an_identical_resubmission_is_rejected_as_a_duplicate(self, db_session):
-        """`PostReply.new`'s guard at app/models.py:3038-3039 ('Duplicate
+        """`new_reply`'s guard at app/models.py:3038-3039 ('Duplicate
         reply'), reached on a SECOND `make_reply` call carrying the same
         user, post, `parent_id` (`None`) and post-conversion body as an
         already-successful first call.

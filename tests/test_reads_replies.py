@@ -32,7 +32,7 @@ NONE = restricted()
 @pytest.fixture
 def world(app, api_baseline):
     """A post with a thread: `top` (a minute old), `child` under it and `grandchild` under that, and `second` (two
-    minutes old), each with the path and root PostReply.new gives it."""
+    minutes old), each with the path and root new_reply gives it."""
     here = make_community('here')
     author = make_user(api_baseline.instance_local, 'writer', local=True)
     post = make_post(here, author, 'https://test.piefed.local/p/1')

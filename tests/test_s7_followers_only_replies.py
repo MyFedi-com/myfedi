@@ -13,6 +13,7 @@ from app.models import PostReply
 from app.shared.tasks import deletes
 from app.shared.tasks.notes import send_reply
 from app.visibility import followers_only_reply_instances
+from app.shared.new_content import new_reply
 from tests.factories import (make_community, make_community_member, make_follow, make_instance,
                              make_instance_block, make_post, make_post_reply, make_site, make_user)
 
@@ -73,33 +74,33 @@ def _reply(w, body='agreed @carol@peer4.example and @carl@peer4.example', visibi
 
 
 # --------------------------------------------------------------------------
-# PostReply.new: inheritance on the local path
+# new_reply: inheritance on the local path
 # --------------------------------------------------------------------------
 
 
 def test_a_local_reply_under_a_followers_only_post_is_followers_only(db_session):
     w = _world()
-    reply = PostReply.new(w.replier, w.post, None, 'hi', '<p>hi</p>', True, None, False, False)
+    reply = new_reply(w.replier, w.post, None, 'hi', '<p>hi</p>', True, None, False, False)
     assert reply.visibility == VISIBILITY_FOLLOWERS
 
 
 def test_a_local_reply_under_a_followers_only_reply_is_followers_only(db_session):
     w = _world(post_visibility=VISIBILITY_PUBLIC)
     parent = _reply(w, body='parent')
-    reply = PostReply.new(w.replier, w.post, parent, 'hi', '<p>hi</p>', True, None, False, False)
+    reply = new_reply(w.replier, w.post, parent, 'hi', '<p>hi</p>', True, None, False, False)
     assert reply.visibility == VISIBILITY_FOLLOWERS
 
 
 def test_a_local_reply_under_a_public_post_stays_public(db_session):
     w = _world(post_visibility=VISIBILITY_PUBLIC)
-    reply = PostReply.new(w.replier, w.post, None, 'hi', '<p>hi</p>', True, None, False, False)
+    reply = new_reply(w.replier, w.post, None, 'hi', '<p>hi</p>', True, None, False, False)
     assert reply.visibility == VISIBILITY_PUBLIC
 
 
 def test_a_local_reply_under_a_public_reply_stays_public(db_session):
     w = _world(post_visibility=VISIBILITY_PUBLIC)
     parent = _reply(w, body='parent', visibility=VISIBILITY_PUBLIC)
-    reply = PostReply.new(w.replier, w.post, parent, 'hi', '<p>hi</p>', True, None, False, False)
+    reply = new_reply(w.replier, w.post, parent, 'hi', '<p>hi</p>', True, None, False, False)
     assert reply.visibility == VISIBILITY_PUBLIC
 
 
@@ -201,7 +202,7 @@ def test_a_reply_to_a_remote_authors_followers_only_reply_reaches_that_author(db
     parent = make_post_reply(w.post, zed, 'parent')
     parent.visibility = VISIBILITY_FOLLOWERS
     db.session.commit()
-    child = PostReply.new(w.replier, w.post, parent, 'child', '<p>child</p>', True, None, False, False)
+    child = new_reply(w.replier, w.post, parent, 'child', '<p>child</p>', True, None, False, False)
     assert child.visibility == VISIBILITY_FOLLOWERS
     send_reply(child.id, parent.id, session=db.session)
     assert sent.inboxes() == ['https://peer1.example/inbox', 'https://peer8.example/inbox']

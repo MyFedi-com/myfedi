@@ -1,6 +1,6 @@
-"""What `Post.new()` stores as an Event's "no url", and what that federates as.
+"""What `new_post()` stores as an Event's "no url", and what that federates as.
 
-`Post.new()`'s Event branch (`app/models.py`) wrote `''` twice: once as the
+`new_post()`'s Event branch (`app/models.py`) wrote `''` twice: once as the
 branch's own default before it looks for a Link attachment, and once when the
 attachment url it found will not parse. Both now write `None`.
 
@@ -59,7 +59,7 @@ from tests.factories import make_community, make_instance, make_post, make_user
 
 pytestmark = pytest.mark.usefixtures('site')
 
-# The keys Post.new()'s Event branch reads unconditionally.
+# The keys new_post()'s Event branch reads unconditionally.
 EVENT_KEYS = {
     'startTime': '2030-01-01T10:00:00',
     'endTime': '2030-01-01T12:00:00',
@@ -150,7 +150,7 @@ def test_an_event_that_has_a_link_still_federates_it(app, db_session, http_mock,
     or that made post_to_page skip events -- would pass all three tests above
     and silently stop federating the events that DO carry a website link.
 
-    The HEAD is is_image_url's, reached from Post.new()'s url handling.
+    The HEAD is is_image_url's, reached from new_post()'s url handling.
     """
     link = 'https://tickets.example/picnic'
     http_mock.head(link).respond(200, headers={'Content-Type': 'text/html'})

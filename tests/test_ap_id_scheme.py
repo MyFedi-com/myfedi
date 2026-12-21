@@ -93,6 +93,7 @@ def env(app, db_session, monkeypatch):
     monkeypatch.setattr(activitypub_routes, 'can_create_post_reply',
                         lambda user, content: True)
     monkeypatch.setattr('app.activitypub.util.make_image_sizes', lambda *a, **k: None)
+    monkeypatch.setattr('app.shared.new_content.make_image_sizes', lambda *a, **k: None)
     monkeypatch.setattr('app.utils.mime_type_using_head', lambda url: '')
     return SimpleNamespace(instance=instance, community=community, author=author)
 

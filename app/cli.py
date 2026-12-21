@@ -2356,7 +2356,7 @@ def register(app):
             db.session.execute(text(sql))
             db.session.commit()
 
-            # Postgres arrays count from 1: path[1] is the leading 0, path[2] the top-level reply (PostReply.new's path[1])
+            # Postgres arrays count from 1: path[1] is the leading 0, path[2] the top-level reply (new_reply's path[1])
             sql = 'UPDATE post_reply SET root_id = path[2] WHERE path IS NOT NULL;'
             db.session.execute(text(sql))
             db.session.commit()

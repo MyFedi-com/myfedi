@@ -7,8 +7,8 @@ from app import db
 from app.activitypub.util import (create_post_reply, quote_id_from, update_post_from_activity,
                                   update_post_reply_from_activity)
 from app.constants import POST_TYPE_EVENT
-from app.models import Post, PostReply
 from app.utils import microblog_content_to_link, strip_quote_fallback, utcnow
+from app.shared.new_content import new_post, new_reply
 from tests.factories import make_community, make_community_member, make_instance, make_post, make_site, make_user
 
 OWN = 'https://remote.test/notes/1'
@@ -120,13 +120,13 @@ def _new_reply(world, n, **fields):
 
 def test_post_new_stores_the_quote(world):
     community, author, _ = world
-    post = Post.new(author, community, _create(_note(2, quote=QUOTED)))
+    post = new_post(author, community, _create(_note(2, quote=QUOTED)))
     assert post.quote_ap_id == QUOTED
 
 
 def test_post_new_without_a_quote_stores_none(world):
     community, author, _ = world
-    assert Post.new(author, community, _create(_note(3))).quote_ap_id is None
+    assert new_post(author, community, _create(_note(3))).quote_ap_id is None
 
 
 def test_reply_stores_the_quote(world, redis_lock_only_double):
@@ -140,7 +140,7 @@ def test_reply_without_a_quote_stores_none(world, redis_lock_only_double):
 @pytest.mark.parametrize('before,after', [(None, QUOTED), (QUOTED, 'https://other.test/notes/10'), (QUOTED, None)])
 def test_post_update_sets_changes_and_clears(world, redis_lock_only_double, before, after):
     community, author, _ = world
-    post = Post.new(author, community, _create(_note(5, **({'quote': before} if before else {}))))
+    post = new_post(author, community, _create(_note(5, **({'quote': before} if before else {}))))
     db.session.add(post)
     db.session.commit()
     update_post_from_activity(post, {'id': 'u', 'type': 'Update', 'object': _note(5, **({'quote': after} if after else {}))})
@@ -159,7 +159,7 @@ def test_reply_update_sets_and_clears(world, redis_lock_only_double, before, aft
 
 def test_a_local_reply_without_request_json_stores_no_quote(world, redis_lock_only_double):
     _, author, parent = world
-    reply = PostReply.new(author, parent, None, body='hi', body_html='<p>hi</p>', notify_author=True,
+    reply = new_reply(author, parent, None, body='hi', body_html='<p>hi</p>', notify_author=True,
                           language_id=None, distinguished=False, answer=False)
     assert reply.quote_ap_id is None
 
@@ -290,7 +290,7 @@ FALLBACK = f'<p>my take on this</p><p class="quote-inline">RE: <a href="{QUOTED}
 def test_ingested_microblog_post_has_no_fallback_and_no_quote_url(world, media):
     community, author, _ = world
     extra = {'mediaType': media} if media else {}
-    post = Post.new(author, community, _create(_note(7, quote=QUOTED, content=FALLBACK, **extra)))
+    post = new_post(author, community, _create(_note(7, quote=QUOTED, content=FALLBACK, **extra)))
     assert 'RE:' not in post.body_html and 'RE:' not in post.body
     assert post.url != QUOTED
 
@@ -298,14 +298,14 @@ def test_ingested_microblog_post_has_no_fallback_and_no_quote_url(world, media):
 def test_author_link_to_the_quoted_post_is_not_the_url(world):
     community, author, _ = world
     content = f'<p>my take on <a href="{QUOTED}">this</a></p>'
-    post = Post.new(author, community, _create(_note(8, quote=QUOTED, content=content)))
+    post = new_post(author, community, _create(_note(8, quote=QUOTED, content=content)))
     assert post.url != QUOTED
 
 
 def test_markdown_source_is_untouched(world):
     community, author, _ = world
     md = f'my take\n\nRE: {QUOTED}'
-    post = Post.new(author, community, _create(_note(9, quote=QUOTED, content='<p>x</p>',
+    post = new_post(author, community, _create(_note(9, quote=QUOTED, content='<p>x</p>',
                                                      source={'content': md, 'mediaType': 'text/markdown'})))
     assert post.body == md
 
@@ -320,7 +320,7 @@ def test_reply_fallback_is_stripped(world, redis_lock_only_double, media):
 @pytest.mark.parametrize('media', ['text/html', None])
 def test_post_update_strips_the_fallback(world, redis_lock_only_double, media):
     community, author, _ = world
-    post = Post.new(author, community, _create(_note(11)))
+    post = new_post(author, community, _create(_note(11)))
     extra = {'mediaType': media} if media else {}
     update_post_from_activity(post, {'id': 'u', 'type': 'Update',
                                      'object': _note(11, quote=QUOTED, content=FALLBACK, **extra)})
@@ -341,7 +341,7 @@ def test_reply_update_strips_the_fallback(world, redis_lock_only_double, media):
 
 def test_post_update_with_an_author_link_to_the_quote_does_not_make_it_the_url(world, redis_lock_only_double):
     community, author, _ = world
-    post = Post.new(author, community, _create(_note(13)))
+    post = new_post(author, community, _create(_note(13)))
     content = f'<p>my take on <a href="{QUOTED}">this</a></p>'
     update_post_from_activity(post, {'id': 'u', 'type': 'Update', 'object': _note(13, quote=QUOTED, content=content)})
     assert post.url != QUOTED
@@ -353,8 +353,8 @@ NEWS = 'https://news.test/a'
 @pytest.fixture
 def no_url_probes(monkeypatch):
     """A link post's url is probed for an image or a video; these tests are about which link is chosen."""
-    monkeypatch.setattr('app.utils.is_image_url', lambda url: False)
-    monkeypatch.setattr('app.utils.is_video_url', lambda url: False)
+    monkeypatch.setattr('app.shared.new_content.is_image_url', lambda url: False)
+    monkeypatch.setattr('app.shared.new_content.is_video_url', lambda url: False)
 
 
 def _h1(href):
@@ -363,20 +363,20 @@ def _h1(href):
 
 def test_new_microblog_post_takes_its_headline_link_as_the_url(world, no_url_probes):
     community, author, _ = world
-    post = Post.new(author, community, _create(_note(14, quote=QUOTED, content=_h1(NEWS), mediaType='text/html')))
+    post = new_post(author, community, _create(_note(14, quote=QUOTED, content=_h1(NEWS), mediaType='text/html')))
     assert post.url == NEWS
 
 
 def test_new_microblog_post_whose_headline_links_the_quote_takes_another_link(world, no_url_probes):
     community, author, _ = world
-    post = Post.new(author, community, _create(_note(15, quote=QUOTED, content=_h1(QUOTED), mediaType='text/html')))
+    post = new_post(author, community, _create(_note(15, quote=QUOTED, content=_h1(QUOTED), mediaType='text/html')))
     assert post.url == NEWS
 
 
 def _event_post(world, n):
     """An event with no url: the Update's attachment pass keeps whatever url the microblog branch left on it."""
     community, author, _ = world
-    post = Post.new(author, community, _create(_note(n)))
+    post = new_post(author, community, _create(_note(n)))
     post.type = POST_TYPE_EVENT
     db.session.commit()
     return post
@@ -473,7 +473,7 @@ def test_a_legacy_event_whose_url_is_the_quote_loses_it_on_update(world, redis_l
 def test_a_legacy_post_whose_url_is_the_quote_becomes_a_discussion_on_update(world, redis_lock_only_double):
     from app.constants import POST_TYPE_ARTICLE, POST_TYPE_LINK
     community, author, _ = world
-    post = Post.new(author, community, _create(_note(19)))
+    post = new_post(author, community, _create(_note(19)))
     post.url, post.type, post.quote_ap_id = QUOTED, POST_TYPE_LINK, QUOTED
     db.session.commit()
     update_post_from_activity(post, {'id': 'u', 'type': 'Update', 'object': _note(19, quote=QUOTED)})

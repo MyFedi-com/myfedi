@@ -29,6 +29,7 @@ def world(app, api_baseline, monkeypatch):
         raise AssertionError('the C2S API fetched a URL')
     monkeypatch.setattr(activitypub_actor, 'create_actor_from_remote', no_fetch)
     monkeypatch.setattr('app.utils.get_request', no_fetch)
+    monkeypatch.setattr('app.shared.new_content.get_request', no_fetch)
     registered, _secret = tokens.register_app('MyClient', ['https://app.example/cb'], 'read write follow', None)
     me = make_user(None, 'c2sme', local=True, with_keys=True)
     other = make_user(None, 'c2sother', local=True, with_keys=True)

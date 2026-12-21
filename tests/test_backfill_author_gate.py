@@ -88,7 +88,7 @@ def test_a_post_from_a_banned_instance_is_skipped(env, monkeypatch):
 
 
 def test_a_reply_from_a_banned_instance_is_skipped(env, monkeypatch, caplog):
-    """An instance ban rather than ban_comments, which PostReply.new already refuses."""
+    """An instance ban rather than ban_comments, which new_reply already refuses."""
     community, instance, author = env
     gagged = a_remote_user(make_instance('banned.example'), 'mallory')
     db.session.add(BannedInstances(domain='banned.example'))

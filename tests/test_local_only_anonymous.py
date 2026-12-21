@@ -27,7 +27,8 @@ from app.models import Community, CommunityMember, Event, Feed, ModLog, Post, Po
     Site, Tag, Topic, UserBlock, UserFollower, utcnow
 import app.post.util as post_util
 from app.post.util import convert_archived_replies_to_tree
-from app.utils import archive_post, as_rss_reader, get_deduped_post_ids, rss_token_user
+from app.shared.archive import archive_post
+from app.utils import as_rss_reader, get_deduped_post_ids, rss_token_user
 from app.visibility import RestrictedReply, can_view, mark_restricted
 from tests.conftest import forget_login
 from tests.factories import bearer, make_community, make_domain, make_feed_item, make_instance, make_local_feed, \
@@ -87,7 +88,7 @@ def scene(app, local_only_invisible_world, monkeypatch):
     _content(ordinary, 'PUBLICREPLY')
     _content(hidden_reply, 'HIDDENREPLY')
     for reply in (ordinary, hidden_reply):
-        reply.path = [0, reply.id]   # the factory leaves path empty; PostReply.new sets it
+        reply.path = [0, reply.id]   # the factory leaves path empty; new_reply sets it
     public.reply_count = 2
     db.session.commit()
     g.admin_ids = []
@@ -825,7 +826,7 @@ def _shown(entries):
 
 
 def test_an_archive_from_before_local_only_content_works_out_which_replies_are(app, scene):
-    """An archive written before 923e66349 has no 'local_only' key. Each reply is worked out as PostReply.new would,
+    """An archive written before 923e66349 has no 'local_only' key. Each reply is worked out as new_reply would,
     and one that cannot be is treated as local-only."""
     def entry(reply_id, author, replies=(), **extra):
         return {'id': reply_id, 'body': f'body {reply_id}', 'author_id': author, 'replies': list(replies), **extra}

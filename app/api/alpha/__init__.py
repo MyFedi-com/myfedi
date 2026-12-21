@@ -175,7 +175,7 @@ def shared_error_handler(e):
         # D1390, D895. `str(e)` is the API's error contract only for the
         # deliberate refusals: the bare `Exception('incorrect_login')`,
         # `Exception('access_denied')` and the like throughout app/shared and
-        # app/api/alpha/utils, PostReply.new's PostReplyValidationError, and
+        # app/api/alpha/utils, new_reply's PostReplyValidationError, and
         # validation and HTTP errors. Anything else is an internal error whose
         # `str()` may name a table, a column, the full SQL statement and its
         # bound parameters, or a path -- a SQLAlchemyError measurably did. It is

@@ -721,9 +721,8 @@ class TestS3VideoTeardown:
     with it. Every test here sets a real host, so the operand can be both
     satisfied and refused.
 
-    `:447`'s import is INSIDE the function body and re-runs on every call, so
-    `app.shared.tasks.maintenance.delete_from_s3` is the name to patch;
-    patching `app.shared.post.delete_from_s3` would be rebound and ignored.
+    The teardown reads the task from its module (`s3_tasks`) on every call, so
+    `app.shared.tasks.s3.delete_from_s3` is the name to patch.
 
     THE THREE CONJUNCTS ARE NOT MOVED IN LOCKSTEP. Each of the three
     single-operand tests below asserts inline that the OTHER two are satisfied,
@@ -743,7 +742,7 @@ class TestS3VideoTeardown:
         monkeypatch.setitem(app.config, 'S3_ACCESS_KEY', 'k' if s3_on else '')
         monkeypatch.setitem(app.config, 'S3_ACCESS_SECRET', 's' if s3_on else '')
         monkeypatch.setitem(app.config, 'S3_ENDPOINT', 'e' if s3_on else '')
-        monkeypatch.setattr('app.shared.tasks.maintenance.delete_from_s3',
+        monkeypatch.setattr('app.shared.tasks.s3.delete_from_s3',
                             recorder, raising=True)
 
     def test_a_video_on_s3_is_queued_for_deletion(self, db_session, app, monkeypatch):
@@ -906,7 +905,7 @@ class _RecordingMakeImageSizes:
     (`app/shared/post.py:17`, `from app.activitypub.util import
     make_image_sizes, notify_about_post`), so
     `app.shared.post.make_image_sizes` is the name to patch. That is unlike
-    `:447`'s `delete_from_s3`, whose import sits inside the function body and
+    `:447`'s `delete_from_s3`, which is read from its module at each call and
     therefore has to be patched on its defining module -- see
     `TestS3VideoTeardown` above.
 

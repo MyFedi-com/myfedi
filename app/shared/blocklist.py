@@ -13,7 +13,8 @@ from app.constants import *
 from app.federation_urls import activity_id
 from app.permissions import holds_any_grant, holds_any_grant_sql
 from app.storefront import primary_domain, domain_authority, instance_id_of
-from app.models import User, Blocklist, blocklist_base, BlocklistMember, BlocklistItem, BlocklistJoinRequest, utcnow
+from app.models import User, Blocklist, blocklist_base, BlocklistMember, BlocklistItem, BlocklistJoinRequest, utcnow, \
+    _local_subscriber_ids, remove_blocklist_locally, unapply_blocklist_from_user
 from app.utils import authorise_api_user, get_request, blocked_users, get_task_session, instance_banned, \
     piefed_markdown_to_lemmy_markdown, markdown_to_html, blocklist_membership, patch_db_session
 import app.activitypub.util as activitypub_util   # the module: it reaches this one through app.activitypub
@@ -59,28 +60,6 @@ def apply_blocklist_to_user(blocklist_id: int, user_id: int):
     '''), params)
     db.session.commit()
     cache.delete_memoized(blocked_users, user_id)
-
-
-def unapply_blocklist_from_user(blocklist_id: int, user_id: int):
-    """Remove the blocks that a local user got from this blocklist, unless another blocklist they are subscribed to
-    also blocks the same account. Blocks made by hand are left alone."""
-    db.session.execute(text('''
-        DELETE FROM "user_block" ub
-        WHERE ub.blocker_id = :user_id AND ub.blocked_via_blocklist = true
-          AND ub.blocked_id IN (SELECT user_id FROM "blocklist_item" WHERE blocklist_id = :blocklist_id)
-          AND NOT EXISTS (SELECT 1 FROM "blocklist_item" bi
-                          JOIN "blocklist_member" bm ON bm.blocklist_id = bi.blocklist_id
-                          WHERE bm.user_id = :user_id AND bi.blocklist_id != :blocklist_id AND bi.user_id = ub.blocked_id)
-    '''), {'blocklist_id': blocklist_id, 'user_id': user_id})
-    db.session.commit()
-    cache.delete_memoized(blocked_users, user_id)
-
-
-def _local_subscriber_ids(blocklist_id: int) -> List[int]:
-    return list(db.session.execute(text('''
-        SELECT bm.user_id FROM "blocklist_member" bm JOIN "user" u ON u.id = bm.user_id
-        WHERE bm.blocklist_id = :blocklist_id AND u.ap_id is null
-    '''), {'blocklist_id': blocklist_id}).scalars())
 
 
 def _apply_item_to_subscribers(blocklist_id: int, blocked_id: int):
@@ -421,19 +400,6 @@ def delete_blocklist(blocklist: Blocklist, src, auth=None):
             send_post_request(inbox, delete_json, owner.private_key, owner.public_url() + '#main-key', timeout=10)
 
     remove_blocklist_locally(blocklist)
-
-
-def remove_blocklist_locally(blocklist: Blocklist):
-    """Delete a blocklist from the db, after taking away the blocks it gave to local subscribers.
-    Used when a local user deletes their blocklist, or a remote instance tells us one of its blocklists was deleted."""
-    for subscriber_id in _local_subscriber_ids(blocklist.id):
-        unapply_blocklist_from_user(blocklist.id, subscriber_id)
-        cache.delete_memoized(blocklist_membership, db.session.get(User, subscriber_id), blocklist)
-    db.session.query(BlocklistMember).filter(BlocklistMember.blocklist_id == blocklist.id).delete()
-    db.session.query(BlocklistJoinRequest).filter(BlocklistJoinRequest.blocklist_id == blocklist.id).delete()
-    db.session.query(BlocklistItem).filter(BlocklistItem.blocklist_id == blocklist.id).delete()
-    db.session.delete(blocklist)
-    db.session.commit()
 
 
 # ----- Federation -----

@@ -12,6 +12,7 @@ from app.models import File, Post
 from app.shared.media import with_media
 import app.shared.tasks.pages as pages
 from app.shared.tasks.pages import send_post
+from app.shared.new_content import new_post
 from tests.peertube_video_fixtures import _remote
 
 
@@ -101,7 +102,7 @@ def _inbound(env, media_type, kind='Document', url=AUDIO_URL):
                            'attributedTo': env.author.ap_profile_id, 'audience': env.community.ap_profile_id,
                            'attachment': [{'type': kind, **({'mediaType': media_type} if media_type else {}),
                                            'url': url, 'name': 'Ep'}]}}
-    post = Post.new(env.author, env.community, activity)
+    post = new_post(env.author, env.community, activity)
     db.session.commit()
     return post
 

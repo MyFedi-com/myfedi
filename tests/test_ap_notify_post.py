@@ -101,7 +101,7 @@ def _post_doc(**fields):
     `to` defaults to Public -- the same departure, for the same reason, that
     the sibling `_reply_doc` in tests/test_ap_create_reply.py records against
     its own brief's draft. `create_post`'s visibility guard runs before
-    `Post.new` is reached, and `activitypub_visibility` classifies an object
+    `new_post` is reached, and `activitypub_visibility` classifies an object
     with no addressing at all as 'direct' -- its last line is a bare
     `return 'direct'`. The brief's draft set no addressing, so every test
     aimed at something PAST the visibility guard would have been refused by
@@ -112,9 +112,9 @@ def _post_doc(**fields):
     the row it seeds. This one has no sibling precedent -- `_reply_doc`'s
     `/comment/1` is the id of the reply its tests CREATE, and that file's
     `_seed_scenario` seeds no `PostReply` at all, so there was no collision
-    there to avoid. `Post.new` writes `ap_id=request_json['object']['id']`,
+    there to avoid. `new_post` writes `ap_id=request_json['object']['id']`,
     and `Post.ap_id` is unique, so reusing the seeded row's id would send any
-    successful create down `Post.new`'s
+    successful create down `new_post`'s
     `except IntegrityError: ... return Post.query.filter_by(ap_id=...).one()`
     arm and hand back the SEEDED post as if it had just been created.
     """
@@ -210,8 +210,8 @@ def test_a_post_on_an_admin_blocked_domain_is_swallowed_by_the_tail_except(app, 
             log_incoming_ap(id, APLOG_CREATE, APLOG_FAILURE, saved_json, str(ex))
             return None
 
-    Reached through a real failure from `Post.new` rather than an injected
-    one. Counted by reading `Post.new`'s whole body -- from
+    Reached through a real failure from `new_post` rather than an injected
+    one. Counted by reading `new_post`'s whole body -- from
     `def new(cls, user: User, community: Community, request_json: dict, announce_id=None):`
     to the next method definition, `def calculate_cross_posts(...)` -- there is
     exactly ONE explicit `raise` in it:
@@ -220,8 +220,8 @@ def test_a_post_on_an_admin_blocked_domain_is_swallowed_by_the_tail_except(app, 
             raise Exception(domain.name + ' is blocked by admin')
 
     so the plan's count of one is right. It sits inside `if domain:`, which
-    `Post.new` enters only once `post.url` is set and `domain_from_url`
-    resolves it, so the document carries a Link attachment -- `Post.new`'s
+    `new_post` enters only once `post.url` is set and `domain_from_url`
+    resolves it, so the document carries a Link attachment -- `new_post`'s
     `if attachment['type'] == 'Link': ... post.url = attachment['href']` -- and
     the Domain row it resolves to is seeded banned. `make_domain` leaves
     `banned` at its `default=False`, so the flip below is a contrary baseline,
@@ -230,12 +230,12 @@ def test_a_post_on_an_admin_blocked_domain_is_swallowed_by_the_tail_except(app, 
     The `raise` precedes `db.session.add(post)`, so nothing of the refused post
     reaches the database; the seeded row is the whole expected population.
 
-    `http_mock` is needed because `Post.new` reaches `is_image_url(post.url)`
+    `http_mock` is needed because `new_post` reaches `is_image_url(post.url)`
     on the way to `domain_from_url`, and `is_image_url` calls
     `mime_type_using_head`, which issues a real `httpx_client.head`. Its
     `except (httpx.HTTPError, httpx.InvalidURL)` does NOT catch respx's
     unmatched-request error, so without the route below the tail handler logs
-    "RESPX: <Request('HEAD', ...)> not mocked!" instead of the `Post.new`
+    "RESPX: <Request('HEAD', ...)> not mocked!" instead of the `new_post`
     exception -- measured, as the first run of this test did exactly that.
     That is the whole of why `http_mock` is here.
 
@@ -1794,7 +1794,7 @@ def test_store_ap_json_decides_whether_the_log_row_carries_the_activity(app, db_
 
     Both calls go through the `local_only` guard, so both log rows are the same
     guard's -- asserted, so a future divergence in which guard fires cannot be
-    read as a difference in `saved_json`. Neither call reaches `Post.new`, so
+    read as a difference in `saved_json`. Neither call reaches `new_post`, so
     the seeded post is still the whole Post population.
 
     The stored side is compared after `json.loads`, not as a string.

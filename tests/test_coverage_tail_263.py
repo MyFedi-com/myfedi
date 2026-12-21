@@ -1,6 +1,6 @@
 """Round 263: what a federated Create writes onto a post, and what it will not.
 
-`Post.new` and `PostReply.new` in `app/models.py` are how every post and comment from another
+`new_post` and `new_reply` in `app/models.py` are how every post and comment from another
 server enters this database. Both are long, and the arms left uncovered are the ones that make a
 decision ABOUT the incoming content rather than merely copying it:
 
@@ -15,7 +15,7 @@ decision ABOUT the incoming content rather than merely copying it:
 
 Also here: the AI-detection call, whose `except` arm is what stops an unreachable endpoint
 discarding a new account's first post (D1332's neighbour); the Event banner's `File`; the author's
-own upvote and the cache it invalidates for a local author; and two arms of `PostReply.new` -- the
+own upvote and the cache it invalidates for a local author; and two arms of `new_reply` -- the
 absent-`Site` default and the `IntegrityError` retry that answers with the reply another worker
 committed.
 """
@@ -30,6 +30,7 @@ from app.activitypub.util import create_post
 from app.constants import POST_TYPE_EVENT, POST_TYPE_IMAGE
 from app.models import File, Post, PostReply, PostVote, Site
 from app.utils import set_setting
+from app.shared.new_content import new_post, new_reply
 from tests.factories import (make_community, make_instance, make_post, make_site, make_user)
 
 PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
@@ -44,7 +45,7 @@ def ingest(db_session):
     `set_setting('cache_remote_images_locally', False)` keeps `make_image_sizes` out of every row
     below. Precedent: `tests/test_event_post_type_survives_update.py:161-164`, and the standing
     warning in `tests/test_ap_update_post_tails.py` that the setting gates only the call sites
-    that consult it -- `Post.new`'s does, at the `if post.image_id and ...` line.
+    that consult it -- `new_post`'s does, at the `if post.image_id and ...` line.
     """
     make_instance('test.piefed.local', software='piefed')
     author = make_user(make_instance('m.example'), 'alice')
@@ -160,7 +161,7 @@ class TestWhoMayIndexThePost:
 class TestTheEditedMarker:
 
     def test_an_update_activity_marks_the_post_edited(self, ingest):
-        """`if 'type' in request_json and request_json['type'] == 'Update'`. `Post.new` is
+        """`if 'type' in request_json and request_json['type'] == 'Update'`. `new_post` is
         reached with an Update when the post did not exist here yet -- a peer editing a post this
         instance never received -- and the timestamp is what a reader sees as "edited"."""
         post = ingested(ingest, activity_type='Update')
@@ -372,7 +373,7 @@ class TestWhenTheAiDetectorCannotBeReached:
 
     def test_a_post_survives_an_endpoint_that_cannot_be_reached(self, detecting):
         """`except Exception: is_ai = None`. The post is stored and nothing is reported."""
-        with patch('app.utils.get_request',
+        with patch('app.shared.new_content.get_request',
                    side_effect=ConnectionError('no route to host')):
             post = ingested(detecting, {'content': f'<p>{LONG_BODY}</p>'})
 
@@ -380,15 +381,15 @@ class TestWhenTheAiDetectorCannotBeReached:
         assert db.session.get(Post, post.id).ai_generated is False
 
     def test_a_reply_survives_it_too(self, detecting):
-        """`PostReply.new`'s copy of the same arm, which D1331 records as having had no guard of
+        """`new_reply`'s copy of the same arm, which D1331 records as having had no guard of
         any kind."""
         author, community = detecting
         post = make_post(community, author, ap_id='https://m.example/p/1')
         db.session.commit()
 
-        with patch('app.utils.get_request',
+        with patch('app.shared.new_content.get_request',
                    side_effect=ConnectionError('no route to host')):
-            reply = PostReply.new(author, post, None, LONG_BODY, f'<p>{LONG_BODY}</p>',
+            reply = new_reply(author, post, None, LONG_BODY, f'<p>{LONG_BODY}</p>',
                                   True, None, False, False,
                                   request_json={'id': 'https://m.example/activities/r1',
                                                 'type': 'Create',
@@ -405,14 +406,14 @@ class TestWhenTheAiDetectorCannotBeReached:
         db.session.commit()
         calls = []
 
-        with patch('app.utils.get_request', side_effect=lambda *a, **k: calls.append(a)):
+        with patch('app.shared.new_content.get_request', side_effect=lambda *a, **k: calls.append(a)):
             ingested(detecting, {'content': f'<p>{LONG_BODY}</p>'})
 
         assert calls == []
 
 
 # --------------------------------------------------------------------------
-# Two arms of PostReply.new
+# Two arms of new_reply
 # --------------------------------------------------------------------------
 
 
@@ -435,7 +436,7 @@ class TestWhatAReplyDoesWithNoSiteRow:
         db.session.commit()
         assert db.session.get(Site, 1) is None
 
-        reply = PostReply.new(author, post, None, 'a reply', '<p>a reply</p>',
+        reply = new_reply(author, post, None, 'a reply', '<p>a reply</p>',
                               True, None, False, False)
 
         assert reply is not None
@@ -463,7 +464,7 @@ class TestWhatAReplyDoesWithNoSiteRow:
         db.session.commit()
         assert db.session.get(Site, 1) is None
 
-        reply = PostReply.new(author, post, None, 'this', '<p>this</p>',
+        reply = new_reply(author, post, None, 'this', '<p>this</p>',
                               True, None, False, False)
 
         assert reply is not None
@@ -472,8 +473,8 @@ class TestWhatAReplyDoesWithNoSiteRow:
     def test_a_post_is_stored_when_there_is_no_site_row(self, db_session):
         """D1429, which is what makes the guard above reachable at all.
 
-        `blocked_phrases()` read `site.blocked_phrases` outright, and both `Post.new` and
-        `PostReply.new` call it -- `PostReply.new` two lines below its own `site = Site()`
+        `blocked_phrases()` read `site.blocked_phrases` outright, and both `new_post` and
+        `new_reply` call it -- `new_reply` two lines below its own `site = Site()`
         default, so that default could only ever be reached by a reply with an EMPTY BODY. Every
         incoming post and reply WITH a body raised `AttributeError` instead.
         """
@@ -484,7 +485,7 @@ class TestWhatAReplyDoesWithNoSiteRow:
         db.session.commit()
         assert db.session.get(Site, 1) is None
 
-        post = Post.new(author, community, create_activity())
+        post = new_post(author, community, create_activity())
 
         assert post is not None
         assert post.title == 'An article from somewhere else'
@@ -508,7 +509,7 @@ class TestTwoWorkersDeliveringTheSameReply:
         is ordinary -- race on the unique `ap_id`. The loser must answer with the row the winner
         wrote rather than raising, because the caller federates on from what it is given.
 
-        The race is reproduced by committing the row first and then asking `PostReply.new` for
+        The race is reproduced by committing the row first and then asking `new_reply` for
         the same `ap_id`, which is the state the loser finds.
         """
         make_instance('test.piefed.local', software='piefed')
@@ -521,11 +522,11 @@ class TestTwoWorkersDeliveringTheSameReply:
         request_json = {'id': 'https://m.example/activities/r2',
                         'type': 'Create',
                         'object': {'id': 'https://m.example/r/2'}}
-        winner = PostReply.new(author, post, None, 'first in', '<p>first in</p>',
+        winner = new_reply(author, post, None, 'first in', '<p>first in</p>',
                                True, None, False, False, request_json=request_json)
         db.session.commit()
 
-        loser = PostReply.new(author, post, None, 'second in', '<p>second in</p>',
+        loser = new_reply(author, post, None, 'second in', '<p>second in</p>',
                               True, None, False, False, request_json=request_json)
 
         assert loser.id == winner.id

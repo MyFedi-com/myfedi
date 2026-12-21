@@ -1,5 +1,5 @@
 """FINDING 1: retrieve_mods_and_backfill (app/community/util.py) builds backfilled
-post replies via PostReply.new() directly, never going through create_post_reply,
+post replies via new_reply() directly, never going through create_post_reply,
 so the followers/direct refusal that create_post_reply enforces was absent from
 this path entirely. reply_data fetched from an arbitrary remote host's `replies`
 collection landed in the database -- and was rendered to everyone -- regardless

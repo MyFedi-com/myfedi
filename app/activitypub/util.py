@@ -41,7 +41,8 @@ from app.activitypub.signature import signed_get_capped, signed_get_request, sen
 from app.branding import own_value
 from app.constants import *
 from app.domain_config import any_domain, effective
-from app.local_only import federated_mentions, federating_clause, federating_sql
+from app.local_only import _federating_users, active_day, active_half_year, active_month, active_week, \
+    federated_mentions, federating_clause, federating_sql
 from app.local_names import local_named
 from app.federation_urls import MissingInstanceKey, activity_id, domain_site_name, instance_actor_public_key, \
     instance_actor_signing, is_federating_url, local_object_for_url, object_base, owner_base, owner_domain
@@ -165,40 +166,9 @@ def user_liked_count(user: User) -> int:
 # The counts below take federated=True where another server reads them (NodeInfo, /api/v1/instance, /api/v3/site):
 # local-only accounts, communities and content do not exist to other servers, so they are left out.
 
-def _federating_users(federated: bool, instance_id: int | None = None) -> str:
-    """The extra conditions on a count of local users: only federating ones, and only `instance_id`'s row (a hosted
-    domain's own; every domain's when None)."""
-    return (' AND ' + federating_sql('"user"') if federated else '') + \
-        (f' AND instance_id = {int(instance_id)}' if instance_id is not None else '')
-
-
 def users_total(federated: bool = False, instance_id: int | None = None):
     return db.session.execute(text(
         'SELECT COUNT(*) as c FROM "user" WHERE ap_id is null AND verified is true AND banned is false AND deleted is false'
-        + _federating_users(federated, instance_id))).scalar()
-
-
-def active_half_year(federated: bool = False, instance_id: int | None = None):
-    return db.session.execute(text(
-        "SELECT COUNT(*) as c FROM \"user\" WHERE last_seen >= CURRENT_DATE - INTERVAL '6 months' AND ap_id is null AND verified is true AND banned is false AND deleted is false"
-        + _federating_users(federated, instance_id))).scalar()
-
-
-def active_month(federated: bool = False, instance_id: int | None = None):
-    return db.session.execute(text(
-        "SELECT COUNT(*) as c FROM \"user\" WHERE last_seen >= CURRENT_DATE - INTERVAL '1 month' AND ap_id is null AND verified is true AND banned is false AND deleted is false"
-        + _federating_users(federated, instance_id))).scalar()
-
-
-def active_week(federated: bool = False, instance_id: int | None = None):
-    return db.session.execute(text(
-        "SELECT COUNT(*) as c FROM \"user\" WHERE last_seen >= CURRENT_DATE - INTERVAL '1 week' AND ap_id is null AND verified is true AND banned is false AND deleted is false"
-        + _federating_users(federated, instance_id))).scalar()
-
-
-def active_day(federated: bool = False, instance_id: int | None = None):
-    return db.session.execute(text(
-        "SELECT COUNT(*) as c FROM \"user\" WHERE last_seen >= CURRENT_DATE - INTERVAL '1 day' AND ap_id is null AND verified is true AND banned is false AND deleted is false"
         + _federating_users(federated, instance_id))).scalar()
 
 
@@ -537,7 +507,7 @@ def post_to_page(post: Post):
         #
         # An event with no start is not an event this instance can describe, so it
         # goes out as the Page it can. An end time is optional in the document:
-        # `Post.new` reads it with `.get` (D1339), so a peer running PieFed takes
+        # `new_post` reads it with `.get` (D1339), so a peer running PieFed takes
         # the event without one.
         event = Event.query.filter_by(post_id=post.id).first()
         if event is not None and event.start is not None:
@@ -3193,7 +3163,7 @@ def gallery_attachments(request_json: dict, primary_urls) -> list:
     """The image attachments of a peer's object other than the post's own image.
 
     Pixelfed and Mastodon send an album as several `attachment` entries
-    (`Document` or `Image`, `mediaType` image/*, `name` the alt text). Post.new
+    (`Document` or `Image`, `mediaType` image/*, `name` the alt text). new_post
     keeps the first as post.url/post.image; the rest are returned here, in order,
     as {'url', 'alt_text', 'width', 'height'}. Only http(s) urls are kept.
 
@@ -3234,7 +3204,7 @@ def gallery_attachments(request_json: dict, primary_urls) -> list:
 
 def gallery_image_is_blocked(image: dict) -> bool:
     """Whether a gallery image (an entry of gallery_attachments) matches a blocked
-    image, hashing it as Post.new hashes the post's own image. The hash is kept in
+    image, hashing it as new_post hashes the post's own image. The hash is kept in
     image['hash'] (None when no IMAGE_HASHING_ENDPOINT is configured or the
     endpoint gave none), so an image is hashed once."""
     if 'hash' not in image:
@@ -3249,8 +3219,8 @@ def set_post_gallery(post: Post, request_json: dict, low_quality: bool = False, 
     the first being the post's image, at post_file weights 0, 1, 2, ... (G-2); with one picture it is an image post
     with no gallery. A link post keeps the images beside its link (Friendica) at weights 1, 2, ... Each image is
     sized by make_image_sizes, as the post's own image is. `images` is gallery_attachments' answer when the caller
-    already has it (Post.new hashes them before the post exists). An image matching a blocked image is not stored:
-    Post.new refuses the whole post for one, so this only drops one an Update brings, remembering its url (a
+    already has it (new_post hashes them before the post exists). An image matching a blocked image is not stored:
+    new_post refuses the whole post for one, so this only drops one an Update brings, remembering its url (a
     post_file row of GALLERY_BLOCKED_WEIGHT) so an unchanged album is not rebuilt.
     """
     first_weight = 1
@@ -4046,7 +4016,7 @@ def delete_post_or_comment(deletor, to_delete, store_ap_json, request_json, reas
                             to_delete.post.reply_count_cross_posted -= 1
                         db.session.commit()
             # D1361. `community.post_reply_count` used to be decremented out here,
-            # outside the `if not ... .bot` gate -- but `PostReply.new` only
+            # outside the `if not ... .bot` gate -- but `new_reply` only
             # INCREMENTS it for a non-bot (app/models.py, `if not user.bot:`), and
             # `app/shared/reply.py`'s local delete keeps it inside the gate. So
             # every bot reply deleted through federation took one off a count it had
@@ -4534,7 +4504,8 @@ def create_post_reply(store_ap_json, community: Community, in_reply_to, request_
                             local_users_to_notify.append(profile_id)
 
         try:
-            post_reply = PostReply.new(user, post, parent_comment, notify_author=False, body=body, body_html=body_html,
+            from app.shared.new_content import new_reply   # cycle: app.shared.new_content imports this module
+            post_reply = new_reply(user, post, parent_comment, notify_author=False, body=body, body_html=body_html,
                                        language_id=language_id, distinguished=distinguished, answer=False, request_json=request_json,
                                        announce_id=announce_id)
             # The object's own repliesEnabled, stored as update_post_reply_from_activity does (D269)
@@ -4618,7 +4589,7 @@ def create_post_reply(store_ap_json, community: Community, in_reply_to, request_
                         db.session.commit()
 
             return post_reply
-        except PostReplyValidationError as ex:  # PostReply.new's refusals, this function's normal refusal path
+        except PostReplyValidationError as ex:  # new_reply's refusals, this function's normal refusal path
             log_incoming_ap(id, APLOG_CREATE, APLOG_FAILURE, saved_json, str(ex))
             return None
         except Exception as ex:
@@ -4667,7 +4638,8 @@ def create_post(store_ap_json, community: Community, request_json: dict, user: U
                         'Object id is not an http(s) url')
         return None
     try:
-        post = Post.new(user, community, request_json, announce_id, backfill=backfill)
+        from app.shared.new_content import new_post   # cycle: app.shared.new_content imports this module
+        post = new_post(user, community, request_json, announce_id, backfill=backfill)
     except Exception as ex:
         log_incoming_ap(id, APLOG_CREATE, APLOG_FAILURE, saved_json, str(ex))
         return None
@@ -5541,7 +5513,7 @@ def update_post_from_activity(post: Post, request_json: dict):
                 event = Event.query.filter_by(post_id=post.id).first()
                 if event:
                     # D1353, which is D1339 on the UPDATE side. Round 150 repaired the
-                    # same thirteen reads in `Post.new`'s Event branch and left this
+                    # same thirteen reads in `new_post`'s Event branch and left this
                     # copy alone: every one of them was `request_json['object'][...]`,
                     # so an Event edit missing ANY key was a KeyError, and nine of
                     # these are optional in the vocabulary. The two timestamps went
@@ -5570,7 +5542,7 @@ def update_post_from_activity(post: Post, request_json: dict):
                         event.participant_count = _as_int(event_json.get('participantCount'),
                                                           event.participant_count or 0)
                     if 'onlineLink' in event_json:
-                        # D1403, as Post.new: a peer's url needs its scheme checked
+                        # D1403, as new_post: a peer's url needs its scheme checked
                         # before a template makes it an href.
                         event.online_link = _as_url(event_json.get('onlineLink'), 1024)
                     if 'joinMode' in event_json:
@@ -5618,10 +5590,10 @@ def update_post_from_activity(post: Post, request_json: dict):
             # holds, so the "this url has changed" arm below does not run: that arm's
             # `else` sets POST_TYPE_ARTICLE and clears image_id, silently turning an
             # event into a discussion and deleting its banner on an Update that
-            # touched neither. This used to be the literal '' -- Post.new()'s Event
+            # touched neither. This used to be the literal '' -- new_post()'s Event
             # branch's own "no url" value -- which only matched events created that
             # way. app/shared/post.py:613 stores None for a locally created event
-            # with a banner image, and Post.new() now does too (None is the column's
+            # with a banner image, and new_post() now does too (None is the column's
             # value for "no url", and post_to_page gates the outbound attachment on
             # `post.url is not None`, so '' federated `{"href": ""}` to peers).
             # Comparing old_url with itself matches whichever sentinel is stored,
@@ -5702,7 +5674,7 @@ def update_post_from_activity(post: Post, request_json: dict):
                 new_url = old_url
             new_domain = None
             if new_url:
-                # `if new_domain and` for the same reason app/models.py's Post.new and
+                # `if new_domain and` for the same reason app/models.py's new_post and
                 # the three sites in app/shared/post.py use it: domain_from_url returns
                 # None for a url whose host it cannot determine, and the parse guard
                 # above does not cover the hostless-but-parseable case ('https:///x'
@@ -5735,7 +5707,7 @@ def update_post_from_activity(post: Post, request_json: dict):
                         preview = video_preview(request_json['object']) if is_video_url(new_url) else None
                         if image_url:
                             image = File(source_url=image_url)
-                        elif preview:   # Loops' thumbnail of the new video, as Post.new takes it (I1, I2)
+                        elif preview:   # Loops' thumbnail of the new video, as new_post takes it (I1, I2)
                             preview_url, preview_name, width, height = preview
                             attachment_list = request_json['object'].get('attachment')
                             name = _as_dict(attachment_list[0]).get('name') if isinstance(attachment_list, list) and \
@@ -6429,16 +6401,16 @@ def activitypub_visibility(obj: dict) -> str:
     addressing at the activity level, so reading the activity would see nothing and
     classify everything as public.
 
-    Note that Post.private does NOT mean "not public": Post.new() sets it for any
+    Note that Post.private does NOT mean "not public": new_post() sets it for any
     titleless object, i.e. every microblog post, making it an unlisted marker.
     PostReply.private is no longer read or written: a reply's visibility column
     carries followers-only.
 
-    Also note Post.new() clears that private flag whenever the ACTIVITY-level
+    Also note new_post() clears that private flag whenever the ACTIVITY-level
     'to' or 'cc' contains Public (app/models.py ~1802-1807), including via 'cc' --
     i.e. for a genuinely unlisted post. This classifier reads the OBJECT's own
     'to'/'cc' instead. So a directly-delivered unlisted Mastodon post ends up
-    stored with private=False (Post.new's activity-level check) even though this
+    stored with private=False (new_post's activity-level check) even though this
     classifier would call it 'unlisted' (the object-level check): two sources of
     truth for addressing, five hundred lines apart. Do not conflate them.
     """
@@ -7199,7 +7171,7 @@ def resolve_remote_post_from_search(uri: str) -> Union[Post, None]:
                         object.last_active = published
                     else:
                         # D1342. This used to set nothing at all for a reply, so
-                        # the parent kept the local now that `PostReply.new` gave
+                        # the parent kept the local now that `new_reply` gave
                         # it -- and `last_active` is what orders a community's
                         # listings, so resolving a two-year-old reply from search
                         # promoted its whole thread to the top of the community.

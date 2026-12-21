@@ -1178,7 +1178,7 @@ def api_baseline(app, db_session):
                        body='reply one', posted_at=utcnow(), deleted=False)
     db.session.add(reply1)
     db.session.commit()
-    # `path` and `root_id` the way `PostReply.new` sets them for a top-level
+    # `path` and `root_id` the way `new_reply` sets them for a top-level
     # comment (app/models.py:3095). Nothing else writes them, and
     # get_reply_list's depth-first branch iterates every row's path, so a
     # comment carrying NULL is a state the product cannot produce but a

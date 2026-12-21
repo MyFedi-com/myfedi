@@ -324,7 +324,7 @@ class TestWhetherACommunityThemeMayBeApplied:
         community's id may see."""
         seen = []
 
-        with patch('app.community.util.get_community_theme_allowed',
+        with patch('app.models.get_community_theme_allowed',
                    side_effect=lambda community_id, user_id: seen.append(
                        (community_id, user_id)) or True):
             assert env.author.community_theme_allowed(env.community.id) is True

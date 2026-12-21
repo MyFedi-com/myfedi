@@ -70,7 +70,7 @@ def convert_archived_replies_to_tree(archived_replies: list, post: Post) -> List
 
     def archived_local_only(reply_data, parent) -> bool:
         """Whether the archived reply is local-only. An archive written before local-only content existed has no
-        such key: it is worked out as PostReply.new would, and where that cannot be done (no author row, or a parent
+        such key: it is worked out as new_reply would, and where that cannot be done (no author row, or a parent
         that only a stub was kept of) the reply is taken to be local-only, so it is not shown to anonymous readers."""
         if 'local_only' in reply_data:
             return bool(reply_data['local_only'])

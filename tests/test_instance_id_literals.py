@@ -40,10 +40,10 @@ ALLOWED = {
     ('app/post/util.py', 'convert_archived_replies_to_tree.create_real_reply'): (
         1, "row 1 is the primary domain's: the transient author of an archived reply, never saved; "
            'author_site_domain_id beside it names its domain'),
-    ('app/models.py', 'Post.new'): (1, "row 1 is the primary domain's: an automated report, made by the site itself "
-                                       '(reporter 1, the first admin)'),
-    ('app/models.py', 'PostReply.new'): (2, "row 1 is the primary domain's: an automated report, made by the site "
-                                            'itself (reporter 1, the first admin)'),
+    ('app/shared/new_content.py', 'new_post'): (1, "row 1 is the primary domain's: an automated report, made by the "
+                                                 'site itself (reporter 1, the first admin)'),
+    ('app/shared/new_content.py', 'new_reply'): (2, "row 1 is the primary domain's: an automated report, made by the "
+                                                  'site itself (reporter 1, the first admin)'),
     ('app/admin/util.py', 'move_community_images_to_here'): (2, "row 1 is the primary domain's: an admin move "
                                                                 'brings a remote community and its content home to '
                                                                 'the primary domain, whose row 1 the community takes'),

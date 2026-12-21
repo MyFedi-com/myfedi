@@ -157,7 +157,7 @@ asserts the created reply, which the mutant cannot satisfy.
 **A second test that pinned nothing, found the same way as Task 2's.**
 `test_an_update_for_a_post_that_exists_updates_it_in_place` asserted the
 returned id and the row count, and passed with the dispatch forced to 'create'
--- because Post.new catches the duplicate ap_id's IntegrityError and returns
+-- because new_post catches the duplicate ap_id's IntegrityError and returns
 the existing row untouched (app/models.py). Same id, same count, document
 discarded. It now asserts the body was rewritten, and the mutant dies. That is
 twice in two tasks that identity-and-count assertions have proved hollow here;
@@ -170,7 +170,7 @@ branch's copy of the enrichment -- and were unreachable, because D35 meant no
 reply was ever created and so nothing ever enriched one. The gap was explained
 rather than merely reported, and the prediction was that fixing D35 would close
 it with no new tests aimed at it. That held: with the one-line guard added to
-`PostReply.new` on 2026-08-29 this file measures **60 of 60 statements and 44
+`new_reply` on 2026-08-29 this file measures **60 of 60 statements and 44
 of 44 branch arcs**, complete, and the two tests written against the newly
 reachable region assert its behaviour rather than its existence.
 
@@ -480,7 +480,7 @@ class TestTheUserOperand:
 
     **THE RETURN VALUE ALONE CANNOT TEST THIS OPERAND, and the first version of
     this test did not.** Dropping `user` from the conjunction left all sixteen
-    tests passing. The reason is downstream: create_post wraps `Post.new` in
+    tests passing. The reason is downstream: create_post wraps `new_post` in
     `except Exception` and returns None, so a None user produces the same None
     this function returns when the operand refuses. Two different events, one
     indistinguishable answer -- which is this campaign's dominant failure mode
@@ -624,7 +624,7 @@ class TestTheCreateUpdateDispatch:
     def test_an_update_for_a_post_that_exists_updates_it_in_place(self, app, peer_author):
         """**Identity and row count cannot tell this path from a create.** The
         first version of this test asserted only those two and passed with the
-        dispatch forced to 'create', because Post.new catches the duplicate
+        dispatch forced to 'create', because new_post catches the duplicate
         ap_id's IntegrityError and returns the EXISTING row (app/models.py) --
         same id, same count, and the document's content silently discarded.
 
@@ -964,15 +964,15 @@ class TestTheReplyCreatePathWorks:
     pinned it as broken.
 
     Both resolvers synthesise their activity as `{'id': ..., 'object': post_data}`
-    with no 'type' key. `Post.new` reads that key defensively --
+    with no 'type' key. `new_post` reads that key defensively --
     `if 'type' in request_json and request_json['type'] == 'Update'` -- and
-    `PostReply.new` did not: `if request_json and request_json['type'] == 'Update'`.
-    So every remote reply raised `KeyError('type')` inside `PostReply.new`,
+    `new_reply` did not: `if request_json and request_json['type'] == 'Update'`.
+    So every remote reply raised `KeyError('type')` inside `new_reply`,
     `create_post_reply`'s `except Exception` swallowed it, and the resolver
     returned None. Silently, on three call paths: an Announce naming a reply
     URI, the microblog boost path, and the alpha API's resolve.
 
-    The fix guards `PostReply.new`'s read exactly as `Post.new` guards its own.
+    The fix guards `new_reply`'s read exactly as `new_post` guards its own.
     Deliberately NOT fixed by adding 'type' to the synthesised activity: that
     dict is built before `activity` may be flipped from 'update' to 'create'
     (see the dispatch above), so a 'type' set at build time would be wrong on
@@ -980,7 +980,7 @@ class TestTheReplyCreatePathWorks:
     separate and much smaller code-quality point.
 
     Production change that fails these: removing the `'type' in request_json`
-    guard from `PostReply.new`.
+    guard from `new_reply`.
     """
 
     def test_a_public_reply_is_created(self, app, peer_author):
@@ -1008,7 +1008,7 @@ class TestTheReplyCreatePathWorks:
     def test_the_post_path_survives_the_same_missing_key(self, app, peer_author):
         """The control that made the defect legible as an ASYMMETRY rather than
         as something about replies: the identical typeless activity down the
-        post branch always worked, because `Post.new` guarded the read."""
+        post branch always worked, because `new_post` guarded the read."""
         community = make_community('news', host=PEER_OBJECT_HOST)
 
         result = resolved(public_note(), community)

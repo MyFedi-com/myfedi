@@ -1,5 +1,5 @@
 """`flask populate_post_reply_for_api` (app/cli.py), the one-off backfill of PostReply.path, child_count and root_id
-for replies stored before those columns existed. Each must match what PostReply.new stores for a new reply
+for replies stored before those columns existed. Each must match what new_reply stores for a new reply
 (app/models.py): path is [0, top-level id, ..., own id], root_id is the top-level reply's id (Python's path[1]), and
 child_count counts every descendant."""
 import pytest
