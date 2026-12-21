@@ -134,6 +134,14 @@ def _fold(entries: list[Entry]) -> list[Entry]:
     return kept
 
 
+def unfolded(entries: list[Entry]) -> list[Entry]:
+    """A page's entries with each folded reply an entry of its own again, newest first (the owner's C2S read of a
+    timeline lists every one: spec 2026-12-21-c2s-timelines-read-design T4)."""
+    replies = [Entry('reply', reply.posted_at or reply.created_at, reply.id, reply.post, reply=reply)
+               for entry in entries for reply in entry.more]
+    return sorted([*entries, *replies], key=lambda entry: entry.key, reverse=True)
+
+
 def _authors(user) -> tuple[int, ...]:
     """Whose posts Following shows: the people the viewer follows, and the viewer."""
     return tuple(sorted(set(followed_ids(user.id)) | {user.id}))

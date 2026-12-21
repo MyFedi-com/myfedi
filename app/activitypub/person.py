@@ -15,6 +15,14 @@ from app.utils import ap_datetime
 from app.profiles import field_html
 
 
+# The owner's lists as the website sorts them, each actor property and its name in the address (spec
+# 2026-12-21-c2s-timelines-read-design T1)
+TIMELINE_TERMS = {'followingTimeline': 'following', 'localTimeline': 'local', 'federatedTimeline': 'federated',
+                  'communitiesTimeline': 'communities'}
+TUBE_TERMS = {'tubeTrending': 'trending', 'tubeRecent': 'recent', 'tubeSubscriptions': 'subscriptions',
+              'tubeLocal': 'local'}
+
+
 def c2s_terms(user) -> dict:
     """The JSON-LD terms of the owner's C2S reads: `notifications`, the actor's link to that collection, and `unread`,
     on an item not yet read (spec 2026-12-19-c2s-notifications-read-design N1, N4); `communities`,
@@ -42,7 +50,9 @@ def c2s_terms(user) -> dict:
             'request': {'@id': 'c2s:request', '@type': 'xsd:boolean'},
             'message': {'@id': 'c2s:message', '@type': '@id'},
             # the people the owner blocks, under FEP-c648's own term (spec 2026-12-20-c2s-block-report-design B1)
-            'blocked': {'@id': 'https://purl.archive.org/socialweb/blocked#blocked', '@type': '@id'}}
+            'blocked': {'@id': 'https://purl.archive.org/socialweb/blocked#blocked', '@type': '@id'},
+            # the website's timelines and Tube's lists (spec 2026-12-21-c2s-timelines-read-design T1)
+            **{term: {'@id': f'c2s:{term}', '@type': '@id'} for term in (*TIMELINE_TERMS, *TUBE_TERMS)}}
 
 
 def notifications_url(user) -> str:
@@ -90,6 +100,16 @@ def blocked_url(user) -> str:
     return f'{user.public_url()}/blocked'
 
 
+def timeline_url(user, name: str) -> str:
+    """One of the owner's timelines (spec 2026-12-21-c2s-timelines-read-design T1)."""
+    return f'{user.public_url()}/timelines/{name}'
+
+
+def tube_url(user, name: str) -> str:
+    """One of Tube's lists, for the owner (T1)."""
+    return f'{user.public_url()}/tube/{name}'
+
+
 def image_object(url: str, base: str) -> dict:
     """An Image with its absolute url (`url` may be a path on `base`)."""
     return {'type': 'Image', 'url': url if url.startswith('http') else f'{base}{url}'}
@@ -133,6 +153,8 @@ def person_document(user) -> dict:
     actor['communityDirectory'] = directory_url(user)
     actor['conversations'] = conversations_url(user)   # M1: their direct messages, likewise
     actor['blocked'] = blocked_url(user)   # B1: the people they block (FEP-c648)
+    actor.update({term: timeline_url(user, name) for term, name in TIMELINE_TERMS.items()})   # T1
+    actor.update({term: tube_url(user, name) for term, name in TUBE_TERMS.items()})
     actor['streams'] = [notifications_url(user), communities_url(user), directory_url(user), conversations_url(user)]
     if user.also_known_as:
         # Account migration: Mastodon moves an account only to one that names it here (a back-reference)

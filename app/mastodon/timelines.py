@@ -11,11 +11,12 @@ so a viewer is shown here exactly what their blocks, memberships and visibility 
 - accounts/:id/statuses: a person's posts and, unless `exclude_replies`, comments; for a local person, only what their
   microblog feed setting carries."""
 from flask import g, jsonify, request
-from sqlalchemy import and_, not_
+from sqlalchemy import and_, not_, select
 from sqlalchemy.orm.exc import NoResultFound
 
 from app.extensions import db
 from app.constants import POST_TYPE_GALLERY, POST_TYPE_IMAGE
+from app.feed_levels import FRONT_PAGE
 from app.local_only import hidden_here
 from app.mastodon import bp
 from app.mastodon.chats import chat_context, chat_status, find_chat, readable_chat
@@ -176,6 +177,15 @@ def inbox_sources() -> list[Source]:
     joined = _without_muted([Source(_posts(Listing(type='Subscribed', sort='', ignore_sticky=True)), Post)])
     return [Source(source.query.filter(source.model.user_id != me), source.model)
             for source in home_sources() + joined]
+
+
+def front_page_sources() -> list[Source]:
+    """The posts of the communities the owner joined and keeps on their front page, as the website's Joined tab draws
+    them (spec 2026-12-21-c2s-timelines-read-design T5)."""
+    kept = select(CommunityMember.community_id).where(CommunityMember.user_id == g.oauth_user.id,
+                                                      CommunityMember.feed_level == FRONT_PAGE)
+    posts = _posts(Listing(type='Subscribed', sort='', ignore_sticky=True)).filter(Post.community_id.in_(kept))
+    return _without_muted([Source(posts, Post)])
 
 
 @bp.route('/api/v1/timelines/home')

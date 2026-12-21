@@ -1229,6 +1229,14 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   (spec `2026-12-20-c2s-block-report-design.md`, B1-B7). With it, two fixes: the website's report of a person now
   tells their server when asked to, which it offered and did not do, as does the Mastodon API's `forward`; and a
   comment reported through an API for minor abuse alerts the administrators, as a post does.
+- **The C2S timeline and Tube reads.** An owner's client reads the website's lists apart, with its token
+  (`read:statuses`): the actor names `followingTimeline`, `localTimeline`, `federatedTimeline` and
+  `communitiesTimeline` (the posts of the joined communities on the owner's front page), and `tubeTrending`,
+  `tubeRecent`, `tubeSubscriptions` and `tubeLocal`, each built from the same read as its page. A boost is the
+  booster's `Announce` holding the post; a Tube item's object carries `duration` when known and `preview` when this
+  server stores its picture. 401 without a usable token, 403 another's or one without the scope; never cached. Secure
+  mode's minimal actor document keeps the addresses. The inbox is unchanged (spec
+  `2026-12-21-c2s-timelines-read-design.md`, T1-T9).
 - **Private messages past a block, and edits of muted ones.** The alpha API's `POST /private_message` and `PUT
   /private_message` now refuse a message or an edit when either person blocked the other ("You cannot message this
   account."), as the web chat does, and an edit needs what sending needs. An edited message no longer notifies a

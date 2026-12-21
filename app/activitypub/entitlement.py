@@ -343,8 +343,11 @@ MINIMAL_ACTOR_ENDPOINTS = ('activitypub.user_profile', 'activitypub.community_pr
 # notifications, a person's own (C2S stage 5, spec 2026-12-19-c2s-notifications-read-design N6): its address only, and
 # `streams`, which lists the same address, is left out. And communities and communityDirectory, the person's own
 # community reads (C2S stage 6, spec 2026-12-20-c2s-communities-read-design K1): their addresses only.
+# The timelines and Tube's lists likewise (spec 2026-12-21-c2s-timelines-read-design T1).
 MINIMAL_ACTOR_FIELDS = ('@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'followers', 'following',
                         'liked', 'notifications', 'communities', 'communityDirectory', 'conversations', 'blocked',
+                        'followingTimeline', 'localTimeline', 'federatedTimeline', 'communitiesTimeline',
+                        'tubeTrending', 'tubeRecent', 'tubeSubscriptions', 'tubeLocal',
                         'publicKey', 'alsoKnownAs')
 # The endpoints a minimal document keeps: the shared inbox, and the OAuth endpoints a C2S client needs before it has
 # a token (C2S spec 2026-12-18 §1); all name the domain, none the actor.
@@ -360,7 +363,7 @@ BEARER_READ_ENDPOINTS = ('activitypub.user_outbox', 'activitypub.read_user_inbox
                          'activitypub.user_communities', 'activitypub.user_community_directory',
                          'activitypub.user_community_posts', 'activitypub.user_post_comments',
                          'activitypub.user_conversations', 'activitypub.user_conversation',
-                         'activitypub.user_blocked')
+                         'activitypub.user_blocked', 'activitypub.user_timeline', 'activitypub.user_tube')
 
 # Set in the WSGI environ, which is per request (g is not, while a test keeps an app context pushed).
 _MINIMAL_ACTOR_FLAG = 'pyfedi.minimal_actor_document'

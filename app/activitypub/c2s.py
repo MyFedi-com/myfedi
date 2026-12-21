@@ -35,11 +35,12 @@ from app.mastodon.paging import Window, page
 from app.mastodon.readable import readable
 from app.bearer import bearer_credentials
 from app.models import ActivityPubLog, ChatMessage, Community, CommunityMember, Conversation, Language, Notification, \
-    Post, PostReply, PostReplyVote, PostVote, User, UserBlock, UserFollower
+    Post, PostReply, PostReplyVote, PostVote, User, UserBlock, UserFollower, media_of
 from app.oauth_scopes import covers
 from app.clock import utcnow
 from app.federation_urls import object_base, owner_domain
 from app.rfc3339 import utc_z
+from app.reads import timeline, tube
 from app.reads.replies import WHOLE_THREAD, reply_tree, thread_replies
 from app.reads.viewer import Restrictions
 from app.visibility import can_view
@@ -1015,10 +1016,67 @@ def community_posts_page(user: User, community: Community, size: int) -> tuple[l
     """One page of a community's posts as the owner is shown them (K5), newest first, at most `size`; the `max_id` it
     continues from (None for the first page); and whether older posts remain. The inbox's paging over the Mastodon
     API's list source for the community."""
+    return _posts_page(user, timelines.community_sources(community.id), size)
+
+
+def _posts_page(user: User, sources: list, size: int) -> tuple[list, str | None, bool]:
     cursor = bound(request.args.get('max_id', ''), lambda row: readable(row, user.id))
     window = Window(max_id=cursor, since_id=None, min_id=None, limit=size + 1)
-    rows = page(timelines.community_sources(community.id), window)
+    rows = page(sources, window)
     return rows[:size], request.args['max_id'] if cursor is not None else None, len(rows) > size
+
+
+# ------------------------------------------------------------------------------------- reading the timelines and Tube
+
+
+TUBE_LAST_PAGE = 1000   # the website's bound (app.tube_routes.tube_grid)
+_TIMELINES = {'following': timeline.following, 'local': timeline.local, 'federated': timeline.federated}
+
+
+def timelines_reader_refused(user: User):
+    """None when this GET of one of `user`'s timelines or Tube lists is its owner's, with a Bearer token covering
+    `read:statuses` (spec 2026-12-21-c2s-timelines-read-design T8, as stage 6's K6), else the refusal."""
+    if bearer_credentials(request.headers.get('Authorization')) is None:
+        return _invalid_token()
+    refused = _owner_reader_refused(user, 'read:statuses', 'timelines')
+    if refused is None:
+        g.oauth_user = user   # as communities_reader_refused
+    return refused
+
+
+def timeline_page(user: User, name: str, size: int) -> tuple[list, str | None, str | None]:
+    """One page of Following, Local or Federated (T3, T4): the website's own entries, each folded reply in its own
+    place; the `max_id` it continues from (None for the first page); and the next page's (None at the end)."""
+    before = timeline.parse_cursor(request.args.get('max_id'))
+    shown = _TIMELINES[name](user, before, size)
+    return timeline.unfolded(shown.entries), request.args['max_id'] if before is not None else None, shown.older
+
+
+def joined_posts_page(user: User, size: int) -> tuple[list, str | None, bool]:
+    """One page of the posts of the communities on the owner's front page (T5), paged as a community's (K5)."""
+    return _posts_page(user, timelines.front_page_sources(), size)
+
+
+def tube_page(user: User, name: str, size: int) -> tuple[list, int, bool]:
+    """One page of a Tube list (T6): the website's kiosk, the page's number, and whether another follows."""
+    raw = request.args.get('page', '')
+    number = int(raw) if raw.isascii() and raw.isdigit() and len(raw) <= 4 else 1
+    number = number if 1 <= number <= TUBE_LAST_PAGE else 1
+    shown = tube.kiosk(user, name, number, size)
+    return shown.items, number, shown.has_next and number < TUBE_LAST_PAGE
+
+
+def watch_details(user: User, post: Post) -> dict:
+    """What a Tube item's object also says (T7): its length, when known, and a picture this server stores a copy of. A
+    picture only another server holds is left out: loading it would tell that server the reader's address."""
+    details = {}
+    seconds = (media_of(post) or {}).get('duration_s')
+    if type(seconds) is int and seconds > 0:   # as the PeerTube and podcast objects check it: not a bool, whole
+        details['duration'] = f'PT{seconds}S'
+    if post.image_id is not None and (post.image.thumbnail_path or post.image.file_path):
+        details['preview'] = image_object(post.image.medium_url() if post.image.thumbnail_path is None
+                                          else post.image.thumbnail_url(), domain_base_url(owner_domain(user)))
+    return details
 
 
 # ------------------------------------------------------------------------------------------ reading a post's comments

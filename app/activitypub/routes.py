@@ -33,7 +33,7 @@ from app.activitypub import featured_collections
 from app.activitypub.featured_collections import FEATURED_CONTEXT_TERMS
 from app.activitypub.person import c2s_terms, comments_url, communities_url, community_posts_url, \
     blocked_url, conversation_url, conversations_url, directory_url, \
-    notifications_url, notification_url, person_document, image_object
+    notifications_url, notification_url, person_document, image_object, timeline_url, tube_url
 from app.activitypub.entitlement import PRIVATE_HEADERS, actor_document, addressees_of, audience_entitles, bearer_read_refused, signed_requester_actor, \
     without_blind_addressing
 from app.activitypub.signature import POST_REQUIRED, HttpSignature, publish_async_posts, signed_at, VerificationError, VerificationFormatError, default_context, LDSignature, \
@@ -3305,6 +3305,70 @@ def user_community_posts(actor, community_id):
                 "partOf": address, "orderedItems": [readers_create(row, user) for row in rows]}
     if more:
         document['next'] = f"{address}?page=true&max_id={status_id(rows[-1])}"
+    return _owner_collection(document)
+
+
+def timeline_item(user, address: str, entry) -> dict:
+    """A timeline's entry as an activity (spec 2026-12-21-c2s-timelines-read-design T4): the Create of its post or
+    comment, or, for a boost, the booster's Announce of the post, holding the post itself."""
+    if entry.kind != 'boost':
+        return readers_create(entry.reply or entry.post, user)
+    return {"id": f"{address}#boost-{entry.row_id}", "type": "Announce", "actor": entry.booster.public_url(),
+            "published": ap_datetime(entry.at), "object": readers_create(entry.post, user)['object']}
+
+
+@bp.route('/u/<actor>/timelines/<any(following, local, federated, communities):collection>', methods=['GET'])
+def user_timeline(actor, collection):
+    """One of the website's timelines, or the posts of the communities on the owner's front page, as an owner read
+    (C2S stage 16, spec 2026-12-21-c2s-timelines-read-design T2-T5), newest first."""
+    actor = actor.strip()
+    if not is_activitypub_request():   # D177, as the outbox
+        return redirect(url_for('activitypub.user_profile', actor=actor))
+    user = local_actor_user(actor)
+    if (refused := c2s.timelines_reader_refused(user)) is not None:   # T8
+        return refused
+    address = timeline_url(user, collection)
+    context = default_context() + [c2s_terms(user)]
+    if 'page' not in request.args:
+        return _owner_collection({"@context": context, "type": "OrderedCollection", "id": address,
+                                  "first": f"{address}?page=true"})
+    if collection == 'communities':
+        rows, cursor, more = c2s.joined_posts_page(user, OUTBOX_PAGE_SIZE)
+        items = [readers_create(row, user) for row in rows]
+        older = status_id(rows[-1]) if more else None
+    else:
+        entries, cursor, older = c2s.timeline_page(user, collection, OUTBOX_PAGE_SIZE)
+        items = [timeline_item(user, address, entry) for entry in entries]
+    document = {"@context": context, "type": "OrderedCollectionPage",
+                "id": f"{address}?page=true" + (f"&max_id={cursor}" if cursor is not None else ''),
+                "partOf": address, "orderedItems": items}
+    if older is not None:
+        document['next'] = f"{address}?page=true&max_id={older}"
+    return _owner_collection(document)
+
+
+@bp.route('/u/<actor>/tube/<any(trending, recent, subscriptions, local):collection>', methods=['GET'])
+def user_tube(actor, collection):
+    """One of Tube's lists as an owner read (T6, T7): videos and audio, in the website's order, in numbered pages."""
+    actor = actor.strip()
+    if not is_activitypub_request():
+        return redirect(url_for('activitypub.user_profile', actor=actor))
+    user = local_actor_user(actor)
+    if (refused := c2s.timelines_reader_refused(user)) is not None:
+        return refused
+    address = tube_url(user, collection)
+    context = default_context() + [c2s_terms(user)]
+    if 'page' not in request.args:
+        return _owner_collection({"@context": context, "type": "OrderedCollection", "id": address,
+                                  "first": f"{address}?page=1"})
+    posts, number, more = c2s.tube_page(user, collection, OUTBOX_PAGE_SIZE)
+    items = [readers_create(post, user) for post in posts]
+    for post, item in zip(posts, items):
+        item['object'].update(c2s.watch_details(user, post))
+    document = {"@context": context, "type": "OrderedCollectionPage", "id": f"{address}?page={number}",
+                "partOf": address, "orderedItems": items}
+    if more:
+        document['next'] = f"{address}?page={number + 1}"
     return _owner_collection(document)
 
 
