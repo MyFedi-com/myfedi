@@ -1339,9 +1339,8 @@ def report_profile(actor):
             user.reports += 1
             db.session.commit()
 
-            # todo: federate report to originating instance
-            if not user.is_local() and form.report_remote.data:
-                ...
+            if form.report_remote.data:
+                shared_user.forward_person_report(report, user)
 
             flash(_('%(user_name)s has been reported, thank you!', user_name=actor))
             goto = safe_redirect_target(request.args.get('redirect'), f'/u/{actor}')

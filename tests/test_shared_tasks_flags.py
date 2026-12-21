@@ -37,7 +37,7 @@ from sqlalchemy.orm.exc import NoResultFound
 
 from app import db
 from app.models import ActivityPubLog
-from app.shared.tasks.flags import report_chat, report_post, report_reply
+from app.shared.tasks.flags import report_chat, report_person, report_post, report_reply
 from tests.factories import (
     make_community, make_instance, make_post, make_post_reply, make_user,
 )
@@ -661,6 +661,17 @@ def test_report_chat_flags_the_reported_member_and_their_messages(db_session, ht
     assert flag['object'] == [reported.ap_profile_id or reported.public_url(),
                               'https://test.piefed.local/message/9']
     assert flag['summary'] == 'abuse'
+
+
+def test_report_person_flags_the_person_alone_with_the_reason_where_each_peer_reads_it(db_session, http_mock):
+    reporter, reported, peer = _chat_report_seed()
+    route = http_mock.post(PEER_INBOX).respond(200, json={})
+
+    report_person(None, reporter.id, reported.id, 'Spam - a note')
+
+    flag = _sent_activity(route)
+    assert flag['object'] == [reported.public_url()] and flag['to'] == [reported.public_url()]
+    assert flag['summary'] == flag['content'] == 'Spam - a note'
 
 
 def test_report_chat_with_no_messages_sends_nothing(db_session, http_mock):

@@ -394,8 +394,9 @@ def report_reply(reply, input, src, auth=None):
         suspect_user = User.query.filter_by(id=reply.user_id).one()
         reason = input['reason']
         description = input['description']
-        notify_admins = (any(x in reason.lower() for x in ['csam', 'dox']) or
-                        any(x in description.lower() for x in ['csam', 'dox']))
+        # 'minor abuse' is the web form's own wording, which report_post reads too
+        serious = ('csam', 'dox', 'minor abuse')
+        notify_admins = any(x in reason.lower() or x in description.lower() for x in serious)
         report_remote = input['report_remote']
     else:
         reporter_user = current_user

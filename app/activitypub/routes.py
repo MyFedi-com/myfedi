@@ -32,7 +32,7 @@ from app.activitypub.actor import find_actor_by_url
 from app.activitypub import featured_collections
 from app.activitypub.featured_collections import FEATURED_CONTEXT_TERMS
 from app.activitypub.person import c2s_terms, comments_url, communities_url, community_posts_url, \
-    conversation_url, conversations_url, directory_url, \
+    blocked_url, conversation_url, conversations_url, directory_url, \
     notifications_url, notification_url, person_document, image_object
 from app.activitypub.entitlement import PRIVATE_HEADERS, actor_document, addressees_of, audience_entitles, bearer_read_refused, signed_requester_actor, \
     without_blind_addressing
@@ -3358,6 +3358,30 @@ def user_conversations(actor):
                 "orderedItems": [c2s.conversation_item(user, row) for row in rows]}
     if more:
         document['next'] = f"{address}?page=true&max_id={rows[-1].id}"
+    return _owner_collection(document)
+
+
+@bp.route('/u/<actor>/blocked', methods=['GET'])
+def user_blocked(actor):
+    """The people the owner blocks (C2S stage 12, spec 2026-12-20-c2s-block-report-design B2; FEP-c648), for them
+    alone."""
+    actor = actor.strip()
+    if not is_activitypub_request():   # a browser goes to the website's own list
+        return redirect(url_for('user.user_settings_filters'))
+    user = local_actor_user(actor)
+    if (refused := c2s.blocked_reader_refused(user)) is not None:
+        return refused
+    address = blocked_url(user)
+    context = default_context() + [c2s_terms(user)]
+    if 'page' not in request.args:
+        return _owner_collection({"@context": context, "type": "OrderedCollection", "id": address,
+                                  "first": f"{address}?page=true"})
+    items, cursor, last, more = c2s.blocked_page(user, OUTBOX_PAGE_SIZE)
+    document = {"@context": context, "type": "OrderedCollectionPage",
+                "id": f"{address}?page=true" + (f"&max_id={cursor}" if cursor is not None else ''),
+                "partOf": address, "orderedItems": items}
+    if more:
+        document['next'] = f"{address}?page=true&max_id={last}"
     return _owner_collection(document)
 
 

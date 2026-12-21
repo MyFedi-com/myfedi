@@ -7,12 +7,13 @@ from app.extensions import db
 from app.chat import membership
 from app.activitypub.serializers.microblog import image_document
 from app.activitypub.signature import send_post_request
-from app.constants import NOTIF_MESSAGE, SRC_WEB
+from app.constants import NOTIF_MESSAGE, NOTIF_REPORT, REPORT_TYPE_MESSAGE, SRC_WEB
 from app.federation_urls import activity_id, owner_base
-from app.models import User, ChatMessage, File, Notification, utcnow, Conversation, chat_message_file, \
-    is_hosted_url, storable_alt_text
+from app.models import User, ChatMessage, File, Notification, Report, utcnow, Conversation, \
+    chat_message_file, is_hosted_url, storable_alt_text
+from app.shared.tasks import task_selector
 from app.storefront import canonicalise_text
-from app.utils import shorten_string, markdown_to_html, publish_sse_event
+from app.utils import shorten_string, markdown_to_html, publish_sse_event, recipients_for
 
 
 MAX_MESSAGE_PICTURES = 4   # /api/v2.1/config's direct_messages.max_media_attachments says so too
@@ -218,6 +219,32 @@ def update_message(reply: ChatMessage):
                                   user.public_url() + '#main-key')
 
 
+def report_conversation(conversation: Conversation, reporter: User, reasons: str, description: str,
+                        forward: bool) -> Report:
+    """A report of `conversation` by `reporter`, one of its members, to the site's user administrators. `forward` also
+    flags the reported member's own messages to their server (D761)."""
+    targets_data = {'gen': '0', 'suspect_conversation_id': conversation.id, 'reporter_id': reporter.id}
+    # D761: the source is the reported member's instance -- the member who is not the reporter -- None-safe
+    reported = next((member for member in sorted(conversation.members, key=lambda m: m.id)
+                     if member.id != reporter.id), None)
+    report = Report(reasons=reasons, description=description, type=REPORT_TYPE_MESSAGE, reporter_id=reporter.id,
+                    suspect_conversation_id=conversation.id,
+                    source_instance_id=reported.instance_id if reported else None, targets=targets_data)
+    db.session.add(report)
+    db.session.commit()  # Need to commit to get an id
 
+    report.targets = {**targets_data, 'report_id': report.id}
+    for admin in recipients_for('administer all users'):   # a conversation has no domain
+        db.session.add(Notification(title='Reported conversation with user', url='/admin/reports', user_id=admin.id,
+                                    author_id=reporter.id, notif_type=NOTIF_REPORT,
+                                    subtype='chat_conversation_reported', targets=report.targets))
+        admin.unread_notifications += 1
+    db.session.commit()
 
-
+    if forward and reported is not None and not reported.is_local():
+        summary = f'{reasons} - {description}' if description else reasons
+        message_ap_ids = [message.ap_id for message in conversation.messages.order_by(ChatMessage.id)
+                          if message.sender_id == reported.id and message.ap_id]
+        task_selector('report_chat', user_id=reporter.id, reported_id=reported.id, message_ap_ids=message_ap_ids,
+                      summary=summary)
+    return report

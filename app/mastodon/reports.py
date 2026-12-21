@@ -81,7 +81,8 @@ def create_report():
             if row is not None and readable(row, g.oauth_user.id) and row.user_id == person.id]
     try:
         report = _report_statuses(rows, CATEGORIES[category], comment, forward) if rows else \
-            shared_user.report_user(person, CATEGORIES[category], comment, SRC_API, Authorised(g.oauth_user))
+            shared_user.report_user(person, CATEGORIES[category], comment, SRC_API, Authorised(g.oauth_user),
+                                    forward)
     except Exception as error:
         return failure(error)
     return jsonify({'id': str(report.id), 'action_taken': False, 'action_taken_at': None, 'category': category,

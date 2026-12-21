@@ -6,7 +6,7 @@ from sqlalchemy import desc, or_, select, text
 from app.extensions import db
 from app.chat import bp, membership
 from app.chat.forms import AddReply, ReportConversationForm
-from app.chat.util import send_message, pm_warnings
+from app.chat.util import send_message, pm_warnings, report_conversation
 from app.constants import NOTIF_REPORT, SRC_WEB, REPORT_TYPE_MESSAGE
 from app.local_only import refuses_remote_contact, remote_contact_refusal_message, without_hidden_conversations
 from app.models import Site, User, Report, ChatMessage, Notification, Conversation, conversation_member, \
@@ -279,46 +279,8 @@ def chat_report(conversation_id):
     form = ReportConversationForm()
 
     if form.validate_on_submit():
-        targets_data = {'gen': '0', 'suspect_conversation_id': conversation.id, 'reporter_id': current_user.id}
-        # D761: the source is the reported member's instance -- the member who is not the reporter -- None-safe
-        reported = next((member for member in sorted(conversation.members, key=lambda m: m.id)
-                         if member.id != current_user.id), None)
-        report = Report(reasons=form.reasons_to_string(form.reasons.data),
-                        description=form.description.data,
-                        type=REPORT_TYPE_MESSAGE,
-                        reporter_id=current_user.id,
-                        suspect_conversation_id=conversation_id,
-                        source_instance_id=reported.instance_id if reported else None,
-                        targets=targets_data)
-        db.session.add(report)
-        db.session.commit()  # Need to commit to get an id
-
-        # Add the report id to the targets data
-        targets_data['report_id'] = report.id
-        report.targets = targets_data
-
-        # Notify site admin
-        already_notified = set()
-        for admin in recipients_for('administer all users'):   # a conversation has no domain
-            if admin.id not in already_notified:
-                notify = Notification(title='Reported conversation with user', url='/admin/reports',
-                                      user_id=admin.id,
-                                      author_id=current_user.id, notif_type=NOTIF_REPORT,
-                                      subtype='chat_conversation_reported',
-                                      targets=targets_data)
-                db.session.add(notify)
-                admin.unread_notifications += 1
-        db.session.commit()
-
-        # D761: flag the reported member's own messages to their instance
-        if form.report_remote.data and reported is not None and not reported.is_local():
-            summary = report.reasons
-            if report.description:
-                summary += ' - ' + report.description
-            message_ap_ids = [message.ap_id for message in conversation.messages.order_by(ChatMessage.id)
-                              if message.sender_id == reported.id and message.ap_id]
-            task_selector('report_chat', user_id=current_user.id, reported_id=reported.id,
-                          message_ap_ids=message_ap_ids, summary=summary)
+        report_conversation(conversation, current_user, form.reasons_to_string(form.reasons.data),
+                            form.description.data, form.report_remote.data)
 
         flash(_('This conversation has been reported, thank you!'))
         return redirect(url_for('chat.chat_home', conversation_id=conversation_id))

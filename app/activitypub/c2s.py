@@ -20,12 +20,12 @@ from app.activitypub.signature import default_context
 from app.activitypub.util import create_activity_of, find_liked_object, find_microblogging_community
 from app.constants import NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST, NOTIF_MENTION, NOTIF_POST, NOTIF_REPLY, \
     POST_TYPE_ARTICLE, POST_TYPE_LINK, SRC_API, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
-from app.local_only import hidden_here, without_local_only_actors
+from app.local_only import hidden_here, without_hidden_here, without_local_only_actors
 from app.mastodon.chats import DirectRefused, conversation_messages, conversations_after, member_conversation, \
     unread_messages, visible_person, write_direct_to
 from app.mastodon.direct import mark_read, may_message
 from app.chat import membership
-from app.chat.util import message_attachments, update_message
+from app.chat.util import message_attachments, report_conversation, update_message
 from app.mastodon.notifications import shown
 from app.mastodon.errors import failure
 from app.mastodon.instance import MAX_CHARACTERS
@@ -35,7 +35,7 @@ from app.mastodon.paging import Window, page
 from app.mastodon.readable import readable
 from app.bearer import bearer_credentials
 from app.models import ActivityPubLog, ChatMessage, Community, CommunityMember, Conversation, Language, Notification, \
-    Post, PostReply, PostReplyVote, PostVote, User, UserFollower
+    Post, PostReply, PostReplyVote, PostVote, User, UserBlock, UserFollower
 from app.oauth_scopes import covers
 from app.clock import utcnow
 from app.federation_urls import object_base, owner_domain
@@ -66,8 +66,9 @@ _BLOCKS = ('p', 'div', 'li', 'blockquote', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 
 # scope Mastodon's markers ask for (spec 2026-12-20-c2s-notifications-read-state-design §4)
 SCOPES = {'Create': 'write:statuses', 'Delete': 'write:statuses', 'Like': 'write:favourites',
           'Dislike': 'write:favourites', 'Follow': 'write:follows', 'Read': 'write:statuses',
-          'Update': 'write:statuses', 'Accept': 'write:statuses', 'Ignore': 'write:statuses'}
-UNDOABLE = frozenset(('Like', 'Dislike', 'Follow'))
+          'Update': 'write:statuses', 'Accept': 'write:statuses', 'Ignore': 'write:statuses',
+          'Block': 'write:blocks', 'Flag': 'write:reports'}
+UNDOABLE = frozenset(('Like', 'Dislike', 'Follow', 'Block'))
 _DIRECTIONS = {'Like': 'upvote', 'Dislike': 'downvote'}
 
 
@@ -373,6 +374,11 @@ def _undo(activity: dict, undone: dict, owner: User, auth: Authorised) -> dict:
             else:
                 shared_user.unfollow_user(target.id, SRC_API, auth)
         named = target.public_url()
+    elif undone['type'] == 'Block':
+        person = _blocked_person(_url(undone.get('object')), owner)
+        shared_user.unblock_another_user(person.id, SRC_API, auth)
+        return _logged({'type': 'Undo', 'actor': owner.public_url(),
+                        'object': {'type': 'Block', 'actor': owner.public_url(), 'object': person.public_url()}})
     else:
         row = _seen_object(_url(undone.get('object')), owner)
         if _vote_effect(row, owner) == (1 if undone['type'] == 'Like' else -1):
@@ -479,6 +485,93 @@ def _member_state(activity: dict, owner: User, **values) -> dict:
     named = _url(activity.get('object'))
     membership.update_member(_named_conversation(named, owner).id, owner.id, **values)
     return _logged({'type': activity['type'], 'actor': activity['actor'], 'object': named})
+
+
+# ----------------------------------------------------------------------------------------- blocking and reporting
+# (spec 2026-12-20-c2s-block-report-design). Neither is logged with addressing, so no one is served one.
+
+_REASONS_MAX = _NOTE_MAX = 255
+_NOT_BLOCKED = {'cannot_block_admin_or_staff': 'You cannot block admin or staff'}
+
+
+def _named_person(url: str | None, owner: User) -> User:
+    person = known_actor(url) if url is not None else None
+    person = visible_person(person) if isinstance(person, User) and person.id != owner.id else None
+    if person is None:
+        raise _unknown()
+    return person
+
+
+def _block(activity: dict, owner: User, auth: Authorised) -> dict:
+    """The person the object names, blocked (B3). Nobody is told of it, as ActivityPub §6.9 asks."""
+    person = _named_person(_url(activity.get('object')), owner)
+    try:
+        shared_user.block_another_user(person.id, SRC_API, auth)
+    except Exception as error:
+        if str(error) not in _NOT_BLOCKED:
+            raise
+        raise Refused(_NOT_BLOCKED[str(error)], 403) from error
+    return _logged({'type': 'Block', 'actor': activity['actor'], 'object': person.public_url()})
+
+
+def _blocked_person(url: str | None, owner: User) -> User:
+    """The person `url` names among those the owner blocks (B4), found by the address the list gives them: one banned
+    since is still theirs to unblock."""
+    found = next((person for person in _blocked_people(owner) if url in (person.public_url(), person.ap_profile_id)),
+                 None) if url is not None else None
+    if found is None:
+        raise _unknown()
+    return found
+
+
+def _blocked_people(user: User):
+    return User.query.join(UserBlock, UserBlock.blocked_id == User.id).filter(UserBlock.blocker_id == user.id,
+                                                                              User.deleted.is_(False))
+
+
+def _flag(activity: dict, owner: User, auth: Authorised) -> dict:
+    """A report (B5-B7): of a post, a comment, a person, a community, or a conversation of the owner's, with the
+    reasons in `summary` and a note in `content`."""
+    reasons, note = (' '.join(html_to_text(value).split()) if isinstance(value, str) else ''
+                     for value in (activity.get('summary'), activity.get('content')))
+    if not reasons:
+        raise Refused('Say why in summary')
+    if len(note) > _NOTE_MAX:
+        raise Refused(f'The note is over {_NOTE_MAX} characters')
+    named = _url(activity.get('object'))
+    _report(named, reasons[:_REASONS_MAX], note, activity, owner, auth)
+    return _logged({'type': 'Flag', 'actor': activity['actor'], 'object': named})
+
+
+def _report(named: str | None, reasons: str, note: str, activity: dict, owner: User, auth: Authorised) -> None:
+    told = addressees(activity)
+
+    def forward(person: User | None) -> bool:   # B7: their server is told only when the report is addressed to them
+        return person is not None and any(url in told for url in (person.public_url(), person.ap_profile_id) if url)
+
+    if named is not None and named.startswith(f'{conversations_url(owner)}/'):
+        conversation = _named_conversation(named, owner)
+        report_conversation(conversation, owner, reasons, note,
+                            any(forward(person) for person in conversation.members if person.id != owner.id))
+        return
+    row = find_liked_object(named)
+    if row is not None:
+        row = _seen_object(named, owner)
+        report = shared_post.report_post if isinstance(row, Post) else shared_reply.report_reply
+        report(row, {'reason': reasons, 'description': note, 'report_remote': forward(row.author)}, SRC_API, auth)
+        return
+    target = _follow_target(named, owner)
+    if isinstance(target, Community):
+        shared_community.report_community(target, owner, reasons, note)
+    else:
+        _report_person(target, reasons, note, forward(target), auth)
+
+
+def _report_person(person: User, reasons: str, note: str, forward: bool, auth: Authorised) -> None:
+    """A person the moderators already assessed is answered as reported, as the website answers it, and no report is
+    made."""
+    if person.reports != -1:
+        shared_user.report_user(person, reasons, note, SRC_API, auth, forward)
 
 
 # ------------------------------------------------------------------------------------------------- editing
@@ -607,7 +700,7 @@ def _edited_message(activity: dict, obj: dict, message: ChatMessage, owner: User
 
 
 _HANDLERS = {'Create': _create, 'Like': _vote, 'Dislike': _vote, 'Follow': _follow, 'Delete': _delete, 'Read': _read,
-             'Update': _update, 'Accept': _accept, 'Ignore': _ignore}
+             'Update': _update, 'Accept': _accept, 'Ignore': _ignore, 'Block': _block, 'Flag': _flag}
 
 
 def _scope_of(activity: dict, owner: User) -> tuple[str, dict | None]:
@@ -1062,6 +1155,26 @@ def conversation_item(user: User, conversation: Conversation) -> dict:
     if membership.member(conversation.id, user.id).state == membership.REQUEST:
         item['request'] = True
     return item
+
+
+def blocked_reader_refused(user: User):
+    """None when this GET of the people `user` blocks is its owner's, with a Bearer token covering `read:blocks` (spec
+    2026-12-20-c2s-block-report-design B2), else the refusal."""
+    if bearer_credentials(request.headers.get('Authorization')) is None:
+        return _invalid_token()
+    return _owner_reader_refused(user, 'read:blocks', 'blocks')
+
+
+def blocked_page(user: User, size: int) -> tuple[list[dict], int | None, int | None, bool]:
+    """One page of the people the owner blocks (B2), the latest block first; the block id it continues after (None
+    for the first page), the one the next page would, and whether more remain."""
+    after = _int_arg('max_id')
+    query = without_hidden_here(_blocked_people(user), User, True).add_columns(UserBlock.id)
+    if after is not None:
+        query = query.filter(UserBlock.id < after)
+    rows = query.order_by(UserBlock.id.desc()).limit(size + 1).all()
+    shown = rows[:size]
+    return [_participant(person) for person, _id in shown], after, shown[-1][1] if shown else None, len(rows) > size
 
 
 def message_item(user: User, message: ChatMessage) -> dict:

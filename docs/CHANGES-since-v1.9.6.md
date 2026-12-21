@@ -1218,6 +1218,13 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   with a person. In the outbox, a `Read` of a message marks its conversation read up to it, an `Accept` of a
   conversation accepts a message request, an `Ignore` hides it until its next message, and a `Delete` deletes one of
   the owner's own messages (spec `2026-12-20-c2s-messages-design.md`, M1-M10).
+- **C2S blocking and reporting.** An owner's client blocks a person with an outbox `Block` and unblocks them with its
+  `Undo` (`write:blocks`), reads whom they block from the actor's `blocked` (FEP-c648, `read:blocks`, the owner's
+  alone), and reports a post, comment, person, community or conversation with a `Flag` (`write:reports`): the reasons in
+  `summary`, a note in `content`, and the reported person's server told only when the `Flag` is addressed to them
+  (spec `2026-12-20-c2s-block-report-design.md`, B1-B7). With it, two fixes: the website's report of a person now
+  tells their server when asked to, which it offered and did not do, as does the Mastodon API's `forward`; and a
+  comment reported through an API for minor abuse alerts the administrators, as a post does.
 - **Private messages past a block, and edits of muted ones.** The alpha API's `POST /private_message` and `PUT
   /private_message` now refuse a message or an edit when either person blocked the other ("You cannot message this
   account."), as the web chat does, and an edit needs what sending needs. An edited message no longer notifies a

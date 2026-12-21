@@ -40,7 +40,9 @@ def c2s_terms(user) -> dict:
             'participants': {'@id': 'c2s:participants'},
             'latest': {'@id': 'c2s:latest'},
             'request': {'@id': 'c2s:request', '@type': 'xsd:boolean'},
-            'message': {'@id': 'c2s:message', '@type': '@id'}}
+            'message': {'@id': 'c2s:message', '@type': '@id'},
+            # the people the owner blocks, under FEP-c648's own term (spec 2026-12-20-c2s-block-report-design B1)
+            'blocked': {'@id': 'https://purl.archive.org/socialweb/blocked#blocked', '@type': '@id'}}
 
 
 def notifications_url(user) -> str:
@@ -81,6 +83,11 @@ def conversations_url(user) -> str:
 def conversation_url(user, conversation_id: int) -> str:
     """One conversation's messages (M3, M4)."""
     return f'{conversations_url(user)}/{conversation_id}'
+
+
+def blocked_url(user) -> str:
+    """The people the owner blocks (spec 2026-12-20-c2s-block-report-design B1, B2)."""
+    return f'{user.public_url()}/blocked'
 
 
 def image_object(url: str, base: str) -> dict:
@@ -125,6 +132,7 @@ def person_document(user) -> dict:
     actor['communities'] = communities_url(user)
     actor['communityDirectory'] = directory_url(user)
     actor['conversations'] = conversations_url(user)   # M1: their direct messages, likewise
+    actor['blocked'] = blocked_url(user)   # B1: the people they block (FEP-c648)
     actor['streams'] = [notifications_url(user), communities_url(user), directory_url(user), conversations_url(user)]
     if user.also_known_as:
         # Account migration: Mastodon moves an account only to one that names it here (a back-reference)

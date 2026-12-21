@@ -524,10 +524,10 @@ def unmute_user(person_id: int, src, auth=None):
     return user_id
 
 
-def report_user(person: User, reasons: str, description: str, src, auth=None) -> Report:
+def report_user(person: User, reasons: str, description: str, src, auth=None, forward: bool = False) -> Report:
     """A report on `person` (not on a post or comment of theirs) from an app, as the web's report form makes one
     (app.user.routes.report_profile): the site's user administrators are told. Refused: oneself, someone banned, and
-    someone the moderators already assessed (their `reports` is -1)."""
+    someone the moderators already assessed (their `reports` is -1). `forward` tells a remote person's server too."""
     reporter = authorise_api_user(auth, return_type='model')
     if person.id == reporter.id:
         raise Exception('cannot_report_self')
@@ -554,7 +554,16 @@ def report_user(person: User, reasons: str, description: str, src, auth=None) ->
         admin.unread_notifications += 1
     person.reports += 1
     db.session.commit()
+    if forward:
+        forward_person_report(report, person)
     return report
+
+
+def forward_person_report(report: Report, person: User) -> None:
+    """Tells a remote person's server of a report on them, as the reporter asked; nothing for a local person."""
+    if not person.is_local():
+        summary = f'{report.reasons} - {report.description}' if report.description else report.reasons
+        task_selector('report_person', user_id=report.reporter_id, reported_id=person.id, summary=summary)
 
 
 def delete_notifications(user: User, notifications) -> None:

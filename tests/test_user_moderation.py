@@ -120,6 +120,22 @@ def test_a_profile_can_be_reported(app, user_moderation_env):
     assert target.reports == 1
 
 
+@pytest.mark.parametrize('ticked', [True, False])
+def test_a_remote_persons_server_is_told_of_a_report_when_asked(app, user_moderation_env, monkeypatch, ticked):
+    """The form has always offered it, and it did nothing until 2026-12-20."""
+    tasks = []
+    monkeypatch.setattr('app.shared.user.task_selector', lambda name, **kwargs: tasks.append((name, kwargs)))
+    client, _founder, viewer, _target = user_moderation_env
+    target = a_remote_user('far_target')
+    data = report_payload(csrf(app, client))
+    if not ticked:
+        del data['report_remote']
+    client.post(f'/u/{target.ap_id}/report', data=data)
+    assert Report.query.one().suspect_user_id == target.id
+    assert tasks == ([('report_person', {'user_id': viewer.id, 'reported_id': target.id,
+                                         'summary': 'Breaks community rules - spam'})] if ticked else [])
+
+
 def test_reporting_notifies_every_admin(app, user_moderation_env):
     """The Notification per admin is the whole cost of a report, and the
     reason a banned account must not be able to file one."""
