@@ -12,7 +12,7 @@ import json
 from flask import abort, g, jsonify, request
 
 from app.rfc3339 import utc_z
-from app import db
+from app.extensions import db
 import app.models as models
 import app.storefront as storefront
 from app.oauth_server.protect import require_oauth

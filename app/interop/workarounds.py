@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from flask import current_app
 
-from app import cache, db
+from app.extensions import cache, db
 from app.models import DiscoveryEntry
 from app.utils import remote_instance_software
 

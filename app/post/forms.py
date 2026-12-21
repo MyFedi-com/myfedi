@@ -6,7 +6,7 @@ from wtforms.fields.choices import SelectField
 from wtforms.validators import DataRequired, Length, ValidationError
 from flask_babel import _, lazy_gettext as _l
 
-from app import get_locale
+from app.extensions import get_locale
 from app.models import utcnow
 from app.utils import MultiCheckboxField
 import dateparser

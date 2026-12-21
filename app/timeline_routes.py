@@ -12,7 +12,8 @@ from flask_babel import _
 from flask_login import current_user
 from werkzeug.datastructures import MultiDict
 
-from app import db, plugins, timeline_live, ui
+from app import plugins, timeline_live, ui
+from app.extensions import db
 from app.activitypub.util import find_microblogging_community
 from app.community.forms import CreateDiscussionForm
 from app.connections.dispatch import offered_connections

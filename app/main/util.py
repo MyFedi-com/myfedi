@@ -5,7 +5,7 @@ from flask import g, request
 from flask_login import current_user
 from sqlalchemy import desc, text
 
-from app import cache, db, shaped_memo_name
+from app.extensions import cache, db, shaped_memo_name
 from app.constants import POST_STATUS_REVIEWING, SUBSCRIPTION_PENDING, SUBSCRIPTION_MEMBER, SUBSCRIPTION_OWNER, \
     SUBSCRIPTION_MODERATOR
 from app.local_only import federating_clause

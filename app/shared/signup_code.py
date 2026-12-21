@@ -11,7 +11,7 @@ import secrets
 
 from flask import current_app, g, render_template
 
-from app import limiter
+from app.extensions import limiter
 import app.api.alpha.routes as alpha_routes   # a module import, as app.shared.account's
 from app.branding import current_branding
 from app.email import from_header, send_email

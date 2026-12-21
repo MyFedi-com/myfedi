@@ -15,7 +15,7 @@ import time
 from flask import g, jsonify, request
 
 import app.api.alpha.views as alpha_views
-from app import cache, db, limiter
+from app.extensions import cache, db, limiter
 from app.api.alpha.routes import is_trusted_request
 from app.auth.util import register_user_from_api, resend_verification
 from app.bearer import bearer_credentials

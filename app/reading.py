@@ -9,7 +9,7 @@ from typing import Callable, Iterable, TypeVar
 from flask import request
 from flask_login import current_user
 
-from app import db
+from app.extensions import db
 from app.constants import NOTIF_COMMUNITY, NOTIF_FEED, NOTIF_TOPIC, NOTIF_USER
 from app.hidden_routes import hidden_unread, hides_anything_here, unread_shown
 from app.models import Notification

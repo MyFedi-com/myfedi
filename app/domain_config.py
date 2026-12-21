@@ -18,7 +18,7 @@ from flask_babel import _
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
-from app import cache, db, shaped_memo_name
+from app.extensions import cache, db, shaped_memo_name
 import app.models as models
 
 # A logo's sized copies: a domain with a logo of its own shows only its own (branding spec §5, how a blank logo falls

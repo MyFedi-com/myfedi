@@ -4,7 +4,7 @@ and federation. The subscriptions' videos are the joined communities' videos, as
 from flask import g, jsonify, request
 from sqlalchemy import desc, func
 
-from app import db
+from app.extensions import db
 from app.constants import SRC_API
 from app.models import Community, CommunityMember, Post
 from app.peertube import bp, entities

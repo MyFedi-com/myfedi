@@ -5,7 +5,7 @@ from typing import NamedTuple
 
 from flask import render_template
 
-from app import db
+from app.extensions import db
 from app.messaging.catalog import BY_KEY, Placeholder
 from app.models import EmailTemplate
 from app.storefront import storefront_html

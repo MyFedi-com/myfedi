@@ -10,7 +10,7 @@ A remote author has no such setting: whatever reached us of theirs is shown. Fol
 followers by its author and is not governed by this setting."""
 from sqlalchemy import exists, not_, or_, select
 
-from app import db
+from app.extensions import db
 from app.constants import COMMUNITY_KIND_MICROBLOGS
 from app.models import Community, Post, PostReply, User
 from app.visibility import OPEN_VISIBILITIES

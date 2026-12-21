@@ -5,120 +5,54 @@ import functools
 import hashlib
 import logging
 import os
+import sys
+import types
 import warnings
 import weakref
 from PIL import Image
-from flask import json as flask_json, Flask, Request, request, current_app, session, g, has_app_context
-from flask_sqlalchemy import SQLAlchemy
-from flask_migrate import Migrate
-from flask_login import LoginManager, current_user
-from flask_bootstrap import Bootstrap5
-from flask_mail import Mail
-from flask_babel import Babel, lazy_gettext as _l
-from flask_caching import Cache
-from flask_compress import Compress
+from flask import json as flask_json, Flask, Request, current_app, g, has_app_context
 from app.form_input import refuse_json_that_is_not_an_object   # imports nothing of this package
-from flask_limiter import Limiter
 from flask_smorest import Api
-from flask_bcrypt import Bcrypt
 from werkzeug.exceptions import BadRequest
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.utils import cached_property
-from celery import Celery
 from celery.signals import task_failure, task_prerun, worker_init, worker_process_init
 import sqlalchemy
-from sqlalchemy_searchable import make_searchable
-import httpx
-from authlib.integrations.flask_client import OAuth
 
 from config import Config
+from app import extensions
 from app.constants import IMAGE_PIXEL_CAP
-from app.pinned_http import pinned_transport
-from app.cookies import StorefrontLoginManager, StorefrontSessionInterface, secure_set_cookies
+# The shared objects, under the names they have always had here (app/extensions.py says why they moved)
+from app.extensions import app_bcrypt, babel, bootstrap, cache, celery, compress, db, get_locale, limiter, login, mail, \
+    migrate, oauth, rate_limit_key, shaped_memo_name  # noqa: F401 -- some are only imported from here
+from app.cookies import StorefrontSessionInterface, secure_set_cookies
 from app.error_counts import ErrorCountHandler, flush_engine
 from app.mail_transport import ErrorMailHandler
 from app.log_scrub import drop_onion_event, log_onion_safe_exception, scrub as onion_scrub
-from app.onion import is_onion_request, onion_rate_key
 from app.onion_store import OnionRoutedStorage, RefusedOnionStore, check_onion_store  # noqa: F401 -- OnionRoutedStorage registers the onion-routed scheme RATELIMIT_STORAGE_URI names
 import sentry_sdk
 from app.plugins import load_plugins
 from app.preview_cookies import DropPreviewCookies
 
 
-def get_locale():
-    try:
-        if current_user.is_authenticated and current_user.interface_language:
-            return current_user.interface_language
-        elif session.get('ui_language', None):
-            return session['ui_language']
-        else:
-            try:
-                # `or 'en'`: best_match returns None -- it does not raise --
-                # when the request sends no Accept-Language header at all, or
-                # one that matches nothing in LANGUAGES. The bare except below
-                # only catches exceptions, so that None was returned to callers
-                # as if it were a locale. dateparser.parse(languages=[None])
-                # raises, which app/post/forms.py's bare `except Exception`
-                # then reported to the user as "Invalid." for every reminder.
-                return request.accept_languages.best_match(current_app.config['LANGUAGES']) or 'en'
-            except:
-                return 'en'
-    except:
-        return 'en'
+def _written_through(name: str) -> property:
+    return property(lambda package: getattr(extensions, name), lambda package, value: setattr(extensions, name, value),
+                    lambda package: delattr(extensions, name))
 
 
-def get_ip_address() -> str:
-    """The client IP address, from the source this deployment is configured to trust.
+class _AppPackage(types.ModuleType):
+    """This package, with the shared names that get rebound read from and written to app/extensions.py.
 
-    This is Flask-Limiter's key function (see `limiter` below) and, re-exported as
-    `app.utils.ip_address`, the value IP bans, the honeypot ban, geolocation and the
-    `user.ip_address` audit column are derived from. Everything here therefore has to
-    come from a source the client cannot write: a client that can choose this value
-    chooses its own rate-limit bucket and steps around an IP ban.
-
-    By default it is `request.remote_addr`, which `ProxyFix(x_for=1)` (installed in
-    `create_app`) has already resolved from the last entry of `X-Forwarded-For` - the
-    entry appended by the one trusted reverse proxy PieFed sits behind. Caddy and
-    nginx operators need to configure nothing.
-
-    `TRUSTED_CLIENT_IP_HEADER` names a header to read instead. That is for the CDN
-    case, where a single-IP header is authoritative and `X-Forwarded-For`'s last hop
-    is the CDN rather than the client (Cloudflare: `CF-Connecting-IP`). Only set it
-    when the named header is written by infrastructure you control.
-
-    If the configured header holds a comma-separated list, the LAST entry is used.
-    That is counter-intuitive and deliberate: every hop APPENDS the address it saw,
-    so the last entry is the one written by the proxy nearest PieFed - the only entry
-    a client cannot forge. The first entry is simply whatever the client sent, which
-    is what this function used to return.
-
-    An onion request (`app.onion.is_onion_request`, checked before any header) gets
-    `''`: its address is the tor container's, shared by every onion visitor, so it
-    identifies nobody and must not be banned, geolocated or stored.
-    """
-    if is_onion_request():
-        return ''
-    try:
-        header_name = current_app.config.get('TRUSTED_CLIENT_IP_HEADER')
-        ip = request.headers.get(header_name) if header_name else None
-        if ip and ',' in ip:
-            ip = ip[ip.rindex(',') + 1:]
-        ip = ip.strip() if ip else ''
-        if not ip:
-            ip = request.remote_addr or ''
-    except RuntimeError:  # no application or request context (e.g. a CLI command)
-        ip = ''
-    return ip
+    create_app sets the redis clients and tests replace them; a copy here would keep the old one. A class, because a
+    module's own `__getattr__` could forward the reads but not the writes, and `app.redis_client = x` would be lost."""
+    redis_client = _written_through('redis_client')
+    state_redis_client = _written_through('state_redis_client')
+    onion_redis_client = _written_through('onion_redis_client')
+    httpx_client = _written_through('httpx_client')
+    get_ip_address = _written_through('get_ip_address')
 
 
-def rate_limit_key() -> str:
-    """Flask-Limiter's key function. An onion request has no address of its own (see `get_ip_address`), so it is
-    limited per session once its sid has come back in the session cookie, per account on the alpha API, and in one
-    shared `onion-anon` bucket otherwise (`app.onion.onion_rate_key`). Everything else is limited per client IP, as
-    before."""
-    if is_onion_request():
-        return onion_rate_key()
-    return get_ip_address()
+sys.modules[__name__].__class__ = _AppPackage
 
 
 # IMAGE_PIXEL_CAP, for every image this process decodes. Pillow checks an image's declared size against its
@@ -130,18 +64,6 @@ def rate_limit_key() -> str:
 # means an image within the cap, so the warning is noise.
 Image.MAX_IMAGE_PIXELS = IMAGE_PIXEL_CAP // 2
 warnings.filterwarnings('ignore', category=Image.DecompressionBombWarning)
-
-db = SQLAlchemy(session_options={"autoflush": False}, engine_options={'pool_size': Config.DB_POOL_SIZE, 'max_overflow': Config.DB_MAX_OVERFLOW, 'pool_recycle': 3600, 'pool_pre_ping': True})
-make_searchable(db.metadata)
-migrate = Migrate()
-login = StorefrontLoginManager()
-login.login_view = 'auth.login'
-login.login_message = _l('Please log in to access this page.')
-mail = Mail()
-bootstrap = Bootstrap5()
-babel = Babel(locale_selector=get_locale)
-cache = Cache()
-
 
 # The shape of what memos pickle (DomainInfo, Branding, a domain's configuration dict, and Post, PostReply, User,
 # Community and CommunityMember rows). Every memo whose value holds one passes `make_name=shaped_memo_name`, so new code
@@ -157,7 +79,7 @@ MEMO_SHAPE = 'v7'
 @functools.cache
 def memo_shape() -> str:
     """MEMO_SHAPE and a digest of the fields of everything shaped memos pickle. Worked out on first use: the classes'
-    modules import this package, so they are imported at its foot."""
+    modules need this package loaded, so they are imported at its foot."""
     shapes = [('DomainInfo', storefront.DomainInfo._fields), ('Branding', branding.Branding._fields),
               ('domain config', tuple(models.TENANT_COLUMNS))]
     shapes += [(model.__name__, tuple(column.key for column in sqlalchemy.inspect(model).column_attrs))
@@ -165,17 +87,7 @@ def memo_shape() -> str:
     return f'{MEMO_SHAPE}.{hashlib.sha256(repr(shapes).encode()).hexdigest()[:12]}'
 
 
-def shaped_memo_name(fname: str) -> str:
-    return f'{fname}:{memo_shape()}'
-
-
-compress = Compress()
-# Storage from RATELIMIT_STORAGE_URI and RATELIMIT_STORAGE_OPTIONS (config.py): onion buckets in the RAM-only onion
-# store, the rest in the main Redis (app.onion_store.OnionRoutedStorage)
-limiter = Limiter(rate_limit_key)
-# Every task acts as the domain that queued it (app.celery_acting, plan C3); named, not imported, as that module imports
-# app.storefront, which imports this package
-celery = Celery(__name__, broker=Config.CELERY_BROKER_URL, task_cls='app.celery_acting:ActingTask')
+extensions.memo_shape = memo_shape
 
 
 @worker_init.connect
@@ -223,13 +135,6 @@ def _forget_the_previous_tasks_site(**kwargs):
         g.pop('site', None)
 
 
-httpx_client = httpx.Client(http2=True, transport=pinned_transport(http2=True))  # R162
-oauth = OAuth()
-redis_client = None  # Will be initialized in create_app()
-state_redis_client = None  # STATE_REDIS_URL (config.py): scraper bans and honeypot hits; set in create_app()
-onion_redis_client = None  # the RAM-only onion store (ONION_REDIS_URL, app/onion_store.py); set in create_app()
-
-
 class StorefrontApi(Api):
     """The API whose OpenAPI document names the storefront it is read on as "This instance"."""
 
@@ -242,7 +147,6 @@ class StorefrontApi(Api):
 
 
 rest_api = StorefrontApi()
-app_bcrypt = Bcrypt()
 
 
 class QueryStringNotUtf8(UnicodeDecodeError, BadRequest):
@@ -407,13 +311,12 @@ def create_app(config_class=Config):
     })
 
     # Initialize redis_client
-    global redis_client, state_redis_client, onion_redis_client
-    from app.utils import get_redis_connection, get_notable_accounts  # cycle: app.utils imports db and the other extensions from this package
-    redis_client = get_redis_connection(app.config['CACHE_REDIS_URL'])
-    state_redis_client = get_redis_connection(app.config['STATE_REDIS_URL'])
-    onion_redis_client = get_redis_connection(app.config['ONION_REDIS_URL'],
-                                              socket_connect_timeout=app.config['ONION_REDIS_TIMEOUT'],
-                                              socket_timeout=app.config['ONION_REDIS_TIMEOUT']) \
+    from app.utils import get_redis_connection, get_notable_accounts  # cycle: app.utils needs app.models, imported at the foot of this module
+    extensions.redis_client = get_redis_connection(app.config['CACHE_REDIS_URL'])
+    extensions.state_redis_client = get_redis_connection(app.config['STATE_REDIS_URL'])
+    extensions.onion_redis_client = get_redis_connection(app.config['ONION_REDIS_URL'],
+                                                         socket_connect_timeout=app.config['ONION_REDIS_TIMEOUT'],
+                                                         socket_timeout=app.config['ONION_REDIS_TIMEOUT']) \
         if onion_store_ok else RefusedOnionStore()
 
     app.notable = get_notable_accounts()
@@ -451,89 +354,89 @@ def create_app(config_class=Config):
             client_kwargs={"scope": "identify email"}
         )
 
-    from app.main import bp as main_bp  # cycle: blueprint modules import db and the other extensions from this package
+    from app.main import bp as main_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(main_bp)
 
-    from app.errors import bp as errors_bp  # cycle: blueprint modules import db and the other extensions from this package
+    from app.errors import bp as errors_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(errors_bp)
 
-    from app.admin import bp as admin_bp  # cycle: blueprint modules import db and the other extensions from this package
+    from app.admin import bp as admin_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(admin_bp, url_prefix='/admin')
 
-    from app.activitypub import bp as activitypub_bp  # cycle: blueprint modules import db and the other extensions from this package
+    from app.activitypub import bp as activitypub_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(activitypub_bp)
 
-    from app.auth import bp as auth_bp  # cycle: blueprint modules import db and the other extensions from this package
+    from app.auth import bp as auth_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(auth_bp, url_prefix='/auth')
 
-    from app.community import bp as community_bp  # cycle: blueprint modules import db and the other extensions from this package
+    from app.community import bp as community_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(community_bp, url_prefix='/community')
 
-    from app.post import bp as post_bp  # cycle: blueprint modules import db and the other extensions from this package
+    from app.post import bp as post_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(post_bp)
 
-    from app.payments import bp as payments_bp  # cycle: blueprint modules import db and the other globals from here
+    from app.payments import bp as payments_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(payments_bp)
 
-    from app.oauth_server import bp as oauth_server_bp  # cycle: blueprint modules import db and the other globals from here
+    from app.oauth_server import bp as oauth_server_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(oauth_server_bp)
 
-    from app.mastodon.api import bp as mastodon_bp  # cycle: blueprint modules import db and the other globals from here
+    from app.mastodon.api import bp as mastodon_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(mastodon_bp)
 
-    from app.peertube.api import bp as peertube_bp  # cycle: blueprint modules import db and the other globals from here
+    from app.peertube.api import bp as peertube_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(peertube_bp)
 
-    from app.lemmy.api import bp as lemmy_bp, v4_bp as lemmy_v4_bp  # cycle: blueprint modules import db and the other globals from here
+    from app.lemmy.api import bp as lemmy_bp, v4_bp as lemmy_v4_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(lemmy_bp)
     app.register_blueprint(lemmy_v4_bp)
 
-    from app.gpodder.api import bp as gpodder_bp  # cycle: blueprint modules import db and the other globals from here
+    from app.gpodder.api import bp as gpodder_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(gpodder_bp)
 
-    from app.user import bp as user_bp  # cycle: blueprint modules import db and the other extensions from this package
+    from app.user import bp as user_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(user_bp)
 
-    from app.domain import bp as domain_bp  # cycle: blueprint modules import db and the other extensions from this package
+    from app.domain import bp as domain_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(domain_bp)
 
-    from app.feed import bp as feed_bp  # cycle: blueprint modules import db and the other extensions from this package
+    from app.feed import bp as feed_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(feed_bp)
 
-    from app.blocklist import bp as blocklist_bp  # cycle: blueprint modules import db and the other extensions from this package
+    from app.blocklist import bp as blocklist_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(blocklist_bp)
 
-    from app.instance import bp as instance_bp  # cycle: blueprint modules import db and the other extensions from this package
+    from app.instance import bp as instance_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(instance_bp)
 
-    from app.topic import bp as topic_bp  # cycle: blueprint modules import db and the other extensions from this package
+    from app.topic import bp as topic_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(topic_bp)
 
-    from app.chat import bp as chat_bp  # cycle: blueprint modules import db and the other extensions from this package
+    from app.chat import bp as chat_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(chat_bp)
 
-    from app.search import bp as search_bp  # cycle: blueprint modules import db and the other extensions from this package
+    from app.search import bp as search_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(search_bp)
 
-    from app.tag import bp as tag_bp  # cycle: blueprint modules import db and the other extensions from this package
+    from app.tag import bp as tag_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(tag_bp)
 
-    from app.dev import bp as dev_bp  # cycle: blueprint modules import db and the other extensions from this package
+    from app.dev import bp as dev_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(dev_bp)
 
     app.register_blueprint(onion_media_bp)   # imported at the end of this module, below
 
-    from app.custom_themes_routes import bp as custom_themes_bp  # cycle: blueprint modules import db from this package
+    from app.custom_themes_routes import bp as custom_themes_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(custom_themes_bp)
 
     app.register_blueprint(tokens_bp)   # imported at the end of this module, below
     app.register_blueprint(ui_bp)
 
-    from app.api.alpha import bp as app_api_bp  # cycle: blueprint modules import db and the other extensions from this package
+    from app.api.alpha import bp as app_api_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(app_api_bp)
 
     # API Namespaces
-    # cycle: blueprint modules import db and the other extensions from this package
+    # cycle: the blueprints need app.models, imported at the foot of this module
     from app.api.alpha import site_bp, misc_bp, comm_bp, feed_bp, topic_bp, user_bp, \
                               reply_bp, post_bp, upload_bp, private_message_bp, admin_bp, blocklist_bp
     rest_api.register_blueprint(site_bp)

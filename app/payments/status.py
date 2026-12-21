@@ -18,7 +18,7 @@ from datetime import datetime
 
 from sqlalchemy import and_, exists, func, not_
 
-from app import db
+from app.extensions import db
 from app.complimentary import KIND as COMPLIMENTARY
 from app.models import MemberSubscription, Offer, Payment, User
 

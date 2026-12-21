@@ -5,7 +5,7 @@ app.shared.reply), as the person the app's token acts for (app.utils.Authorised)
 Mastodon's actions are idempotent where PieFed's toggle or refuse a repeat, so each acts only when something changes."""
 from flask import g, jsonify
 
-from app import db
+from app.extensions import db
 from app.constants import SRC_API
 from app.mastodon import bp
 from app.mastodon.errors import failure

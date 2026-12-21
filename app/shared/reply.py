@@ -7,8 +7,8 @@ from sqlalchemy import text
 from sqlalchemy.orm.exc import NoResultFound
 
 from app.permissions import user_access
-import app as app_pkg
-from app import db, limiter
+import app.extensions as app_pkg
+from app.extensions import db, limiter
 from app.atproto import identity as atproto_identity
 from app.constants import *
 from app.federation_urls import object_base, owner_base

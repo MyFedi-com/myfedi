@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import and_, case, desc, exists, func, or_, select
 from sqlalchemy.orm import aliased
 
-from app import db
+from app.extensions import db
 from app.constants import COMMUNITY_KIND_MICROBLOGS
 from app.microblog_feed import feed_posts_clause, feed_replies_clause, local_microblogs_ids
 from app.models import Community, Post, PostBoost, PostReply, Tag, User, UserFollower, post_tag, utcnow

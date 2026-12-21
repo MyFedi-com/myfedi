@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from flask import has_request_context, request
 
-from app import db
+from app.extensions import db
 import app.models as models
 from app.clock import utcnow
 import app.tokens as tokens_pkg

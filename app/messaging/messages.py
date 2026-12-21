@@ -7,7 +7,7 @@ from flask_babel import _
 from sqlalchemy import and_, exists, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
-from app import celery, db
+from app.extensions import celery, db
 from app.branding import branding_for
 from app.email import from_header, send_email
 from app.messaging.catalog import MESSAGE_PLACEHOLDERS

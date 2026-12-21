@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta
 from flask import current_app, g, jsonify, request
 from sqlalchemy import Date, cast, func, select, text
 
-from app import db
+from app.extensions import db
 from app.constants import REPORT_STATE_RESOLVED
 from app.mastodon import bp
 from app.mastodon.admin import _forbidden, _may, _refused

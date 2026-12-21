@@ -9,7 +9,7 @@ from datetime import timedelta
 from flask import current_app
 from sqlalchemy import exists, func, or_
 
-from app import celery
+from app.extensions import celery
 from app.models import MemberSubscription, Offer, Payment, utcnow
 from app.payments.core import end_expired_prepaid, remind_expiring_prepaid
 from app.payments.rewards import decide_rewards

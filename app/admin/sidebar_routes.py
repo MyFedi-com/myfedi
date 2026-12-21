@@ -9,7 +9,7 @@ the site's order, and the page comes back showing the result. Nothing needs Java
 from flask import abort, redirect, request, url_for
 from flask_babel import _
 
-from app import db
+from app.extensions import db
 from app.admin import bp
 from app.admin.tenant import may_edit_branding, tenant_for
 from app.domain_config import own_config

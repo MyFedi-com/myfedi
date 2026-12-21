@@ -11,7 +11,7 @@ notification id (`max_id`, `since_id`, `min_id`) and named in a Link header. Pie
 most apps ask for v2's grouped notifications (app.mastodon.grouped), over these same ones."""
 from flask import g, jsonify, request
 
-from app import db
+from app.extensions import db
 from app.constants import NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST, NOTIF_MENTION, NOTIF_MESSAGE
 from app.hidden_routes import hidden_notifications
 from app.mastodon import bp

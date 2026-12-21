@@ -8,7 +8,7 @@ from flask_login import current_user
 from slugify import slugify
 from sqlalchemy import text
 
-from app import db, cache, celery
+from app.extensions import db, cache, celery
 from app.activitypub.signature import send_post_request, default_context, RsaKeys
 from app.activitypub.util import find_actor_or_create, make_image_sizes
 from app.constants import *

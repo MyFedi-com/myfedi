@@ -40,7 +40,7 @@ def tube_grid(kiosk: str = 'trending'):
 
 from flask import Response, flash   # noqa: E402
 
-from app import db, limiter   # noqa: E402
+from app.extensions import db, limiter   # noqa: E402
 from app.main.forms import CaptionForm, ChaptersForm   # noqa: E402
 from app.media_captions import (MAX_CAPTIONS, CaptionError, chapters_of, chapters_text, clean_vtt,   # noqa: E402
                                 parse_chapters, with_chapters)

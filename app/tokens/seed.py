@@ -18,7 +18,7 @@ import os
 
 from flask import current_app
 
-from app import db
+from app.extensions import db
 import app.models as models
 import app.tokens as tokens_pkg
 from app.tokens import assets as token_assets

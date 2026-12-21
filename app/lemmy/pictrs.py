@@ -6,7 +6,7 @@ server signed, so it is no open redirect. A post whose link is one of these is s
 from flask import current_app, jsonify, redirect, request
 from itsdangerous import BadSignature, URLSafeSerializer
 
-from app import limiter
+from app.extensions import limiter
 from app.api.alpha.routes import UPLOAD_LIMIT, UPLOAD_SCOPE, is_trusted_request
 from app.api.alpha.utils.upload import post_upload_image
 from app.lemmy import bp

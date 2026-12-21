@@ -18,7 +18,7 @@ from flask import current_app
 
 from sqlalchemy import text
 
-from app import celery, db
+from app.extensions import celery, db
 from app.atproto.names import DOMAIN, HANDLE, looks_atproto
 from app.atproto.resolve import did_document, handle_of, pds_of, resolve_handle
 from app.clock import utcnow

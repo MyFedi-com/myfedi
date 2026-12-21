@@ -6,7 +6,7 @@ from flask_babel import _
 from flask_login import login_user, current_user
 from sqlalchemy import func
 
-from app import db, oauth
+from app.extensions import db, oauth
 from app.auth.util import create_registration_application, get_country, handle_banned_user
 from app.models import User, utcnow
 from app.storefront import current_storefront, primary_domain, instance_id_of, public_registration_open

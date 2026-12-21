@@ -12,7 +12,7 @@ from flask_wtf.csrf import generate_csrf
 from slugify import slugify
 from sqlalchemy import desc, or_
 
-from app import db, cache, celery
+from app.extensions import db, cache, celery
 from app.branding import current_branding
 from app.activitypub.signature import RsaKeys, send_post_request
 from app.activitypub.util import extract_domain_and_actor

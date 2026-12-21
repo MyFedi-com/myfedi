@@ -11,7 +11,7 @@ from authlib.oauth2.rfc7636 import CodeChallenge
 from flask import request as flask_request
 from werkzeug.datastructures import MultiDict
 
-from app import db, limiter
+from app.extensions import db, limiter
 from app.models import OAuthApp, User
 from app.oauth_scopes import covers
 from app.oauth_server import admin_scopes, cimd, tokens

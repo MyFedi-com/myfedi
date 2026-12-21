@@ -8,7 +8,7 @@ from functools import wraps
 from flask import current_app, g, jsonify
 from werkzeug.exceptions import HTTPException
 
-from app import db
+from app.extensions import db
 from app.models import PostReplyValidationError
 from app.utils import ApiAuthError
 from app.oauth_server import tokens

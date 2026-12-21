@@ -9,7 +9,7 @@ import httpx
 from flask import current_app
 from sqlalchemy import or_
 
-from app import cache, db
+from app.extensions import cache, db
 from app.constants import AP_FETCH_ACCEPT
 from app.activitypub.util import get_request, signed_get_request, actor_json_to_model, refresh_user_profile, \
     refresh_community_profile, refresh_feed_profile, extract_domain_and_actor, normalise_actor_string, \

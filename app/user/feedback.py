@@ -6,7 +6,7 @@ from flask_babel import _
 from flask_login import current_user
 from sqlalchemy import text
 
-from app import db, limiter
+from app.extensions import db, limiter
 from app.branding import current_branding
 from app.chat.util import send_message
 from app.models import Conversation, Site, User

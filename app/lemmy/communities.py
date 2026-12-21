@@ -5,7 +5,7 @@ grace period unless restored."""
 from flask import jsonify
 from marshmallow import EXCLUDE
 
-from app import limiter
+from app.extensions import limiter
 from app.admin.community_deletion import restore, schedule_deletion
 from app.api.alpha.routes import COMMUNITY_LIMIT, COMMUNITY_SCOPE, is_trusted_request
 from app.api.alpha.schema import CreateCommunityRequest, DeleteCommunityRequest, EditCommunityRequest, \

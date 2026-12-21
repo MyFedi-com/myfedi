@@ -9,7 +9,7 @@ from flask import current_app
 from flask_login import current_user
 from sqlalchemy import text, or_, func
 
-from app import db, cache
+from app.extensions import db, cache
 from app.constants import POST_TYPE_LINK, POST_TYPE_IMAGE, POST_TYPE_VIDEO, POST_TYPE_POLL, POST_TYPE_GALLERY, VISIBILITY_PUBLIC, POST_STATUS_PUBLISHED
 from app.federation_urls import local_object_for_url
 from app.models import PostReply, Post, Community, User, Language, utcnow, UserFlair, UserExtraField

@@ -6,7 +6,7 @@ from flask_babel import get_locale, ngettext
 from flask_login import current_user
 from flask_wtf.csrf import generate_csrf
 
-from app import db
+from app.extensions import db
 from app import plain_names
 from app.cms import cms_nav_links, plans_page_url
 from app.anoobis_gate import challenge_signed_out

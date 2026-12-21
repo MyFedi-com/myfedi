@@ -4,7 +4,7 @@ import re
 
 from sqlalchemy import and_, func, or_
 
-from app import db
+from app.extensions import db
 from app.models import Emoji, Instance, UserFavouriteEmoji
 from app.storefront import hosted_instance_ids
 from app.utils import unfiltered_emoji

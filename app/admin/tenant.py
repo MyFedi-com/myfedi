@@ -13,7 +13,7 @@ from typing import Callable, NamedTuple
 from flask import g, request, session
 from flask_login import current_user
 
-from app import db
+from app.extensions import db
 from app.admin.scope import SESSION_KEY, domain_choices
 from app.domain_config import effective, own_config
 from app.models import DomainConfig, SiteDomain, default_config

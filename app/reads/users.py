@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from sqlalchemy import and_, asc, desc, exists, func, not_, or_, select
 from sqlalchemy.orm.exc import NoResultFound
 
-from app import db
+from app.extensions import db
 from app.local_names import local_clause, local_named
 from app.constants import POST_STATUS_REVIEWING
 from app.local_only import hidden_here, hidden_here_clause, hides_nothing, one_here, without_local_only_actors

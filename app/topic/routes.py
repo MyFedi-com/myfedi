@@ -8,7 +8,7 @@ from flask_babel import _
 from flask_login import current_user
 from sqlalchemy import text, desc, asc, or_
 
-from app import db, cache
+from app.extensions import db, cache
 from app.branding import current_branding
 from app.community.util import hashtags_used_in_communities
 from app.constants import SUBSCRIPTION_OWNER, SUBSCRIPTION_MODERATOR, POST_TYPE_IMAGE, \

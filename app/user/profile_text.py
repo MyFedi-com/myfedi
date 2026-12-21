@@ -3,7 +3,7 @@ users/me make the same change the profile page makes."""
 import app.api.alpha.views as alpha_views
 from sqlalchemy import text
 
-from app import cache, db
+from app.extensions import cache, db
 from app.federation_urls import owner_base
 from app.models import User
 from app.utils import markdown_to_html, piefed_markdown_to_lemmy_markdown, user_pronouns

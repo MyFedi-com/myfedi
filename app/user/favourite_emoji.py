@@ -4,7 +4,7 @@ from flask import flash, redirect, request, url_for
 from flask_babel import _
 from flask_login import current_user
 
-from app import db, limiter
+from app.extensions import db, limiter
 from app.emoji_favourites import FAVOURITE_EMOJI_MAX, QUERY_MAX, add_favourite, favourite_emoji, \
     move_favourite, remove_favourite, search_emoji
 from app.models import Instance

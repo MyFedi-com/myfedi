@@ -3,7 +3,7 @@ import io
 
 from flask import current_app
 
-from app import celery
+from app.extensions import celery
 from app.constants import SRC_API
 from app.local_only import refuses_remote_contact
 from app.models import User

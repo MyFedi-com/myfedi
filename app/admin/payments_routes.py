@@ -14,7 +14,7 @@ from flask_login import current_user
 from flask_wtf import FlaskForm
 from sqlalchemy import func, or_, select
 
-from app import db
+from app.extensions import db
 from app.admin import bp
 from app.admin.scope import scope_for
 from app.admin.forms import BtcpayCredentialsForm, BtcpayOfferForm, ComplimentaryForm, DefaultBenefitForm, EndRefundedForm, \

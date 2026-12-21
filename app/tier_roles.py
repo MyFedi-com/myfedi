@@ -14,7 +14,7 @@ from datetime import timedelta
 from blinker import Namespace
 from sqlalchemy import select
 
-from app import db
+from app.extensions import db
 from app.models import MemberSubscription, ModLog, Offer, Role, RoleGrant, User, offer_role, utcnow
 from app.permission_cache import permissions_changed
 from app.permissions import home_domain_id

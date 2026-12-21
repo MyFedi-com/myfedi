@@ -20,7 +20,7 @@ from furl import furl
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import and_, desc, exists, not_, or_, text, func, select, union_all, literal_column
 
-from app import db, cache, celery, limiter
+from app.extensions import db, cache, celery, limiter
 from app.atproto import actors as atproto_actors
 from app.activitypub import bp
 from app.activitypub import c2s
@@ -125,7 +125,7 @@ from app.utils import FETCH_MAX_BYTES, banned_ip_addresses, user_banned_from_com
     activity_is_type
 from app.permissions import user_access
 import urllib.parse
-import app as app_pkg
+import app.extensions as app_pkg
 import app.shared.blocklist as shared_blocklist   # the module: it reaches this one through app.activitypub
 from app.profiles import pinnable, pins_of
 

@@ -719,7 +719,7 @@ def test_importing_a_settings_file(app, env):
     contents = json.dumps({'followed_communities': []}).encode()
 
     with patch('app.user.routes.import_settings') as imported:
-        with patch('app.redis_client', create=True) as redis:
+        with patch('app.redis_client') as redis:
             response = client.post('/user/settings/import_export',
                                    data=import_payload(app, client, contents),
                                    content_type='multipart/form-data')
@@ -751,7 +751,7 @@ def test_an_oversized_import_is_refused(app, env):
     contents = b'x' * (SETTINGS_IMPORT_MAX_BYTES + 10)
 
     with patch('app.user.routes.import_settings') as imported:
-        with patch('app.redis_client', create=True) as redis:
+        with patch('app.redis_client') as redis:
             with patch('app.user.routes.flash') as flashed:
                 response = client.post('/user/settings/import_export',
                                        data=import_payload(app, client, contents),
@@ -773,7 +773,7 @@ def test_an_import_at_the_limit_is_accepted(app, env):
     contents = b'x' * SETTINGS_IMPORT_MAX_BYTES
 
     with patch('app.user.routes.import_settings') as imported:
-        with patch('app.redis_client', create=True):
+        with patch('app.redis_client'):
             client.post('/user/settings/import_export',
                         data=import_payload(app, client, contents),
                         content_type='multipart/form-data')
@@ -823,7 +823,7 @@ def run_import(app, user, contents_json):
     from app.user.routes import import_settings_task
 
     with patch('app.user.routes.json.loads', return_value=contents_json):
-        with patch('app.redis_client', create=True):
+        with patch('app.redis_client'):
             with patch('app.user.routes.find_actor_or_create',
                        return_value=None) as find:
                 import_settings_task(user.id, 'a-redis-key')
@@ -898,7 +898,7 @@ def run_import_of_stored(app, user, stored):
     """The task reading `stored` from Redis as it is, through its own json.loads."""
     from app.user.routes import import_settings_task
 
-    with patch('app.redis_client', create=True) as redis:
+    with patch('app.redis_client') as redis:
         redis.get.return_value = stored
         with patch('app.user.routes.find_actor_or_create',
                    return_value=None) as find:
@@ -1002,7 +1002,7 @@ def test_an_import_for_a_user_who_has_since_gone(app, env):
 
     with patch('app.user.routes.json.loads',
                return_value={'followed_communities': []}):
-        with patch('app.redis_client', create=True):
+        with patch('app.redis_client'):
             import_settings_task(9999, 'a-redis-key')
 
 
@@ -1017,7 +1017,7 @@ def run_import_with(app, user, contents_json, resolver):
     from app.user.routes import import_settings_task
 
     with patch('app.user.routes.json.loads', return_value=contents_json):
-        with patch('app.redis_client', create=True):
+        with patch('app.redis_client'):
             with patch('app.user.routes.find_actor_or_create',
                        side_effect=resolver):
                 import_settings_task(user.id, 'a-redis-key')
@@ -1493,7 +1493,7 @@ def test_an_import_that_fails_rolls_back(app, env):
 
     with patch('app.user.routes.json.loads',
                return_value={'blocked_users': ['https://other.example/u/x']}):
-        with patch('app.redis_client', create=True):
+        with patch('app.redis_client'):
             with patch('app.user.routes.find_actor_or_create',
                        side_effect=RuntimeError('lookup failed')):
                 with pytest.raises(RuntimeError):
@@ -1684,7 +1684,7 @@ def test_each_followed_user_is_looked_up_as_written_with_retry(app, env):
 
     with patch('app.user.routes.json.loads',
                return_value={'followed_users': ['remote@other.example', 'https://other.example/users/x']}):
-        with patch('app.redis_client', create=True):
+        with patch('app.redis_client'):
             with patch('app.user.routes.find_actor_or_create', return_value=None) as find:
                 from app.user.routes import import_settings_task
                 import_settings_task(viewer.id, 'a-redis-key')
@@ -1841,7 +1841,7 @@ MASTODON_FOLLOWS_CSV = (b'Account address,Show boosts,Notify on new posts,Langua
 
 def uploaded(app, client, contents, filename):
     with patch('app.user.routes.import_settings') as imported:
-        with patch('app.redis_client', create=True) as redis:
+        with patch('app.redis_client') as redis:
             with patch('app.user.routes.flash') as flashed:
                 response = client.post('/user/settings/import_export',
                                        data=import_payload(app, client, contents, filename=filename),

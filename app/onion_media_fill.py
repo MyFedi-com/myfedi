@@ -30,8 +30,8 @@ import httpx
 from flask import current_app
 from redis.exceptions import RedisError
 
-import app as app_pkg
-from app import celery
+import app.extensions as app_pkg
+from app.extensions import celery
 from app.log_scrub import ONION_SAFE
 from app.onion_media import BYTES_KEY, DEFAULT_CACHE_BYTES, cache_name, kind, url_kind
 from app.pinned_http import fetch_deadline

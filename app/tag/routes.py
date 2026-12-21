@@ -7,7 +7,8 @@ from flask_babel import _
 from flask_login import current_user
 from sqlalchemy import asc, desc, or_, text
 
-from app import db, constants, limiter, ui
+from app import constants, ui
+from app.extensions import db, limiter
 from app.branding import current_branding
 from app.community.live import live_posts
 from app.constants import POST_STATUS_REVIEWING

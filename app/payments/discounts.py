@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from sqlalchemy import func, or_
 
-from app import db
+from app.extensions import db
 from app.models import Offer, PromoCode, PromoCodeUse, User, utcnow
 from app.payments.code_text import normalise
 

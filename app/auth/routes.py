@@ -6,7 +6,7 @@ from flask_babel import _
 from flask_login import current_user, login_user, logout_user
 from sqlalchemy import func
 
-from app import db, limiter, oauth
+from app.extensions import db, limiter, oauth
 from app.auth import bp
 from app.auth.forms import LoginForm, RegisterByMastodonForm, RegistrationForm, ResetPasswordForm, \
     ResetPasswordRequestForm, ResendEmailForm, TotpLoginForm

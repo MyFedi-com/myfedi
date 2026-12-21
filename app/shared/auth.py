@@ -1,7 +1,7 @@
 from flask_smorest import abort
 
 import app.api.alpha.routes as alpha_routes   # a module import: that module reaches this one (see its login route)
-from app import db, cache, limiter
+from app.extensions import db, cache, limiter
 import app.auth.util as auth_util   # a module import: app.auth.util reaches alpha's API, which reaches this module
 from app.ldap_utils import sync_user_to_ldap
 from app.storefront import paid_registration

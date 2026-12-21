@@ -16,7 +16,8 @@ from flask import current_app, g
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
-from app import celery, db, webpush
+from app import webpush
+from app.extensions import celery, db
 import app.mastodon.notifications as notifications_gate   # the list's own gate, shared
 from app.mastodon.kinds import TYPES
 from app.models import Notification, OAuthToken, PushSubscription, User, UserFollower

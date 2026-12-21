@@ -9,7 +9,7 @@ import sys
 
 import click
 
-from app import db
+from app.extensions import db
 from app.models import TokenSet
 from app.storefront import domain_for_host
 from app.tokens import DEFAULT_CSS_PATH, default_css, load, store

@@ -9,7 +9,7 @@ import sys
 import click
 from flask import current_app
 
-from app import db
+from app.extensions import db
 from app.cms import cms_nav_links_changed
 from app.models import CmsPage, utcnow
 from app.storefront import canonicalise_text

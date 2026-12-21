@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 
 from flask import g, jsonify, request
 
-from app import db
+from app.extensions import db
 from app.local_only import hidden_here
 from app.mastodon import bp
 from app.mastodon.entities import absolute

@@ -12,7 +12,7 @@ from authlib.oauth2 import OAuth2Error
 from flask import current_app
 from sqlalchemy.exc import IntegrityError
 
-from app import db
+from app.extensions import db
 from app.models import OAuthApp
 from app.oauth_scopes import parse_scope
 from app.oauth_server.registration import Invalid, redirect_uris, website

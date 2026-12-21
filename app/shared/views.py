@@ -13,8 +13,8 @@ import hmac
 from flask import current_app
 from sqlalchemy import update
 
-import app as app_pkg
-from app import db
+import app.extensions as app_pkg
+from app.extensions import db
 from app.models import Post, User
 
 COUNT_AFTER = 10   # seconds, PeerTube's views.videos.count_view_after

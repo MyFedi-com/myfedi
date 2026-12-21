@@ -6,7 +6,7 @@ from there closes an import cycle (app.user's package runs app.user.routes, whic
 """
 import re
 
-from app import db
+from app.extensions import db
 from app.local_names import local_named
 from app.models import BannedInstances, User
 from app.storefront import current_storefront, domain_for_host

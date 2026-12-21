@@ -3,7 +3,7 @@ attribution. Lives on the admin blueprint."""
 from flask import current_app, flash, redirect, request, url_for
 from flask_babel import _
 
-from app import db
+from app.extensions import db
 from app.admin import bp
 from app.discovery import SYNC_ACCEPTED, SYNC_FAILED, SYNC_NONE, SYNC_PENDING, SYNC_REJECTED
 from app.discovery.forms import DiscoverySyncForm, DiscoverySyncNowForm

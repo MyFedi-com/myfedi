@@ -8,7 +8,7 @@ import random
 from flask import current_app, request
 from marshmallow import EXCLUDE
 
-from app import db, limiter
+from app.extensions import db, limiter
 from app.admin.scope import Scope
 from app.api.alpha.routes import COMMUNITY_LIMIT, COMMUNITY_SCOPE, is_trusted_request
 from app.api.alpha.schema import CreateCommunityRequest, DeleteCommunityRequest, EditCommunityRequest, \

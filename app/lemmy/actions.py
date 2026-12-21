@@ -4,7 +4,7 @@ mistyped field is refused as alpha refuses it, and calls alpha's handler, so eve
 its federation, notifications, limits and checks (plan §3)."""
 from flask import jsonify, request
 
-from app import limiter
+from app.extensions import limiter
 from app.api.alpha.routes import COMMENT_LIMIT, COMMENT_SCOPE, POST_LIMIT, POST_SCOPE, is_trusted_request
 from app.api.alpha.schema import BlockCommunityRequest, CreateCommentRequest, CreatePostRequest, \
     DeleteCommentRequest, DeletePostRequest, EditCommentRequest, EditPostRequest, FollowCommunityRequest, \

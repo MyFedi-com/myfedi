@@ -10,7 +10,7 @@ from sqlalchemy import text, func, or_, inspect, select
 from sqlalchemy.orm.exc import NoResultFound
 
 from app.rfc3339 import utc_z
-from app import cache, db
+from app.extensions import cache, db
 from app.branding import own_value
 from app.activitypub.util import active_month, normalise_actor_string
 from app.constants import *

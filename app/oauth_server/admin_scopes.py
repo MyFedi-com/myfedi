@@ -5,7 +5,7 @@ permissions); asked by anyone else, they are left out of the token. What they le
 role's permissions that the person holds themselves (`admin_permissions`), which any admin API route asks."""
 from sqlalchemy import func
 
-from app import db
+from app.extensions import db
 from app.models import Role, RoleGrant, User, unexpired_grant
 from app.oauth_scopes import covers, is_admin
 from app.permissions import CATALOGUE, user_access

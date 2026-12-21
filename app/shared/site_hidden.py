@@ -12,7 +12,7 @@ The web's moderation menu, its admin list (app.admin.routes) and PeerTube's blac
 write through these functions."""
 from sqlalchemy import desc
 
-from app import cache, db
+from app.extensions import cache, db
 from app.models import Community, Post, User, utcnow
 from app.permissions import domain_clause, may_act_on_content
 from app.utils import add_to_modlog, instance_sticky_post_ids, instance_sticky_posts

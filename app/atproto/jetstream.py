@@ -19,7 +19,7 @@ import websockets
 from flask import current_app
 from sqlalchemy import or_
 
-from app import db
+from app.extensions import db
 from app.atproto import actors, ingest
 from app.models import AtprotoCursor, Instance, SocialConnection, User, UserFollower
 

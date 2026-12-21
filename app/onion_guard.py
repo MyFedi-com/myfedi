@@ -41,8 +41,8 @@ from itsdangerous import BadData, TimestampSigner, URLSafeTimedSerializer
 from markupsafe import escape
 from redis.exceptions import WatchError
 
-import app as app_pkg
-from app import limiter
+import app.extensions as app_pkg
+from app.extensions import limiter
 from app.onion import API_RATE_KEY, arrived_onion_sid, is_api_path, is_onion_request, mint_onion_sid
 from app.onion_store import onion_store_needed
 from app.utils import authorise_api_user, captcha_store, get_setting, registration_check

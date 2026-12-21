@@ -27,8 +27,8 @@ from flask import current_app
 from flask_babel import _
 from sqlalchemy import update
 
-import app as app_pkg
-from app import celery, db
+import app.extensions as app_pkg
+from app.extensions import celery, db
 from app.clock import utcnow
 from app.mastodon.streaming import publish as streaming_publish
 from app.connections import (SERVICES, AuthFailed, Pending, Progress, QuotaWait, Sent, ServiceError, Transient,

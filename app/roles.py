@@ -15,7 +15,7 @@ from datetime import datetime
 
 from sqlalchemy import and_, func, or_
 
-from app import cache, db
+from app.extensions import cache, db
 from app.api.alpha.views import user_view
 from app.complimentary import grant_complimentary
 from app.models import MemberSubscription, ModLog, Offer, PromoCode, Role, RoleGrant, RolePermission, RolePermissionDomain, Settings, SiteDomain, User, \

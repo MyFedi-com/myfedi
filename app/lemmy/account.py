@@ -8,7 +8,7 @@ import json
 from flask import jsonify, request
 from marshmallow import EXCLUDE
 
-from app import db, limiter
+from app.extensions import db, limiter
 from app.api.alpha.routes import is_trusted_request
 from app.api.alpha.schema import UserMediaRequest, UserRegistrationRequest
 from app.api.alpha.utils.user import get_user_captcha, get_user_media, post_user_logout, post_user_register

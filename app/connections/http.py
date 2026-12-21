@@ -15,7 +15,7 @@ from zlib import decompressobj
 
 import httpx
 
-from app import httpx_client
+from app.extensions import httpx_client
 from app.connections import AuthFailed, MaybeSent, Permanent, Transient
 from app.pinned_http import fetch_deadline
 from app.utils import user_agent

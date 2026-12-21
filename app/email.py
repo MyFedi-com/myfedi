@@ -10,7 +10,7 @@ from botocore.exceptions import ClientError
 from flask import current_app, render_template, url_for, flash
 from flask_babel import _, ngettext  # todo: set the locale based on account_id so that _() works
 
-from app import celery, db
+from app.extensions import celery, db
 from app.branding import branding_for
 from app.mail_transport import message_id, tls_context
 from app.models import Site

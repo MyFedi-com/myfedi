@@ -18,7 +18,7 @@ import json
 from flask_babel import _
 from sqlalchemy import inspect as sa_inspect
 
-from app import cache, db
+from app.extensions import cache, db
 from app.models import AllowedInstances, BannedInstances, DefederationSubscription, DomainConfig, Settings, Site, \
     SiteDomain, User
 from app.utils import add_to_modlog, inbox_domain, instance_allowed, instance_banned

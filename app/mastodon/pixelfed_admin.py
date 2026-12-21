@@ -28,7 +28,7 @@ from urllib.parse import urlencode
 from flask import g, jsonify, request
 from sqlalchemy import asc, desc, false, func, or_, true
 
-from app import db
+from app.extensions import db
 from app.activitypub.util import local_posts
 from app.admin.routes import delete_user_account
 from app.community.server_view_list import like_pattern

@@ -4,7 +4,8 @@ An app reads one before anyone signs in, to size its composer and uploads. Built
 from flask import current_app, g
 
 from app.profiles import PINS_MAX
-from app import db, webpush
+from app import webpush
+from app.extensions import db
 from app.branding import own_value
 from app.federation_urls import domain_site_name
 from app.shared.featured import MAX_FEATURED_TAGS

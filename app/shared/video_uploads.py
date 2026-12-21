@@ -13,7 +13,7 @@ from datetime import timedelta
 from flask import current_app
 from werkzeug.datastructures import FileStorage
 
-from app import db
+from app.extensions import db
 from app.constants import MEDIA_KIND_VIDEO, POST_TYPE_VIDEO, SRC_API
 from app.models import VideoUpload, utcnow
 from app.shared import post as shared_post

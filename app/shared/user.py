@@ -5,7 +5,8 @@ from flask_babel import _
 from flask_login import current_user
 from sqlalchemy import text
 
-from app import db, cache, plugins
+from app import plugins
+from app.extensions import db, cache
 from app.atproto import actors as atproto_actors
 from app.atproto import identity as atproto_identity
 from app.constants import *
@@ -22,7 +23,7 @@ import app.activitypub.signature as ap_signature   # the modules: app.activitypu
 import app.activitypub.util as ap_util
 import app.chat.util as chat_util
 import app.federation_urls as federation_urls
-import app as app_pkg
+import app.extensions as app_pkg
 
 
 # only called from API for now, but can be called from web using [un]block_another_user(user.id, SRC_WEB)

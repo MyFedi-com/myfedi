@@ -25,7 +25,8 @@ from urllib.parse import urlencode
 from slugify import slugify
 from wtforms.fields import Label
 
-from app import db, constants, cache, limiter, get_locale
+from app import constants
+from app.extensions import db, cache, limiter, get_locale
 from app.branding import current_branding
 from app.activitypub.signature import default_context, send_post_request
 from app.activitypub.util import update_post_from_activity, notify_about_post
@@ -92,7 +93,7 @@ from app.utils import clean_ap_url, can_moderate, is_local_microblogs, render_te
 import dateparser
 import pendulum
 from sqlalchemy import or_
-import app as app_pkg
+import app.extensions as app_pkg
 from app.form_choices import select_choices
 
 def visibility_name(post) -> str:

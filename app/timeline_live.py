@@ -13,7 +13,8 @@ import re
 from flask import abort, make_response, request, url_for
 from flask_login import current_user
 
-from app import db, ui
+from app import ui
+from app.extensions import db
 from app.community.live import LIVE_LIMIT, LIVE_WINDOW, home_live_available, live_available
 from app.models import Community
 from app.reads import timeline

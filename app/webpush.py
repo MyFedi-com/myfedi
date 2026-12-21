@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDFExpand
 
-import app as app_pkg   # its pinned outbound client (app/pinned_http.py)
+import app.extensions as app_pkg   # its pinned outbound client (app/pinned_http.py)
 from app.pinned_http import fetch_deadline
 from app.storefront import domain_for_host
 from app.utils import get_setting, is_invalid_get_request_uri, set_setting

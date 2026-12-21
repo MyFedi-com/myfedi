@@ -5,7 +5,8 @@ from sqlalchemy import text, and_
 from sqlakeyset import InvalidPage, get_page
 from sqlalchemy.exc import IntegrityError
 
-from app import db, plugins, cache
+from app import plugins
+from app.extensions import db, cache
 from app.api.alpha.views import post_view, post_report_view, reply_view, community_view, user_view, scheduled_post_view, reply_stub_view, post_removal_ack_view, galleries_for_posts
 from app.activitypub.util import normalise_actor_string
 from app.constants import *

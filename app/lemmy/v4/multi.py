@@ -4,7 +4,7 @@ with their rules (a private feed is its owner's alone; only its owner edits it o
 feeds are not shown: Lemmy has no such thing."""
 from flask import request
 
-from app import db
+from app.extensions import db
 from app.api.alpha.utils.community import get_community
 from app.api.alpha.utils.feed import get_feed, get_feed_list, post_feed, post_feed_delete, post_feed_follow, put_feed
 from app.api.alpha.utils.found import a_community, a_feed

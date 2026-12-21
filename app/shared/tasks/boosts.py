@@ -8,7 +8,7 @@ local-only community is announced, but an Undo goes whatever the post became sin
 local-only on the way out as for every activity."""
 from flask import current_app
 
-from app import celery
+from app.extensions import celery
 from app.activitypub.signature import default_context, send_post_request
 from app.federation_urls import activity_id
 from app.local_only import refused_outbound

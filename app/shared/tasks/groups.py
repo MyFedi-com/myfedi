@@ -1,4 +1,4 @@
-from app import celery
+from app.extensions import celery
 from app.activitypub.signature import default_context, post_request, send_post_request
 from app.models import Community, User, utcnow
 from app.federation_urls import activity_id, owner_base

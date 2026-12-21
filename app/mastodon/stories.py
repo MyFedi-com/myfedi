@@ -10,7 +10,7 @@ from datetime import timedelta
 from flask import g, jsonify, request
 from sqlalchemy import select
 
-from app import db
+from app.extensions import db
 from app.chat import membership
 from app.chat.util import send_message
 from app.constants import POST_TYPE_GALLERY, POST_TYPE_IMAGE, SRC_API

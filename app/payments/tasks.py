@@ -1,7 +1,7 @@
 """Calls to a provider that must not hold up a webhook or a page, and are worth retrying."""
 from flask import current_app
 
-from app import celery
+from app.extensions import celery
 from app.payments.adapters import adapter_for
 from app.payments.adapters.base import ProviderError
 from app.payments.reward_notices import stop_again

@@ -7,7 +7,7 @@ from flask import flash, redirect, request, url_for
 from flask_babel import _
 from sqlalchemy import text
 
-from app import db
+from app.extensions import db
 from app.admin import bp
 from app.models import HLS_SETTING
 from app.shared.tasks import task_selector

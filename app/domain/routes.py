@@ -6,7 +6,8 @@ from flask_babel import _
 from flask_login import current_user, login_required
 from sqlalchemy import desc, or_, text
 
-from app import db, constants, cache, limiter
+from app import constants
+from app.extensions import db, cache, limiter
 from app.branding import current_branding
 from app.constants import POST_STATUS_REVIEWING, SRC_WEB
 from app.domain import bp

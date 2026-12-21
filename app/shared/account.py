@@ -8,7 +8,7 @@ new password ends every token (O15). The web's settings pages are the model, mad
 token (the web asks no current password for a new one, an app does)."""
 import pyotp
 
-from app import db, limiter
+from app.extensions import db, limiter
 import app.api.alpha.routes as alpha_routes   # a module import: the web's user pages reach this module first
 from app.branding import current_branding
 from app.ldap_utils import sync_user_to_ldap

@@ -3,7 +3,7 @@ from flask_babel import _
 from flask_login import current_user
 from sqlalchemy import desc, or_
 
-from app import db
+from app.extensions import db
 from app.activitypub.util import extract_domain_and_actor
 from app.blocklist import bp
 from app.blocklist.forms import AddCopyBlocklistForm, SearchRemoteBlocklist, EditBlocklistForm

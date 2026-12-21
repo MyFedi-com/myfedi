@@ -8,7 +8,7 @@ PeerTube's moderators handle reports through the rest of /abuses, which PieFed's
 from flask import g, jsonify, request
 from sqlalchemy import desc
 
-from app import db
+from app.extensions import db
 from app.constants import REPORT_STATE_APPEALED, REPORT_STATE_DISCARDED, REPORT_STATE_ESCALATED, REPORT_STATE_NEW, \
     REPORT_STATE_RESOLVED, SRC_API
 from app.local_only import found_here

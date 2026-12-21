@@ -6,7 +6,7 @@ from functools import wraps
 
 from flask import g, jsonify, request
 
-from app import db
+from app.extensions import db
 from app.bearer import bearer_credentials
 from app.models import OAuthToken, User, utcnow
 from app.oauth_scopes import covers

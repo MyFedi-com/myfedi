@@ -1,4 +1,4 @@
-from app import celery, db
+from app.extensions import celery, db
 from app.activitypub.serializers import peertube_video, uses_peertube_video
 from app.activitypub.signature import default_context, send_post_request
 from app.constants import MICROBLOG_APPS, NOTIFS_KEPT_WHEN_POST_GOES

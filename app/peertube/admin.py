@@ -14,7 +14,7 @@ from sqlalchemy import asc, desc, false, func, or_
 from sqlalchemy.orm import aliased
 from werkzeug.datastructures import MultiDict
 
-from app import db
+from app.extensions import db
 from app.admin.forms import AddUserForm
 from app.admin.routes import delete_user_account
 from app.admin.scope import creatable_domains

@@ -4,7 +4,7 @@ The refusals are plain `Exception`s with the alpha API's texts: its error handle
 carrying `str(e)` and anything else (a subclass too) with a 500, and clients match on those texts. A later API maps
 each text to its own status.
 """
-from app import db
+from app.extensions import db
 from app.activitypub.util import normalise_actor_string
 from app.constants import POST_STATUS_PUBLISHED
 from app.local_only import hidden_here

@@ -9,7 +9,7 @@ from flask import g, jsonify, redirect, request
 from sqlalchemy import desc, func, select
 from werkzeug.exceptions import BadRequest
 
-from app import cache, db
+from app.extensions import cache, db
 from app.activitypub.util import active_day, active_month, active_week, users_total
 from app.constants import POST_TYPE_VIDEO
 from app.local_only import without_hidden_here

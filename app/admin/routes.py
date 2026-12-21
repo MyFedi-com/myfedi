@@ -23,7 +23,7 @@ from furl import furl
 from wtforms import Label
 from wtforms.fields.core import UnboundField
 
-from app import db, celery, cache
+from app.extensions import db, celery, cache
 from app.cms import cms_nav_links_changed
 from app.branding import ends_inside_markup, offsite_references
 from app.custom_themes import THEME_PREVIEW, ThemeFileError, ThemeNameError, add_theme_file, check_name, copy_theme, \
@@ -110,7 +110,7 @@ from app.utils import canonical_host, ip_address, render_template, permission_re
     safe_order_by, get_task_session, patch_db_session, low_value_reposters, moderating_communities_ids, \
     instance_allowed, trusted_instance_ids, forget_emoji, get_site_as_dict, roles_with, sql_file, sanitize_svg, sanitise_posting_warning, inbox_domain
 from app.admin import bp
-import app as app_pkg
+import app.extensions as app_pkg
 import time
 from app.plugins import get_loaded_plugins, get_plugin_hooks
 from app.form_choices import select_choices

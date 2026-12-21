@@ -18,7 +18,7 @@ from flask import abort, flash, redirect, request, url_for
 from flask_babel import _
 from flask_login import current_user
 
-from app import db
+from app.extensions import db
 from app.models import Community, CustomTheme
 import app.storefront as storefront
 from app.tokens import default_tokens, find

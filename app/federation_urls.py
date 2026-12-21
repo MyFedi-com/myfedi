@@ -15,7 +15,7 @@ from urllib.parse import unquote, urlsplit, urlunsplit
 from flask import abort, current_app
 from sqlalchemy import func, select
 
-from app import db
+from app.extensions import db
 from app.branding import own_value
 from app.local_names import local_named, named_by_actor
 from app.local_only import hidden_here

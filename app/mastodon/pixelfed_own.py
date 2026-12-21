@@ -16,7 +16,7 @@
 from flask import g, jsonify, request
 from sqlalchemy import desc
 
-from app import db
+from app.extensions import db
 from app.constants import SRC_API
 from app.mastodon import bp, ids
 from app.mastodon.readable import archived_readable, readable

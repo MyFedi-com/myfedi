@@ -15,7 +15,7 @@ import sys
 import click
 from flask import current_app
 
-from app import cache, db
+from app.extensions import cache, db
 from app.branding import offsite_references
 from app.clock import utcnow
 from app.custom_themes import (ThemeNameError, add_theme_file, check_name, custom_identifier, is_shipped, read_stored,

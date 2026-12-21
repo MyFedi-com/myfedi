@@ -11,7 +11,7 @@ import re
 from flask import current_app, request
 from flask_babel import _
 
-from app import get_ip_address
+from app.extensions import get_ip_address
 from app.geoip import country_of_ip
 from app.onion import is_onion_request
 from app.payments.btcpay_client import btcpay_config

@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from flask import g, jsonify, request
 from sqlalchemy import select
 
-from app import db
+from app.extensions import db
 from app.gpodder import bp
 from app.gpodder.auth import signed_in
 from app.gpodder.sync import MAX_URL, bad_request, device, json_body, server_time, since_time, valid_device_id

@@ -1,4 +1,4 @@
-from app import celery
+from app.extensions import celery
 from app.activitypub.signature import default_context, publish_async_posts, send_post_request, HttpSignature
 from app.federation_urls import activity_id
 from app.local_only import refused_outbound

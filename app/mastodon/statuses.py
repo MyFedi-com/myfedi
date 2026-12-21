@@ -15,7 +15,7 @@ from flask import has_request_context, request
 from flask_login import AnonymousUserMixin
 from markupsafe import escape
 
-from app import db
+from app.extensions import db
 from app.activitypub.serializers.microblog import link_hashtags, starts_with_title, web_url
 from app.constants import POST_TYPE_GALLERY, POST_TYPE_IMAGE, POST_TYPE_LINK, POST_TYPE_VIDEO, \
     VISIBILITY_DIRECT, VISIBILITY_FOLLOWERS, VISIBILITY_UNLISTED

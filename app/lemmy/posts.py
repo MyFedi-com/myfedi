@@ -3,7 +3,7 @@ listing is what alpha's is for the same person, with every block, ban, NSFW pref
 from flask import jsonify, request
 from marshmallow import EXCLUDE
 
-from app import db
+from app.extensions import db
 from app.api.alpha.schema import ListPostsRequest
 from app.api.alpha.utils.post import get_post, get_post_list
 from app.lemmy import arguments, bp, shapes

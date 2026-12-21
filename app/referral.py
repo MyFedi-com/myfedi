@@ -13,7 +13,7 @@ import segno
 from flask import current_app, g, url_for
 from sqlalchemy import func
 
-from app import db
+from app.extensions import db
 from app.models import PromoCode, PromoCodeUse, Referral, User, utcnow
 from app.organizer_reward import code_quota, lifetime_cap, qualifies_for_quota
 from app.payments.gifts import GiftUnavailable, default_referral_benefit, referral_benefit, referral_gift_code, \

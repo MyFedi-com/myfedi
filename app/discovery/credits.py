@@ -15,7 +15,7 @@ import httpx
 from flask import current_app
 
 import app.activitypub.util as ap_util   # the module, not names: app.activitypub.util imports this module
-from app import cache, celery, db
+from app.extensions import cache, celery, db
 from app.activitypub.signature import HttpSignature
 from app.constants import AP_FETCH_ACCEPT
 from app.discovery.filters import ascii_host, clean_https_url, clean_name, url_is_excluded

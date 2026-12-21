@@ -8,7 +8,7 @@ import idna
 
 from flask import current_app
 
-from app import cache, db
+from app.extensions import cache, db
 from app.models import Domain
 from app.storefront import is_local_host
 from app.utils import canonical_host, get_setting, instance_allowed, instance_banned, retrieve_peertube_block_list, \

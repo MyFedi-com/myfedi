@@ -7,7 +7,7 @@ from flask import abort, current_app
 from flask_babel import _
 from sqlalchemy import text
 
-from app import db
+from app.extensions import db
 from app.activitypub.util import actor_json_to_model, canonical_handle, webfinger_self_link_allowed
 from app.community.util import search_for_community, retrieve_mods_and_backfill
 from app.constants import AP_FETCH_ACCEPT

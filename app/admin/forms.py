@@ -15,7 +15,7 @@ from flask_babel import _, lazy_gettext as _l
 
 from app.payments.screening import parse_countries
 from app.project_links import MAX_LENGTH, UPSTREAM_BUG_REPORT, UPSTREAM_GET_INVOLVED, UPSTREAM_SOURCE, is_web_url
-from app import db
+from app.extensions import db
 from app.constants import DOWNVOTE_ACCEPT_ALL, DOWNVOTE_ACCEPT_MEMBERS, DOWNVOTE_ACCEPT_INSTANCE, \
     DOWNVOTE_ACCEPT_TRUSTED, DOWNVOTE_ACCEPT_NONE, MAX_ALBUM_IMAGES_CEILING
 from app.models import Community, User, CmsPage, Instance, Role, SiteDomain, InstanceInUse, instance_row_to_take

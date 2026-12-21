@@ -13,7 +13,7 @@ from flask_babel import _
 from sqlalchemy import and_, exists, false, inspect as sa_inspect, or_, select
 from sqlalchemy.orm import aliased
 
-from app import db
+from app.extensions import db
 from app.constants import POST_STATUS_PUBLISHED, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC, VISIBILITY_UNLISTED
 from app.local_only import hidden_here, hidden_here_clause, hides_nothing
 from app.models import Community, Instance, ModLog, Post, PostReply, User, UserFollower

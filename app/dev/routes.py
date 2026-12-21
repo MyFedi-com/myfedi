@@ -5,7 +5,7 @@ from flask import request, flash, url_for, current_app, redirect, g, abort, json
 from flask_login import current_user
 from flask_babel import _, ngettext
 
-from app import db, cache
+from app.extensions import db, cache
 from app.activitypub.routes import replay_inbox_request
 from app.activitypub.signature import RsaKeys, send_post_request
 from app.admin.routes import unsubscribe_everyone_then_delete

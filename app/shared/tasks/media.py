@@ -17,7 +17,7 @@ from sqlalchemy import and_, or_, select, text
 from flask_babel import force_locale, gettext
 from PIL import Image, ImageOps
 
-from app import celery, db
+from app.extensions import celery, db
 from app.activitypub.util import make_image_sizes, make_image_sizes_async, notify_about_post
 from app.community.util import notify_admins_of_post_needing_approval
 from app.connections.dispatch import post_published

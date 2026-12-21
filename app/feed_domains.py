@@ -8,7 +8,7 @@ from flask import has_request_context, request
 from flask_login import current_user
 from sqlalchemy import and_, func, not_, or_, true
 
-from app import db
+from app.extensions import db
 from app.local_only import community_local_only, hidden_here, hidden_here_clause, hides_anything_here, hides_nothing, \
     without_hidden_here
 from app.models import Community, Feed, FeedItem, User

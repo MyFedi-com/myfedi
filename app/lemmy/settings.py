@@ -4,7 +4,7 @@ kept: Lemmy's site document says what PieFed does instead."""
 from flask import jsonify, request
 from marshmallow import EXCLUDE
 
-from app import db, limiter
+from app.extensions import db, limiter
 from app.api.alpha.routes import METADATA_LIMIT, METADATA_SCOPE, is_trusted_request
 from app.api.alpha.schema import GetSiteMetadataRequest, UserSaveSettingsRequest
 from app.api.alpha.utils.site import get_site_metadata

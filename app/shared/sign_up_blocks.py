@@ -23,7 +23,7 @@ import re
 from flask_babel import _
 from sqlalchemy import func, or_
 
-from app import cache, db
+from app.extensions import cache, db
 from app.email_address import canonical_email, canonical_hash, domain_and_parents, normalised_domain, \
     normalised_ip, split_address
 from app.models import IP_BAN_FROM_SIGN_UP_BLOCK, CanonicalEmailBlock, EmailDomainBlock, IpBan, \

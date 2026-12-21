@@ -6,7 +6,7 @@ from datetime import timedelta
 
 from sqlalchemy import func
 
-from app import db, limiter
+from app.extensions import db, limiter
 from app.models import MemberSubscription, Offer, PromoCode, PromoCodeUse, User, utcnow
 from app.payments.code_text import normalise
 from app.payments.core import period_days, refresh_access, refresh_donor

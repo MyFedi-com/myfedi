@@ -30,7 +30,7 @@ from flask import abort, current_app, request
 from sqlalchemy import func, select
 from werkzeug.exceptions import HTTPException
 
-from app import db
+from app.extensions import db
 from app.local_names import actor_to_blocklist, primary_domain_user, primary_domain_users
 from app.local_only import conversation_hidden_here, hidden_conversation_clause, hidden_primary_domain, hidden_here, \
     hidden_here_clause, hidden_message_clause, hides_anything_here, keep_for_request, message_hidden_here

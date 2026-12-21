@@ -31,7 +31,7 @@ from app.feed.util import search_for_feed
 from app.utils import authorise_api_user, gibberish, subscribed_feeds, communities_banned_from, \
     moderating_communities_ids, joined_or_modding_communities, blocked_communities, blocked_or_banned_instances, \
     community_membership_private
-from app import db
+from app.extensions import db
 
 
 from app.permissions import domains_for, user_access

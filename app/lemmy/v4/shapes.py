@@ -6,7 +6,7 @@ that says "not here". tests/lemmy_v4_contract.py checks each against the client'
 from flask import request
 from sqlalchemy import select
 
-from app import db
+from app.extensions import db
 from app.constants import DOWNVOTE_ACCEPT_ALL, DOWNVOTE_ACCEPT_INSTANCE, DOWNVOTE_ACCEPT_MEMBERS, \
     DOWNVOTE_ACCEPT_NONE, DOWNVOTE_ACCEPT_TRUSTED
 from app.lemmy import shapes as v3

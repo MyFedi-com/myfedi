@@ -2,7 +2,7 @@ from flask import abort, flash
 from flask_babel import _
 from flask_login import current_user
 
-from app import db
+from app.extensions import db
 from app.constants import *
 from app.models import Topic, NotificationSubscription
 from app.utils import authorise_api_user, render_template

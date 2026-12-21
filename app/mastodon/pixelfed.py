@@ -5,7 +5,7 @@ chats (W1.4b) app/mastodon/direct. What PieFed has no such thing for answers emp
 is Mastodon's Web Push), no collections, no computed trends (as W1's /trends)."""
 from flask import current_app, g, jsonify, request
 
-from app import db
+from app.extensions import db
 from app.constants import POST_TYPE_GALLERY, POST_TYPE_IMAGE, POST_TYPE_VIDEO, SRC_API
 from app.chat.util import MAX_MESSAGE_PICTURES
 from app.local_only import found_here

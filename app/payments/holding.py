@@ -2,7 +2,7 @@
 only, so the adapters can ask it without importing core."""
 from datetime import datetime, timedelta
 
-from app import db
+from app.extensions import db
 from app.models import MemberSubscription, Offer, Payment, User, utcnow
 
 SAME_CHECKOUT = timedelta(hours=1)   # a first payment recorded just before its subscription row

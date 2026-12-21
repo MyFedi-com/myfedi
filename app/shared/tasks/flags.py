@@ -1,4 +1,4 @@
-from app import celery
+from app.extensions import celery
 from app.activitypub.signature import default_context, send_post_request
 from app.federation_urls import activity_id
 from app.models import Post, PostReply, User, Instance

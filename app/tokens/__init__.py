@@ -24,7 +24,7 @@ from functools import lru_cache
 from flask import has_request_context, request, url_for
 from flask_login import current_user
 
-from app import db
+from app.extensions import db
 import app.models as models
 import app.storefront as storefront
 from app.clock import utcnow

@@ -21,7 +21,8 @@ from pillow_heif import register_heif_opener
 from sqlalchemy.exc import IntegrityError
 from flask_babel import _, lazy_gettext as _l
 
-from app import db, cache, celery, plugins
+from app import plugins
+from app.extensions import db, cache, celery
 from app.activitypub.signature import post_request, default_context, send_post_request
 from app.activitypub.util import find_actor_or_create, actor_json_to_model, \
     find_hashtag_or_create, create_post, remote_object_to_json, find_flair, activitypub_visibility, host_of, \

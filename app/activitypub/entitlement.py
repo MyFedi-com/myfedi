@@ -18,8 +18,8 @@ import httpx
 from flask import g, make_response, request
 from sqlalchemy import or_
 
-import app as app_pkg
-from app import db
+import app.extensions as app_pkg
+from app.extensions import db
 from app.activitypub.actor import find_actor_by_url
 from app.activitypub.signature import GET_REQUIRED, HttpSignature, VerificationError, is_rfc9421, request_key_id, \
     signed_get_capped, verify_refreshing_key

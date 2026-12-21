@@ -12,7 +12,7 @@ whose profile is each domain's and is checked for what an onion page may load, s
 from flask import jsonify, request
 from marshmallow import EXCLUDE
 
-from app import cache, limiter
+from app.extensions import cache, limiter
 from app.activitypub.util import lemmy_site_data
 from app.api.alpha.routes import enable_api, is_trusted_request
 from app.api.alpha.schema import BlockInstanceRequest, ResolveObjectRequest

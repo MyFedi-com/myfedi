@@ -2763,6 +2763,8 @@ is described in 2.3 to 2.5:
 
 **Daily maintenance step timings.** `flask daily-maintenance` logs each step's start and how long it took (`daily-maintenance: <step> started`, `... took <s>s`, at INFO), and its numbered checkpoints are flushed as they are printed. Before, the checkpoints sat in the pipe's buffer until the command ended, so a long run showed nothing of where it was, and a run that was stopped left no record of its steps.
 
+**The shared objects moved to `app/extensions.py`.** `db`, `cache`, `celery`, `limiter`, `login`, the redis clients and the others are made there, and app/'s own modules import them from there. `app` imports every blueprint, so taking `db` from it put 415 of 516 modules in one import cycle; the largest is now 122, or 14 counting only the imports that run at load (was 162). `from app import db` still works, for plugins and merged code, and so does replacing `app.redis_client`, `app.httpx_client` or `app.get_ip_address`, which is passed on to `app/extensions.py`. `tests/test_import_cycles.py` holds the cycles to these sizes and refuses a new import of `app` itself inside app/; `python -m tests.import_graph` shows what is left.
+
 **Import cycles.** The circular import between `community.routes` and
 `activitypub.routes` was broken (`5ab17738`), then six further cycles
 (`a3f0ee6c`, `c09958a4`, `8e980532`, `ad9ec615`, `16e931a3`, `92b20374`) and

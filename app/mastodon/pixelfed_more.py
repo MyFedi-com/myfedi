@@ -12,7 +12,7 @@ from flask import g, jsonify, request
 from sqlalchemy import desc
 from werkzeug.exceptions import BadRequest, HTTPException
 
-from app import db
+from app.extensions import db
 from app.mastodon import bp, pixelfed, routes, stories, timelines
 from app.mastodon.compose import create_status
 from app.mastodon.direct import direct_lookup

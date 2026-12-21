@@ -5,7 +5,7 @@ with its permissions, rate limits, spam checks and federation. PeerTube's rating
 acts only when something changes."""
 from flask import g, jsonify, request
 
-from app import db
+from app.extensions import db
 from app.constants import SRC_API
 from app.mastodon.timelines import readable
 from app.models import PostReply, PostVote

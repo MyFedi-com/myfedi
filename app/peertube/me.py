@@ -7,7 +7,7 @@ from flask import g, jsonify, request
 from sqlalchemy import and_, desc, or_
 from werkzeug.exceptions import HTTPException
 
-from app import db
+from app.extensions import db
 from app.constants import COMMUNITY_KIND_VIDEO_CHANNEL
 from app.models import Community, CommunityMember, User
 from app.oauth_server import tokens

@@ -11,7 +11,8 @@ from flask import abort, flash, jsonify, make_response, redirect, request, sessi
 from flask_babel import _
 from flask_login import current_user
 
-from app import db, storefront
+from app import storefront
+from app.extensions import db
 from app.cms import connections_help_url
 from app.connections import KEY, SERVICES, Account, ServiceError, sealing_available
 from app.connections.apps import current, enabled, enabled_services, for_domain

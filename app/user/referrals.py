@@ -3,7 +3,7 @@ from flask import abort, flash, make_response, redirect, url_for
 from flask_babel import _
 from flask_login import current_user
 
-from app import db
+from app.extensions import db
 from app.models import Offer, PromoCode, PromoCodeUse
 from app.organizer_reward import free_until, paying_referrals, qualifies_for_quota, threshold
 from app.payments.discounts import DISCOUNT_KINDS, usable as discount_usable

@@ -4,7 +4,7 @@ from flask import current_app, g
 from slugify import slugify
 from sqlalchemy import desc, or_
 
-from app import db
+from app.extensions import db
 from app.api.alpha.views import blocklist_view
 from app.blocklist.util import apply_blocklist_url_rules
 from app.constants import *

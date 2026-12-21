@@ -3,7 +3,7 @@ from flask_babel import _
 from flask_login import current_user
 
 from app.rfc3339 import utc_z
-from app import db
+from app.extensions import db
 from app.chat import membership
 from app.activitypub.serializers.microblog import image_document
 from app.activitypub.signature import send_post_request

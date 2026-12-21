@@ -15,7 +15,7 @@ from decimal import Decimal, InvalidOperation
 
 from babel.numbers import format_currency, get_currency_precision
 
-from app import db
+from app.extensions import db
 from app.models import BtcpayInvoice, Offer, utcnow
 from app.onion import is_onion_request
 from app.payments.adapters.base import InvalidWebhook, ProviderError

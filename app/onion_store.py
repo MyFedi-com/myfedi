@@ -27,7 +27,7 @@ from limits.storage import MemoryStorage, Storage, storage_from_string
 from markupsafe import escape
 from redis.exceptions import ConnectionError as RedisConnectionError, RedisError
 
-import app as app_pkg
+import app.extensions as app_pkg
 from app.log_scrub import ONION_SAFE
 from app.onion import is_api_path, is_onion_request, single_address
 

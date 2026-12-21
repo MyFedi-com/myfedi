@@ -12,7 +12,7 @@ from flask import current_app
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 
-from app import db
+from app.extensions import db
 from app.models import PEERTUBE_LOCAL_CLIENT_PREFIX, OAuthApp, OAuthCode, OAuthToken, User, UserRegistration, user_email_refused, utcnow
 from app.oauth_scopes import GPODDER_SCOPE
 from app.storefront import current_storefront

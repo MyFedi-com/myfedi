@@ -9,7 +9,7 @@ from datetime import timedelta
 from flask import current_app, redirect, url_for
 from flask_babel import _
 
-from app import celery, db
+from app.extensions import celery, db
 from app.models import MemberSubscription, Offer, PromoCode, User, utcnow
 from app.payments.adapters import adapter_for
 from app.payments.adapters.base import ProviderError

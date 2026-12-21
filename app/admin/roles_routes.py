@@ -11,7 +11,7 @@ from flask_login import current_user, login_required
 from flask_wtf import FlaskForm
 from sqlalchemy import func
 
-from app import db
+from app.extensions import db
 from app.admin import bp
 from app.admin.forms import ExpiryForm, GrantForm, RoleForm
 from app.local_names import local_clause

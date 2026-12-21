@@ -7,7 +7,7 @@ from flask_babel import _
 from flask_login import current_user
 from sqlalchemy import or_, desc, func, select, text
 
-from app import db
+from app.extensions import db
 from app.community.forms import InstanceAddPeopleForm
 from app.constants import *
 from app.discovery import KIND_PERSON

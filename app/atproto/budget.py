@@ -10,7 +10,7 @@ import time
 
 from flask import current_app
 
-import app as app_pkg
+import app.extensions as app_pkg
 
 PREFIX = 'atproto:budget'
 SHARES = {'delete': 1.0, 'profile': 0.95, 'post': 0.9, 'follow': 0.8, 'like': 0.7, 'backfill': 0.5}

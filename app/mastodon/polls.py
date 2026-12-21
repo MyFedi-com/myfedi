@@ -10,7 +10,7 @@ from datetime import timedelta
 from flask import g, jsonify, request
 
 from app.rfc3339 import utc_z
-from app import db
+from app.extensions import db
 from app.constants import POST_TYPE_POLL, SRC_API
 from app.mastodon import bp
 from app.mastodon.readable import readable

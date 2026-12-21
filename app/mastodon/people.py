@@ -13,7 +13,7 @@ from flask import g, jsonify, request
 from sqlalchemy import or_
 from sqlalchemy.exc import NoResultFound
 
-from app import db
+from app.extensions import db
 from app import profile_privacy
 from app.mastodon import bp
 from app.mastodon.entities import account

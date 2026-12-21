@@ -5,7 +5,7 @@ from sqlalchemy import text
 import random
 import string
 
-from app import celery, db
+from app.extensions import celery, db
 from app.models import UserRegistration
 from app.onion_account import is_onion_account
 from app.utils import _capped_request, get_setting, get_task_session

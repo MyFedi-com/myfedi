@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 
 from flask import current_app
 
-from app import db
+from app.extensions import db
 from app.discovery import SYNC_ACCEPTED, SYNC_FAILED
 from app.models import DiscoveryPersonSync, DiscoverySync
 

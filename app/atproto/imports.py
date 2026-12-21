@@ -12,7 +12,7 @@ made, names its record key (`progress.rkey`), and an identity's other records ha
 """
 from flask import current_app, g
 
-from app import db
+from app.extensions import db
 from app.activitypub.util import find_microblogging_community
 from app.atproto import actors
 from app.atproto.records import web_url

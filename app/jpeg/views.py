@@ -10,7 +10,7 @@ from flask import abort, current_app, send_file
 from PIL import Image, ImageOps
 from pillow_heif import register_heif_opener
 
-from app import db
+from app.extensions import db
 from app.jpeg import needs_jpeg
 from app.main import bp
 from app.models import File, jpeg_rendition_path, s3_key_from_url

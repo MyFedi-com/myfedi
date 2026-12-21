@@ -4,7 +4,7 @@ person's own data (GET /api/v4/account does), so it is cached per domain for eve
 already_exists; editing it, its icon and its banner are the admin's site page, whose profile is each domain's (v3 §7)."""
 from flask import current_app, jsonify, request
 
-from app import cache
+from app.extensions import cache
 from app.activitypub.util import lemmy_site_data
 from app.api.alpha.routes import enable_api
 from app.federation_urls import federating_storefront

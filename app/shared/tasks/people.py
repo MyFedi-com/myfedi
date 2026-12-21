@@ -3,10 +3,10 @@
 Until P4 nothing was sent when a person edited their profile: other servers saw it only when they next fetched the
 actor. Now an `Update` of the Person (app.activitypub.person) goes to the instances of their accepted followers, which
 is where Mastodon sends one, and which carries the fields and the `featured` collection of pinned posts."""
-import app as app_pkg
+import app.extensions as app_pkg
 from flask import current_app
 
-from app import celery, db
+from app.extensions import celery, db
 from app.activitypub.person import person_document
 from app.activitypub.signature import default_context, send_post_request
 from app.federation_urls import activity_id

@@ -7,7 +7,8 @@ one replacing it. Never on an onion storefront: a notification sent there would 
 service. The endpoint must be https on a public address and not ours (webpush.acceptable_endpoint)."""
 from flask import g, jsonify, request
 
-from app import db, webpush
+from app import webpush
+from app.extensions import db
 from app.mastodon import bp
 from app.models import PushSubscription
 from app.oauth_server.protect import require_oauth

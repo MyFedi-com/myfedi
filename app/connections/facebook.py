@@ -20,7 +20,7 @@ from urllib.parse import urlencode
 from flask import current_app
 from flask_babel import _
 
-import app as app_pkg
+import app.extensions as app_pkg
 from app.connections import (Account, AuthFailed, Permanent, Sent, Service, ServiceError, Transient, publishing,
                              register)
 from app.connections.apps import App, current

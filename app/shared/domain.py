@@ -2,7 +2,7 @@ from flask import abort, flash
 from flask_babel import _
 from flask_login import current_user
 
-from app import db, cache
+from app.extensions import db, cache
 from app.constants import *
 from app.models import DomainBlock, Domain
 from app.storefront import is_local_host

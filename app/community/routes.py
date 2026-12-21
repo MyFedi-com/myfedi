@@ -17,7 +17,8 @@ from sqlalchemy.orm import aliased
 from sqlalchemy.orm.exc import NoResultFound
 from ics import Calendar, Event, DisplayAlarm
 
-from app import db, cache, celery, limiter, plugins, ui
+from app import plugins, ui
+from app.extensions import db, cache, celery, limiter
 from app.branding import current_branding
 from app.activitypub.signature import RsaKeys, send_post_request
 from app.activitypub.util import extract_domain_and_actor, find_actor_or_create, find_microblogging_community

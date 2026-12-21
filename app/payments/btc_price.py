@@ -10,7 +10,7 @@ from babel.numbers import get_currency_precision
 from flask import current_app
 from sqlalchemy.dialects.postgresql import insert
 
-from app import db
+from app.extensions import db
 from app.models import BtcDailyRate, utcnow
 from app.payments.errors import ProviderError
 from app.payments.btcpay_client import btcpay_config, read_rate

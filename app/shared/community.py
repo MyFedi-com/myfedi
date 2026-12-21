@@ -10,7 +10,8 @@ from slugify import slugify
 from sqlalchemy import text, func, or_
 from sqlalchemy.exc import IntegrityError
 
-from app import db, cache, plugins
+from app import plugins
+from app.extensions import db, cache
 from app.activitypub.signature import RsaKeys
 from app.activitypub.util import make_image_sizes, normalise_actor_string
 # The module, not the name: app.chat.util reaches this file through

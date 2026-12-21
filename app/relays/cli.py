@@ -3,7 +3,7 @@ import sys
 
 import click
 
-from app import db
+from app.extensions import db
 from app.models import Relay
 from app.relays import RELAY_ACCEPTED
 from app.relays import subscribe as relay_subscribe

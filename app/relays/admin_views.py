@@ -5,7 +5,7 @@ from flask import abort, flash, g, redirect, request, url_for
 from flask_babel import _
 from sqlalchemy import func
 
-from app import db
+from app.extensions import db
 from app.admin import bp
 from app.constants import ALLOWLIST_STRONG
 from app.models import Post, Relay, utcnow

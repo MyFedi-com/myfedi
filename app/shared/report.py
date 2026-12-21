@@ -8,7 +8,7 @@ Lemmy v3 and v4 call) acts through the same functions (`resolve_or_reopen`), wit
 """
 from sqlalchemy import text
 
-from app import db
+from app.extensions import db
 from app.constants import REPORT_STATE_DISCARDED, REPORT_STATE_NEW, REPORT_STATE_RESOLVED
 from app.models import Community, Post, PostReply, Report, User, utcnow
 from app.permissions import holds_any_grant, may_act_on_user, user_access

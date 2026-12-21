@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from sqlalchemy import desc, or_, select
 
-from app import db
+from app.extensions import db
 from app.admin.audit import allowlist_text, blocklist_text, log_settings_changes, parse_list, row_changes, \
     row_snapshot, settings_snapshot, sync_allowlist, sync_blocklist
 from app.admin.util import switch_to_silenced, switch_to_unsilenced

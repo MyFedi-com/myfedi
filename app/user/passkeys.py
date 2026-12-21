@@ -13,7 +13,7 @@ from flask_login import current_user
 from flask_babel import _
 from werkzeug.exceptions import HTTPException
 
-from app import db, cache
+from app.extensions import db, cache
 from app.branding import current_branding
 from app.user import bp
 from app.user.forms import TotpConfirmForm, TotpRemoveForm

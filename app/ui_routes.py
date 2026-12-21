@@ -10,7 +10,8 @@ from flask_babel import _
 from flask_login import current_user
 from flask_wtf.csrf import ValidationError, validate_csrf
 
-from app import db, ui
+from app import ui
+from app.extensions import db
 from app.tokens import default_tokens
 from app.tokens.schema import PAIRS, ROLES
 from app.tokens.validate import ratio

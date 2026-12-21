@@ -7,7 +7,7 @@ from decimal import Decimal
 
 from sqlalchemy import func
 
-from app import db
+from app.extensions import db
 from app.models import BtcpayInvoice, BtcDailyRate, Offer, PromoCode, PromoCodeUse, User, utcnow
 from app.payments.adapters import adapter_for
 from app.payments.btc_price import btc_text

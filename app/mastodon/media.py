@@ -9,7 +9,7 @@ import os
 from flask import g, jsonify, request
 from sqlalchemy import text
 
-from app import db
+from app.extensions import db
 from app.mastodon import bp
 from app.mastodon.errors import failure
 from app.mastodon.statuses import attachment

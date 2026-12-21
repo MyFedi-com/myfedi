@@ -10,7 +10,7 @@ from webauthn.helpers import parse_authentication_credential_json
 from webauthn.helpers.exceptions import InvalidAuthenticationResponse, InvalidJSONStructure
 from webauthn.helpers.structs import UserVerificationRequirement, PublicKeyCredentialDescriptor
 
-from app import db, cache
+from app.extensions import db, cache
 from app.auth import bp
 from app.auth.util import split_handle
 from app.models import User, utcnow

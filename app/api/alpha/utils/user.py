@@ -11,7 +11,7 @@ from sqlalchemy.orm.exc import NoResultFound
 import jwt
 from datetime import datetime
 
-from app import db, cache
+from app.extensions import db, cache
 from app.rfc3339 import utc_z
 from app.bearer import bearer_credentials
 from app.activitypub.util import make_image_sizes, normalise_actor_string

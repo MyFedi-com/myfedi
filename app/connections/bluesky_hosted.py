@@ -24,8 +24,9 @@ import jwt
 from flask import current_app
 from flask_babel import _
 
-import app as app_pkg
-from app import celery, db, storefront
+import app.extensions as app_pkg
+from app import storefront
+from app.extensions import celery, db
 from app.atproto import Session, budget
 from app.clock import utcnow
 from app.connections import SERVICES, AuthFailed, Permanent, QuotaWait, ServiceError, Transient, setting_name

@@ -15,7 +15,7 @@ from flask import current_app, g, jsonify, request
 from sqlalchemy import desc
 from werkzeug.exceptions import HTTPException
 
-from app import db, limiter
+from app.extensions import db, limiter
 from app.mastodon import bp
 from app.mastodon.extras import find_tag, tag_entity
 from app.mastodon.statuses import Page

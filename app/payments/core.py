@@ -10,7 +10,7 @@ from flask import current_app
 from sqlalchemy import and_, or_
 from sqlalchemy.dialects.postgresql import insert
 
-from app import db
+from app.extensions import db
 from app.complimentary import complimentary_of
 from app.tier_roles import sync_tier_roles
 from app.constants import DONOR_WHILE_SUBSCRIBED

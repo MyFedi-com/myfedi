@@ -10,7 +10,7 @@ import httpx
 from flask_babel import _
 from PIL import Image, ImageOps
 
-from app import httpx_client
+from app.extensions import httpx_client
 from app.connections import Permanent, ServiceError, Transient
 from app.connections.http import call
 from app.models import File, media_local_path

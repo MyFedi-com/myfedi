@@ -2,7 +2,7 @@ from flask import flash
 from flask_babel import _
 from flask_login import current_user
 
-from app import cache, db
+from app.extensions import cache, db
 from app.constants import *
 from app.models import Emoji, InstanceBlock
 from app.utils import authorise_api_user, blocked_or_banned_instances, blocked_instances, forget_emoji

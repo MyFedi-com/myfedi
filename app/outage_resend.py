@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable
 
-from app import db
+from app.extensions import db
 from app.constants import SRC_API
 from app.models import Community, CommunityMember, Post, PostReply, PostReplyVote, PostVote, User, UserFollower
 from app.shared.tasks.follows import follow_user, join_community

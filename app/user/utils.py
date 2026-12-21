@@ -5,7 +5,7 @@ from flask import current_app
 from flask_login import current_user
 from sqlalchemy import text, desc, or_, func, exists
 
-from app import celery, db
+from app.extensions import celery, db
 from app.payments.core import end_subscriptions_of
 from app.activitypub.signature import signed_get_request, send_post_request
 from app.activitypub.util import actor_json_to_model, canonical_handle, find_actor_or_create, is_user_actor, \
@@ -27,7 +27,7 @@ from app.visibility import visible_to_clause, visible_to_sql
 
 from app.permissions import user_access
 import httpx
-import app as app_pkg
+import app.extensions as app_pkg
 import app.profile_privacy as profile_privacy
 
 

@@ -3,7 +3,7 @@ from flask import abort, flash, redirect, request, url_for
 from flask_babel import _
 from flask_login import current_user
 
-from app import db
+from app.extensions import db
 from app.activitypub.util import find_actor_or_create, resolve_remote_post_from_search
 from app.discovery import KIND_COMMUNITY
 from app.discovery.backfill import backfill_in_progress, queue_backfill

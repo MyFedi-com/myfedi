@@ -58,7 +58,8 @@ from wtforms.widgets import ListWidget, CheckboxInput, TextInput
 from wtforms.validators import ValidationError
 from markupsafe import Markup, escape as markup_escape
 import boto3
-from app import db, cache, httpx_client, celery, get_ip_address, plugins, shaped_memo_name
+from app import plugins
+from app.extensions import db, cache, httpx_client, celery, get_ip_address, shaped_memo_name
 from app.bearer import bearer_credentials
 from app.anoobis import CHALLENGE as ANOOBIS_CHALLENGE, TARPIT as ANOOBIS_TARPIT, decision as anoobis_decision, \
     tarpit_url as anoobis_tarpit_url
@@ -99,7 +100,7 @@ from app.custom_themes import THEME_PREVIEW, custom_identifier, custom_theme_her
     is_shipped, manages_themes, theme_counts, theme_version
 from collections import Counter
 from flask import has_request_context
-import app as app_pkg
+import app.extensions as app_pkg
 from app import permissions
 
 logger = logging.getLogger(__name__)

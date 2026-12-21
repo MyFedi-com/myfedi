@@ -31,7 +31,7 @@ from sqlalchemy import and_, case, desc, func, or_, select, tuple_
 from sqlakeyset.results import unserialize_bookmark
 from sqlalchemy.exc import SQLAlchemyError
 
-from app import cache, db, shaped_memo_name
+from app.extensions import cache, db, shaped_memo_name
 from app.onion import onion_proxy_address
 from app.onion_media import MEDIA_SUFFIXES, proxy_url
 # The module, not the name: app.models imports this module for File's media URLs, so whichever of the two is

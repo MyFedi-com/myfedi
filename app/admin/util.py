@@ -8,7 +8,7 @@ from flask import current_app, render_template
 from flask_babel import _
 from sqlalchemy import text
 
-from app import db, celery
+from app.extensions import db, celery
 from app.payments.core import end_subscriptions_of
 from app.activitypub.signature import default_context, send_post_request
 from app.community.routes import do_subscribe

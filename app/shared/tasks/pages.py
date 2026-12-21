@@ -1,6 +1,6 @@
 import json
 from zoneinfo import ZoneInfo
-from app import celery, db
+from app.extensions import celery, db
 from app.activitypub.serializers import (episode_attachment, gallery_documents, link_mentions, loops_video, microblog_note,
                                          peertube_video,
                                          uses_loops_video, uses_microblog_note, uses_peertube_video,

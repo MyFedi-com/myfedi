@@ -6,7 +6,7 @@ the service is noticed without waiting for a post. One that has needed reconnect
 from flask import current_app
 from flask_babel import _
 
-from app import celery, db
+from app.extensions import celery, db
 from app.clock import utcnow
 from app.connections import SERVICES, AuthFailed, Service, ServiceError, sealing_available
 from app.connections.apps import current, for_domain

@@ -10,7 +10,7 @@ from flask import current_app
 from sqlalchemy import Float, Integer, cast, func, literal, not_, null, select, union_all
 from sqlalchemy.orm import joinedload
 
-from app import db
+from app.extensions import db
 from app.community.live import LIVE_COMMUNITY
 from app.models import BannedInstances, Community, Instance, Post
 from app.storefront import domain_boost_expr, hosted_instance_ids

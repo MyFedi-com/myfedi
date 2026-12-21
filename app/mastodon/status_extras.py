@@ -21,7 +21,7 @@ from markupsafe import escape
 from app.models import ProfilePin
 from app.profiles import PINS_MAX, lock_person, pinnable, pins_of
 from app.shared.tasks.people import federate_profile
-from app import db
+from app.extensions import db
 from app.constants import VISIBILITY_DIRECT, VISIBILITY_FOLLOWERS
 from app.local_only import without_hidden_here, without_local_only_actors
 from app.mastodon import bp

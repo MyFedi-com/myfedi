@@ -15,7 +15,7 @@ from urllib.parse import unquote, urlsplit
 from flask import current_app, g, jsonify, request
 from sqlalchemy import select
 
-from app import db
+from app.extensions import db
 from app.community.util import actor_to_community
 from app.constants import SRC_API
 from app.gpodder import bp

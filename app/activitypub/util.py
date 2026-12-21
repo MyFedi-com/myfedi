@@ -33,7 +33,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import object_session as sa_object_session
 
 from app.rfc3339 import utc_z
-from app import db, cache, celery, plugins
+from app import plugins
+from app.extensions import db, cache, celery
 from app.atproto import actors as atproto_actors
 from app.custom_themes import federated_theme, received_theme
 from app.activitypub.signature import signed_get_capped, signed_get_request, send_post_request, default_context, RsaKeys
@@ -90,7 +91,7 @@ from app.visibility import OPEN_VISIBILITIES, can_view, is_open, post_served_to_
 from app.mentions import stored_mentioned_users
 from app.discovery.podcast import ensure_podcast_community, podcast_twin_named_by_other
 from app.interop.workarounds import is_castopod_podcast
-import app as app_pkg
+import app.extensions as app_pkg
 from app.models import ProfilePin
 from app.profiles import PINS_MAX
 

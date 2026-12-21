@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from sqlalchemy import desc, or_, text, Integer
 
-from app import db, current_app
+from flask import current_app
+from app.extensions import db
 from app.api.alpha.views import private_message_view, conversation_report_view
 from app.constants import NOTIF_MESSAGE, NOTIF_REPORT, REPORT_TYPE_MESSAGE, REPORT_STATE_RESOLVED
 # The module, not the names: app.chat.util reaches this file through

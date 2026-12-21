@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 from flask import current_app
 
-from app import db
+from app.extensions import db
 from app.connections import KEY, SERVICES, Service, sealing_available, setting_name
 from app.models import ConnectionApp
 from app.sealing import SealUnavailable, seal_with, unseal_with

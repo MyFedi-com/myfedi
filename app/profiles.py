@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from markupsafe import Markup, escape
 
-from app import db
+from app.extensions import db
 from app.constants import POST_STATUS_PUBLISHED, VISIBILITY_PUBLIC
 from app.models import Community, Feed, Post, ProfileFeature, ProfilePin
 from app.visibility import can_view, post_withheld_from_peers

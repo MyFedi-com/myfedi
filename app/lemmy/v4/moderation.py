@@ -8,7 +8,7 @@ from flask import g, request
 from marshmallow import EXCLUDE
 from sqlalchemy import and_, or_
 
-from app import db
+from app.extensions import db
 from app.admin.scope import Scope
 from app.api.alpha.schema import FeaturePostRequest, ListCommentLikesRequest, ListPostLikesRequest, \
     LockPostRequest, PutCommentReportResolveRequest, PutPostReportResolveRequest, \

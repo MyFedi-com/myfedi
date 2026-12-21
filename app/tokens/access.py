@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from flask_login import current_user
 
-from app import db
+from app.extensions import db
 import app.models as models
 import app.storefront as storefront
 import app.utils as utils   # app.utils imports app.ui, which imports this package: looked up when called

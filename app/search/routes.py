@@ -3,7 +3,8 @@ from flask_babel import _, g
 from flask_login import current_user
 from sqlalchemy import or_, desc, text
 
-from app import limiter, db, current_app
+from flask import current_app
+from app.extensions import limiter, db
 from app.activitypub.util import resolve_remote_post_from_search
 from app.post.util import hosted_post_for_viewer
 from app.storefront import is_hosted_uri

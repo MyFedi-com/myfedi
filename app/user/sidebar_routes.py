@@ -12,7 +12,7 @@ from flask import abort, redirect, request, url_for
 from flask_babel import _
 from flask_login import current_user
 
-from app import db
+from app.extensions import db
 from app.community.live import SIDEBAR_LIVE_FILTERS, sidebar_live_filter
 from app.sidebar import BOXES, FIELDS, changed, domain_offered, own_value, personal_layout, stored
 from app.user import bp

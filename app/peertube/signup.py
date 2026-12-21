@@ -11,7 +11,7 @@ import hmac
 
 from flask import g, jsonify, request
 
-from app import db, limiter
+from app.extensions import db, limiter
 from app.api.alpha.routes import is_trusted_request
 from app.auth.util import confirm_email, password_reset_requested, register_user_from_api, verification_resent
 from app.local_only import hidden_here

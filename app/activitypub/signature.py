@@ -51,8 +51,8 @@ from furl import furl
 from pyld import jsonld
 from sqlalchemy import text
 
-import app as app_pkg
-from app import celery, db
+import app.extensions as app_pkg
+from app.extensions import celery, db
 from app.activitypub import signature_rfc9421 as rfc9421
 from app.activitypub.ld_contexts import LDCoverageError, PYFEDI_CONTEXT_TERMS, check_ld_coverage, ld_document_loader, \
     strip_empty_values

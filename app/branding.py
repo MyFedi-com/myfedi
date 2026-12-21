@@ -16,7 +16,7 @@ from bs4 import BeautifulSoup
 from bs4.element import Stylesheet
 from flask import current_app
 
-from app import db
+from app.extensions import db
 from app.log_scrub import ONION_SAFE   # these lines name the site's own settings and host, never a visitor
 # The modules, not the names: app.storefront imports this module to clear its memo, so whichever of the two is imported
 # first finds the other mid-import (import cycle: storefront)

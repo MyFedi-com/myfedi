@@ -8,8 +8,8 @@ import time
 
 from sqlalchemy import func
 
-import app as app_pkg
-from app import db
+import app.extensions as app_pkg
+from app.extensions import db
 from app.models import Emoji, Instance
 from app.storefront import hosted_instance_ids
 from app.utils import emoji_url_filtered, forget_emoji, instance_emoji, get_setting, instance_allowed, \

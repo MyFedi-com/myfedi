@@ -7,7 +7,7 @@ Each list is paged by when the thing was kept (app.mastodon.keyed). A bookmark o
 no longer read, and a block of an account or server hidden on this domain, is left out, as the web's lists leave them."""
 from flask import g, jsonify, request
 
-from app import db
+from app.extensions import db
 from app.constants import SRC_API
 from app.local_only import hidden_here
 from app.mastodon import bp

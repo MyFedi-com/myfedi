@@ -16,7 +16,7 @@ For a member's own Bluesky account (a connection's DID):
 """
 from flask_babel import _
 
-from app import db
+from app.extensions import db
 from app.atproto import actors
 from app.atproto import identity as atproto_identity
 from app.atproto.resolve import did_document, pds_of

@@ -6,7 +6,7 @@ from sqlalchemy import desc, or_, text, asc
 from sqlalchemy.orm.exc import NoResultFound
 
 from app.rfc3339 import utc_z
-from app import db, cache
+from app.extensions import db, cache
 from app.api.alpha.views import community_view, user_view, post_view, cached_modlist_for_community, flair_view, \
     shown_community_modlist
 from app.community.util import search_for_community

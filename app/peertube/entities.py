@@ -11,7 +11,7 @@ from datetime import datetime
 from flask import g, jsonify, make_response, request
 from sqlalchemy import and_, func, or_
 
-from app import db
+from app.extensions import db
 from app.constants import POST_TYPE_VIDEO
 from app.mastodon.entities import timestamp
 from app.mastodon.timelines import readable

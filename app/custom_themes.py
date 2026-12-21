@@ -18,7 +18,7 @@ from xml.etree import ElementTree
 from flask import current_app
 from PIL import Image
 
-from app import db
+from app.extensions import db
 from app.permissions import user_access
 import app.domain_config as domain_config
 import app.models as models

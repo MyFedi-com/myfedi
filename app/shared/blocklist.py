@@ -7,7 +7,7 @@ from flask_babel import _
 from flask_login import current_user
 from sqlalchemy import text
 
-from app import db, cache, celery
+from app.extensions import db, cache, celery
 from app.activitypub.signature import send_post_request, default_context, RsaKeys
 from app.constants import *
 from app.federation_urls import activity_id

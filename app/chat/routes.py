@@ -3,7 +3,7 @@ from flask_babel import _
 from flask_login import current_user
 from sqlalchemy import desc, or_, select, text
 
-from app import db
+from app.extensions import db
 from app.chat import bp, membership
 from app.chat.forms import AddReply, ReportConversationForm
 from app.chat.util import send_message, pm_warnings

@@ -6,7 +6,7 @@ notification id is its id negated, so one id names either, and marking one read 
 Sending, editing, deleting and reporting a message are v3's, over alpha's handlers."""
 from flask import request
 
-from app import db, limiter
+from app.extensions import db, limiter
 from app.api.alpha.routes import MESSAGE_LIMIT, MESSAGE_SCOPE, is_trusted_request
 from app.api.alpha.schema import CreatePrivateMessageRequest, DeletePrivateMessageRequest, \
     EditPrivateMessageRequest, ReportPrivateMessageRequest

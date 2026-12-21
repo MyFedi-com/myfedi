@@ -9,7 +9,7 @@ import secrets
 
 from sqlalchemy import exists
 
-from app import db
+from app.extensions import db
 from app.models import MemberSubscription, Offer, User, utcnow
 from app.tier_roles import sync_tier_roles
 

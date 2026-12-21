@@ -19,7 +19,7 @@ import re
 from flask import g, jsonify, request
 from sqlalchemy import and_, func, or_, select
 
-from app import db
+from app.extensions import db
 from app.chat import membership
 from app.chat.util import send_message
 from app.constants import NOTIF_MESSAGE, SRC_API

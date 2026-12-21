@@ -11,7 +11,7 @@ from wtforms.fields import DateTimeLocalField
 from wtforms.fields.choices import SelectMultipleField
 from wtforms.validators import DataRequired, Length, Optional
 
-from app import db
+from app.extensions import db
 from app.admin import bp
 from app.email import from_header, mail_name, send_email
 from app.form_choices import select_choices

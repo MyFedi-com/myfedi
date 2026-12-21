@@ -8,7 +8,7 @@ from flask import current_app
 from pillow_heif import register_heif_opener
 from sqlalchemy import text
 
-from app import db
+from app.extensions import db
 from app.federation_urls import object_base, owner_base
 from app.models import File, User, user_file, served_path
 from app.storefront import acting_domain, canonical_link, link_on

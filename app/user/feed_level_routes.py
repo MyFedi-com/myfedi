@@ -5,7 +5,7 @@ from flask import abort, flash, redirect, request, url_for
 from flask_babel import _
 from flask_login import current_user
 
-from app import db
+from app.extensions import db
 from app.feed_levels import FRONT_PAGE, LEVELS, MEANINGS, NAMES, QUIET, memberships, parse_level, set_level
 from app.models import Community
 from app.ui_actions import FIELD, fragment_or_back

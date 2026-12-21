@@ -12,7 +12,7 @@ from flask import g, has_request_context
 from flask_login import current_user
 from sqlalchemy.orm import selectinload
 
-from app import db
+from app.extensions import db
 from app.constants import POST_STATUS_PUBLISHED
 from app.federation_urls import federating_domain_of_url, object_base
 from app.models import BannedInstances, Instance, Post, PostReply, QuoteAuthorization

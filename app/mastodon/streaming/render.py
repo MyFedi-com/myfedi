@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from flask import current_app, g
 
-from app import db
+from app.extensions import db
 from app.mastodon.chats import conversation_entity, find_chat, listed_conversations, readable_chat
 from app.mastodon.ids import status_id
 from app.mastodon.notifications import entity, shown, told_page

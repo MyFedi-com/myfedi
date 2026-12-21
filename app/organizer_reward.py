@@ -5,7 +5,7 @@ interval free while enough of the members they referred keep paying (OR3). Model
 not import app.referral, which imports it."""
 from sqlalchemy import and_, exists, func, or_
 
-from app import db
+from app.extensions import db
 from app.models import MemberSubscription, Offer, Payment, Referral, User, utcnow
 from app.payments.holding import SAME_CHECKOUT, _paid_for, capped
 from app.utils import get_setting

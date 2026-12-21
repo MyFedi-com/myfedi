@@ -10,7 +10,7 @@ Conversations made by moderation, admin contact and the bot challenge are made a
 defaults: active, shown, unmuted."""
 from sqlalchemy import and_, select, update
 
-from app import db
+from app.extensions import db
 from app.models import Conversation, User, conversation_member
 
 ACTIVE, REQUEST = 'active', 'request'

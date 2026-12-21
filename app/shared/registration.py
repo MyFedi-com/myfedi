@@ -3,7 +3,7 @@ decides one (alpha's, Lemmy's, and the apps' admin APIs): the same writes and th
 Apart from app.shared.admin, which reaches the admin pages' package: alpha's API, loaded early, calls these."""
 from sqlalchemy import delete
 
-from app import db
+from app.extensions import db
 from app.email import send_registration_approved_email
 from app.models import Notification, User, UserRegistration, utcnow
 from app.permissions import home_domain_id

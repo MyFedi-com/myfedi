@@ -50,7 +50,7 @@ from flask import current_app, render_template, request
 from flask_login import current_user
 from itsdangerous import BadData, TimestampSigner, URLSafeTimedSerializer
 
-from app import get_ip_address
+from app.extensions import get_ip_address
 from app.cookies import cookie_secure
 # A module import, looked up when called: usage_stats imports app.utils, which imports this module.
 import app.usage_stats as usage_stats

@@ -29,7 +29,8 @@ from furl import furl
 from sqlalchemy import or_, desc, text, create_engine
 from pwinput import pwinput
 
-from app import db, delivery_health, outage_resend, plugins
+from app import delivery_health, outage_resend, plugins
+from app.extensions import db
 from app.activitypub.signature import RsaKeys, send_post_request, default_context
 from app.activitypub.util import extract_domain_and_actor, notify_about_post, host_of
 from app.auth.util import random_token
@@ -102,7 +103,7 @@ from app.relays.cli import register_relay_commands
 from app.cms_cli import register_cms_commands
 from app.theme_cli import register_theme_commands
 from app.tokens.cli import register_token_commands
-import app as app_pkg
+import app.extensions as app_pkg
 
 logger = logging.getLogger(__name__)
 

@@ -14,8 +14,8 @@ from flask import current_app
 from markupsafe import escape
 from sqlalchemy import text
 
-import app as app_pkg
-from app import db
+import app.extensions as app_pkg
+from app.extensions import db
 from app.clock import utcnow
 from app.constants import NOTIF_DEFAULT
 from app.email import send_email

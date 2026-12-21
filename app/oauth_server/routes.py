@@ -6,7 +6,7 @@ from flask import abort, jsonify, make_response, redirect, request, url_for
 from flask_babel import lazy_gettext as _l
 from flask_login import current_user
 
-from app import limiter
+from app.extensions import limiter
 from app.models import OAuthApp
 from app.oauth_scopes import GPODDER_SCOPE, SCOPES, is_admin, parse_scope
 from app.oauth_server import admin_scopes, bp, tokens

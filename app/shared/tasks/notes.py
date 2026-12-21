@@ -1,5 +1,5 @@
 import json
-from app import cache, celery, db
+from app.extensions import cache, celery, db
 from app.activitypub.serializers import link_mentions
 from app.activitypub.signature import default_context, post_request, send_post_request
 from app.constants import MICROBLOG_APPS, NOTIF_MENTION

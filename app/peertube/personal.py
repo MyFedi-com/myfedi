@@ -4,7 +4,7 @@ videos, and a person's followers as the Mastodon API lists them, with that perso
 from flask import g, jsonify, request
 from sqlalchemy import desc
 
-from app import db
+from app.extensions import db
 from app.mastodon.people import _followers_of
 from app.models import OAuthApp, OAuthToken, Post, PostVote, User
 from app.oauth_server import tokens

@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from flask import g, jsonify, request
 
-from app import db
+from app.extensions import db
 from app.api.alpha.utils.post import put_post
 from app.constants import POST_STATUS_SCHEDULED, SRC_API
 from app.mastodon import bp

@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 from flask import current_app
 
-from app import db
+from app.extensions import db
 from app.federation_urls import owner_domain
 from app.local_only import federating_clause, without_hidden_here
 from app.models import Endorsement, FeaturedTag, Tag, User

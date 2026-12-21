@@ -12,7 +12,8 @@ from sqlalchemy import or_, and_, func, select
 from sqlalchemy.orm import joinedload
 from ua_parser import parse as uaparse
 
-from app import db, cache, limiter, plugins
+from app import plugins
+from app.extensions import db, cache, limiter
 from app import anoobis as anoobis_challenge
 from app.cookies import cookie_secure
 from app.usage_stats import record_script_run, record_trap_hit, record_verdict
@@ -90,7 +91,7 @@ from app.rss_extras import RSSFeed
 import boto3
 from bs4 import BeautifulSoup
 from app.activitypub.routes import replay_inbox_request, paged_outbox, AP_CACHE_COLLECTION, ap_media_type
-import app as app_pkg
+import app.extensions as app_pkg
 from app.form_choices import select_choices
 
 

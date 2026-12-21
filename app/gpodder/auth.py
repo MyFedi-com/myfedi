@@ -14,8 +14,8 @@ from functools import wraps
 from flask import current_app, g, jsonify, make_response, request
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
-import app as app_pkg
-from app import db, rate_limit_key
+import app.extensions as app_pkg
+from app.extensions import db, rate_limit_key
 from app.models import OAuthToken, User
 from app.oauth_scopes import GPODDER_SCOPE, covers
 from app.oauth_server import tokens

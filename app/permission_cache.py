@@ -4,7 +4,7 @@ Bumped by any change to a user's grants, or to a role they hold, so the next req
 answer afresh. Its own module, on the cache alone, so that app.models (User.is_admin) and app.permissions can both
 use it without importing each other.
 """
-from app import cache
+from app.extensions import cache
 
 _VERSION_KEY = 'permission_version:{}'
 

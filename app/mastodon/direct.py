@@ -7,7 +7,7 @@ Photos in messages (W1.4b2) are the sender's uploads, through /api/v2/media."""
 from flask import g, jsonify, request
 from sqlalchemy import and_, func, select
 
-from app import db
+from app.extensions import db
 from app.chat import membership
 from app.chat.util import MAX_MESSAGE_PICTURES, send_message
 from app.constants import NOTIF_MESSAGE, SRC_API

@@ -18,7 +18,8 @@ from werkzeug.datastructures import MultiDict
 from wtforms import Label
 from wtforms.validators import Length, Optional
 
-from app import cache, db, plugins
+from app import plugins
+from app.extensions import cache, db
 from app.activitypub.util import users_total
 from app.auth.forms import LoginForm, RegistrationForm
 from app.constants import NOTIF_REGISTRATION

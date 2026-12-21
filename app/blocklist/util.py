@@ -8,7 +8,7 @@ from flask import current_app
 from flask_babel import lazy_gettext as _l
 from sqlalchemy import func
 
-from app import db
+from app.extensions import db
 from app.local_names import actor_handle, actor_to_blocklist, local_named, split_local_name  # noqa: F401 (actor_to_blocklist: the views' name)
 from app.storefront import primary_domain
 from app.local_only import hidden_here

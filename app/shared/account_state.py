@@ -16,7 +16,7 @@ Who may: the person administers the account as the users page lets them (`app.sh
 account (as a ban's rule)."""
 from flask_babel import _
 
-from app import db
+from app.extensions import db
 from app.constants import NOTIF_MODERATION
 from app.models import AccountWarning, Notification, User
 from app.utils import add_to_modlog

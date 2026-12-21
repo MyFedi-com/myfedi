@@ -14,7 +14,7 @@ from datetime import timedelta
 
 from sqlalchemy import and_, asc, desc, exists, or_, select, text
 
-from app import db
+from app.extensions import db
 from app.constants import COMMUNITY_KIND_MICROBLOGS, POST_STATUS_REVIEWING, POST_TYPE_EVENT, POST_TYPE_POLL
 import app.profile_privacy as profile_privacy
 # The modules, not the names: each reaches this file through app.activitypub before its function is defined (import

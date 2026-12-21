@@ -12,7 +12,7 @@ from urllib.parse import quote
 from flask import current_app, url_for
 from flask_login import current_user
 
-from app import cache
+from app.extensions import cache
 from app.models import CmsPage
 
 # Both templates' footers always link to these, whether or not a CMS page has replaced what they show.

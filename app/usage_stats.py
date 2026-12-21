@@ -76,8 +76,8 @@ from redis import RedisError
 from sqlalchemy import text
 from ua_parser import parse as parse_user_agent
 
-import app as app_pkg
-from app import db
+import app.extensions as app_pkg
+from app.extensions import db
 from app.clock import utcnow
 # A module import, looked up when called: app.utils imports app.anoobis, which imports this module.
 import app.utils as utils

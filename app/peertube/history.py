@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from flask import g, jsonify, request
 from sqlalchemy import desc, select
 
-from app import db
+from app.extensions import db
 from app.mastodon.timelines import readable
 from app.models import Post, media_of, read_posts, utcnow
 from app.peertube import bp, entities

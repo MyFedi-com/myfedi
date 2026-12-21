@@ -14,8 +14,7 @@ from sqlalchemy import and_, any_, bindparam, exists, false, func, not_, or_, se
 from sqlalchemy.orm import aliased, object_session
 from sqlalchemy.sql.elements import False_
 
-import app as app_pkg
-from app import db
+from app.extensions import db
 from app.constants import COMMUNITY_KIND_MICROBLOGS
 # The modules, not the names: app.models imports this module, and app.storefront imports app.models, so whichever is
 # imported first finds the other mid-import (import cycle: models)
@@ -23,6 +22,13 @@ import app.models as models
 import app.storefront as storefront
 
 logger = logging.getLogger(__name__)
+
+
+def _app_utils():
+    """app.utils, looked up when called: it imports this module, so it cannot be imported above."""
+    import app.utils as app_utils   # cycle: app.utils imports this module
+    return app_utils
+
 
 # A domain owns the local rows stamped with its id. The primary domain also owns the local rows no domain was
 # stamped on (legacy rows); remote rows carry an ap_id and never count. Nor does the domain's own microblogs community
@@ -104,7 +110,7 @@ def local_only_visible_rss() -> bool:
     """local_only_visible for an RSS view: the account the reader's `?token=` names. The session is ignored, so a
     cached feed depends only on its key, which holds the token."""
     # app.utils at call time: it imports app.models, which imports this module (import cycle: models)
-    return app_pkg.utils.rss_token_user() is not None
+    return _app_utils().rss_token_user() is not None
 
 
 def without_local_only(query, model, visible: bool | None = None):

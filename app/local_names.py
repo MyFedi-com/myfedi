@@ -9,7 +9,7 @@ from sqlalchemy import and_, false, func, or_, select
 
 from app.atproto.names import DOMAIN as ATPROTO_DOMAIN, looks_atproto
 from app.models import Blocklist, Community, Post, PostReply, User
-from app import db
+from app.extensions import db
 from app.constants import AUTOMATED_REPORTER
 from app.local_only import any_domain_closed, hidden_here
 from app.storefront import DomainInfo, current_storefront, primary_domain, domain_by_id, domain_for_host, \

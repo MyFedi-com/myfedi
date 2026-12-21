@@ -1,7 +1,7 @@
 from flask import g, current_app
 from sqlalchemy import text, or_
 
-from app import db
+from app.extensions import db
 from app.api.alpha.views import reply_view, reply_stub_view, reply_removal_ack_view, reply_report_view, post_view, community_view, user_view
 from app.constants import *
 from app.models import Notification, PostReply, Post, PostReplyVote, Report, Community, User

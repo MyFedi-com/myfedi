@@ -14,7 +14,8 @@ from wtforms import Form, StringField, SubmitField, TextAreaField, BooleanField,
 
 from wtforms.validators import ValidationError, DataRequired, Length, Regexp, Optional, URL, NumberRange
 
-from app import db, domain_config
+from app import domain_config
+from app.extensions import db
 from app.constants import APPLE_PODCAST_CATEGORIES, COMMUNITY_KIND_DISCUSSION, COMMUNITY_KIND_PODCAST, \
     COMMUNITY_KIND_VIDEO_CHANNEL, DOWNVOTE_ACCEPT_ALL, DOWNVOTE_ACCEPT_MEMBERS, DOWNVOTE_ACCEPT_INSTANCE, \
     DOWNVOTE_ACCEPT_TRUSTED, DOWNVOTE_ACCEPT_NONE, MAX_ALBUM_IMAGES_CEILING

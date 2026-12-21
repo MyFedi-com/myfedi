@@ -56,7 +56,7 @@ from app.storefront import primary_domain
 from app.utils import communities_banned_from, blocked_or_banned_instances, filtered_out_communities, get_setting, \
     get_request, MEDIA_MAX_BYTES, MEDIA_MAX_SECONDS, log_login_failure
 from sqlalchemy import func
-from app import db
+from app.extensions import db
 from app.local_only import without_local_only
 from app.visibility import is_open, visible_to_clause
 from flask import g

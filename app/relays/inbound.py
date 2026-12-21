@@ -3,7 +3,7 @@ from cryptography.exceptions import UnsupportedAlgorithm
 from flask import current_app
 from sqlalchemy import func
 
-from app import celery, db
+from app.extensions import celery, db
 from app.activitypub.signature import (POST_REQUIRED, HttpSignature, VerificationError, request_key_id,
                                       verify_refreshing_key)
 from app.activitypub.util import (claim_activity, release_activity, create_resolved_object, find_microblogging_community, host_of,

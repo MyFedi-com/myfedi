@@ -4,7 +4,7 @@ import time
 from flask import current_app, g, jsonify, render_template, request
 
 import app.utils as utils
-from app import db, get_locale, limiter
+from app.extensions import db, get_locale, limiter
 from app.usage_stats import mark_error_page
 from app.errors import bp
 from app.cms import members_only_refusal

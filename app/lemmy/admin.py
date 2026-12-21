@@ -6,7 +6,7 @@ from flask import jsonify
 from marshmallow import EXCLUDE
 from sqlalchemy import desc, or_
 
-from app import db
+from app.extensions import db
 from app.activitypub.util import custom_emoji_view
 from app.admin.community_deletion import schedule_deletion
 from app.admin.routes import delete_user_account

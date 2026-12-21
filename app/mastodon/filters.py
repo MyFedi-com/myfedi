@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from flask import g, jsonify, request
 from sqlalchemy import or_
 
-from app import cache, db
+from app.extensions import cache, db
 from app.mastodon import bp
 from app.models import Filter
 from app.oauth_server.protect import require_oauth

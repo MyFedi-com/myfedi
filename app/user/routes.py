@@ -13,7 +13,7 @@ from flask_login import logout_user, current_user
 from markupsafe import Markup
 from sqlalchemy import desc, or_, text, asc
 
-from app import db, cache, celery
+from app.extensions import db, cache, celery
 from app.connections.bluesky_hosted import profile_changed as bluesky_profile_changed
 from app.profiles import style_of, with_style
 from app.shared.tasks.people import federate_profile
@@ -92,7 +92,7 @@ from app.storefront import current_storefront, domain_for_host, hosted_instance_
 from app.utils import ap_alternate_url
 from app import ui
 from app.utils import canonical_host
-import app as app_pkg
+import app.extensions as app_pkg
 from app.form_choices import select_choices
 
 from app.permissions import ban_refusal, holds_any_grant, may_act_on_user, may_ban, unban_refusal

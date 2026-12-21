@@ -8,7 +8,7 @@ from flask_babel import _, get_locale
 from flask_login import current_user
 from flask_wtf import FlaskForm
 
-from app import db, limiter
+from app.extensions import db, limiter
 from app.cms import plans_page_url
 from app.complimentary import KIND as COMPLIMENTARY, complimentary_of
 from app.models import MemberSubscription, Offer, Payment

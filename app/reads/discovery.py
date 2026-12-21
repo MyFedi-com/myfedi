@@ -16,7 +16,7 @@ from datetime import timedelta
 
 from sqlalchemy import desc, func
 
-from app import cache, db
+from app.extensions import cache, db
 from app.community.live import server_view_instance
 from app.models import FollowedTag, Instance, Post, Tag, User, utcnow
 from app.reads import timeline, trends

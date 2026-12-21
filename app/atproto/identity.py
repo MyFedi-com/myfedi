@@ -22,8 +22,9 @@ import redis
 from flask import current_app
 from sqlalchemy import and_, or_
 
-import app as app_pkg
-from app import celery, db, storefront
+import app.extensions as app_pkg
+from app import storefront
+from app.extensions import celery, db
 from app.atproto import Session, actors
 from app.atproto.records import POST, facets, new_tid, now
 from app.atproto.resolve import did_document, pds_of

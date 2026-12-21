@@ -14,7 +14,7 @@ The admin page (app.admin.routes) and PeerTube's API (app.peertube.admin) both w
 import re
 import unicodedata
 
-from app import db
+from app.extensions import db
 from app.models import User, WatchedWordList, utcnow
 
 PERMISSION = 'manage blocklists'

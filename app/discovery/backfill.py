@@ -3,7 +3,7 @@ community through find_actor_or_create, which, unlike adding a community by name
 backfill, so the community opened empty. This runs the same backfill: moderators, then up to 50 outbox items."""
 from flask import current_app
 
-from app import cache, celery, db
+from app.extensions import cache, celery, db
 from app.activitypub.util import remote_object_to_json
 from app.community.util import retrieve_mods_and_backfill
 from app.models import Community

@@ -26,7 +26,7 @@ from zoneinfo import ZoneInfo
 from flask import current_app
 from flask_babel import _
 
-import app as app_pkg
+import app.extensions as app_pkg
 from app.connections import (Account, AuthFailed, Permanent, Progress, QuotaWait, Sent, Service, Transient, register)
 from app.connections.apps import App, current
 from app.connections.content import StoredVideo, as_jpeg, cut, image_bytes, plain_text

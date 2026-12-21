@@ -16,8 +16,8 @@ connection's first poll reads one page.
 """
 from flask import current_app
 
-import app as app_pkg
-from app import celery, db
+import app.extensions as app_pkg
+from app.extensions import celery, db
 from app.atproto import ingest
 from app.atproto.identity import session_of
 from app.atproto.resolve import did_document, pds_of

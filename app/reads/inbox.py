@@ -3,7 +3,7 @@ notifications the web's notification page lists, the private messages they recei
 Model rows and queries only: views and paging stay with the caller (as app.reads.users)."""
 from sqlalchemy import and_, desc, or_, text
 
-from app import db
+from app.extensions import db
 from app.constants import NOTIF_COMMUNITY, NOTIF_FEED, NOTIF_MENTION, NOTIF_POST, NOTIF_REPLY, NOTIF_TOPIC, \
     NOTIF_USER, POST_STATUS_REVIEWING
 from app.local_only import without_hidden_conversations, without_hidden_here

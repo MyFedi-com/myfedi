@@ -3,7 +3,7 @@ from datetime import timedelta
 from flask import current_app, g
 from sqlalchemy import desc, text
 
-from app import db
+from app.extensions import db
 from app.api.alpha.views import feed_view, topic_view
 from app.constants import *
 from app.models import User

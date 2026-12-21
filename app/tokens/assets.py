@@ -12,7 +12,7 @@
 """
 from __future__ import annotations
 
-import app as app_pkg
+import app.extensions as app_pkg
 
 import hashlib
 import io
@@ -23,7 +23,7 @@ import secrets
 from flask import current_app, url_for
 from PIL import Image
 
-from app import db
+from app.extensions import db
 import app.models as models
 import subprocess
 import sys

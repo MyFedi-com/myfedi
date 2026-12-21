@@ -29,7 +29,7 @@ import app.models as models
 import app.storefront as storefront
 import app.utils as utils   # app.utils imports this module: its names are looked up when called
 import app.ui as ui
-from app import db
+from app.extensions import db
 from app.clock import utcnow
 from app.custom_themes import clean_filename, custom_theme_here, read_stored, sniff_type, theme_version
 

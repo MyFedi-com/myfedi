@@ -7,7 +7,7 @@ default) out of their notifications, for `duration` seconds (0: until unmuted). 
 approves its followers, or of a remote one until its server accepts, is `requested`."""
 from flask import g, jsonify, request
 
-from app import db
+from app.extensions import db
 from app.constants import SRC_API
 from app.local_only import found_here
 from app.mastodon import bp

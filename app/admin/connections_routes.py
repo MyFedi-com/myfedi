@@ -9,7 +9,8 @@ from flask import abort, current_app, flash, redirect, request, url_for
 from flask_babel import _, lazy_gettext as _l
 from flask_login import current_user
 
-from app import db, storefront
+from app import storefront
+from app.extensions import db
 from app.admin import bp
 from app.connections import SERVICES, sealing_available, setting_name
 from app.connections.apps import (KINDS, app_for, domain_app, domain_switch, enabled, for_domain, instance_app,

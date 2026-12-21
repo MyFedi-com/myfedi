@@ -18,7 +18,7 @@ from werkzeug.exceptions import NotFound
 from flask_babel import _, ngettext
 from flask_login import current_user
 
-from app import db
+from app.extensions import db
 from app.admin import bp
 from app.admin.community_deletion import GRACE_DAYS, schedule_deletion
 from app.admin.routes import REPORT_STATUS_FILTERS, _open_report_in_scope, delete_user_account

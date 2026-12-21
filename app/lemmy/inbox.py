@@ -4,7 +4,7 @@ alpha's handlers (its own message only, and a report of a message received)."""
 from flask import jsonify, request
 from marshmallow import EXCLUDE
 
-from app import limiter
+from app.extensions import limiter
 from app.api.alpha.routes import MESSAGE_LIMIT, MESSAGE_SCOPE, is_trusted_request
 from app.api.alpha.schema import CreatePrivateMessageRequest, DeletePrivateMessageRequest, \
     EditPrivateMessageRequest, ListPrivateMessagesRequest, MarkCommentAsReadRequest, MarkPrivateMessageAsReadRequest, \

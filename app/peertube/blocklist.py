@@ -7,7 +7,7 @@ anyone; for an account it is false, as a banned account is not found here at all
 from flask import g, jsonify, request
 from sqlalchemy import desc
 
-from app import db
+from app.extensions import db
 from app.constants import SRC_API
 from app.local_only import without_hidden_here
 from app.models import BannedInstances, Instance, InstanceBlock, User, UserBlock

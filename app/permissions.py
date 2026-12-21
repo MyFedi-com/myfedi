@@ -17,7 +17,7 @@ from typing import NamedTuple
 from flask import g
 from sqlalchemy import and_, false, or_, text, true
 
-from app import cache, db
+from app.extensions import cache, db
 from app.permission_cache import permission_version, permissions_changed  # noqa: F401 (re-exported)
 
 

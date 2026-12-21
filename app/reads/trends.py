@@ -14,7 +14,7 @@ from datetime import timedelta
 
 from sqlalchemy import Date, cast, desc, func
 
-from app import db
+from app.extensions import db
 from app.microblog_feed import local_microblogs_ids
 from app.models import Post, Tag, User, post_tag, utcnow
 from app.reads.posts import KEYSET_PAGES, Listing, post_listing

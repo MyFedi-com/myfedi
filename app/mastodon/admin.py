@@ -22,7 +22,7 @@ from datetime import datetime
 from flask import g, jsonify, request
 from sqlalchemy import false, func, or_, select
 
-from app import db
+from app.extensions import db
 from app.admin.routes import delete_user_account
 from app.constants import REPORT_STATE_DISCARDED, REPORT_STATE_RESOLVED, SRC_API
 from app.local_names import hidden_note_text

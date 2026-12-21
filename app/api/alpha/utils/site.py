@@ -2,7 +2,7 @@ from sqlalchemy import or_, cast, String
 
 from app.api.alpha.views import site_view, federated_instances_view, site_instance_chooser_view
 from app.constants import SRC_API, VERSION
-from app import db
+from app.extensions import db
 from app.models import Instance, InstanceBlock, InstanceChooser, Language
 from app.shared.site import block_remote_instance, unblock_remote_instance
 from app.utils import authorise_api_user, instance_banned, opengraph_parse

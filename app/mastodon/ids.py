@@ -7,7 +7,7 @@ moves where they sort, never which row an id finds. Their time is at least a sec
 ids below are chat messages' (app.mastodon.chats), which read as direct statuses."""
 from datetime import datetime, timedelta
 
-from app import db
+from app.extensions import db
 from app.models import Post, PostReply
 
 EPOCH = datetime(2000, 1, 1)

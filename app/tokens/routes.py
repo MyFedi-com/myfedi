@@ -9,7 +9,7 @@ such owner" from "not for you".
 """
 from __future__ import annotations
 
-from app import db, limiter
+from app.extensions import db, limiter
 from flask import Blueprint, Response, abort, jsonify, redirect, request, url_for
 from app.tokens import COUNTERPART_LAYERS, KINDS, classic_names, classic_set, find, stylesheet as compiled
 from app.tokens.compile import compile_css

@@ -17,7 +17,8 @@ from sqlalchemy import text, Integer
 from sqlalchemy.orm.exc import NoResultFound
 
 from app.permissions import user_access
-from app import db, cache, plugins, limiter
+from app import plugins
+from app.extensions import db, cache, limiter
 from app.activitypub.serializers.microblog import body_hashtags
 from app.activitypub.util import find_hashtag_or_create, make_image_sizes, notify_about_post, host_of, \
     record_boost, remove_boost
@@ -48,7 +49,7 @@ from app.utils import build_gallery_thumbnail, render_template, mark_site_active
     is_image_url, add_to_modlog, store_files_in_s3, guess_mime_type, retrieve_image_hash, \
     hash_matches_blocked_image, can_upvote, can_downvote, get_recipient_language, to_srgb, \
     is_video_url, sanitize_svg, user_ip_banned, ip_address, inspect_image_c2pa, make_gallery_thumbnail, get_request, community_membership_private, communities_banned_from, can_moderate, can_create_post_reply, is_local_microblogs, save_image_without_metadata
-import app as app_pkg
+import app.extensions as app_pkg
 
 
 def vote_for_post(post_id: int, vote_direction, federate: bool, emoji: str, src, auth=None):

@@ -9,7 +9,7 @@ from flask import current_app, has_app_context
 from sqlalchemy import desc, event, func, select
 from sqlalchemy.orm import Session
 
-from app import cache, db
+from app.extensions import cache, db
 from app.constants import MICROBLOGS_COMMUNITY_NAME, COMMUNITY_KIND_MICROBLOGS, POST_STATUS_REVIEWING, POST_TYPE_GALLERY, POST_TYPE_IMAGE, VISIBILITY_PUBLIC
 from app.models import Community, Instance, Post, PostReply, ServerViewMember, post_stored_hooks
 from app import utils

@@ -12,7 +12,7 @@ bans, moderation and the rest stay on the web. What a person may be told of is t
 from flask import g, jsonify, request
 from sqlalchemy import text, update
 
-from app import db
+from app.extensions import db
 from app.constants import NOTIF_FOLLOW, NOTIF_MENTION
 from app.mastodon.kinds import COMMENT_TYPES, POST_TYPES
 from app.mastodon.notifications import shown

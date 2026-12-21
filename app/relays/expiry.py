@@ -5,7 +5,7 @@ from datetime import timedelta
 from flask import current_app
 from sqlalchemy import and_, exists, or_, select
 
-from app import celery
+from app.extensions import celery
 from app.constants import MICROBLOGS_COMMUNITY_NAME, POST_STATUS_REVIEWING
 from app.models import (Community, CommunityMember, Post, PostBookmark, PostReply, PostVote, Report, User,
                         UserFollower, flush_cdn_cache, utcnow)

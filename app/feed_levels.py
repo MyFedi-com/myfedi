@@ -9,7 +9,7 @@ from flask_babel import lazy_gettext as _l
 from flask_login import current_user
 from sqlalchemy import func
 
-from app import db
+from app.extensions import db
 from app.models import Community, CommunityMember
 
 FRONT_PAGE = 0

@@ -17,7 +17,7 @@ from datetime import timedelta
 from sqlalchemy import Float, and_, any_, asc, cast, desc, exists, func, or_, text
 from sqlalchemy.orm import aliased
 
-from app import db
+from app.extensions import db
 from app.local_only import found_here, without_local_only
 from app.models import Community, Post, PostReply, User, utcnow
 import app.profile_privacy as profile_privacy

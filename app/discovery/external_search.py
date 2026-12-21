@@ -6,7 +6,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from flask import current_app
 
-from app import cache, db
+from app.extensions import cache, db
 from app.discovery import sources
 from app.discovery.filters import host_is_excluded
 from app.models import Post

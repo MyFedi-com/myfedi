@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from flask import current_app
 
-from app import db
+from app.extensions import db
 from app.activitypub.signature import send_post_request
 from app.discovery import FOLLOW_RETRY_DAYS, SYNC_FAILED, SYNC_NONE, SYNC_PENDING
 from app.discovery.instance_answers import instance_actor_url

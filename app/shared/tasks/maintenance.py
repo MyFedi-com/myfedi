@@ -15,7 +15,7 @@ from flask import current_app
 from sqlalchemy import text, select, func, or_
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
-from app import celery, cache
+from app.extensions import celery, cache
 from app.activitypub.util import find_actor_or_create, find_language_or_create, find_instance_id
 from app.constants import NOTIF_UNBAN, SRC_WEB
 from app.models import Notification, SendQueue, CommunityBan, CommunityMember, User, Community, Post, PostReply, \

@@ -3,7 +3,7 @@ import time
 from flask import current_app, request, jsonify
 from flask_smorest import abort
 
-from app import limiter
+from app.extensions import limiter
 from app.api.alpha import bp, site_bp, misc_bp, comm_bp, feed_bp, topic_bp, user_bp, \
     reply_bp, post_bp, private_message_bp, upload_bp, admin_bp, blocklist_bp
 from app.api.alpha.utils.blocklist import get_blocklist, get_blocklist_list, post_blocklist_follow, post_blocklist, \

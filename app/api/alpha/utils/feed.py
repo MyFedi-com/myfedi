@@ -1,6 +1,6 @@
 from flask import current_app, g
 
-from app import db
+from app.extensions import db
 from app.api.alpha.views import feed_view
 from app.constants import *
 from app.feed.util import feeds_for_form

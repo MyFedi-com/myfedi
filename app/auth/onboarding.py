@@ -2,7 +2,7 @@ from flask import redirect, url_for, flash, current_app, abort, g, request
 from flask_babel import _
 from flask_login import current_user, login_required
 
-from app import db, cache
+from app.extensions import db, cache
 from app.activitypub.signature import send_post_request
 from app.auth import bp
 from app.auth.forms import ChooseTopicsForm, FilterSetupForm

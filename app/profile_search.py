@@ -29,7 +29,7 @@ import re
 from flask import g
 from sqlalchemy import or_
 
-from app import db
+from app.extensions import db
 from app.models import User
 from app.storefront import current_storefront
 

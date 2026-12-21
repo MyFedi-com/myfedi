@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 from urllib.parse import urlsplit
 
-from app import db
+from app.extensions import db
 from app.activitypub.util import find_actor_or_create
 from app.local_only import without_local_only_actors
 from app.models import Community, Feed, User

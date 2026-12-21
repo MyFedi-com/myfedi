@@ -13,7 +13,7 @@ from sqlalchemy import event, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import object_session
 
-from app import db
+from app.extensions import db
 from app.discovery.filters import clean_https_url
 from app.domain_config import any_domain
 from app.models import Community, CommunityJoinRequest, Instance, User, _as_text, actor_name_from_ap, \

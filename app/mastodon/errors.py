@@ -5,7 +5,7 @@ logged here and answered 500 with no text, so an internal message never reaches 
 from flask import current_app, jsonify
 from werkzeug.exceptions import HTTPException
 
-from app import db
+from app.extensions import db
 from app.models import PostReplyValidationError
 from app.utils import ApiAuthError
 

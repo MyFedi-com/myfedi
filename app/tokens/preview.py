@@ -15,13 +15,13 @@ for the customizer to frame.
 """
 from __future__ import annotations
 
-import app as app_pkg
+import app.extensions as app_pkg
 
 from flask import abort, current_app, g, has_request_context, jsonify, request, url_for
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from werkzeug.test import EnvironBuilder
 
-from app import db
+from app.extensions import db
 import app.models as models
 import app.storefront as storefront
 import app.tokens as tokens_pkg

@@ -5,7 +5,7 @@ conversation with one person, named by their account id. Each operation is the c
 and a member's mute and read marks are the same ones; only the shapes are Pixelfed's DirectMessageController's."""
 from flask import g, jsonify, request
 
-from app import db
+from app.extensions import db
 from app.chat import membership
 from app.chat.util import send_message
 from app.constants import SRC_API

@@ -14,7 +14,7 @@ from flask import g, jsonify, request
 from sqlalchemy import and_, not_
 from sqlalchemy.orm.exc import NoResultFound
 
-from app import db
+from app.extensions import db
 from app.constants import POST_TYPE_GALLERY, POST_TYPE_IMAGE
 from app.local_only import hidden_here
 from app.mastodon import bp

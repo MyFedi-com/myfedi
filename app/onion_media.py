@@ -27,7 +27,7 @@ from urllib.parse import urlsplit
 from flask import current_app
 from redis.exceptions import RedisError
 
-import app as app_pkg
+import app.extensions as app_pkg
 
 EXTENSIONS = {'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp',
               'image/avif': '.avif', 'image/apng': '.apng', 'video/mp4': '.mp4', 'video/webm': '.webm',

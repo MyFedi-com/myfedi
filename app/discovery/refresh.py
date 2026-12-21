@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 from flask import current_app
 from sqlalchemy.dialects.postgresql import insert
 
-from app import db
+from app.extensions import db
 from app.community.util import is_bad_name
 from app.discovery import KIND_COMMUNITY, KIND_PERSON, PLATFORMS, castopod, mastodon, peertube, pixelfed, sources
 from app.discovery.filters import URL_LIMIT, banned_domain_names, clean_https_url, clean_name, host_is_excluded, \

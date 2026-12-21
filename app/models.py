@@ -41,7 +41,8 @@ from sqlalchemy_utils.types import \
 from cryptography.fernet import Fernet
 from werkzeug.security import generate_password_hash, check_password_hash
 
-from app import db, login, cache, celery, httpx_client, constants, app_bcrypt, shaped_memo_name
+from app import constants
+from app.extensions import db, login, cache, celery, httpx_client, app_bcrypt, shaped_memo_name
 from app.permission_cache import permission_version
 from app.permissions import holds_any_grant, recipient_ids, user_access
 from app.oauth_scopes import covers
@@ -50,7 +51,7 @@ from app.constants import MICROBLOGS_COMMUNITY_NAME, AUTOMATED_REPORTER, SUBSCRI
     NOTIF_FEED, NOTIF_DEFAULT, NOTIF_REPORT, NOTIF_MENTION, POST_STATUS_REVIEWING, \
     POST_STATUS_PUBLISHED, POST_TYPE_VIDEO, INVITE_MEMBERS_ONLY, INVITE_MODS_ONLY, INVITE_OWNER_ONLY, POST_TYPE_GALLERY, \
     POST_TYPE_IMAGE, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC, VISIBILITY_UNLISTED
-import app as app_pkg
+import app.extensions as app_pkg
 # The module, not the name: app.storefront reads SiteDomain from this module (import cycle: storefront)
 import app.storefront as storefront
 import app.local_only as local_only
@@ -60,6 +61,12 @@ from app.onion import is_onion_request, stamp_activity
 from app.onion_store import onion_store_needed, onion_store_optional, read_other_store, request_redis
 from app.relays import current_relay_id
 from app.rsa_keys import RsaKeys
+
+
+def _app_utils():
+    """app.utils, looked up when called: it imports this module, so it cannot be imported above."""
+    import app.utils as app_utils   # cycle: app.utils imports this module
+    return app_utils
 
 
 def is_local_url(url) -> bool:
@@ -498,7 +505,7 @@ def property_value_fields(attachment, limit=1024):
         if not isinstance(label, str) or not isinstance(text, str):
             continue
         if '<a ' in text:
-            text = app_pkg.utils.mastodon_extra_field_link(text)
+            text = _app_utils().mastodon_extra_field_link(text)
         fields.append((label.strip()[:limit], text.strip()[:limit]))
     return fields
 
@@ -1494,7 +1501,7 @@ class File(db.Model):
         common_image_extensions = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.tiff', '.webp', '.avif', '.svg+xml',
                                    '.svg+xml; charset=utf-8']
         url = self.thumbnail_url()
-        if app_pkg.utils.has_unsafe_url_scheme(url):
+        if _app_utils().has_unsafe_url_scheme(url):
             return False
         parsed_url = urlparse(url)
         path = parsed_url.path.lower()
@@ -2090,7 +2097,7 @@ class Community(db.Model):
             else:
                 subscribers = self.subscriptions_count
 
-        return app_pkg.utils.humanize_number(subscribers)
+        return _app_utils().humanize_number(subscribers)
 
     def has_poster(self, user) -> bool:
         post_reply_count = 0
@@ -3377,7 +3384,7 @@ def author_blocks_voter(author, voter) -> bool:
     through the memoized lists that blocking and unblocking invalidate; a remote author's are read fresh, since a
     federated Block does not invalidate those lists."""
     if author.is_local():
-        return voter.id in app_pkg.utils.blocked_users(author.id) or voter.instance_id in app_pkg.utils.blocked_instances(author.id)
+        return voter.id in _app_utils().blocked_users(author.id) or voter.instance_id in _app_utils().blocked_instances(author.id)
     return author.has_blocked_user(voter.id) or author.has_blocked_instance(voter.instance_id)
 
 
@@ -4003,8 +4010,7 @@ class Post(db.Model):
             if language is not None:
                 post.language = language
             elif map_code is None:
-                from app.utils import site_language_id  # cycle: app.utils imports from this module
-                post.language_id = site_language_id()
+                post.language_id = _app_utils().site_language_id()
             if 'licence' in request_json['object'] and isinstance(request_json['object']['licence'], dict) \
                     and 'name' in request_json['object']['licence']:
                 licence = find_licence_or_create(request_json['object']['licence']['name'])
@@ -4052,7 +4058,7 @@ class Post(db.Model):
             except IntegrityError:
                 db.session.rollback()
                 return Post.query.filter_by(ap_id=request_json['object']['id']).one()
-            app_pkg.utils.mark_site_active()
+            _app_utils().mark_site_active()
 
             # Mentions also need a post_id
             if 'tag' in request_json['object'] and isinstance(request_json['object']['tag'], list):
@@ -4982,12 +4988,11 @@ class Post(db.Model):
         ]
 
     def update_boost_cache(self):
-        from app.utils import boost_cache_entries  # cycle: app.utils imports from this module
         rows = db.session.query(PostBoost.user_id, User.ap_id, User.user_name, PostBoost.created_at). \
             join(User, User.id == PostBoost.user_id). \
             filter(PostBoost.post_id == self.id). \
             order_by(PostBoost.created_at.desc()).all()
-        self.post_boosts = boost_cache_entries(rows)
+        self.post_boosts = _app_utils().boost_cache_entries(rows)
 
 
 class PostReply(db.Model):
@@ -5224,7 +5229,7 @@ class PostReply(db.Model):
                                     'last_seen = CASE WHEN :stamp THEN now() ELSE last_seen END WHERE id = :user_id'),
                                {'user_id': user.id, 'stamp': not is_onion_request()})
             session.commit()
-            app_pkg.utils.mark_site_active()
+            _app_utils().mark_site_active()
 
             # update reply_count_cross_posted
             if post.cross_posts and len(post.cross_posts) > 0:
@@ -5480,7 +5485,7 @@ class PostReply(db.Model):
         # a whole word or phrase of the body, as Post matches its title
         # S2: a viewer may be shown a language variant, so its text is filtered too. Newline-joined, as Post's titles
         # app.utils imports this module, so it is reached through the package, not imported
-        texts = [self.body or ''] + [app_pkg.utils.html_to_text(v['body_html']) for v in (self.language_variants or {}).values()]
+        texts = [self.body or ''] + [_app_utils().html_to_text(v['body_html']) for v in (self.language_variants or {}).values()]
         body_lower = '\n'.join(texts).lower()
 
         for name, keywords in (content_filters or {}).items():
@@ -5496,7 +5501,6 @@ class PostReply(db.Model):
         return existing_notification is not None
 
     def vote(self, user: User, vote_direction: str, emoji: str):
-        from app.utils import wilson_confidence_lower_bound  # cycle: app.utils imports from this module
         # D1304. `Post.vote` has had this refusal all along and this method had
         # none, so blocking someone stopped them downvoting your POSTS and left
         # them free to downvote every COMMENT you wrote -- which is where a
@@ -5612,7 +5616,7 @@ class PostReply(db.Model):
                 self.update_reaction_cache()
 
             # Calculate the new ranking value
-            self.ranking = wilson_confidence_lower_bound(self.up_votes, self.down_votes)
+            self.ranking = _app_utils().wilson_confidence_lower_bound(self.up_votes, self.down_votes)
             db.session.commit()
             if user.is_local():
                 with app_pkg.redis_client.lock(f"lock:user:{user.id}", timeout=10, blocking_timeout=6):

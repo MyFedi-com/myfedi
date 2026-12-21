@@ -12,7 +12,7 @@ import re
 
 from flask import g, jsonify, make_response, request
 
-from app import db
+from app.extensions import db
 from app.constants import POST_STATUS_PROCESSING, POST_TYPE_VIDEO, SRC_API
 from app.local_only import content_local_only
 from app.media_captions import CaptionError, chapters_from_peertube, with_chapters

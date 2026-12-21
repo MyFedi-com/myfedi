@@ -4,7 +4,7 @@ at the payment provider, so the holders of `manage monetization` are told the am
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from app import db
+from app.extensions import db
 from app.constants import NOTIF_DEFAULT
 from app.models import MemberSubscription, Notification, Offer, Payment, User
 from app.organizer_reward import PAYING_PROVIDERS

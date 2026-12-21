@@ -5,7 +5,7 @@ member turned back on, and ending the reward periods a refund leaves unpaid for.
 from flask import current_app
 from flask_babel import _, force_locale
 
-from app import db
+from app.extensions import db
 from app.constants import NOTIF_DEFAULT
 from app.email import send_organizer_reward_email
 from app.models import MemberSubscription, Notification, Offer, User, utcnow

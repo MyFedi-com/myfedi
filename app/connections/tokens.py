@@ -6,7 +6,7 @@ the lock, since another worker may have refreshed them already, and commits the 
 """
 from flask_babel import _
 
-from app import db
+from app.extensions import db
 from app.clock import utcnow
 from app.connections import KEY, AuthFailed, Service
 from app.constants import NOTIF_DEFAULT

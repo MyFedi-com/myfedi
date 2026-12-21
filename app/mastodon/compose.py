@@ -18,7 +18,7 @@ import re
 from flask import g, jsonify, request
 from sqlalchemy import func
 
-from app import cache, db
+from app.extensions import cache, db
 from app.activitypub.util import find_microblogging_community
 from app.constants import POST_STATUS_SCHEDULED, POST_TYPE_ARTICLE, POST_TYPE_GALLERY, POST_TYPE_LINK, POST_TYPE_POLL, SRC_API, \
     VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC

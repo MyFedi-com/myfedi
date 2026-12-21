@@ -7,7 +7,7 @@ so the two never answer the same path."""
 from flask import g, jsonify
 from sqlalchemy import desc, or_
 
-from app import db
+from app.extensions import db
 from app.local_names import named_by_actor
 from app.local_only import hidden_here
 from app.models import Community, CommunityMember, User

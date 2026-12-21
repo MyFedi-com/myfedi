@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from app import db
+from app.extensions import db
 from app.models import Community, CommunityDeletion, utcnow
 from app.utils import add_to_modlog
 

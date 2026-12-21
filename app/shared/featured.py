@@ -9,7 +9,7 @@ none is made up from a name. An account is featured only while the person follow
 unfollow drops it; an endorsement whose follow has gone is not shown."""
 from sqlalchemy import and_, func
 
-from app import db
+from app.extensions import db
 from app.constants import POST_STATUS_REVIEWING, VISIBILITY_PUBLIC
 from app.local_only import without_hidden_here
 from app.microblog_feed import microblog_community_ids

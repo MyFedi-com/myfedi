@@ -20,7 +20,7 @@ from datetime import datetime, timedelta
 from flask import current_app, g, jsonify
 from markupsafe import escape
 
-from app import cache, db
+from app.extensions import cache, db
 from app.branding import own_value
 from app.mastodon import bp
 from app.mastodon.entities import timestamp

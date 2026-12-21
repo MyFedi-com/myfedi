@@ -6,7 +6,7 @@ rest are names only."""
 import json
 from pathlib import Path
 
-from app import db
+from app.extensions import db
 from app.activitypub.util import actor_json_to_model, create_post
 from app.discovery import castopod, mastodon, peertube, pixelfed
 from app.discovery.credits import credit_vouches, parse_feed_credits, store_credits
