@@ -17,7 +17,7 @@ CANONICAL_USES: dict[str, dict[str, int]] = {
     'app/__init__.py': {
         'create_app': 2,
     },
-    'app/activitypub/actor.py': {
+    'app/activitypub/actor_lookup.py': {
         'find_actor_by_url': 2,
     },
     'app/activitypub/routes.py': {

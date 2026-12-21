@@ -15,7 +15,7 @@ from sqlalchemy import desc, or_
 from app.extensions import db, cache, celery
 from app.branding import current_branding
 from app.activitypub.signature import RsaKeys, send_post_request
-from app.activitypub.util import extract_domain_and_actor
+from app.activitypub.objects import extract_domain_and_actor
 from app.community.util import save_icon_file, save_banner_file, hashtags_used_in_communities
 from app.constants import SUBSCRIPTION_OWNER, SUBSCRIPTION_MODERATOR, POST_TYPE_IMAGE, \
     POST_TYPE_LINK, POST_TYPE_VIDEO, NOTIF_FEED, SUBSCRIPTION_MEMBER, SUBSCRIPTION_NONMEMBER, SRC_WEB

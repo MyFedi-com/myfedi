@@ -21,7 +21,8 @@ from app import plugins, ui
 from app.extensions import db, cache, celery, limiter
 from app.branding import current_branding
 from app.activitypub.signature import RsaKeys, send_post_request
-from app.activitypub.util import extract_domain_and_actor, find_actor_or_create, find_microblogging_community
+from app.activitypub.util import find_actor_or_create, find_microblogging_community
+from app.activitypub.objects import extract_domain_and_actor
 from app.microblog_feed import local_microblogs_ids
 from app.activitypub.actor import schedule_actor_refresh
 # The module, not the names: app.api.alpha.views reaches this file through

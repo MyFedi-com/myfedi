@@ -27,7 +27,8 @@ from flask_babel import _
 
 from app.extensions import celery, db
 from app.activitypub.util import create_post, create_post_reply, delete_post_or_comment, \
-    find_microblogging_community, record_boost, remove_boost, undo_vote
+    find_microblogging_community, undo_vote
+from app.activitypub.objects import record_boost, remove_boost
 from app.atproto import actors, imports, lifecycle
 from app.atproto.resolve import did_document, pds_of
 from app.connections import ServiceError

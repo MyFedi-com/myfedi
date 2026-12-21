@@ -4,7 +4,7 @@ from flask_login import current_user
 from sqlalchemy import desc, or_
 
 from app.extensions import db
-from app.activitypub.util import extract_domain_and_actor
+from app.activitypub.objects import extract_domain_and_actor
 from app.blocklist import bp
 from app.blocklist.forms import AddCopyBlocklistForm, SearchRemoteBlocklist, EditBlocklistForm
 from app.blocklist.util import search_for_blocklist, blocklist_members_for_edit, blocklist_members_hidden_here, \

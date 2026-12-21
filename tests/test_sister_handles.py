@@ -8,7 +8,7 @@ import pytest
 from flask import current_app, g
 
 from app import db
-from app.activitypub.actor import validate_remote_actor
+from app.activitypub.actor_lookup import validate_remote_actor
 from app.activitypub.util import find_actor_or_create
 from app.api.alpha.utils.community import get_community
 from app.api.alpha.utils.misc import get_resolve_object

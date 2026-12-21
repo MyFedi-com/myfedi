@@ -38,8 +38,8 @@ from flask import g
 from app import cache, db
 from app.activitypub import routes as activitypub_routes
 from app.activitypub.actor import create_actor_from_remote, fetch_actor_from_webfinger
-from app.activitypub.util import authority_of, canonical_handle, host_of, is_activitypub_link_type, \
-    webfinger_self_href
+from app.activitypub.util import authority_of, canonical_handle, is_activitypub_link_type, webfinger_self_href
+from app.activitypub.objects import host_of
 from app.community.util import search_for_community
 from app.feed.util import search_for_feed
 from app.models import User

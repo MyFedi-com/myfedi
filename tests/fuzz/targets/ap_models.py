@@ -19,7 +19,7 @@ from datetime import datetime
 
 from flask import current_app
 
-from app.activitypub.util import host_of
+from app.activitypub.objects import host_of
 from app.models import (_as_dict, _as_float, _as_int, _as_text, _as_url, actor_name_from_ap, image_url_from,
                         is_local_url, language_from_ap, markdown_source, more_info_url_from, parse_ap_published,
                         parse_ap_timestamp, property_value_fields, public_key_pem, utcnow)

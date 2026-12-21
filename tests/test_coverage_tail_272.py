@@ -227,7 +227,7 @@ class TestWhenTheBackfillFails:
         re-raise is what stops a community being left created-but-empty with a success in the log --
         which is the failure D1259 and D1260 were both instances of.
         """
-        from app.community.util import retrieve_mods_and_backfill
+        from app.community.backfill import retrieve_mods_and_backfill
 
         # PERM-5: the moderators collection is read only from the community's own host
         env.community.ap_profile_id = 'https://peer.example/c/x'
@@ -235,9 +235,9 @@ class TestWhenTheBackfillFails:
         env.community.ap_moderators_url = 'https://peer.example/c/x/moderators'
         db.session.commit()
 
-        with patch('app.community.util.remote_object_to_json',
+        with patch('app.community.backfill.remote_object_to_json',
                    side_effect=RuntimeError('the fetch broke')), \
-                patch('app.community.util.sleep'):
+                patch('app.community.backfill.sleep'):
             with pytest.raises(RuntimeError, match='the fetch broke'):
                 retrieve_mods_and_backfill(env.community.id, 'peer.example', 'x')
 
@@ -249,7 +249,7 @@ class TestWhenTheBackfillFails:
         Same technique as that round: the failure is injected at the session the task fetched, and
         only for a commit with a pending `CommunityMember`.
         """
-        from app.community.util import retrieve_mods_and_backfill
+        from app.community.backfill import retrieve_mods_and_backfill
         from app.utils import get_task_session
 
         first = make_user(env.baseline.instance_remote, 'attrmod1')
@@ -280,11 +280,11 @@ class TestWhenTheBackfillFails:
 
         proxy = TheFirstMembershipInsertFails(get_task_session())
 
-        with patch('app.community.util.get_task_session', return_value=proxy), \
-                patch('app.community.util.find_actor_or_create',
+        with patch('app.community.backfill.get_task_session', return_value=proxy), \
+                patch('app.community.backfill.find_actor_or_create',
                       side_effect=lambda *a, **k: next(actors)), \
-                patch('app.community.util.remote_object_to_json', return_value=None), \
-                patch('app.community.util.sleep'):
+                patch('app.community.backfill.remote_object_to_json', return_value=None), \
+                patch('app.community.backfill.sleep'):
             retrieve_mods_and_backfill(
                 env.community.id, 'peer.example', 'x',
                 community_json={'type': 'Group', 'id': 'https://peer.example/c/x',
@@ -305,7 +305,7 @@ class TestWhenAnImageResizeFails:
         """`make_image_sizes_async` rewrites the `File` row that names the resized files, so a
         failure between the write and the commit is a row pointing at files that were never made.
         """
-        from app.activitypub.util import make_image_sizes_async
+        from app.shared.post_images import make_image_sizes_async
         from app.models import File
 
         image = File(source_url='https://peer.example/x.png')
@@ -314,7 +314,7 @@ class TestWhenAnImageResizeFails:
 
         # `get_request` here is wrapped in its own bare `except: pass`, so the injection goes at the
         # session lookup, which only the outer handler covers.
-        with patch('app.activitypub.util.get_task_session',
+        with patch('app.shared.post_images.get_task_session',
                    return_value=_session_whose_get_raises('the resize broke')):
             with pytest.raises(RuntimeError, match='the resize broke'):
                 make_image_sizes_async(image.id, 170, 512, 'posts', False)

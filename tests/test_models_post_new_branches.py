@@ -570,7 +570,7 @@ class TestACommentWhoseBodyIsNull:
 
     def test_a_comment_with_a_null_source_content_still_lands(self, models_post_new_branches_env):
         """The whole path: a peer's Note whose `source.content` is null."""
-        from app.activitypub.util import notify_about_post_reply  # noqa: F401
+        from app.shared.post_notices import notify_about_post_reply  # noqa: F401
         from app.models import PostReply
 
         post = new(models_post_new_branches_env, name='a post')

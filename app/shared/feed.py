@@ -10,7 +10,8 @@ from sqlalchemy import text
 
 from app.extensions import db, cache, celery
 from app.activitypub.signature import send_post_request, default_context, RsaKeys
-from app.activitypub.util import find_actor_or_create, make_image_sizes
+from app.activitypub.util import find_actor_or_create
+from app.shared.post_images import make_image_sizes
 from app.constants import *
 from app.federation_urls import activity_id, owner_base, owner_domain
 from app.feed_domains import community_shown_here, feed_local_only, feed_may_join

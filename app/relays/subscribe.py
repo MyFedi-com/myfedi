@@ -6,7 +6,7 @@ from flask import current_app
 
 from app.extensions import db
 from app.activitypub.signature import send_post_request
-from app.activitypub.util import remote_object_to_json
+from app.activitypub.fetch import remote_object_to_json
 from app.discovery.instance_answers import instance_actor_url
 from app.federation_urls import instance_actor_signing
 from app.models import Relay, utcnow

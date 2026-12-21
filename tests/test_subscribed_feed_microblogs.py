@@ -19,7 +19,7 @@ import pytest
 from flask_login import login_user
 
 from app import db
-from app.activitypub.util import record_boost
+from app.activitypub.objects import record_boost
 from app.utils import get_deduped_post_ids
 from tests.factories import feed_ids as _feed_ids
 from tests.factories import (make_community, make_community_member, make_feed_viewer, make_follow,

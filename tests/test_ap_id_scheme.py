@@ -25,7 +25,7 @@ dispatcher, with `can_create_post` doubled (this fixture's author has no `ap_dom
 
 Both stored, both logged SUCCESS. The refusal now lives in `create_post` and
 `create_post_reply`, one per object kind, beside the `local_only` and visibility refusals
-they already had -- and a third time in `app/community/util.py`, where a fetched comment
+they already had -- and a third time in `app/community/backfill.py`, where a fetched comment
 tree builds replies from `reply_data['id']` and never passed through an inbox at all.
 
 AN ALLOWLIST OF http(s), which makes three fields with three answers in four rounds:
@@ -257,7 +257,7 @@ class TestTheBoundaries:
 
 
 def test_a_fetched_comment_tree_skips_a_reply_whose_id_is_not_an_http_url():
-    """`app/community/util.py` builds `PostReply` rows from a Lemmy API response's
+    """`app/community/backfill.py` builds `PostReply` rows from a Lemmy API response's
     `reply_data['id']`, which never passes through an inbox and so inherits none of the
     checks above. Asserted over the source rather than by driving the fetch: the loop sits
     inside three levels of pagination over a live API shape, and what matters here is that
@@ -265,7 +265,7 @@ def test_a_fetched_comment_tree_skips_a_reply_whose_id_is_not_an_http_url():
     from pathlib import Path
 
     source = (Path(__file__).resolve().parent.parent / 'app' / 'community'
-              / 'util.py').read_text()
+              / 'backfill.py').read_text()
 
     assert "if _as_url(reply_data.get('id')) is None:" in source
     assert source.count("reply_data['object'] = {'id': reply_data['id']}") == 1

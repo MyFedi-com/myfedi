@@ -21,7 +21,7 @@ from sqlalchemy import text
 
 from app import db
 import app.utils as app_utils
-from app.activitypub.util import record_boost
+from app.activitypub.objects import record_boost
 from app.utils import FOLLOWED_AUTHOR_SQL, FOLLOWED_BOOSTER_SQL, MICROBLOG_GATE
 from tests.factories import make_community, make_follow, make_instance, make_post, make_user
 

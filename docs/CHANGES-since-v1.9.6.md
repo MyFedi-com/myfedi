@@ -2807,6 +2807,17 @@ copy is refused.
 - Helpers that read no model (`html_to_text`, `has_unsafe_url_scheme`, `recently_upvoted_posts`, `humanize_number` and others) are in `app/model_helpers.py`; those that do (`blocked_users`, `blocked_instances`, `blocklist_membership`, `rss_token_user`, `get_community_theme_allowed`, `remove_blocklist_locally`) are at the foot of `app/models.py`; the active-user counts are in `app/local_only.py`. Each can still be imported from the module it was in.
 - `archive_post` is in `app/shared/archive.py`, `delete_from_s3` in `app/shared/tasks/s3.py` and the ATProto `backfill_task` in `app/atproto/ingest.py`. Both tasks keep the names they were queued under, so nothing queued before an update is lost.
 
+**Federation helpers that ask no other server sit below the rest.** `app/activitypub/util.py` was imported by 14 of the 19 modules in the largest import cycle, and imported 9 of them, mostly for small helpers that need nothing in the cycle. Those helpers now live in lower modules. The federation cycle went from 19 modules to 8, plus a pair, `app/community/util.py` and `app/shared/post.py`; the largest is now the 14 admin modules. What moved, unchanged:
+
+- `host_of`, `extract_domain_and_actor`, `normalise_actor_string`, `post_count_collections`, `find_hashtag_or_create`, `record_boost` and `remove_boost` are in `app/activitypub/objects.py`, which fetches nothing.
+- `remote_object_to_json` and `fetch_object_capped` are in `app/activitypub/fetch.py`.
+- `find_actor_by_url`, `validate_remote_actor` and the lookups of stored local actors they use are in `app/activitypub/actor_lookup.py`. `find_actor_or_create` stays in `app/activitypub/util.py`.
+- `make_image_sizes` and its task are in `app/shared/post_images.py`; `notify_about_post`, `notify_about_post_reply` and their task are in `app/shared/post_notices.py`.
+- `retrieve_mods_and_backfill` and the outbox walk are in `app/community/backfill.py`.
+- `process_banned_message` is in `app/activitypub/signature.py`, its only caller. It now looks the named account up among the stored ones and does not schedule a refresh of it: it never created one, and a refresh is a fetch from the server that refused our delivery.
+
+The three tasks keep the names they were queued under, so nothing queued before an update is lost, and the backfill still goes to the background queue. **When merging upstream, port its changes to any of these functions to the new module.** `tests/test_import_cycles.py` now holds the largest cycle to 14 modules and all of them to 110 (101 counting only the imports that run at load).
+
 **Import cycles.** The circular import between `community.routes` and
 `activitypub.routes` was broken (`5ab17738`), then six further cycles
 (`a3f0ee6c`, `c09958a4`, `8e980532`, `ad9ec615`, `16e931a3`, `92b20374`) and

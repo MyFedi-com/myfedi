@@ -18,7 +18,8 @@ import respx
 import app.storefront as storefront
 from app import cli, db
 from app.activitypub.signature import post_request, publish_async_posts, signed_get_capped, signed_get_request
-from app.activitypub.util import fetch_object_capped, webfinger_self_link_allowed
+from app.activitypub.util import webfinger_self_link_allowed
+from app.activitypub.fetch import fetch_object_capped
 from app.constants import AP_FETCH_ACCEPT
 from app.models import ActivityPubLog, SendQueue, SiteDomain, utcnow
 from app.storefront import clear_domain_cache, is_hosted_uri

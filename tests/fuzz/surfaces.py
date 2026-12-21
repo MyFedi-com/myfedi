@@ -57,10 +57,10 @@ SURFACES: dict[str, list[str]] = {
         'app.activitypub.util.object_has_missing_fields',
         'app.activitypub.util.is_vote',
         'app.activitypub.util.ensure_domains_match',
-        'app.activitypub.util.host_of',
+        'app.activitypub.objects.host_of',
         'app.activitypub.util.authority_of',
-        'app.activitypub.util.extract_domain_and_actor',
-        'app.activitypub.util.normalise_actor_string',
+        'app.activitypub.objects.extract_domain_and_actor',
+        'app.activitypub.objects.normalise_actor_string',
         'app.activitypub.util.on_owner_host',
         'app.activitypub.util.names_actor',
         'app.activitypub.util.shared_inbox_of',
@@ -328,7 +328,7 @@ SURFACES: dict[str, list[str]] = {
         'app.utils.inspect_image_c2pa',
         'app.utils.save_image_without_metadata',
         'app.utils.refuse_over_remote_thumbnail_cap',
-        'app.activitypub.util.make_image_sizes_async',
+        'app.shared.post_images.make_image_sizes_async',
     ],
     # Video channels (T8): the ffprobe JSON an uploaded file's media record is made from, and the PeerTube Video a
     # local video_channel post is sent and fetched as.

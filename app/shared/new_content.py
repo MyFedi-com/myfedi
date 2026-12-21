@@ -18,10 +18,12 @@ import app.local_only as local_only
 import app.storefront as storefront
 from app import constants
 from app.activitypub.util import activitypub_visibility, can_view, castopod_episode_url, content_warning_from, \
-    fetch_castopod_episode_audio, find_flair_or_create, find_hashtag_or_create, find_licence_or_create, \
-    gallery_attachments, gallery_image_is_blocked, host_of, language_variants_from, make_image_sizes, \
-    MEDIA_OBJECT_TYPES, media_url_from, MEDIA_URL_KIND, notify_about_post, notify_about_post_reply, object_language, \
-    podcast_episode_title, quote_id_from, remote_emoji, set_post_gallery
+    fetch_castopod_episode_audio, find_flair_or_create, find_licence_or_create, gallery_attachments, \
+    gallery_image_is_blocked, language_variants_from, MEDIA_OBJECT_TYPES, media_url_from, MEDIA_URL_KIND, \
+    object_language, podcast_episode_title, quote_id_from, remote_emoji, set_post_gallery
+from app.activitypub.objects import find_hashtag_or_create, host_of
+from app.shared.post_images import make_image_sizes
+from app.shared.post_notices import notify_about_post, notify_about_post_reply
 from app.clock import utcnow
 from app.constants import AUTOMATED_REPORTER, NOTIF_MENTION, NOTIF_REPLY, NOTIF_REPORT, POST_STATUS_PUBLISHED, \
     VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC

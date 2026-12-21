@@ -7,7 +7,7 @@ import pytest
 import app.utils as utils
 from app.activitypub.actor import fetch_remote_actor_data
 from app.activitypub.signature import signed_get_capped
-from app.activitypub.util import fetch_object_capped
+from app.activitypub.fetch import fetch_object_capped
 from app.constants import AP_FETCH_ACCEPT, AP_MEDIA_TYPE
 from app.utils import get_request, get_request_capped
 from tests.factories import a_keypair

@@ -20,7 +20,8 @@ from app import db
 from app.activitypub import signature_rfc9421
 from app.activitypub.actor import fetch_remote_actor_data
 from app.activitypub.signature import HttpSignature, parse_signature_header, send_post_request
-from app.activitypub.util import process_announce_of_uri, remote_object_to_json, served_by_us
+from app.activitypub.util import process_announce_of_uri, served_by_us
+from app.activitypub.fetch import remote_object_to_json
 from app.constants import APLOG_DUPLICATE, APLOG_IGNORED
 from app.models import ActivityPubLog, Post, Relay, Site, SiteDomain, User
 from app.relays.expiry import _local_user_ids

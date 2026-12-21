@@ -5,7 +5,7 @@ found went to create_actor_from_remote: an actor fetch or WebFinger against the 
 """
 import pytest
 
-import app.activitypub.actor as actor_module
+import app.activitypub.actor_lookup as actor_module
 import app.activitypub.util as ap_util
 from app import db
 from app.activitypub.util import find_actor_or_create

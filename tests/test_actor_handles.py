@@ -32,7 +32,7 @@ import pytest
 from flask import current_app, g
 
 from app import db
-from app.activitypub.util import normalise_actor_string
+from app.activitypub.objects import normalise_actor_string
 from app.models import Language, Site
 from tests.factories import a_keypair, make_community, make_community_member
 

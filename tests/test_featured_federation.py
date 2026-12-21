@@ -203,7 +203,7 @@ def test_no_more_items_are_read_than_are_kept(app, world, monkeypatch):
     db.session.commit()
     monkeypatch.setattr(featured, 'MAX_FEATURED_TAGS', 1)
     monkeypatch.setattr(featured, 'MAX_ENDORSEMENTS', 1)
-    with patch('app.activitypub.actor.find_actor_by_url', return_value=world.friend) as finder:
+    with patch('app.activitypub.featured_collections.find_actor_by_url', return_value=world.friend) as finder:
         featured_collections.keep_endorsements(wakko, [f'https://{PEER}/u/{n}' for n in range(1000)])
     assert finder.call_count == 1
     featured_collections.keep_featured_tags(wakko, [{'type': 'Hashtag', 'name': 'cake'},

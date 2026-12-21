@@ -28,7 +28,7 @@ from app.oauth_server.protect import require_oauth
 from app.onion import KEEP, apply_audit, audit_field, is_onion_request
 from app.project_links import project_links
 from app.onion_store import onion_store_optional
-from app.activitypub.actor import find_actor_by_url
+from app.activitypub.actor_lookup import find_actor_by_url
 from app.activitypub import featured_collections
 from app.activitypub.featured_collections import FEATURED_CONTEXT_TERMS
 from app.activitypub.person import c2s_terms, comments_url, communities_url, community_posts_url, \
@@ -42,23 +42,28 @@ from app.activitypub.custom_emoji import learn_emoji, remote_emoji
 from app.activitypub.util import learn_relayed_reaction_emoji, resolve_undone
 from app.mastodon.chats import member_conversation
 from app.mastodon.ids import status_id
-from app.activitypub.util import MEDIA_OBJECT_TYPES, NEW_CONTENT_TYPES, follow_answer_inbox, MEDIA_URL_KIND, media_url_from, activity_dedupe_key, community_actor_data, refresh_community_profile_task, claim_activity, release_activity, host_of, comparable_authority, users_total, active_half_year, active_month, local_posts, local_comments, \
-    post_to_activity, post_count_collections, comment_count_collections, find_actor_or_create_cached, find_liked_object, \
-    is_activitypub_request, delete_post_or_comment, community_members, \
-    create_post, create_post_reply, update_post_reply_from_activity, \
-    update_post_from_activity, undo_vote, held_vote_direction, vote_state, release_undone_activity, mark_accepted, deferred_key, DEFERRED_SECONDS, \
-    activity_accepted_key, deferred_count_key, DEFERRED_PER_HOST, FOLLOW_TYPES, VOTE_TYPES, DEFERRABLE_TYPES, \
-    DEFERRED_MAX_BYTES, DEFERRED_HEADERS, current_signed_at, PARKED_RERUN_ENVIRON, post_to_page, find_reported_object, \
-    process_report, ensure_domains_match, refresh_community_profile, \
-    comment_model_to_json, restore_post_or_comment, ban_user, unban_user, parse_ban_expiry, \
-    log_incoming_ap, find_community, site_ban_remove_data, community_ban_remove_data, verify_object_from_source, \
-    verify_announced_inner, verify_ld_accepted_activity, ACTOR_UPDATE_TYPES, ANNOUNCED_DELETE_DEFERRED, cross_origin_delete_delay, _id_of, \
-    post_replies_for_ap, is_vote, resolve_remote_post_from_search, proactively_delete_content, \
-    process_quote_boost, object_has_missing_fields, find_microblogging_community, process_announce_of_uri, \
-    announce_target_uri, undo_boost, undo_reaction, withdraw_flag, LD_SIGNED_LOG_PREFIX, current_ld_signed, current_as_sent, normalise_activity_types, \
-    NO_STRING_TYPE_MESSAGE, names_actor, find_actor_or_create, remote_object_to_json, refresh_user_profile_task, delete_remote_group, GROUP_DELETED_MESSAGE, \
-    may_delete_group, ANNOUNCED_GROUP_DELETE_REFUSED, user_followers_count, user_following_count, user_liked_count, create_activity_of, \
-    _activitypub_response, _local_blocklist_or_404
+from app.activitypub.util import _activitypub_response, _id_of, _local_blocklist_or_404, active_half_year, \
+    active_month, activity_accepted_key, activity_dedupe_key, ACTOR_UPDATE_TYPES, announce_target_uri, \
+    ANNOUNCED_DELETE_DEFERRED, ANNOUNCED_GROUP_DELETE_REFUSED, ban_user, claim_activity, comment_count_collections, \
+    comment_model_to_json, community_actor_data, community_ban_remove_data, community_members, \
+    comparable_authority, create_activity_of, create_post, create_post_reply, cross_origin_delete_delay, \
+    current_as_sent, current_ld_signed, current_signed_at, DEFERRABLE_TYPES, deferred_count_key, DEFERRED_HEADERS, \
+    deferred_key, DEFERRED_MAX_BYTES, DEFERRED_PER_HOST, DEFERRED_SECONDS, delete_post_or_comment, \
+    delete_remote_group, ensure_domains_match, find_actor_or_create, find_actor_or_create_cached, find_community, \
+    find_liked_object, find_microblogging_community, find_reported_object, follow_answer_inbox, FOLLOW_TYPES, \
+    GROUP_DELETED_MESSAGE, held_vote_direction, is_activitypub_request, is_vote, LD_SIGNED_LOG_PREFIX, \
+    local_comments, local_posts, log_incoming_ap, mark_accepted, may_delete_group, MEDIA_OBJECT_TYPES, \
+    media_url_from, MEDIA_URL_KIND, names_actor, NEW_CONTENT_TYPES, NO_STRING_TYPE_MESSAGE, \
+    normalise_activity_types, object_has_missing_fields, PARKED_RERUN_ENVIRON, parse_ban_expiry, \
+    post_replies_for_ap, post_to_activity, post_to_page, proactively_delete_content, process_announce_of_uri, \
+    process_quote_boost, process_report, refresh_community_profile, refresh_community_profile_task, \
+    refresh_user_profile_task, release_activity, release_undone_activity, resolve_remote_post_from_search, \
+    restore_post_or_comment, site_ban_remove_data, unban_user, undo_boost, undo_reaction, undo_vote, \
+    update_post_from_activity, update_post_reply_from_activity, user_followers_count, user_following_count, \
+    user_liked_count, users_total, verify_announced_inner, verify_ld_accepted_activity, verify_object_from_source, \
+    vote_state, VOTE_TYPES, withdraw_flag
+from app.activitypub.objects import post_count_collections
+from app.activitypub.fetch import remote_object_to_json
 # The module, not the name: app.community.routes reaches this file through
 # app.activitypub.signature before show_community is defined (U-circular-import)
 import app.chat.util as chat_util

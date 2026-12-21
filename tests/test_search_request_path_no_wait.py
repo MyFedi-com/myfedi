@@ -20,7 +20,8 @@ import pytest
 from flask import g
 
 from app.activitypub.actor import create_actor_from_remote
-from app.activitypub.util import remote_object_to_json, resolve_remote_post_from_search
+from app.activitypub.util import resolve_remote_post_from_search
+from app.activitypub.fetch import remote_object_to_json
 from app.admin.util import process_topic_communities
 from app.api.alpha.utils.misc import get_resolve_object
 from app.community.util import search_for_community
@@ -45,7 +46,7 @@ def sleeps(monkeypatch):
     monkeypatch.setattr('app.utils.sleep', slept)
     monkeypatch.setattr('app.community.util.sleep', slept)
     monkeypatch.setattr('app.feed.util.sleep', slept)
-    for module in ('app.user.utils', 'app.activitypub.actor', 'app.activitypub.util'):
+    for module in ('app.user.utils', 'app.activitypub.actor', 'app.activitypub.util', 'app.activitypub.fetch'):
         monkeypatch.setattr(f'{module}.time.sleep', slept)
     return slept
 

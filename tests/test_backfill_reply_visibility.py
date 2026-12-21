@@ -16,7 +16,7 @@ from tests.factories import make_community, make_instance, make_post, make_site,
 
 
 def test_followers_only_backfilled_reply_is_refused(db_session, monkeypatch):
-    from app.community.util import retrieve_mods_and_backfill
+    from app.community.backfill import retrieve_mods_and_backfill
     from app.models import PostReply
 
     make_site()
@@ -80,9 +80,9 @@ def test_followers_only_backfilled_reply_is_refused(db_session, monkeypatch):
     def fake_create_post(is_backfill, comm, request_json, user, announce_id):
         return post
 
-    monkeypatch.setattr('app.community.util.remote_object_to_json', fake_fetch)
-    monkeypatch.setattr('app.community.util.find_actor_or_create', lambda uri, retry=False: author)
-    monkeypatch.setattr('app.community.util.create_post', fake_create_post)
+    monkeypatch.setattr('app.community.backfill.remote_object_to_json', fake_fetch)
+    monkeypatch.setattr('app.community.backfill.find_actor_or_create', lambda uri, retry=False: author)
+    monkeypatch.setattr('app.community.backfill.create_post', fake_create_post)
 
     retrieve_mods_and_backfill(community.id, 'remote.example', 'microblogs', None)
 

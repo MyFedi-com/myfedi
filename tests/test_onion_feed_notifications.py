@@ -8,7 +8,7 @@ import pytest
 from flask import current_app
 
 from app import cli, db
-from app.activitypub.util import notify_about_post_task
+from app.shared.post_notices import notify_about_post_task
 from app.constants import NOTIF_FEED
 from app.hidden_routes import hidden_notifications, unread_shown
 from app.models import FeedItem, FeedMember, Notification, NotificationSubscription, User, utcnow

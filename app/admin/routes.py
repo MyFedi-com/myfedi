@@ -37,8 +37,9 @@ from app.local_only import accounts_shown_here_sql, domain_has_owners, empty_mic
 from app.activitypub.routes import process_inbox_request, process_delete_request, replay_inbox_request, \
     SIGNATURE_FAILURE_MESSAGES, UNVERIFIED_LOG_MESSAGES
 from app.activitypub.signature import post_request, default_context, RsaKeys
-from app.activitypub.util import extract_domain_and_actor, cross_origin_delete_delay, LD_SIGNED_LOG_PREFIX, \
-    hosted_inbox_hosts, find_actor_or_create
+from app.activitypub.util import cross_origin_delete_delay, find_actor_or_create, hosted_inbox_hosts, \
+    LD_SIGNED_LOG_PREFIX
+from app.activitypub.objects import extract_domain_and_actor
 from app.admin.community_deletion import GRACE_DAYS, deletion_pending, pending_deletions, restore, schedule_deletion
 from app.admin.constants import ReportTypes
 from app.payments.offers import offers_on

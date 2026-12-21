@@ -6,8 +6,10 @@ from flask import current_app, g
 from sqlalchemy import and_, desc, not_, or_
 
 from app.rfc3339 import utc_z
-from app.activitypub.util import find_actor_or_create, remote_object_to_json, actor_json_to_model, is_user_actor, \
-    find_community, create_resolved_object, normalise_actor_string, host_of, find_microblogging_community, NEW_CONTENT_TYPES
+from app.activitypub.util import actor_json_to_model, create_resolved_object, find_actor_or_create, find_community, \
+    find_microblogging_community, is_user_actor, NEW_CONTENT_TYPES
+from app.activitypub.fetch import remote_object_to_json
+from app.activitypub.objects import host_of, normalise_actor_string
 from app.api.alpha.utils.community import get_community_list
 from app.api.alpha.utils.found import a_post
 import app.reads.post as reads_post   # the module, as post.py imports it (import cycle)

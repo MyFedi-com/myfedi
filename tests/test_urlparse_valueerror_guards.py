@@ -46,7 +46,7 @@ import httpx
 import pytest
 
 from app import db
-from app.activitypub.util import extract_domain_and_actor
+from app.activitypub.objects import extract_domain_and_actor
 from app.constants import POST_TYPE_VIDEO
 from app.models import Domain, Post
 from app.post.util import url_needs_archive
@@ -873,14 +873,14 @@ class TestAMalformedActorUrlDoesNotSkipTheInstanceGate:
         Production change that fails this: removing the `not server` guard from
         `validate_remote_actor`.
         """
-        from app.activitypub.actor import validate_remote_actor
+        from app.activitypub.actor_lookup import validate_remote_actor
         assert validate_remote_actor('https://[banned.example/u/x') is False
 
     def test_a_well_formed_actor_url_from_a_banned_instance_is_still_refused(self, app, banned_peer):
         """The control the demonstration was paired against: the ban itself
         works, so the test above is about the malformed shape and not about a
         ban that never functioned."""
-        from app.activitypub.actor import validate_remote_actor
+        from app.activitypub.actor_lookup import validate_remote_actor
         assert validate_remote_actor('https://banned.example/u/x') is False
 
     def test_a_webfinger_handle_is_still_accepted(self, app, banned_peer):
@@ -895,12 +895,12 @@ class TestAMalformedActorUrlDoesNotSkipTheInstanceGate:
         Production change that fails this: broadening the guard to
         `if not server: return False`.
         """
-        from app.activitypub.actor import validate_remote_actor
+        from app.activitypub.actor_lookup import validate_remote_actor
         assert validate_remote_actor('alice@friendly.example') is True
 
     def test_an_ordinary_actor_url_is_still_accepted(self, app, banned_peer):
         """Baseline: an unbanned, well-formed actor still passes."""
-        from app.activitypub.actor import validate_remote_actor
+        from app.activitypub.actor_lookup import validate_remote_actor
         assert validate_remote_actor('https://friendly.example/u/alice') is True
 
     def test_a_webfinger_handle_from_a_banned_instance_is_refused(self, app, banned_peer):
@@ -921,13 +921,13 @@ class TestAMalformedActorUrlDoesNotSkipTheInstanceGate:
         Production change that fails this: removing the `normalise_actor_string`
         fallback from `validate_remote_actor`.
         """
-        from app.activitypub.actor import validate_remote_actor
+        from app.activitypub.actor_lookup import validate_remote_actor
         assert validate_remote_actor('alice@banned.example') is False
 
     def test_the_at_prefixed_handle_spelling_is_refused_too(self, app, banned_peer):
         """`normalise_actor_string` strips a leading '@', '!' or '~'; this pins
         that the prefixed spelling does not slip past the same check."""
-        from app.activitypub.actor import validate_remote_actor
+        from app.activitypub.actor_lookup import validate_remote_actor
         assert validate_remote_actor('@alice@banned.example') is False
 
 
@@ -984,7 +984,7 @@ class TestHttpxFetchesHostsUrlparseRefuses:
         """The consequence, in this codebase's terms rather than urlparse's:
         both host helpers return the empty string for a URL httpx would fetch
         from `expected_host`. Every gate downstream of them is comparing ''."""
-        from app.activitypub.util import host_of
+        from app.activitypub.objects import host_of
         assert host_of(url) == ''
         assert extract_domain_and_actor(url) == ('', '')
 
@@ -999,5 +999,5 @@ class TestHttpxFetchesHostsUrlparseRefuses:
         the missing host, not for `banned.example`. Taking the ban away is what
         proves the stop is the guard rather than the fixture.
         """
-        from app.activitypub.actor import validate_remote_actor
+        from app.activitypub.actor_lookup import validate_remote_actor
         assert validate_remote_actor(url) is False

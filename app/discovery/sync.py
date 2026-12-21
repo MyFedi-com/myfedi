@@ -8,7 +8,8 @@ from flask import current_app
 from sqlalchemy import func
 
 from app.extensions import celery, db
-from app.activitypub.util import find_actor_or_create, remote_object_to_json
+from app.activitypub.util import find_actor_or_create
+from app.activitypub.fetch import remote_object_to_json
 from app.discovery import ADDS_PER_HOST_PER_RUN, ADDS_PER_RUN, KIND_COMMUNITY, MAX_PER_HOST, POLL_SPACING_SECONDS, \
     UNRESOLVED_RETRY_DAYS, UNRESOLVED_RETRY_SLOTS
 from app.discovery.backfill import backfill_in_progress, queue_backfill, run_backfill

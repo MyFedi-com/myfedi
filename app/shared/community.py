@@ -13,7 +13,8 @@ from sqlalchemy.exc import IntegrityError
 from app import plugins
 from app.extensions import db, cache
 from app.activitypub.signature import RsaKeys
-from app.activitypub.util import make_image_sizes, normalise_actor_string
+from app.shared.post_images import make_image_sizes
+from app.activitypub.objects import normalise_actor_string
 # The module, not the name: app.chat.util reaches this file through
 # app.activitypub.signature before send_message is defined (import cycle: chat.util)
 import app.chat.util as chat_util

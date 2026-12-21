@@ -20,10 +20,11 @@ from sqlalchemy import or_
 
 import app.extensions as app_pkg
 from app.extensions import db
-from app.activitypub.actor import find_actor_by_url
+from app.activitypub.actor_lookup import find_actor_by_url
 from app.activitypub.signature import GET_REQUIRED, HttpSignature, VerificationError, is_rfc9421, request_key_id, \
     signed_get_capped, verify_refreshing_key
-from app.activitypub.util import AS_PUBLIC, _federates_with, host_of, is_instance_or_relay_actor
+from app.activitypub.util import _federates_with, AS_PUBLIC, is_instance_or_relay_actor
+from app.activitypub.objects import host_of
 from app.clock import utcnow
 from app.bearer import bearer_credentials
 from app.constants import AP_MEDIA_TYPES

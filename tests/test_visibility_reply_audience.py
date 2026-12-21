@@ -11,7 +11,7 @@ from flask import current_app, g
 from sqlalchemy import text
 
 from app import db
-from app.activitypub.util import notify_about_post_reply
+from app.shared.post_notices import notify_about_post_reply
 from app.constants import NOTIF_POST, VISIBILITY_FOLLOWERS
 from app.models import Language, Notification, Post, PostReply
 from app.user.utils import _get_user_post_replies, _get_user_posts_and_replies

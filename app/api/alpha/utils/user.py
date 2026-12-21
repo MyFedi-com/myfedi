@@ -14,7 +14,8 @@ from datetime import datetime
 from app.extensions import db, cache
 from app.rfc3339 import utc_z
 from app.bearer import bearer_credentials
-from app.activitypub.util import make_image_sizes, normalise_actor_string
+from app.shared.post_images import make_image_sizes
+from app.activitypub.objects import normalise_actor_string
 from app.api.alpha.utils.post import get_post_list
 from app.api.alpha.utils.reply import get_reply_list
 import app.reads.users as reads_users

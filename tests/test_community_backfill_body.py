@@ -38,7 +38,7 @@ import pytest
 from flask import current_app, g
 
 from app import db
-from app.community.util import retrieve_mods_and_backfill
+from app.community.backfill import retrieve_mods_and_backfill
 from app.models import (Community, CommunityMember, Language, Post, PostReply,
                         Site, User)
 from tests.factories import make_community, make_user
@@ -80,8 +80,8 @@ def backfill(community, answers, server='remote.test', name='faraway',
     def fake(url, *args, **kwargs):
         return answers.get(url)
 
-    with patch('app.community.util.remote_object_to_json', side_effect=fake), \
-            patch('app.community.util.sleep', lambda seconds: None):
+    with patch('app.community.backfill.remote_object_to_json', side_effect=fake), \
+            patch('app.community.backfill.sleep', lambda seconds: None):
         retrieve_mods_and_backfill(community.id, server, name,
                                    community_json=community_json)
 
@@ -273,8 +273,8 @@ class TestTheOutbox:
             fetched.append(url)
             return answers.get(url)
 
-        with patch('app.community.util.remote_object_to_json', side_effect=fake), \
-                patch('app.community.util.sleep', lambda seconds: None):
+        with patch('app.community.backfill.remote_object_to_json', side_effect=fake), \
+                patch('app.community.backfill.sleep', lambda seconds: None):
             retrieve_mods_and_backfill(env.community.id, 'remote.test', 'faraway')
         assert len(titles(env.community)) == 50
         assert f'{OUTBOX}?page=4' not in fetched     # 60 items by page 3
@@ -312,8 +312,8 @@ class TestTheOutbox:
             fetched.append(url)
             return answers.get(url)
 
-        with patch('app.community.util.remote_object_to_json', side_effect=fake), \
-                patch('app.community.util.sleep', lambda seconds: None):
+        with patch('app.community.backfill.remote_object_to_json', side_effect=fake), \
+                patch('app.community.backfill.sleep', lambda seconds: None):
             retrieve_mods_and_backfill(env.community.id, 'remote.test', 'faraway')
 
         assert titles(env.community) == {'a post'}
@@ -337,7 +337,7 @@ class TestTheOutbox:
     def test_a_post_the_instance_refuses_does_not_stop_the_rest(self, env):
         """`create_post` raising is caught per entry."""
         good = an_announce(a_post('https://remote.test/p/2', name='a good one'))
-        with patch('app.community.util.create_post',
+        with patch('app.community.backfill.create_post',
                    side_effect=[Exception('refused'), None]):
             backfill(env.community,
                      {MODS: EMPTY_MODS,
@@ -535,7 +535,7 @@ class TestWhatTheRemoteSaysAboutReplies:
         assert bodies(env.community) == set()
 
     def test_a_reply_the_instance_refuses_does_not_stop_the_rest(self, env):
-        with patch('app.community.util.new_reply',
+        with patch('app.community.backfill.new_reply',
                    side_effect=Exception('refused')):
             backfill(env.community,
                      {MODS: EMPTY_MODS,
@@ -614,7 +614,7 @@ class TestTheModerators:
         assert membership.is_moderator is True
 
     def test_one_this_instance_cannot_resolve_is_skipped(self, env):
-        with patch('app.community.util.find_actor_or_create',
+        with patch('app.community.backfill.find_actor_or_create',
                    return_value=None):
             backfill(env.community,
                      {MODS: {'type': 'OrderedCollection',
@@ -750,7 +750,7 @@ def test_a_backfilled_post_notifies_nobody(env, monkeypatch):
     """A backfilled post is old: alerting the author's followers or the community's subscribers about it as new
     is wrong, and on the primary domain each one queued a notify task (38% of a ~17,000-task backlog)."""
     notified = []
-    monkeypatch.setattr('app.activitypub.util.notify_about_post', notified.append)
+    monkeypatch.setattr('app.shared.post_notices.notify_about_post', notified.append)
     monkeypatch.setattr('app.shared.new_content.notify_about_post', notified.append)
     backfill(env.community, {MODS: EMPTY_MODS, OUTBOX: outbox(an_announce())})
     assert titles(env.community) == {'a post'}

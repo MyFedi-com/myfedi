@@ -32,7 +32,8 @@ from pwinput import pwinput
 from app import delivery_health, outage_resend, plugins
 from app.extensions import db
 from app.activitypub.signature import RsaKeys, send_post_request, default_context
-from app.activitypub.util import extract_domain_and_actor, notify_about_post, host_of
+from app.activitypub.objects import extract_domain_and_actor, host_of
+from app.shared.post_notices import notify_about_post
 from app.auth.util import random_token
 from app.community.util import is_bad_name
 from app.constants import NOTIF_COMMUNITY, NOTIF_POST, NOTIF_REPLY, POST_STATUS_SCHEDULED, POST_STATUS_PUBLISHED, \

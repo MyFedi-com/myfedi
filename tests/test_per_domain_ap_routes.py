@@ -8,7 +8,7 @@ import json
 import pytest
 
 from app import cache, db
-from app.activitypub.actor import find_actor_by_url
+from app.activitypub.actor_lookup import find_actor_by_url
 from app.models import CommunityMember, Site, SiteDomain
 from app.storefront import clear_domain_cache, domain_for_host
 from tests.test_onion_guard_limits import PROXY

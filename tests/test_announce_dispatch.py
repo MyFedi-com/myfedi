@@ -175,7 +175,8 @@ def test_microblog_path_logs_a_boost_of_a_held_post_once(db_session, followed_bo
 
 def test_undo_boost_removes_the_row(db_session, followed_booster):
     """Un-boosting removes the PostBoost row and returns the post"""
-    from app.activitypub.util import record_boost, undo_boost
+    from app.activitypub.util import undo_boost
+    from app.activitypub.objects import record_boost
     from app.models import PostBoost
     author = make_user(make_instance('other.example'), 'bob')
     post = make_post(make_community(), author, 'https://other.example/notes/7')
@@ -197,7 +198,8 @@ def test_undo_boost_for_unknown_post_returns_none(db_session, followed_booster):
 
 def test_undo_boost_twice_is_a_no_op(db_session, followed_booster):
     """Remote instances re-send; the second Undo must not raise"""
-    from app.activitypub.util import record_boost, undo_boost
+    from app.activitypub.util import undo_boost
+    from app.activitypub.objects import record_boost
     author = make_user(make_instance('other.example'), 'bob')
     post = make_post(make_community(), author, 'https://other.example/notes/7')
     record_boost(post, followed_booster)
@@ -208,7 +210,8 @@ def test_undo_boost_twice_is_a_no_op(db_session, followed_booster):
 
 def test_undo_boost_only_removes_the_undoing_users_boost(db_session, followed_booster):
     """One user's Undo leaves another user's boost intact"""
-    from app.activitypub.util import record_boost, undo_boost
+    from app.activitypub.util import undo_boost
+    from app.activitypub.objects import record_boost
     from app.models import PostBoost
     author = make_user(make_instance('other.example'), 'bob')
     other = make_user(make_instance('third.example'), 'carol')
@@ -226,7 +229,8 @@ def test_undo_boost_does_not_log(db_session, followed_booster, log_spy):
     """undo_boost() must never log; the routes.py Undo branch is the sole
     logger for this activity, exactly as undo_vote()'s call site is today.
     Covers both the found-and-removed path and the target-not-found path."""
-    from app.activitypub.util import record_boost, undo_boost
+    from app.activitypub.util import undo_boost
+    from app.activitypub.objects import record_boost
     author = make_user(make_instance('other.example'), 'bob')
     post = make_post(make_community(), author, 'https://other.example/notes/7')
     record_boost(post, followed_booster)

@@ -20,11 +20,13 @@ from app.shared.tasks.people import federate_profile
 from app.payments.core import end_subscriptions_of
 from app.branding import current_branding
 from app.activitypub.signature import default_context, send_post_request
-from app.activitypub.util import find_actor_or_create, extract_domain_and_actor
+from app.activitypub.util import find_actor_or_create
+from app.activitypub.objects import extract_domain_and_actor
 # The module, not the name: app.auth.util reaches this file through
 # app.activitypub.util before random_token is defined (import cycle: auth.util)
 import app.auth.util as auth_util
-from app.community.util import retrieve_mods_and_backfill, search_for_community
+from app.community.util import search_for_community
+from app.community.backfill import retrieve_mods_and_backfill
 from app.instance.util import mastodon_csv_handles
 from app.user.profile_images import remove_avatar_of, remove_cover_of, replace_avatar, replace_cover
 from app.profile_search import listed_here

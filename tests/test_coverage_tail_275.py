@@ -146,12 +146,12 @@ class TestAnIconFormatWithNoRule:
 
         import httpx
 
-        from app.activitypub.util import make_image_sizes_async
+        from app.shared.post_images import make_image_sizes_async
 
         image = File(source_url=f'https://peer.example/{filename}')
         db.session.add(image)
         db.session.commit()
-        with patch('app.activitypub.util.get_request',
+        with patch('app.shared.post_images.get_request',
                    return_value=httpx.Response(200, content=content,
                                                headers={'content-type': content_type})):
             make_image_sizes_async(image.id, 40, 250, 'users', False)

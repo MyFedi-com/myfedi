@@ -7,6 +7,7 @@ from itertools import count
 import pytest
 
 import app.activitypub.actor as activitypub_actor
+import app.activitypub.actor_lookup as actor_lookup
 import app.activitypub.c2s as c2s
 from app import db
 from app.activitypub.person import person_document
@@ -470,7 +471,7 @@ def test_a_moderator_cannot_leave_by_undo(world):
 
 
 def test_an_instance_that_is_banned_is_never_looked_up(world, monkeypatch):
-    monkeypatch.setattr(activitypub_actor, 'validate_remote_actor', lambda url: False)
+    monkeypatch.setattr(actor_lookup, 'validate_remote_actor', lambda url: False)
     assert _post(world, {'type': 'Follow', 'object': world['cooking'].public_url()}).status_code == 422
 
 

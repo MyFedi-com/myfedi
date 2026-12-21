@@ -30,7 +30,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from app.activitypub.util import OBJECT_MAX_BYTES, remote_object_to_json
+from app.activitypub.fetch import OBJECT_MAX_BYTES, remote_object_to_json
 from tests.factories import PEER_OBJECT_URI, seed_signing_site
 
 URI = PEER_OBJECT_URI

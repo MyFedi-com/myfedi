@@ -53,8 +53,8 @@ class TestWhatTheResizerRecords:
 
     def test_a_fetch_that_raises_is_marked(self, env):
         file = a_file(env)
-        with patch('app.activitypub.util.get_request', side_effect=OSError('refused')):
-            from app.activitypub.util import make_image_sizes_async
+        with patch('app.shared.post_images.get_request', side_effect=OSError('refused')):
+            from app.shared.post_images import make_image_sizes_async
             make_image_sizes_async(file.id, 50, 120, 'posts', False)
         db.session.expire_all()
         assert db.session.get(File, file.id).local_copy_failed is True

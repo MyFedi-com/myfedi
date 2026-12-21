@@ -4,34 +4,33 @@ import base64
 import copy
 import hashlib
 import html
-import os
 from contextvars import ContextVar
 import re
-import sys
 import time
-from datetime import datetime, timezone, timedelta
-from io import BytesIO
+from datetime import datetime, timezone
 from json import JSONDecodeError
 from random import randint
 from typing import Union, Tuple, List
-from urllib.parse import urlparse, urlsplit, parse_qs
+from urllib.parse import urlparse, urlsplit
 
 from bs4 import BeautifulSoup
 
 import pendulum
-import boto3
 import httpx
 import pillow_jxl
-import pytesseract
-from PIL import Image, ImageOps
 from flask import current_app, request, g, url_for, json, abort, jsonify
 from flask_babel import _, force_locale, gettext
 from furl import furl
 from redis.exceptions import LockNotOwnedError
-from sqlalchemy import text, Integer, update, func
+from sqlalchemy import text, Integer, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import object_session as sa_object_session
 
+from app.activitypub.fetch import fetch_object_capped, remote_object_to_json
+from app.activitypub.objects import count_collection, extract_domain_and_actor, find_hashtag_or_create, host_of, \
+    post_count_collections, record_boost, remove_boost
+from app.shared.post_images import make_image_sizes, make_image_sizes_async
+from app.activitypub.actor_lookup import find_actor_by_url, validate_remote_actor
 from app.rfc3339 import utc_z
 from app import plugins
 from app.extensions import db, cache, celery
@@ -42,7 +41,7 @@ from app.branding import own_value
 from app.constants import *
 from app.domain_config import any_domain, effective
 from app.local_only import _federating_users, active_day, active_half_year, active_month, active_week, \
-    federated_mentions, federating_clause, federating_sql
+    federated_mentions, federating_sql
 from app.local_names import local_named
 from app.federation_urls import MissingInstanceKey, activity_id, domain_site_name, instance_actor_public_key, \
     instance_actor_signing, is_federating_url, local_object_for_url, object_base, owner_base, owner_domain
@@ -51,30 +50,26 @@ from app.storefront import DomainInfo, acting_domain, primary_domain, domain_aut
 from app.profiles import received_fields   # modern UI P8
 from app.shared.tasks.people import queue_link_check   # modern UI P8
 from app.shared.media import queue_video_thumbnail   # spec 2026-12-12
-from app.models import User, Post, Community, File, PostReply, Instance, ThreadMute, utcnow, vote_lock, \
-    PostVote, PostReplyVote, ActivityPubLog, Notification, Site, CommunityMember, InstanceRole, Report, Conversation, \
-    Language, Tag, Poll, PollChoice, CommunityBan, CommunityJoinRequest, NotificationSubscription, \
-    Licence, UserExtraField, Feed, FeedMember, FeedItem, CommunityFlair, UserFlair, Topic, Event, InstanceBan, Emoji, \
-    UserFollower, PostBoost, QuoteAuthorization, Relay, storable_alt_text, parse_ap_timestamp, parse_ap_published, image_url_from, video_preview, markdown_source, \
-    _as_text, _as_int, _as_float, _as_dict, _as_url, property_value_fields, public_key_pem, \
-    more_info_link, is_more_info_link, more_info_url_from, \
-    language_from_ap, mark_audio_attachment, adjust_domain_post_count, actor_name_from_ap, PostReplyValidationError, post_file, GALLERY_BLOCKED_WEIGHT, \
+from app.models import User, Post, Community, File, PostReply, Instance, ThreadMute, utcnow, vote_lock, PostVote, \
+    PostReplyVote, ActivityPubLog, Notification, Site, CommunityMember, InstanceRole, Report, Conversation, \
+    Language, Poll, PollChoice, CommunityBan, CommunityJoinRequest, NotificationSubscription, Licence, \
+    UserExtraField, Feed, FeedMember, FeedItem, CommunityFlair, UserFlair, Event, InstanceBan, Emoji, UserFollower, \
+    QuoteAuthorization, Relay, storable_alt_text, parse_ap_timestamp, parse_ap_published, image_url_from, \
+    video_preview, markdown_source, _as_text, _as_int, _as_float, _as_dict, _as_url, property_value_fields, \
+    public_key_pem, more_info_link, is_more_info_link, more_info_url_from, language_from_ap, mark_audio_attachment, \
+    adjust_domain_post_count, actor_name_from_ap, PostReplyValidationError, post_file, GALLERY_BLOCKED_WEIGHT, \
     Blocklist
-from app.utils import mimetype_from_url, strip_quote_fallback, FETCH_MAX_BYTES, get_request, get_request_capped, allowlist_html, get_setting, ap_datetime, markdown_to_html, \
-    MEDIA_MAX_SECONDS, PAGE_MAX_BYTES, REMOTE_IMAGE_MAX_BYTES, \
-    sanitise_posting_warning, \
-    is_image_url, domain_from_url, gibberish, ensure_directory_exists, shorten_string, fixup_url, \
-    microblog_content_to_title, is_video_url, \
-    notification_subscribers, communities_banned_from, html_to_text, add_to_modlog, joined_communities, \
-    moderating_communities, community_membership, get_task_session, is_video_hosting_site, opengraph_parse, \
-    mastodon_extra_field_link, \
-    blocked_users, piefed_markdown_to_lemmy_markdown, store_files_in_s3, guess_mime_type, get_recipient_language, \
-    patch_db_session, to_srgb, communities_banned_from_all_users, blocked_communities, blocked_or_banned_instances, \
-    instance_community_ids, banned_instances, communities_run_by_inactive_mods, inspect_image_c2pa, \
-    url_is_storable, can_create_post, can_create_post_reply, retrieve_image_hash, hash_matches_blocked_image, \
-    is_activitypub_request, instance_allowed, instance_banned, community_moderators, moderating_communities_ids, \
-    moderating_communities_ids_all_users, can_downvote, can_upvote, activity_is_type
-import app.activitypub.actor as activitypub_actor
+from app.utils import mimetype_from_url, strip_quote_fallback, FETCH_MAX_BYTES, get_request, get_request_capped, \
+    allowlist_html, get_setting, ap_datetime, markdown_to_html, PAGE_MAX_BYTES, sanitise_posting_warning, \
+    is_image_url, domain_from_url, gibberish, shorten_string, fixup_url, microblog_content_to_title, is_video_url, \
+    communities_banned_from, html_to_text, add_to_modlog, joined_communities, moderating_communities, \
+    community_membership, get_task_session, is_video_hosting_site, opengraph_parse, mastodon_extra_field_link, \
+    blocked_users, piefed_markdown_to_lemmy_markdown, get_recipient_language, patch_db_session, \
+    communities_banned_from_all_users, blocked_or_banned_instances, instance_community_ids, \
+    banned_instances, communities_run_by_inactive_mods, url_is_storable, can_create_post, can_create_post_reply, \
+    retrieve_image_hash, hash_matches_blocked_image, is_activitypub_request, instance_allowed, instance_banned, \
+    community_moderators, moderating_communities_ids, moderating_communities_ids_all_users, can_downvote, \
+    can_upvote, activity_is_type
 import app.discovery.credits as discovery_credits   # the module: app.discovery.credits imports this one
 import app.activitypub.serializers.microblog as microblog_serializer   # the module: it imports this one
 import app.activitypub.serializers.peertube as peertube_serializer   # likewise
@@ -85,10 +80,8 @@ from app.permissions import shown_as_admin_ids
 from app.utils import recipients_for, emoji_url_filtered, holds_blocked_phrase, link_refused
 from app.activitypub.custom_emoji import emoji_tags, remote_emoji, learn_emoji, relayed_fetch_waiting, \
     _learns_for, _relayed_fetch_failed, _relayed_fetch_key, _SHORTCODE_RE
-from app.utils import captcha_enabled, feed_open_to, random_chars, site_language_id, is_hex_color, save_image_without_metadata, \
-    refuse_over_remote_thumbnail_cap, domain_refused
-from app.visibility import OPEN_VISIBILITIES, can_view, is_open, post_served_to_any_peer, post_title_for, \
-    post_withheld_from_peers
+from app.utils import captcha_enabled, random_chars, site_language_id, is_hex_color, domain_refused
+from app.visibility import OPEN_VISIBILITIES, can_view, is_open, post_served_to_any_peer, post_withheld_from_peers
 from app.mentions import stored_mentioned_users
 from app.discovery.podcast import ensure_podcast_community, podcast_twin_named_by_other
 from app.interop.workarounds import is_castopod_podcast
@@ -378,29 +371,6 @@ def media_url_from(obj: dict, kind: str | None) -> str | None:
     return fallback
 
 
-def count_collection(collection_id: str, total: int) -> dict:
-    """A count-only collection as embedded in an object (interop C5, owner ruling): its id and `totalItems`, no
-    items. Mastodon reads the inline `totalItems` of `likes` and `shares` without fetching; the route at `id` serves
-    the same dict plus @context."""
-    return {'id': collection_id, 'type': 'Collection', 'totalItems': total}
-
-
-def post_shares_count(post_id: int) -> int:
-    """How many boosts (Announces) `post_id` has received, from PostBoost. A local-only account's boost never left
-    this server, so it is not counted."""
-    return (db.session.query(func.count(PostBoost.id)).join(User, User.id == PostBoost.user_id)
-            .filter(PostBoost.post_id == post_id, federating_clause(User)).scalar())
-
-
-def post_count_collections(post: Post) -> dict:
-    """`likes`, `dislikes` and `shares` of local `post`, as post_to_page embeds them and post_count_collection_ap
-    serves them. A NULL cached count is 0."""
-    base = f"{object_base(post)}/post/{post.id}"
-    return {'likes': count_collection(f'{base}/likes', post.up_votes or 0),
-            'dislikes': count_collection(f'{base}/dislikes', post.down_votes or 0),
-            'shares': count_collection(f'{base}/shares', post_shares_count(post.id))}
-
-
 def comment_count_collections(reply: PostReply) -> dict:
     """`likes` and `dislikes` of local `reply`. No `shares`: comments have no boost records, and an inline 0 could
     make a peer overwrite its own count with 0."""
@@ -617,11 +587,11 @@ def find_actor_or_create(actor: str, create_if_not_found=True, community_only=Fa
         actor = actor['id']
 
     actor_url = actor.strip()
-    if not activitypub_actor.validate_remote_actor(actor_url, allow_banned=allow_banned):
+    if not validate_remote_actor(actor_url, allow_banned=allow_banned):
         return None
 
     # Find the actor
-    actor_obj = activitypub_actor.find_actor_by_url(actor_url, community_only, feed_only, allow_banned=allow_banned)
+    actor_obj = find_actor_by_url(actor_url, community_only, feed_only, allow_banned=allow_banned)
 
     if actor_obj is False:  # banned or deleted actor was found
         return None
@@ -668,7 +638,7 @@ def find_actor_or_create_cached(actor: str, create_if_not_found=True, community_
         actor = actor['id']
 
     actor_url = actor.strip()
-    if not activitypub_actor.validate_remote_actor(actor_url):
+    if not validate_remote_actor(actor_url):
         return None
 
     # Try to get cached ID and type
@@ -693,7 +663,7 @@ def find_actor_or_create_cached(actor: str, create_if_not_found=True, community_
             if actor_obj.is_local():
                 if isinstance(actor_obj, User) and actor_obj.banned:
                     return None
-            elif not activitypub_actor.validate_remote_actor(actor_url, actor_obj):
+            elif not validate_remote_actor(actor_url, actor_obj):
                 return None
 
             # Schedule a refresh if needed
@@ -741,23 +711,6 @@ def find_licence_or_create(name: str) -> Licence:
         new_licence = Licence(name=name.strip())
         db.session.add(new_licence)
         return new_licence
-
-
-def find_hashtag_or_create(hashtag: str) -> Tag:
-    if hashtag is None or hashtag == '':
-        return None
-
-    hashtag = hashtag.strip()
-    if hashtag[0] == '#':
-        hashtag = hashtag[1:]
-
-    existing_tag = db.session.query(Tag).filter(Tag.name == hashtag.lower()).first()
-    if existing_tag:
-        return existing_tag
-    else:
-        new_tag = Tag(name=hashtag.lower(), display_as=hashtag, post_count=1)
-        db.session.add(new_tag)
-        return new_tag
 
 
 def find_flair_or_create(flair: dict, community_id: int, session=None) -> CommunityFlair | None:
@@ -1208,54 +1161,6 @@ def community_actor_data(community: Community) -> dict:
     return actor_data
 
 
-def host_of(url_string: str) -> str:
-    """The lowercased host of a URL, or '' when it has none.
-
-    RFC 3986 section 3.2: the authority may carry userinfo and a port, neither
-    of which identifies the host. urlparse's `hostname` strips both and
-    lowercases what is left; `netloc` does not, which is the defect this
-    closes at every call site.
-
-    Every string reaching this function is chosen by a remote peer, and
-    urlparse raises ValueError on a netloc it refuses -- an unbalanced IPv6
-    bracket, two '::' runs, a host failing its NFKC confusability check. We
-    degrade to '' rather than propagate, matching extract_domain_and_actor.
-
-    '' rather than None is deliberate, but it does not by itself stop two
-    failed parses comparing equal -- '' == '' just as None == None. The
-    return value only makes the obligation checkable; discharging it is the
-    caller's job, and each caller does so differently:
-
-    - ensure_domains_match refuses an empty side explicitly, because both of
-      its operands are peer-supplied and either can fail to parse.
-    - verify_object_from_source returns early when the object URI has no
-      host, which leaves that operand provably non-empty at both later
-      comparisons, so an empty other side can only compare unequal.
-    - actor_json_to_model's server gate discharges it directly, since
-      2026-08-29: it refuses an id with no host rather than comparing it.
-      It used to rely instead on `server` being derived locally and
-      non-empty at every call site, and that reliance was misplaced --
-      create_actor_from_remote takes `server` from extract_domain_and_actor,
-      which returns ('', '') on exactly the ValueError this function
-      swallows, so an unparseable id compared equal to an unparseable server
-      and the gate accepted. Registered as D32 and fixed there; the caller
-      obligation is no longer load-bearing for that gate.
-    - find_cross_host_actors, in app/cli.py, discharges it by DIRECTION
-      rather than by a check: only one of its two operands comes from here,
-      and the other is the row's own ap_domain, lowercased. An ap_profile_id
-      this function refuses becomes '' and so compares UNEQUAL to any
-      non-empty ap_domain -- the row is reported, which is the wanted
-      outcome. The pair goes unreported only when ap_domain is empty too,
-      and then the audit under-reports rather than over-reports. For a
-      read-only report that is the safe direction: the failure mode is a
-      missed row, never a truthful peer named as a suspect.
-    """
-    try:
-        return urlparse(url_string).hostname or ''
-    except ValueError:
-        return ''
-
-
 def authority_of(url_string: str) -> str:
     """host_of's twin that keeps the port: the lowercased `host[:port]` of a URL, userinfo dropped, or '' when it has
     no host or urlparse refuses it (a port out of range included). An IP-literal host (IPv6 or IPvFuture) is
@@ -1511,31 +1416,6 @@ def on_owner_host(entry, owner_url: str) -> bool:
     entry_id = entry.get('id') if isinstance(entry, dict) else entry
     owner_host = host_of(owner_url)
     return bool(owner_host) and isinstance(entry_id, str) and host_of(entry_id) == owner_host
-
-
-def extract_domain_and_actor(url_string: str):
-    # Parse the URL
-    if url_string.endswith('/'):  # WordPress
-        url_string = url_string[:-1]
-    try:
-        parsed_url = urlparse(url_string)
-    except ValueError:
-        # The actor id is chosen by the REMOTE peer (validate_remote_actor on
-        # the inbound federation path), so a broken or hostile one can send a
-        # netloc urlparse refuses: an unbalanced IPv6 bracket, an address with
-        # two '::' runs, or a host that fails its NFKC confusability check.
-        # ('', '') is what urlparse already yields for a string with no
-        # authority and no path, so nothing new is invented; every caller
-        # degrades to "actor not found" from there.
-        return '', ''
-
-    # Extract the server domain name
-    server_domain = parsed_url.netloc
-
-    # Extract the part of the string after the last '/' character
-    actor = parsed_url.path.split('/')[-1]
-
-    return server_domain, actor
 
 
 # The refresh tasks act on at most this many entries of a peer's collection, since the peer chooses its length (D225)
@@ -3291,15 +3171,6 @@ def set_post_gallery(post: Post, request_json: dict, low_quality: bool = False, 
     db.session.commit()
 
 
-# Save two different versions of a File, after downloading it from file.source_url. Set a width parameter to None to avoid generating one of that size
-def make_image_sizes(file_id, thumbnail_width=50, medium_width=120, directory='posts', toxic_community=False):
-    if current_app.debug:
-        make_image_sizes_async(file_id, thumbnail_width, medium_width, directory, toxic_community)
-    else:
-        make_image_sizes_async.apply_async(args=(file_id, thumbnail_width, medium_width, directory, toxic_community),
-                                           countdown=randint(1, 10))  # Delay by up to 10 seconds so servers do not experience a stampede of requests all in the same second
-
-
 LOCAL_UPLOAD_SIZES = {'icon': (60, 250), 'image': (700, 1600)}   # as refresh_community_profile_task sizes them
 
 
@@ -3346,323 +3217,6 @@ def replace_local_upload_task(community_id: int, column: str, file_id: int) -> N
                 doomed.delete_from_disk()
     finally:
         session.close()   # rolls back anything uncommitted: an exception leaves the upload as it was
-
-
-SKIPPED = 'skipped'   # an image the resizer leaves as it is, on purpose
-
-
-@celery.task
-def make_image_sizes_async(file_id, thumbnail_width, medium_width, directory, toxic_community):
-    """Copy a peer's image at our sizes. When no copy came of it, other than on purpose (a GIF keeps its animation, an
-    SVG needs no resizing), mark the image so feeds stop loading the original (File.local_copy_failed)."""
-    try:
-        outcome = _make_image_sizes(file_id, thumbnail_width, medium_width, directory, toxic_community)
-    except Exception:
-        _note_no_local_copy(file_id)
-        raise
-    if outcome != SKIPPED:
-        _note_no_local_copy(file_id)
-
-
-def _note_no_local_copy(file_id) -> None:
-    session = get_task_session()
-    try:
-        session.execute(text('UPDATE "file" SET local_copy_failed = true WHERE id = :file_id AND source_url IS NOT NULL '
-                             'AND file_path IS NULL AND thumbnail_path IS NULL'), {'file_id': file_id})
-        session.commit()
-    finally:
-        session.close()
-
-
-def _make_image_sizes(file_id, thumbnail_width, medium_width, directory, toxic_community):
-    with current_app.app_context():
-        original_directory = directory
-        session = get_task_session()
-        try:
-            with patch_db_session(session):
-                file: File = session.get(File, file_id)
-                if file and file.source_url:
-                    if file.source_url.endswith('.gif'):    # don't resize gifs, it breaks their animation (an avif is resized: v1.9.3's skip would keep its EXIF and skip the checks below)
-                        return SKIPPED
-                    try:
-                        # a Celery task, off the request and inbox paths: a lost thumbnail is permanent, so retry
-                        source_image_response = get_request(file.source_url, max_bytes=REMOTE_IMAGE_MAX_BYTES,
-                                                            max_seconds=MEDIA_MAX_SECONDS, retry=True)
-                    except:
-                        pass
-                    else:
-                        if (source_image_response.status_code == 404 or source_image_response.status_code == 500) and '/api/v3/image_proxy' in file.source_url:
-                            source_image_response.close()
-                            # Lemmy failed to retrieve the image but we might have better luck. Example source_url: https://slrpnk.net/api/v3/image_proxy?url=https%3A%2F%2Fi.guim.co.uk%2Fimg%2Fmedia%2F24e87cb4d730141848c339b3b862691ca536fb26%2F0_164_3385_2031%2Fmaster%2F3385.jpg%3Fwidth%3D1200%26height%3D630%26quality%3D85%26auto%3Dformat%26fit%3Dcrop%26overlay-align%3Dbottom%252Cleft%26overlay-width%3D100p%26overlay-base64%3DL2ltZy9zdGF0aWMvb3ZlcmxheXMvdGctZGVmYXVsdC5wbmc%26enable%3Dupscale%26s%3D0ec9d25a8cb5db9420471054e26cfa63
-                            # The un-proxied image url is the query parameter called 'url'
-                            parsed_url = urlparse(file.source_url)
-                            query_params = parse_qs(parsed_url.query)
-                            if 'url' in query_params:
-                                url_value = query_params['url'][0]
-                                source_image_response = get_request(url_value, max_bytes=REMOTE_IMAGE_MAX_BYTES,
-                                                                    max_seconds=MEDIA_MAX_SECONDS, retry=True)
-                            else:
-                                source_image_response = None
-                        if source_image_response and source_image_response.status_code == 200:
-                            content_type = source_image_response.headers.get('content-type')
-                            if content_type:
-                                if content_type.startswith('image') or (content_type == 'application/octet-stream' and file.source_url.endswith('.avif')):
-                                    source_image = source_image_response.content
-                                    source_image_response.close()
-
-                                    # detect AI image posts
-                                    if directory == 'posts':
-                                        if ai_image := inspect_image_c2pa(source_image, content_type):
-                                            if ai_image['c2pa']['ai_generated']:
-                                                session.execute(text('UPDATE "post" SET ai_generated = true WHERE image_id = :file_id AND ai_generated is false'), {
-                                                    'file_id': file.id
-                                                })
-
-                                    # content type headers often are just 'image/jpeg' but sometimes 'image/jpeg;charset=utf8'
-                                    # `str.split('/')` always returns a
-                                    # non-empty list, so the `if
-                                    # content_type_parts:` that used to wrap
-                                    # this -- with an `else` deriving the
-                                    # extension from the url instead -- could
-                                    # never take its second arm.
-
-                                    # Remove ;charset=whatever
-                                    main_part = content_type.split(';')[0]
-
-                                    # Split the main part on the '/' character and take the second part
-                                    file_ext = '.' + main_part.split('/')[1].lower()
-                                    file_ext = file_ext.strip()  # just to be sure
-
-                                    if file_ext == '.jpeg':
-                                        file_ext = '.jpg'
-                                    elif file_ext == '.svg+xml':
-                                        return SKIPPED  # no need to resize SVG images
-                                    elif file_ext == '.octet-stream':
-                                        file_ext = '.avif'
-
-                                    new_filename = gibberish(15)
-
-                                    # set up the storage directory
-                                    if store_files_in_s3():
-                                        directory = 'app/static/tmp'
-                                    else:
-                                        directory = f'app/static/media/{directory}/' + new_filename[0:2] + '/' + new_filename[2:4]
-                                    ensure_directory_exists(directory)
-
-                                    # file path and names to store the resized images on disk
-                                    final_place = os.path.join(directory, new_filename + file_ext)
-                                    final_place_thumbnail = os.path.join(directory, new_filename + '_thumbnail.webp')
-
-                                    # Load image data into Pillow
-                                    image = Image.open(BytesIO(source_image))
-                                    refuse_over_remote_thumbnail_cap(image)
-                                    image = ImageOps.exif_transpose(image)
-                                    img_width = image.width
-
-                                    boto3_session = None
-                                    s3 = None
-
-                                    # Use environment variables to determine medium and thumbnail format and quality.
-                                    # But for communities and users directories, preserve original file type.
-                                    if original_directory in ['communities', 'users']:
-                                        # Preserve original format by using the file extension
-                                        if file_ext.lower() in ['.jpg', '.jpeg']:
-                                            medium_image_format = 'JPEG'
-                                            thumbnail_image_format = 'JPEG'
-                                        elif file_ext.lower() == '.png':
-                                            medium_image_format = 'PNG'
-                                            thumbnail_image_format = 'PNG'
-                                        elif file_ext.lower() == '.webp':
-                                            medium_image_format = 'WEBP'
-                                            thumbnail_image_format = 'WEBP'
-                                        elif file_ext.lower() == '.avif':
-                                            medium_image_format = 'AVIF'
-                                            thumbnail_image_format = 'AVIF'
-                                        else:
-                                            # Default to PNG for other formats
-                                            medium_image_format = 'PNG'
-                                            thumbnail_image_format = 'PNG'
-                                    else:
-                                        medium_image_format = current_app.config['MEDIA_IMAGE_MEDIUM_FORMAT']
-                                        thumbnail_image_format = current_app.config['MEDIA_IMAGE_THUMBNAIL_FORMAT']
-                                    medium_image_quality = current_app.config['MEDIA_IMAGE_MEDIUM_QUALITY']
-                                    thumbnail_image_quality = current_app.config['MEDIA_IMAGE_THUMBNAIL_QUALITY']
-
-                                    final_ext = file_ext.lower()  # track file extension for conversion
-                                    thumbnail_ext = file_ext.lower()
-
-                                    # Resize the image to medium
-                                    if medium_width:
-                                        # `medium_image` is assigned here and
-                                        # read unconditionally below. An image
-                                        # already narrower than `medium_width`,
-                                        # on an instance that has configured no
-                                        # medium format, took neither arm and
-                                        # the save was
-                                        # `UnboundLocalError: cannot access
-                                        # local variable 'medium_image'` -- so
-                                        # no medium copy, no thumbnail and no
-                                        # dimensions for any small image.
-                                        medium_image = image.copy()
-                                        if img_width > medium_width or medium_image_format:
-                                            if (medium_image_format == 'JPEG' or final_ext in ['.jpg', '.jpeg']):
-                                                medium_image = to_srgb(medium_image)
-                                            else:
-                                                medium_image = medium_image.convert('RGBA')
-                                            medium_image.thumbnail((medium_width, sys.maxsize), resample=Image.LANCZOS)
-
-                                        kwargs = {}
-                                        if medium_image_format:
-                                            kwargs['format'] = medium_image_format.upper()
-                                            final_ext = '.' + medium_image_format.lower()
-                                            final_place = os.path.splitext(final_place)[0] + final_ext
-                                        if medium_image_quality:
-                                            kwargs['quality'] = int(medium_image_quality)
-
-                                        save_image_without_metadata(medium_image, final_place, optimize=True, **kwargs)
-
-                                        if store_files_in_s3():
-                                            content_type = guess_mime_type(final_place)
-                                            extra_args = {'ContentType': content_type}
-                                            if current_app.config.get('S3_STORAGE_CLASS'):
-                                                extra_args['StorageClass'] = current_app.config['S3_STORAGE_CLASS']
-                                            if current_app.config.get('S3_PUBLIC_ACL'):
-                                                extra_args['ACL'] = 'public-read'
-                                            boto3_session = boto3.session.Session()
-                                            s3 = boto3_session.client(
-                                                service_name='s3',
-                                                region_name=current_app.config['S3_REGION'],
-                                                endpoint_url=current_app.config['S3_ENDPOINT'],
-                                                aws_access_key_id=current_app.config['S3_ACCESS_KEY'],
-                                                aws_secret_access_key=current_app.config['S3_ACCESS_SECRET'],
-                                            )
-                                            s3.upload_file(final_place, current_app.config['S3_BUCKET'],
-                                                           original_directory + '/' +
-                                                           new_filename[0:2] + '/' + new_filename[2:4] + '/' + new_filename + final_ext,
-                                                           ExtraArgs=extra_args)
-                                            os.unlink(final_place)
-                                            final_place = f"https://{current_app.config['S3_PUBLIC_URL']}/{original_directory}/{new_filename[0:2]}/{new_filename[2:4]}" + \
-                                                          '/' + new_filename + final_ext
-
-                                        file.file_path = final_place
-                                        file.file_written_by_us = True   # our resizer wrote it (follow-up F3)
-                                        file.width = medium_image.width
-                                        file.height = medium_image.height
-
-                                    # Resize the image to a thumbnail (webp)
-                                    if thumbnail_width:
-                                        thumbnail_image = image.copy()
-                                        if thumbnail_image_format == 'JPEG':
-                                            thumbnail_image = to_srgb(thumbnail_image)
-                                        else:
-                                            thumbnail_image = thumbnail_image.convert('RGBA')
-                                        if img_width > thumbnail_width:
-                                            thumbnail_image.thumbnail((thumbnail_width, thumbnail_width), resample=Image.LANCZOS)
-
-                                        kwargs = {}
-                                        if thumbnail_image_format:
-                                            kwargs['format'] = thumbnail_image_format.upper()
-                                            thumbnail_ext = '.' + thumbnail_image_format.lower()
-                                            final_place_thumbnail = os.path.splitext(final_place_thumbnail)[0] + thumbnail_ext
-                                        if thumbnail_image_quality:
-                                            kwargs['quality'] = int(thumbnail_image_quality)
-
-                                        save_image_without_metadata(thumbnail_image, final_place_thumbnail, optimize=True, **kwargs)
-
-                                        if store_files_in_s3():
-                                            content_type = guess_mime_type(final_place_thumbnail)
-                                            extra_args = {'ContentType': content_type}
-                                            if current_app.config.get('S3_STORAGE_CLASS'):
-                                                extra_args['StorageClass'] = current_app.config['S3_STORAGE_CLASS']
-                                            if current_app.config.get('S3_PUBLIC_ACL'):
-                                                extra_args['ACL'] = 'public-read'
-                                            if boto3_session is None and s3 is None:
-                                                boto3_session = boto3.session.Session()
-                                                s3 = boto3_session.client(
-                                                    service_name='s3',
-                                                    region_name=current_app.config['S3_REGION'],
-                                                    endpoint_url=current_app.config['S3_ENDPOINT'],
-                                                    aws_access_key_id=current_app.config['S3_ACCESS_KEY'],
-                                                    aws_secret_access_key=current_app.config['S3_ACCESS_SECRET'],
-                                                )
-                                            s3.upload_file(final_place_thumbnail, current_app.config['S3_BUCKET'],
-                                                           original_directory + '/' +
-                                                           new_filename[0:2] + '/' + new_filename[2:4] + '/' + new_filename + '_thumbnail' + thumbnail_ext,
-                                                           ExtraArgs=extra_args)
-                                            os.unlink(final_place_thumbnail)
-                                            final_place_thumbnail = f"https://{current_app.config['S3_PUBLIC_URL']}/{original_directory}/{new_filename[0:2]}/{new_filename[2:4]}" + \
-                                                                    '/' + new_filename + '_thumbnail' + thumbnail_ext
-                                        file.thumbnail_path = final_place_thumbnail
-                                        file.thumbnail_written_by_us = True   # our thumbnailer wrote it (follow-up F3)
-                                        # `thumbnail_image`, not `image`. These
-                                        # recorded the SOURCE image's size, so
-                                        # every thumbnail this instance made was
-                                        # described with the dimensions of the
-                                        # full-size original -- the medium
-                                        # branch above reads its own copy.
-                                        file.thumbnail_width = thumbnail_image.width
-                                        file.thumbnail_height = thumbnail_image.height
-
-                                    if s3:
-                                        s3.close()
-                                    session.commit()
-
-                                    # Alert regarding fascist meme content: when any domain's admins asked for it
-                                    if any_domain('enable_chan_image_filter') and toxic_community and img_width < 2000:  # images > 2000px tend to be real photos instead of 4chan screenshots.
-                                        if os.environ.get('ALLOW_4CHAN', None) is None:
-                                            if current_app.config['CHAN_DETECTION_ENDPOINT'] == '':
-                                                try:
-                                                    image_text = pytesseract.image_to_string(
-                                                        Image.open(BytesIO(source_image)).convert('L'), timeout=30)
-                                                except Exception:
-                                                    image_text = ''
-                                                if 'Anonymous' in image_text and ('No.' in image_text or ' N0' in image_text):  # chan posts usually contain the text 'Anonymous' and ' No.12345'
-                                                    post = session.query(Post).filter_by(image_id=file.id).first()
-                                                    targets_data = {'gen': '0',
-                                                                    'post_id': post.id,
-                                                                    'orig_post_title': post.title,
-                                                                    'orig_post_body': post.body,
-                                                                    'suspect_user_id': post.user_id,
-                                                                    'suspect_user_user_name': (
-                                                                        post.author.stored_link() if post.author else ''),
-                                                                    }
-                                                    notification = Notification(title='Review this',
-                                                                                user_id=1,
-                                                                                author_id=post.user_id,
-                                                                                url=post.slug,
-                                                                                notif_type=NOTIF_REPORT,
-                                                                                subtype='post_with_suspicious_image',
-                                                                                targets=targets_data)
-                                                    session.add(notification)
-                                                    session.commit()
-                                            else:
-                                                resp = get_request(f'{current_app.config["CHAN_DETECTION_ENDPOINT"]}?url={file.source_url}')
-                                                result = resp.json()
-                                                resp.close()
-                                                if 'confidence' in result and result['confidence'] > 0.8 and result['label'] == 'greentext':
-                                                    if post := session.query(Post).filter_by(image_id=file.id).first():
-                                                        targets_data = {'gen': '0',
-                                                                        'post_id': post.id,
-                                                                        'orig_post_title': post.title,
-                                                                        'orig_post_body': post.body,
-                                                                        'suspect_user_id': post.user_id,
-                                                                        'suspect_user_user_name': (
-                                                                            post.author.stored_link() if post.author else ''),
-                                                                        }
-                                                        notification = Notification(title='Review this',
-                                                                                    user_id=1,
-                                                                                    author_id=post.user_id,
-                                                                                    url=post.slug,
-                                                                                    notif_type=NOTIF_REPORT,
-                                                                                    subtype='post_with_suspicious_image',
-                                                                                    targets=targets_data)
-                                                        session.add(notification)
-                                                        session.commit()
-        except Exception:
-            session.rollback()
-            raise
-        finally:
-            session.close()
 
 
 def find_reply_parent(in_reply_to: str) -> Tuple[int, int, int]:
@@ -4786,252 +4340,6 @@ def fetch_castopod_episode_audio_task(post_id, episode_url):
             raise
         finally:
             session.close()
-
-
-def notify_about_post(post: Post):
-    if current_app.debug:
-        notify_about_post_task(post.id)
-    else:
-        notify_about_post_task.delay(post.id)
-
-
-@celery.task
-def notify_about_post_task(post_id):
-    session = get_task_session()
-    try:
-        with patch_db_session(session):
-            # get the post by id
-            post = session.get(Post, post_id)
-
-            # get the author
-            author = session.get(User, post.user_id)
-
-            # get the community
-            community = session.get(Community, post.community_id)
-
-            # Send notifications based on subscriptions. A retried task skips anyone an earlier
-            # attempt already notified about this post, as the fan-out commits per recipient (D278)
-            notifications_sent_to = {row.user_id for row in session.query(Notification.user_id).filter(
-                Notification.url == f"/post/{post.id}")}
-
-            # NOTIF_USER 
-            user_send_notifs_to = notification_subscribers(post.user_id, NOTIF_USER)
-            for notify_id in user_send_notifs_to:
-                blocked_senders = blocked_users(notify_id)  # D276
-                blocked_comms = blocked_communities(notify_id)
-                blocked_ints = blocked_or_banned_instances(notify_id)
-                if notify_id != post.user_id and notify_id not in notifications_sent_to and \
-                        post.user_id not in blocked_senders and \
-                        post.community_id not in blocked_comms and \
-                        post.instance_id not in blocked_ints and \
-                        can_view(post, notify_id):
-                    targets_data = {'gen': '0',
-                                    'post_id': post.id,
-                                    'post_title': post.title,
-                                    'community_id': community.id,
-                                    'community_name': community.stored_link(),
-                                    'author_id': post.user_id,
-                                    'author_user_name': author.stored_link()}
-                    new_notification = Notification(title=shorten_string(post.title, 150), url=f"/post/{post.id}",
-                                                    user_id=notify_id, author_id=post.user_id,
-                                                    notif_type=NOTIF_USER,
-                                                    subtype='new_post_from_followed_user',
-                                                    targets=targets_data)
-                    with app_pkg.redis_client.lock(f"lock:user:{notify_id}", timeout=10, blocking_timeout=6):  # D279
-                        session.add(new_notification)
-                        user = session.get(User, notify_id)
-                        user.unread_notifications += 1
-                        session.commit()
-                    notifications_sent_to.add(notify_id)
-
-            # NOTIF_COMMUNITY
-            community_send_notifs_to = notification_subscribers(post.community_id, NOTIF_COMMUNITY)
-            for notify_id in community_send_notifs_to:
-                blocked_senders = blocked_users(notify_id)
-                blocked_comms = blocked_communities(notify_id)  # D277
-                blocked_ints = blocked_or_banned_instances(notify_id)
-                if notify_id != post.user_id and notify_id not in notifications_sent_to and \
-                        post.user_id not in blocked_senders and post.community_id not in blocked_comms and \
-                        post.instance_id not in blocked_ints and \
-                        can_view(post, notify_id):
-                    targets_data = {'gen': '0',
-                                    'post_id': post.id,
-                                    'post_title': post.title,
-                                    'community_name': community.stored_link(),
-                                    'community_id': post.community_id}
-                    new_notification = Notification(title=shorten_string(post.title, 150), url=f"/post/{post.id}",
-                                                    user_id=notify_id, author_id=post.user_id,
-                                                    notif_type=NOTIF_COMMUNITY,
-                                                    subtype='new_post_in_followed_community',
-                                                    targets=targets_data)
-                    with app_pkg.redis_client.lock(f"lock:user:{notify_id}", timeout=10, blocking_timeout=6):  # D279
-                        session.add(new_notification)
-                        user = session.get(User, notify_id)
-                        user.unread_notifications += 1
-                        session.commit()
-                    notifications_sent_to.add(notify_id)
-
-            # NOTIF_TOPIC    
-            topic_send_notifs_to = notification_subscribers(post.community.topic_id, NOTIF_TOPIC)
-            if post.community.topic_id:
-                topic = session.get(Topic, post.community.topic_id)
-            for notify_id in topic_send_notifs_to:
-                blocked_senders = blocked_users(notify_id)
-                blocked_comms = blocked_communities(notify_id)
-                blocked_ints = blocked_or_banned_instances(notify_id)
-                if notify_id != post.user_id and \
-                        notify_id not in notifications_sent_to and \
-                        post.user_id not in blocked_senders and \
-                        post.community_id not in blocked_comms and \
-                        post.instance_id not in blocked_ints and \
-                        can_view(post, notify_id):
-                    targets_data = {'gen': '0',
-                                    'post_id': post.id,
-                                    'post_title': post.title,
-                                    'community_id': community.id,
-                                    'community_name': community.stored_link(),
-                                    'topic_name': topic.name,
-                                    'topic_machine_name': topic.machine_name,
-                                    'author_id': post.user_id}
-                    new_notification = Notification(title=shorten_string(post.title, 150), url=f"/post/{post.id}",
-                                                    user_id=notify_id, author_id=post.user_id,
-                                                    notif_type=NOTIF_TOPIC,
-                                                    subtype='new_post_in_followed_topic',
-                                                    targets=targets_data)
-                    with app_pkg.redis_client.lock(f"lock:user:{notify_id}", timeout=10, blocking_timeout=6):  # D279
-                        session.add(new_notification)
-                        user = session.get(User, notify_id)
-                        user.unread_notifications += 1
-                        session.commit()
-                    notifications_sent_to.add(notify_id)
-
-            # NOTIF_FEED
-            # Get all the feeds that the post's community is in
-            community_feeds = session.query(Feed).join(FeedItem, FeedItem.feed_id == Feed.id).filter(
-                FeedItem.community_id == post.community_id).all()
-
-            for feed in community_feeds:
-                feed_send_notifs_to = notification_subscribers(feed.id, NOTIF_FEED)
-                for notify_id in feed_send_notifs_to:
-                    blocked_senders = blocked_users(notify_id)
-                    blocked_comms = blocked_communities(notify_id)
-                    blocked_ints = blocked_or_banned_instances(notify_id)
-                    if notify_id != post.user_id and \
-                            notify_id not in notifications_sent_to and \
-                            post.user_id not in blocked_senders and \
-                            post.community_id not in blocked_comms and \
-                            post.instance_id not in blocked_ints and \
-                            can_view(post, notify_id) and \
-                            feed_open_to(feed, notify_id):   # not one who may no longer read it (task 7, review I3)
-                        targets_data = {'gen': '0',
-                                        'post_id': post.id,
-                                        'post_title': post.title,
-                                        'community_id': community.id,
-                                        'community_name': community.stored_link(),
-                                        'feed_id': feed.id,
-                                        'feed_name': feed.title,
-                                        'feed_link': feed.stored_link()
-                                        }
-                        new_notification = Notification(title=shorten_string(post.title, 150), url=f"/post/{post.id}",
-                                                        user_id=notify_id, author_id=post.user_id,
-                                                        notif_type=NOTIF_FEED,
-                                                        subtype='new_post_in_followed_feed',
-                                                        targets=targets_data)
-                        with app_pkg.redis_client.lock(f"lock:user:{notify_id}", timeout=10, blocking_timeout=6):  # D279
-                            session.add(new_notification)
-                            user = session.get(User, notify_id)
-                            user.unread_notifications += 1
-                            session.commit()
-                        notifications_sent_to.add(notify_id)
-    except Exception:
-        session.rollback()
-        raise
-    finally:
-        session.close()
-
-
-def _thread_unmuted(user_ids, post_id: int) -> set:
-    """`user_ids` but those who muted the thread of `post_id` (R4)."""
-    wanted = set(user_ids)
-    if not wanted:
-        return wanted
-    muted = {user_id for user_id, in db.session.query(ThreadMute.user_id).filter(ThreadMute.post_id == post_id,
-                                                                                  ThreadMute.user_id.in_(wanted))}
-    return wanted - muted
-
-
-def notify_about_post_reply(parent_reply: Union[PostReply, None], new_reply: PostReply):
-    if parent_reply is None:  # This happens when a new_reply is a top-level comment, not a comment on a comment
-        send_notifs_to = _thread_unmuted(notification_subscribers(new_reply.post.id, NOTIF_POST), new_reply.post_id)
-        post = db.session.get(Post, new_reply.post.id)
-        community = db.session.get(Community, post.community_id)
-        author = db.session.get(User, new_reply.user_id)
-        for notify_id in send_notifs_to:
-            if new_reply.user_id != notify_id and can_view(new_reply, notify_id):
-                post_title = post_title_for(post, notify_id)  # the reply may be visible where its post is not
-                targets_data = {'gen': '0',
-                                'post_id': new_reply.post.id,
-                                'post_title': post_title,
-                                'community_id': community.id,
-                                'community_name': community.stored_link(),
-                                'author_id': author.id,
-                                'author_user_name': author.stored_link(),
-                                'comment_id': new_reply.id,
-                                'comment_body': new_reply.body}
-                new_notification = Notification(title=shorten_string(_('Reply to %(post_title)s',
-                                                                       post_title=post_title), 150),
-                                                url=f"/post/{new_reply.post.id}/comment/{new_reply.id}#comment_{new_reply.id}",
-                                                user_id=notify_id, author_id=new_reply.user_id,
-                                                notif_type=NOTIF_POST,
-                                                subtype='top_level_comment_on_followed_post',
-                                                targets=targets_data)
-                with app_pkg.redis_client.lock(f"lock:user:{notify_id}", timeout=10, blocking_timeout=6):
-                    db.session.add(new_notification)
-                    user = db.session.get(User, notify_id)
-                    user.unread_notifications += 1
-                    db.session.commit()
-    else:
-        # Set notifications about parent_reply to read
-        db.session.execute(
-            update(Notification)
-            .where(Notification.user_id == new_reply.user_id)
-            .where(Notification.targets['comment_id'].as_string() == str(parent_reply.id))
-            .values(read=True)
-        )
-        db.session.commit()
-
-        with app_pkg.redis_client.lock(f"lock:user:{new_reply.user_id}", timeout=10, blocking_timeout=6):
-            user = db.session.get(User, new_reply.user_id)
-            user.unread_notifications = Notification.query.filter_by(user_id=user.id, read=False).count()
-            db.session.commit()
-
-        # Send notifications based on subscriptions
-        send_notifs_to = _thread_unmuted(notification_subscribers(parent_reply.id, NOTIF_REPLY), new_reply.post_id)
-        for notify_id in send_notifs_to:
-            if new_reply.user_id != notify_id and can_view(new_reply, notify_id):
-                author = db.session.get(User, new_reply.user_id)
-                targets_data = {'gen': '0',
-                                'post_id': parent_reply.post.id,
-                                'parent_comment_id': new_reply.parent_id,
-                                'parent_reply_body': parent_reply.body if can_view(parent_reply, notify_id) else '',
-                                'comment_id': new_reply.id,
-                                'comment_body': new_reply.body,
-                                'author_id': new_reply.user_id,
-                                'author_user_name': author.stored_link(), }
-                with force_locale(get_recipient_language(notify_id)):
-                    new_notification = Notification(
-                        title=shorten_string(gettext('Reply to comment on %(post_title)s',
-                                                     post_title=post_title_for(parent_reply.post, notify_id)), 150),
-                        url=f"/post/{parent_reply.post.id}/comment/{new_reply.parent_id}#comment_{new_reply.id}",
-                        user_id=notify_id, author_id=new_reply.user_id,
-                        notif_type=NOTIF_REPLY,
-                        subtype='new_reply_on_followed_comment',
-                        targets=targets_data)
-                db.session.add(new_notification)
-                with app_pkg.redis_client.lock(f"lock:user:{notify_id}", timeout=10, blocking_timeout=6):
-                    user = db.session.get(User, notify_id)
-                    user.unread_notifications += 1
-                    db.session.commit()
 
 
 def update_post_reply_from_activity(reply: PostReply, request_json: dict):
@@ -6386,35 +5694,6 @@ def announcer_follows_author(user_id: int, post: Union[Post, None]) -> bool:
         UserFollower.is_accepted == True).first() is not None
 
 
-def record_boost(post: Post, user: User) -> None:
-    """Record that `user` boosted `post`, idempotently, and refresh the cache.
-
-    Idempotent by query-then-insert: the same Announce can be redelivered after
-    the 90 second Redis duplicate window in routes.py has expired.
-    """
-    existing = db.session.query(PostBoost).filter_by(user_id=user.id, post_id=post.id).first()
-    if existing:
-        return
-    db.session.add(PostBoost(user_id=user.id, post_id=post.id))
-    db.session.commit()
-    post.update_boost_cache()
-    db.session.commit()
-
-
-def remove_boost(post: Post, user: User) -> None:
-    """Remove `user`'s boost of `post` and refresh the cache.
-
-    A missing row is a successful no-op, not a failure — remote instances re-send.
-    """
-    existing = db.session.query(PostBoost).filter_by(user_id=user.id, post_id=post.id).first()
-    if existing is None:
-        return
-    db.session.delete(existing)
-    db.session.commit()
-    post.update_boost_cache()
-    db.session.commit()
-
-
 AS_PUBLIC = ('https://www.w3.org/ns/activitystreams#Public', 'as:Public', 'Public')
 
 
@@ -6836,84 +6115,6 @@ def ensure_domains_match(activity: dict) -> bool:
             return True
 
     return False
-
-
-# The largest object document fetch_object_capped reads (both fetches, unsigned and signed). Mastodon caps the JSON
-# it fetches at 1 MB too; an AP object is a few kilobytes.
-OBJECT_MAX_BYTES = FETCH_MAX_BYTES
-
-
-def _not_json_answer(body: bytes) -> str:
-    """What a body that is not JSON looks like, for the incoming-activity log: a web page (by its title, which tells a
-    bot check from a post that is gone), nothing, or so many bytes. The title is the peer's: the first 100 printable
-    characters of it, since PostgreSQL refuses a NUL."""
-    start = body[:20000].removeprefix(b'\xef\xbb\xbf').lstrip()
-    if not start:
-        return 'an empty body'
-    if not start.startswith(b'<'):
-        return f'{len(body)} bytes of something else'
-    title = re.search(rb'<title(?:\s[^<>]{0,200})?>([^<]{0,1000})', start, re.IGNORECASE)
-    words = ' '.join(title.group(1).decode('utf-8', 'replace').split()) if title else ''
-    shown = ''.join(character for character in words if character.isprintable())[:100]
-    return f'a web page titled "{shown}"' if shown else 'a web page without a title'
-
-
-def fetch_object_capped(uri: str, retry_delay: float = 0) -> Tuple[Union[dict, None], Union[str, None]]:
-    """GET the ActivityPub object at `uri`: unsigned first, then signed (signed_get_capped) when the origin answers
-    401. Every attempt goes through get_request_capped -- at most OBJECT_MAX_BYTES of body, a wall-clock deadline,
-    no redirects -- so a hostile origin cannot pin the process with a huge or slow-drip body.
-
-    Returns `(object, None)` when the answering fetch was a 200 whose body is a JSON object, and `(None, reason)`
-    otherwise; a signed non-200 is refused, its body never parsed. With retry_delay, a transport error on either
-    fetch sleeps that long and tries that fetch once more (remote_object_to_json's long-standing retry); without it,
-    no fetch is retried and nothing sleeps (verify_object_from_source, R-NORETRY). An object on one of our own
-    domains is never fetched over HTTP (plan C4): `(None, 'hosted domain')`."""
-    if is_hosted_uri(uri):
-        current_app.logger.info(f'hosted domain, not fetched: {uri}')
-        return None, 'hosted domain'
-
-    def attempt(fetch):
-        try:
-            return fetch()
-        except httpx.HTTPError:
-            if not retry_delay:
-                raise
-            time.sleep(retry_delay)
-            return fetch()
-
-    try:
-        status, body = attempt(lambda: get_request_capped(uri, OBJECT_MAX_BYTES,
-                                                          headers={'Accept': AP_FETCH_ACCEPT}))
-    except httpx.HTTPError:
-        return None, 'the object could not be fetched'
-    prefix = 'the object'
-    if status == 401:
-        try:
-            private_key, key_id = instance_actor_signing(acting_domain())
-        except MissingInstanceKey:
-            return None, 'the object needs a signed fetch and there is no instance key to sign it'
-        try:
-            status, body = attempt(lambda: signed_get_capped(uri, private_key, key_id, OBJECT_MAX_BYTES))
-        except httpx.HTTPError:
-            return None, 'the object could not be fetched with a signed request'
-        prefix = 'the signed object'
-    if status != 200:
-        return None, f'{prefix} fetch returned HTTP {status}'
-    if body is None:
-        return None, f'{prefix} response was over the size or time limit'
-    try:
-        object = json.loads(body)
-    except (ValueError, RecursionError):   # JSONDecodeError, UnicodeDecodeError; RecursionError: deep nesting
-        return None, f'{prefix} response was not JSON: {uri[:500]} answered with {_not_json_answer(body)}'
-    if not isinstance(object, dict):
-        return None, 'the fetched object is not a JSON object'
-    return object, None
-
-
-def remote_object_to_json(uri, retry_delay: float = 3):
-    """The ActivityPub object at `uri` as a dict, or None (fetch_object_capped; a transport error is retried once
-    after retry_delay seconds). A request path passes retry_delay=0: one attempt, no sleep (D738/D775)."""
-    return fetch_object_capped(uri, retry_delay=retry_delay)[0]
 
 
 # called from incoming activitypub, when the object in an Announce is just a URL
@@ -7881,61 +7082,6 @@ def find_microblogging_community(domain: DomainInfo | None = None):
     return community
 
 
-def normalise_actor_string(actor: str) -> Tuple[str, str]:
-    # Turns something like whatever@server.tld into tuple(whatever, server.tld).
-    # Anything that is not exactly that shape is ('', ''), which every caller
-    # already tests for: `actor[0]` on an empty string was IndexError, and
-    # `parts[1]` on `a@b@c` answered ('a', 'b') -- a lookup against a server
-    # nobody named.
-    if not actor:
-        return '', ''
-    actor = actor.strip()
-    if actor and (actor[0] == '@' or actor[0] == '!' or actor[0] == '~'):
-        actor = actor[1:]
-
-    parts = actor.split('@')
-    if len(parts) != 2 or not parts[0] or not parts[1]:
-        return '', ''
-    return parts[0].lower(), parts[1].lower()
-
-
-def process_banned_message(banned_json, instance_domain: str, session):
-    """Record that a peer has told us one of our users is banned from it.
-
-    Reached from app/activitypub/signature.py when a delivery of ours comes back
-    `400` with `person_is_banned_from_site` in the body. Both the status and the
-    body are the peer's choice, so everything here is untrusted input.
-
-    D1379. `banned_json['message']` was read by hand: absent was `KeyError` and a
-    non-string was `AttributeError: ... has no attribute 'strip'` from inside
-    `find_actor_or_create`. The caller catches both -- into a logged failure --
-    but its `result.close()` sits after this branch, so a raise here leaked the
-    HTTP response, on every delivery to a peer that chose to answer this way.
-    D1372's family at a fifth site.
-    """
-    actor = _as_text(banned_json.get('message') if isinstance(banned_json, dict)
-                     else None)
-    if actor is None:
-        return
-    if banned_person := find_actor_or_create(actor, create_if_not_found=False):
-        instance = session.query(Instance).filter(Instance.domain == instance_domain.lower()).first()
-        if instance:
-            session.execute(text(
-                '''
-                INSERT INTO "instance_ban" (user_id, instance_id, banned_until)
-                VALUES (:user_id, :instance_id, :banned_until)
-                ON CONFLICT (user_id, instance_id)
-                DO UPDATE SET banned_until = EXCLUDED.banned_until
-                WHERE instance_ban.auto_ban IS NOT TRUE
-                '''
-            ), {
-                "user_id": banned_person.id,
-                "instance_id": instance.id,
-                "banned_until": utcnow() + timedelta(days=1)
-            })
-            session.commit()
-
-
 def is_vote(activity: dict) -> bool:
     try:
         if 'type' in activity:
@@ -8074,3 +7220,7 @@ def learn_relayed_reaction_emoji(reaction, user, emoji, relay, session=None) -> 
     finally:
         own.close()
     return learned
+
+
+# Last: app.activitypub.actor imports names from this module, so it may only load once they are all defined
+import app.activitypub.actor as activitypub_actor  # noqa: E402

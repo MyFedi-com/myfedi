@@ -17,7 +17,7 @@ def boosted(db_session):
 
 def test_record_boost_creates_one_row(db_session, boosted):
     """Recording a boost writes a PostBoost row"""
-    from app.activitypub.util import record_boost
+    from app.activitypub.objects import record_boost
     from app.models import PostBoost
     post, booster = boosted
 
@@ -28,7 +28,7 @@ def test_record_boost_creates_one_row(db_session, boosted):
 
 def test_record_boost_is_idempotent(db_session, boosted):
     """Redelivery of the same Announce does not double-count"""
-    from app.activitypub.util import record_boost
+    from app.activitypub.objects import record_boost
     from app.models import PostBoost
     post, booster = boosted
 
@@ -40,7 +40,7 @@ def test_record_boost_is_idempotent(db_session, boosted):
 
 def test_record_boost_populates_cache(db_session, boosted):
     """The post_boosts cache is refreshed with the booster's details"""
-    from app.activitypub.util import record_boost
+    from app.activitypub.objects import record_boost
     post, booster = boosted
 
     record_boost(post, booster)
@@ -52,7 +52,7 @@ def test_record_boost_populates_cache(db_session, boosted):
 
 def test_remove_boost_deletes_the_row(db_session, boosted):
     """Un-boosting removes the row and empties the cache"""
-    from app.activitypub.util import record_boost, remove_boost
+    from app.activitypub.objects import record_boost, remove_boost
     from app.models import PostBoost
     post, booster = boosted
 
@@ -65,7 +65,7 @@ def test_remove_boost_deletes_the_row(db_session, boosted):
 
 def test_remove_boost_when_absent_is_a_no_op(db_session, boosted):
     """A repeated Undo does not raise; remote instances re-send"""
-    from app.activitypub.util import remove_boost
+    from app.activitypub.objects import remove_boost
     from app.models import PostBoost
     post, booster = boosted
 
@@ -78,7 +78,7 @@ def test_remove_boost_when_absent_is_a_no_op(db_session, boosted):
 
 def test_two_boosters_both_recorded(db_session, boosted):
     """Idempotency is per user, not per post"""
-    from app.activitypub.util import record_boost
+    from app.activitypub.objects import record_boost
     from app.models import PostBoost
     post, booster = boosted
     other = make_user(make_instance('other.example'), 'other')

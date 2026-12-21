@@ -4,8 +4,8 @@ from types import SimpleNamespace
 import pytest
 
 from app import db
-from app.community import util
-from app.community.util import BACKFILL_NO_OUTBOX, BACKFILL_UNREADABLE, retrieve_mods_and_backfill
+from app.community import backfill as util
+from app.community.backfill import BACKFILL_NO_OUTBOX, BACKFILL_UNREADABLE, retrieve_mods_and_backfill
 from app.discovery import backfill
 from app.discovery.backfill import run_backfill
 from app.models import Post
@@ -113,7 +113,7 @@ def test_stop_at_known_reads_lemmy_and_castopod_shapes(channel, monkeypatch, sha
      'https://l.example/post/9'),
     ({'object': {'object': 'not-a-dict', 'id': 'https://l.example/p/1'}}, False, 'not-a-dict')])
 def test_stored_object_id(item, by_reference, expected):
-    from app.community.util import _stored_object_id
+    from app.community.backfill import _stored_object_id
     assert _stored_object_id(item, by_reference) == expected
 
 

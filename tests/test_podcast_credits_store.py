@@ -431,6 +431,23 @@ def test_a_credit_on_a_banned_host_is_never_contacted_and_stays_a_plain_name(wor
     assert all(call.request.url.host != 'social.example' for call in http_mock.calls)
 
 
+def test_a_canonical_id_holding_a_blocked_word_is_not_linked(world, http_mock):
+    """The href passes the guards, but the id its document names is checked too before an account is made from it:
+    an actor name the admin blocked is never linked, even behind a profile URL that is not."""
+    from app.utils import set_setting
+
+    peer_instance('social.example')
+    set_setting('actor_blocked_words', 'spamann')
+    http_mock.get('https://social.example/@ann').respond(json=peer_actor_json('Person', name='spamann',
+                                                                              server='social.example', fields=VOUCH))
+    canonical = serve_actor(http_mock, 'https://social.example/u/spamann', 'spamann', fields=VOUCH)
+    before = rows()
+
+    assert verified_credit_user('https://social.example/@ann', world.podcast) is None
+    assert canonical.call_count == 1   # fetched, so the refusal is the link's own guard, not the fetch's
+    assert rows() == before
+
+
 def test_a_canonical_id_on_a_banned_host_is_never_fetched(world, http_mock):
     make_banned_instance('victim.example')
     http_mock.get('https://social.example/@ann').respond(json=peer_actor_json('Person', name='ann',

@@ -18,7 +18,8 @@ from flask_babel import force_locale, gettext
 from PIL import Image, ImageOps
 
 from app.extensions import celery, db
-from app.activitypub.util import make_image_sizes, make_image_sizes_async, notify_about_post
+from app.shared.post_images import make_image_sizes, make_image_sizes_async
+from app.shared.post_notices import notify_about_post
 from app.community.util import notify_admins_of_post_needing_approval
 from app.connections.dispatch import post_published
 from app.constants import (MEDIA_KIND_AUDIO, MEDIA_KIND_VIDEO, NOTIF_DEFAULT, POST_STATUS_PROCESSING, POST_TYPE_VIDEO,

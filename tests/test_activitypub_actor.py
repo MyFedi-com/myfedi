@@ -24,10 +24,9 @@ from unittest.mock import patch
 
 from app import db
 from app.constants import AP_FETCH_ACCEPT
-from app.activitypub.actor import (create_actor_from_remote, fetch_actor_from_webfinger,
-                                   fetch_remote_actor_data, find_actor_by_url,
-                                   find_local_user, find_remote_actor,
-                                   schedule_actor_refresh, validate_remote_actor)
+from app.activitypub.actor import create_actor_from_remote, fetch_actor_from_webfinger, fetch_remote_actor_data, \
+    find_local_user, schedule_actor_refresh
+from app.activitypub.actor_lookup import find_actor_by_url, find_remote_actor, validate_remote_actor
 from app.models import Community, Feed, Site, User
 from tests.factories import give_site_a_key, make_community, make_instance, make_local_feed, make_user
 from tests.app_source import app_trees
@@ -268,7 +267,7 @@ def test_an_allowlist_refuses_everything_not_on_it(app, db_session):
     _seed()
 
     with app.test_request_context('/'):
-        with patch('app.activitypub.actor.get_setting', return_value=True):
+        with patch('app.activitypub.actor_lookup.get_setting', return_value=True):
             assert validate_remote_actor('https://remote.example/u/alice') is False
             db.session.add(AllowedInstances(domain='remote.example'))
             db.session.commit()
@@ -279,7 +278,7 @@ def test_an_actor_url_containing_a_blocked_word_is_refused(app, db_session):
     _seed()
 
     with app.test_request_context('/'):
-        with patch('app.activitypub.actor.actor_contains_blocked_words', return_value=True):
+        with patch('app.activitypub.actor_lookup.actor_contains_blocked_words', return_value=True):
             assert validate_remote_actor('https://remote.example/u/alice') is False
 
 
@@ -325,7 +324,7 @@ def test_a_user_whose_profile_carries_a_blocked_word_is_refused(app, db_session)
     user = make_user(peer, 'alice', local=False)
 
     with app.test_request_context('/'):
-        with patch('app.activitypub.actor.actor_profile_contains_blocked_words',
+        with patch('app.activitypub.actor_lookup.actor_profile_contains_blocked_words',
                    return_value=True):
             assert validate_remote_actor(user.ap_profile_id, user) is False
 

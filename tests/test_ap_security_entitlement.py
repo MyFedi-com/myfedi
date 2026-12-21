@@ -11,7 +11,7 @@ import pytest
 from app import db
 from app.activitypub.entitlement import (PRIVATE_HEADERS, _owner_candidates, addressees_of, audience_entitles,
                                          signed_requester_actor)
-from app.activitypub.util import host_of
+from app.activitypub.objects import host_of
 from app.activitypub.signature import http_date
 from app.models import Instance
 from tests.test_ap_content_objects import seed_local_post

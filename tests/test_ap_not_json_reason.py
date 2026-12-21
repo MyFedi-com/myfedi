@@ -2,7 +2,8 @@
 says which address was asked and what came back, so an operator can tell a bot check from a post that is gone."""
 import pytest
 
-from app.activitypub.util import APLOG_ANNOUNCE, APLOG_FAILURE, fetch_object_capped, log_incoming_ap
+from app.activitypub.util import APLOG_ANNOUNCE, APLOG_FAILURE, log_incoming_ap
+from app.activitypub.fetch import fetch_object_capped
 from app.models import ActivityPubLog
 
 URI = 'https://peer.example/post/1'

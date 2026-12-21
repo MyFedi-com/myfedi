@@ -12,7 +12,7 @@ import pytest
 from flask import current_app, g
 
 from app import db
-from app.activitypub.util import record_boost
+from app.activitypub.objects import record_boost
 from app.constants import POST_TYPE_EVENT
 from app.models import Domain, Event, Language, Site, Tag, Topic, post_tag, utcnow
 from tests.factories import (

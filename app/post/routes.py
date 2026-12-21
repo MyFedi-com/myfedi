@@ -29,7 +29,8 @@ from app import constants
 from app.extensions import db, cache, limiter, get_locale
 from app.branding import current_branding
 from app.activitypub.signature import default_context, send_post_request
-from app.activitypub.util import update_post_from_activity, notify_about_post
+from app.activitypub.util import update_post_from_activity
+from app.shared.post_notices import notify_about_post
 from app.community.forms import CreateLinkForm, CreateDiscussionForm, CreateVideoForm, CreatePollForm, EditImageForm, \
     CreateEventForm, CreateGalleryForm, gallery_form_pictures
 from app.community.util import send_to_remote_instance, flair_from_form, hashtags_used_in_community, \

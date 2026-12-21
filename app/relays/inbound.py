@@ -6,8 +6,10 @@ from sqlalchemy import func
 from app.extensions import celery, db
 from app.activitypub.signature import (POST_REQUIRED, HttpSignature, VerificationError, request_key_id,
                                       verify_refreshing_key)
-from app.activitypub.util import (claim_activity, release_activity, create_resolved_object, find_microblogging_community, host_of,
-                                  log_incoming_ap, remote_object_to_json)
+from app.activitypub.util import claim_activity, create_resolved_object, find_microblogging_community, \
+    log_incoming_ap, release_activity
+from app.activitypub.objects import host_of
+from app.activitypub.fetch import remote_object_to_json
 from app.constants import APLOG_ANNOUNCE, APLOG_CREATE, APLOG_DUPLICATE, APLOG_FAILURE, APLOG_FOLLOW, APLOG_IGNORED, APLOG_NOTYPE, APLOG_SUCCESS
 from app.discovery.instance_answers import instance_actor_url
 from app.federation_urls import local_object_for_url

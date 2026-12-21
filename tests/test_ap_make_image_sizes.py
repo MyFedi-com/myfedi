@@ -1,6 +1,6 @@
 """Making a medium and a thumbnail from an image another instance sent.
 
-Sub-project 101 -- `make_image_sizes_async` in `app/activitypub/util.py`. It
+Sub-project 101 -- `make_image_sizes_async` in `app/shared/post_images.py`. It
 runs for every image that arrives with a post, an avatar or a community icon:
 it fetches the source, decodes it, writes a medium copy and a thumbnail, and
 records their sizes on the File row. Everything it is given comes from
@@ -41,7 +41,7 @@ from flask import current_app, g
 from PIL import Image
 
 from app import db
-from app.activitypub.util import make_image_sizes, make_image_sizes_async
+from app.shared.post_images import make_image_sizes, make_image_sizes_async
 from app.constants import IMAGE_PIXEL_CAP, REMOTE_THUMBNAIL_PIXEL_CAP
 from app.models import File, Post, Site
 from app.utils import MEDIA_MAX_SECONDS, REMOTE_IMAGE_MAX_BYTES
@@ -100,7 +100,7 @@ def cleanup(file):
 
 
 def run(file, response, **kwargs):
-    with patch('app.activitypub.util.get_request', return_value=response):
+    with patch('app.shared.post_images.get_request', return_value=response):
         make_image_sizes_async(file.id, kwargs.pop('thumbnail_width', 50),
                               kwargs.pop('medium_width', 120),
                               kwargs.pop('directory', 'posts'),
@@ -144,7 +144,7 @@ class TestTheSizesThatAreRecorded:
 
     def test_both_files_are_written(self, env):
         file = a_file(env)
-        with patch('app.activitypub.util.get_request',
+        with patch('app.shared.post_images.get_request',
                    return_value=answered_with(image_bytes(400, 300))):
             make_image_sizes_async(file.id, 50, 120, 'posts', False)
         db.session.expire_all()
@@ -240,7 +240,7 @@ class TestAnImageOverThePixelCap:
         buffer = io.BytesIO()
         Image.new('1', size).save(buffer, format='PNG')
         file = a_file(env)
-        monkeypatch.setattr('app.activitypub.util.gibberish', lambda length: 'pixelcapprobe00')
+        monkeypatch.setattr('app.shared.post_images.gibberish', lambda length: 'pixelcapprobe00')
         with pytest.raises(Image.DecompressionBombError):
             run(file, answered_with(buffer.getvalue()))
         stored = cleanup(file)
@@ -268,7 +268,7 @@ class TestAnImageOverTheRemoteThumbnailCap:
     def _refused(self, env, monkeypatch, content, content_type, source, directory, image_class):
         import glob
         file = a_file(env, source)
-        monkeypatch.setattr('app.activitypub.util.gibberish', lambda length: 'remotecapprobe0')
+        monkeypatch.setattr('app.shared.post_images.gibberish', lambda length: 'remotecapprobe0')
         with self._load_spy(image_class) as load, pytest.raises(ValueError, match='remote thumbnail cap'):
             run(file, answered_with(content, content_type), directory=directory)
         assert load.call_count == 0
@@ -317,7 +317,7 @@ class TestAnAvifCarriesNoMetadata:
         monkeypatch.setitem(current_app.config, 'MEDIA_IMAGE_MEDIUM_FORMAT', 'AVIF')
         monkeypatch.setitem(current_app.config, 'MEDIA_IMAGE_THUMBNAIL_FORMAT', 'AVIF')
         file = a_file(env, 'https://remote.test/media/photo.jpg')
-        with patch('app.activitypub.util.get_request', return_value=answered_with(content, 'image/jpeg')):
+        with patch('app.shared.post_images.get_request', return_value=answered_with(content, 'image/jpeg')):
             make_image_sizes_async(file.id, 50, 120, 'posts', False)
         db.session.expire_all()
         stored = db.session.get(File, file.id)
@@ -332,24 +332,24 @@ class TestAnAvifCarriesNoMetadata:
 class TestWhatIsNotResizedAtAll:
     def test_a_gif_keeps_its_animation(self, env):
         file = a_file(env, 'https://remote.test/media/animated.gif')
-        with patch('app.activitypub.util.get_request') as get:
+        with patch('app.shared.post_images.get_request') as get:
             make_image_sizes_async(file.id, 50, 120, 'posts', False)
         assert get.call_count == 0
 
     def test_a_file_row_that_is_gone(self, env):
-        with patch('app.activitypub.util.get_request') as get:
+        with patch('app.shared.post_images.get_request') as get:
             make_image_sizes_async(999999, 50, 120, 'posts', False)
         assert get.call_count == 0
 
     def test_a_file_with_no_source_at_all(self, env):
         file = make_file(source_url=None)
-        with patch('app.activitypub.util.get_request') as get:
+        with patch('app.shared.post_images.get_request') as get:
             make_image_sizes_async(file.id, 50, 120, 'posts', False)
         assert get.call_count == 0
 
     def test_a_source_that_cannot_be_reached(self, env):
         file = a_file(env)
-        with patch('app.activitypub.util.get_request',
+        with patch('app.shared.post_images.get_request',
                    side_effect=httpx.ConnectError('no route')):
             make_image_sizes_async(file.id, 50, 120, 'posts', False)
         db.session.expire_all()
@@ -378,7 +378,7 @@ class TestAnImageBehindLemmysProxy:
             return answered_with(image_bytes(400, 300, fmt='JPEG'),
                                  content_type='image/jpeg')
 
-        with patch('app.activitypub.util.get_request', side_effect=answer):
+        with patch('app.shared.post_images.get_request', side_effect=answer):
             make_image_sizes_async(file.id, 50, 120, 'posts', False)
         stored = cleanup(file)
         assert asked[-1] == 'https://i.guim.test/img/photo.jpg'
@@ -397,7 +397,7 @@ class TestAnImageBehindLemmysProxy:
             return answered_with(image_bytes(400, 300, fmt='JPEG'),
                                  content_type='image/jpeg')
 
-        with patch('app.activitypub.util.get_request', side_effect=answer):
+        with patch('app.shared.post_images.get_request', side_effect=answer):
             make_image_sizes_async(file.id, 50, 120, 'posts', False)
         cleanup(file)
         assert len(asked) == 2
@@ -415,7 +415,7 @@ class TestAnImageBehindLemmysProxy:
             asked.append(url)
             return httpx.Response(404)
 
-        with patch('app.activitypub.util.get_request', side_effect=answer):
+        with patch('app.shared.post_images.get_request', side_effect=answer):
             make_image_sizes_async(file.id, 50, 120, 'posts', False)
         assert len(asked) == 1
 
@@ -486,13 +486,13 @@ class TestTheFormatTheInstanceHasChosen:
 class TestHowTheResizeIsDispatched:
     def test_in_debug_it_runs_here_and_now(self, env, monkeypatch):
         monkeypatch.setitem(current_app.config, 'DEBUG', True)
-        with patch('app.activitypub.util.make_image_sizes_async') as task:
+        with patch('app.shared.post_images.make_image_sizes_async') as task:
             make_image_sizes(7, 50, 120, 'posts')
         task.assert_called_once_with(7, 50, 120, 'posts', False)
 
     def test_otherwise_it_is_queued_with_a_delay(self, env, monkeypatch):
         monkeypatch.setitem(current_app.config, 'DEBUG', False)
-        with patch('app.activitypub.util.make_image_sizes_async') as task:
+        with patch('app.shared.post_images.make_image_sizes_async') as task:
             make_image_sizes(7, 50, 120, 'posts')
         assert task.apply_async.call_args.kwargs['args'] == \
             (7, 50, 120, 'posts', False)

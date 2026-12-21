@@ -27,7 +27,7 @@ from flask import g
 from sqlalchemy.exc import IntegrityError
 
 from app import db
-from app.community.util import retrieve_mods_and_backfill
+from app.community.backfill import retrieve_mods_and_backfill
 from app.models import Community, CommunityMember, Post, PostReply, Site, User
 from app.shared.new_content import new_reply
 from tests.factories import make_community, make_instance, make_user
@@ -59,8 +59,8 @@ def backfill(env, answers, community_json=None):
     def fake(url, *args, **kwargs):
         return answers.get(url)
 
-    with patch('app.community.util.remote_object_to_json', side_effect=fake), \
-            patch('app.community.util.sleep'):
+    with patch('app.community.backfill.remote_object_to_json', side_effect=fake), \
+            patch('app.community.backfill.sleep'):
         retrieve_mods_and_backfill(env.community.id, PEER, 'faraway', community_json)
     db.session.expire_all()
 
@@ -90,7 +90,7 @@ class TestWhoTheModeratorsCollectionMakesAModerator:
         list another server published."""
         mod = a_remote_user('themod')
 
-        with patch('app.community.util.find_actor_or_create', return_value=mod):
+        with patch('app.community.backfill.find_actor_or_create', return_value=mod):
             backfill(env, {MODS_URL: {'type': 'OrderedCollection',
                                       'orderedItems': [f'https://{PEER}/u/themod']},
                            OUTBOX_URL: None})
@@ -106,7 +106,7 @@ class TestWhoTheModeratorsCollectionMakesAModerator:
                                        is_moderator=False))
         db.session.commit()
 
-        with patch('app.community.util.find_actor_or_create', return_value=mod):
+        with patch('app.community.backfill.find_actor_or_create', return_value=mod):
             backfill(env, {MODS_URL: {'type': 'OrderedCollection',
                                       'orderedItems': [f'https://{PEER}/u/subscriber']},
                            OUTBOX_URL: None})
@@ -123,7 +123,7 @@ class TestWhoTheModeratorsCollectionMakesAModerator:
         good = a_remote_user('goodmod')
         answers = iter([None, good])
 
-        with patch('app.community.util.find_actor_or_create',
+        with patch('app.community.backfill.find_actor_or_create',
                    side_effect=lambda *a, **k: next(answers)):
             backfill(env, {MODS_URL: {'type': 'OrderedCollection',
                                       'orderedItems': [f'https://{PEER}/u/gone',
@@ -179,8 +179,8 @@ class TestWhoTheModeratorsCollectionMakesAModerator:
 
         proxy = TheFirstMembershipInsertFails(real_session)
 
-        with patch('app.community.util.get_task_session', return_value=proxy), \
-                patch('app.community.util.find_actor_or_create',
+        with patch('app.community.backfill.get_task_session', return_value=proxy), \
+                patch('app.community.backfill.find_actor_or_create',
                       side_effect=lambda *a, **k: next(actors)):
             backfill(env, {MODS_URL: {'type': 'OrderedCollection',
                                       'orderedItems': [f'https://{PEER}/u/firstmod',
@@ -208,9 +208,9 @@ class TestAModeratorsCollectionOnAnotherHost:
             return {foreign_url: {'type': 'OrderedCollection',
                                   'orderedItems': [f'https://{PEER}/u/foreignmod']}}.get(url)
 
-        with patch('app.community.util.remote_object_to_json', side_effect=fake), \
-                patch('app.community.util.sleep'), \
-                patch('app.community.util.find_actor_or_create', return_value=mod):
+        with patch('app.community.backfill.remote_object_to_json', side_effect=fake), \
+                patch('app.community.backfill.sleep'), \
+                patch('app.community.backfill.find_actor_or_create', return_value=mod):
             retrieve_mods_and_backfill(env.community.id, PEER, 'faraway')
 
         assert foreign_url not in fetched
@@ -234,7 +234,7 @@ class TestWhoTheAttributedToListMakesAModerator:
         env.community.ap_moderators_url = None
         db.session.commit()
 
-        with patch('app.community.util.find_actor_or_create', return_value=mod):
+        with patch('app.community.backfill.find_actor_or_create', return_value=mod):
             backfill(env, {OUTBOX_URL: None},
                      community_json=self._group(f'https://{PEER}/u/listmod'))
 
@@ -248,7 +248,7 @@ class TestWhoTheAttributedToListMakesAModerator:
         env.community.ap_moderators_url = None
         db.session.commit()
 
-        with patch('app.community.util.find_actor_or_create', return_value=mod):
+        with patch('app.community.backfill.find_actor_or_create', return_value=mod):
             backfill(env, {OUTBOX_URL: None},
                      community_json=self._group(f'https://{PEER}/u/listsubscriber'))
 
@@ -266,7 +266,7 @@ class TestWhoTheAttributedToListMakesAModerator:
         db.session.commit()
         answers = iter([None, good])
 
-        with patch('app.community.util.find_actor_or_create',
+        with patch('app.community.backfill.find_actor_or_create',
                    side_effect=lambda *a, **k: next(answers)):
             backfill(env, {OUTBOX_URL: None},
                      community_json=self._group(f'https://{PEER}/u/gone',
@@ -286,7 +286,7 @@ class TestWhoTheAttributedToListMakesAModerator:
         def resolve(actor, *args, **kwargs):
             return foreign if 'foreignlistmod' in actor else local
 
-        with patch('app.community.util.find_actor_or_create', side_effect=resolve):
+        with patch('app.community.backfill.find_actor_or_create', side_effect=resolve):
             backfill(env, {OUTBOX_URL: None},
                      community_json=self._group('https://elsewhere.example/u/foreignlistmod',
                                                 f'https://{PEER}/u/locallistmod'))
@@ -304,7 +304,7 @@ class TestWhoTheAttributedToListMakesAModerator:
         def resolve(actor, *args, **kwargs):
             return collection_mod if 'collectionmod' in actor else list_mod
 
-        with patch('app.community.util.find_actor_or_create', side_effect=resolve):
+        with patch('app.community.backfill.find_actor_or_create', side_effect=resolve):
             backfill(env, {MODS_URL: {'type': 'OrderedCollection',
                                       'orderedItems': [f'https://{PEER}/u/collectionmod']},
                            OUTBOX_URL: None},
@@ -339,7 +339,7 @@ class TestBackfilledContentWithNoUsableAuthor:
     def test_a_post_whose_author_will_not_resolve_is_skipped(self, env):
         """`if not user: continue`. The account is the post's `user_id`, so there is nothing to
         attribute the post to -- and the rest of the outbox is still worth reading."""
-        with patch('app.community.util.find_actor_or_create', return_value=None):
+        with patch('app.community.backfill.find_actor_or_create', return_value=None):
             backfill(env, {MODS_URL: None, OUTBOX_URL: self._outbox(self._create(1))})
 
         assert db.session.query(Post).filter_by(ap_id=f'https://{PEER}/post/1').count() == 0
@@ -351,7 +351,7 @@ class TestBackfilledContentWithNoUsableAuthor:
         local = make_user(None, 'localposter', local=True)
         db.session.commit()
 
-        with patch('app.community.util.find_actor_or_create', return_value=local):
+        with patch('app.community.backfill.find_actor_or_create', return_value=local):
             backfill(env, {MODS_URL: None, OUTBOX_URL: self._outbox(self._create(2))})
 
         assert db.session.query(Post).filter_by(ap_id=f'https://{PEER}/post/2').count() == 0
@@ -405,11 +405,11 @@ class TestABackfilledReplyThisInstanceWillNotStore:
                                 'orderedItems': [self._announce()]},
                    self.REPLIES_URL: {'type': 'OrderedCollection',
                                       'orderedItems': list(replies)}}
-        patches = [patch('app.community.util.remote_object_to_json',
+        patches = [patch('app.community.backfill.remote_object_to_json',
                          side_effect=lambda url, *a, **k: answers.get(url)),
-                   patch('app.community.util.sleep')]
+                   patch('app.community.backfill.sleep')]
         if resolve is not None:
-            patches.append(patch('app.community.util.find_actor_or_create',
+            patches.append(patch('app.community.backfill.find_actor_or_create',
                                  side_effect=resolve))
         from contextlib import ExitStack
         with ExitStack() as stack:
@@ -447,7 +447,7 @@ class TestABackfilledReplyThisInstanceWillNotStore:
         # Asserting on the absence of a reply row is not enough: without the guard, `new_reply`
         # is called with None and the AttributeError is swallowed by the `except` around it, so both
         # versions store nothing. What distinguishes them is whether the call happens at all.
-        with patch('app.community.util.new_reply', recording_new):
+        with patch('app.community.backfill.new_reply', recording_new):
             self._run(seeded, [self._reply(f'https://{PEER}/r/2')],
                       resolve=lambda *a, **k: next(answers, None))
 

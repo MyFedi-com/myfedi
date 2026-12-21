@@ -855,7 +855,7 @@ class TestModeratorsFromAttributedTo:
                                instance=instance)
 
     def _run(self, remote, attributed_to):
-        from app.community.util import retrieve_mods_and_backfill
+        from app.community.backfill import retrieve_mods_and_backfill
         retrieve_mods_and_backfill(remote.community.id, PEER,
                                    remote.community.name,
                                    {'type': 'Group', 'attributedTo': attributed_to})
@@ -910,7 +910,7 @@ class TestModeratorsFromAttributedTo:
         successful lookup becomes a moderator.
         """
         seen = []
-        monkeypatch.setattr('app.community.util.find_actor_or_create',
+        monkeypatch.setattr('app.community.backfill.find_actor_or_create',
                             lambda actor, *a, **kw: seen.append(actor))
 
         self._run(remote, [element])
@@ -961,10 +961,10 @@ class TestTheModeratorsCollection:
         return SimpleNamespace(community=community, alice=alice)
 
     def _run(self, remote, monkeypatch, document):
-        from app.community.util import retrieve_mods_and_backfill
-        monkeypatch.setattr('app.community.util.remote_object_to_json',
+        from app.community.backfill import retrieve_mods_and_backfill
+        monkeypatch.setattr('app.community.backfill.remote_object_to_json',
                             lambda uri: document)
-        monkeypatch.setattr('app.community.util.sleep', lambda seconds: None)
+        monkeypatch.setattr('app.community.backfill.sleep', lambda seconds: None)
         retrieve_mods_and_backfill(remote.community.id, PEER,
                                    remote.community.name, None)
 
@@ -992,7 +992,7 @@ class TestTheModeratorsCollection:
         was `TypeError: 'int' object is not iterable`.
         """
         seen = []
-        monkeypatch.setattr('app.community.util.find_actor_or_create',
+        monkeypatch.setattr('app.community.backfill.find_actor_or_create',
                             lambda actor, *a, **kw: seen.append(actor))
 
         self._run(remote, monkeypatch, {'type': 'OrderedCollection',
@@ -1030,8 +1030,8 @@ class TestTheOutboxBackfill:
         return SimpleNamespace(community=community, instance=instance)
 
     def _run(self, remote, monkeypatch, document):
-        from app.community.util import retrieve_mods_and_backfill
-        monkeypatch.setattr('app.community.util.remote_object_to_json',
+        from app.community.backfill import retrieve_mods_and_backfill
+        monkeypatch.setattr('app.community.backfill.remote_object_to_json',
                             lambda uri: document)
         retrieve_mods_and_backfill(remote.community.id, PEER,
                                    remote.community.name, None)

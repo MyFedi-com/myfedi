@@ -12,7 +12,8 @@ from sqlalchemy.orm.exc import NoResultFound
 from app.rfc3339 import utc_z
 from app.extensions import cache, db
 from app.branding import own_value
-from app.activitypub.util import active_month, normalise_actor_string
+from app.activitypub.util import active_month
+from app.activitypub.objects import normalise_actor_string
 from app.constants import *
 import app.discovery.credits as discovery_credits   # the module, not names: app.discovery.credits imports this package indirectly
 from app.models import ChatMessage, Community, Language, Instance, Post, PostReply, User, utcnow, federation_base, \

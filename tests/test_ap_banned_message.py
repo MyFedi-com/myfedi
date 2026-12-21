@@ -34,7 +34,7 @@ from flask import g
 from unittest.mock import patch
 
 from app import db
-from app.activitypub.util import process_banned_message
+from app.activitypub.signature import process_banned_message
 from app.models import Instance, Site
 from tests.factories import make_instance, make_user
 

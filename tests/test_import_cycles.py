@@ -18,11 +18,11 @@ from app import extensions
 from tests.import_graph import cycles, import_graph, main
 
 # every import, those inside functions too: the modules in the largest cycle, and in any
-LARGEST = 19
-IN_CYCLES = 119
+LARGEST = 14
+IN_CYCLES = 110
 # the imports that run when a module loads
 LARGEST_AT_LOAD = 14
-IN_CYCLES_AT_LOAD = 106
+IN_CYCLES_AT_LOAD = 101
 
 # The application factory is what the process entry points build the app with; nothing else may import `app` itself.
 FACTORY_USERS = {'app.mastodon.streaming.asgi'}

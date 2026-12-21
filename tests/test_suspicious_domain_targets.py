@@ -70,7 +70,7 @@ def keys_written_near_subtype(path: str) -> list[set]:
 
     Scoped by proximity to the subtype, NOT by "a dict that has orig_post_title".
     The first version of this helper used the latter and picked up
-    app/activitypub/util.py:2124, which builds the dict for
+    app/shared/post_images.py's `_make_image_sizes`, which builds the dict for
     `post_with_suspicious_image` -- a different notification with its own keys,
     legitimately different. Comparing it against this subtype's writers reported
     four failures that were the test's fault.
@@ -160,7 +160,7 @@ class TestTheWritersCoverTheTemplate:
 
 class TestTheSiblingSubtype:
     """`post_with_suspicious_image` has one producer
-    (app/activitypub/util.py:2122) and its own block in the same template
+    (app/shared/post_images.py, `_make_image_sizes`) and its own block in the same template
     (:115-140), which reads the same three keys. It had the same missing
     `suspect_user_user_name`, found by the sweep above catching its dict -- so the
     same property is asserted for it rather than left as the next round's
@@ -171,7 +171,7 @@ class TestTheSiblingSubtype:
     def _keys(self):
         import ast as _ast
 
-        source = pathlib.Path('app/activitypub/util.py').read_text()
+        source = pathlib.Path('app/shared/post_images.py').read_text()
         tree = _ast.parse(source)
         dicts = [(n.lineno, {k.value for k in n.value.keys
                              if isinstance(k, _ast.Constant)})

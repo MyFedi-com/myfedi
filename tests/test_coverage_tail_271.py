@@ -27,8 +27,8 @@ import pytest
 from flask import current_app, g
 
 from app import db
-from app.activitypub.util import (find_actor_or_create_cached, find_hashtag_or_create,
-                                  find_licence_or_create, undo_boost)
+from app.activitypub.util import find_actor_or_create_cached, find_licence_or_create, undo_boost
+from app.activitypub.objects import find_hashtag_or_create
 from app.models import Licence, Passkey, Post, Site, Tag, User
 from app.utils import (can_create_post, markdown_to_text, mime_type_using_head,
                        pending_communities)

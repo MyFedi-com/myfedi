@@ -19,7 +19,8 @@ from flask_login import login_user
 
 import app as app_pkg
 from app import db
-from app.activitypub.util import refresh_user_profile, remote_object_to_json
+from app.activitypub.util import refresh_user_profile
+from app.activitypub.fetch import remote_object_to_json
 from app.admin.routes import import_bans_task
 from app.admin.util import move_community_images_to_here, process_topic_communities
 from app.activitypub.signature import HttpSignature

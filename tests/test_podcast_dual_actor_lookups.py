@@ -17,7 +17,8 @@ import pytest
 from cachelib import SimpleCache
 
 from app import cache, db
-from app.activitypub.actor import create_actor_from_remote, find_actor_by_url
+from app.activitypub.actor import create_actor_from_remote
+from app.activitypub.actor_lookup import find_actor_by_url
 from app.activitypub.routes import process_inbox_request
 from app.activitypub.util import actor_json_to_model, find_actor_or_create, find_actor_or_create_cached
 from app.models import Community, CommunityMember, User, UserFollower

@@ -4,7 +4,7 @@ its members still open it."""
 import pytest
 
 from app import db
-from app.activitypub.util import notify_about_post_task
+from app.shared.post_notices import notify_about_post_task
 from app.constants import NOTIF_FEED
 from app.models import FeedItem, FeedMember, Notification, NotificationSubscription
 from tests.conftest import forget_login

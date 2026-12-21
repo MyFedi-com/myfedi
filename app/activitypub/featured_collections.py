@@ -22,8 +22,8 @@ from app.local_only import federating_clause, without_hidden_here
 from app.models import Endorsement, FeaturedTag, Tag, User
 from app.shared import featured
 from app.storefront import domain_base_url
-import app.activitypub.actor as activitypub_actor   # the module: app.activitypub.util imports this one
-import app.activitypub.util as activitypub_util     # likewise
+from app.activitypub.actor_lookup import find_actor_by_url
+from app.activitypub.fetch import fetch_object_capped
 
 TAGS_COLLECTION = 'featured_tags'
 ENDORSEMENTS_COLLECTION = 'endorsements'
@@ -72,7 +72,7 @@ def origin_of(url) -> tuple | None:
 
 
 def _fetch(url: str):
-    document = activitypub_util.fetch_object_capped(url)[0]
+    document = fetch_object_capped(url)[0]
     return document if isinstance(document, dict) else None
 
 
@@ -129,7 +129,7 @@ def _endorsed_targets(user: User, items: list) -> list[int]:
         url = item.get('id') if isinstance(item, dict) else item
         if not isinstance(url, str) or origin_of(url) is None:
             continue
-        target = activitypub_actor.find_actor_by_url(url)   # held here already, or nobody: never fetched
+        target = find_actor_by_url(url)   # held here already, or nobody: never fetched
         if isinstance(target, User) and target.id != user.id and not target.deleted and target.id not in found:
             found.append(target.id)
     return found

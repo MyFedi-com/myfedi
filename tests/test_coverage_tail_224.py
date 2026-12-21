@@ -189,20 +189,20 @@ class TestFindingABannedCommunity:
         return community
 
     def test_a_banned_community_resolves_to_nothing(self, banned):
-        from app.activitypub.actor import find_remote_actor
+        from app.activitypub.actor_lookup import find_remote_actor
 
         assert find_remote_actor(banned.ap_profile_id) is None
 
     def test_the_other_lookup_refuses_it_too(self, banned):
         """`find_actor_by_url` carries its own copy of the same four lines, which is why
         one banned community closes two gaps."""
-        from app.activitypub.actor import find_actor_by_url
+        from app.activitypub.actor_lookup import find_actor_by_url
 
         assert find_actor_by_url(banned.ap_profile_id) is None
 
     def test_an_unbanned_community_still_resolves(self, app, db_session):
         """The control: the lookup is not simply returning None for every `/c/` url."""
-        from app.activitypub.actor import find_remote_actor
+        from app.activitypub.actor_lookup import find_remote_actor
 
         make_site()
         seed_community_owner(PEER)

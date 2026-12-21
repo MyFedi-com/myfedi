@@ -31,7 +31,7 @@ from app.utils import _capped_request, get_task_session, download_defeds, instan
 from app.utils import communities_banned_from, joined_communities, moderating_communities
 from app.models import flush_cdn_cache
 from app.onion import ONION_ACCOUNT_IP
-from app.activitypub.util import extract_domain_and_actor
+from app.activitypub.objects import extract_domain_and_actor
 from app.community.util import search_for_community
 from app.discovery.podcast import unban_podcast_twins_of_expired_bans
 

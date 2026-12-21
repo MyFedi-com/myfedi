@@ -21,8 +21,7 @@ import pytest
 from flask import g
 
 from app import db
-from app.community.util import (BACKFILL_NO_OUTBOX, BACKFILL_UNREADABLE,
-                                retrieve_mods_and_backfill)
+from app.community.backfill import BACKFILL_NO_OUTBOX, BACKFILL_UNREADABLE, retrieve_mods_and_backfill
 from app.models import Community, CommunityMember, Post, Site
 from tests.factories import make_community, make_instance, make_user
 
@@ -48,7 +47,7 @@ def backfill(community, answers):
     def fake(url, *args, **kwargs):
         return answers.get(url)
 
-    with patch('app.community.util.remote_object_to_json', side_effect=fake) as fetch:
+    with patch('app.community.backfill.remote_object_to_json', side_effect=fake) as fetch:
         outcome = retrieve_mods_and_backfill(community.id, 'remote.test', 'faraway')
     return SimpleNamespace(outcome=outcome, fetched=[c.args[0] for c in fetch.call_args_list])
 
@@ -211,9 +210,9 @@ class TestOneEntryThatBreaksTheSession:
                     pass
             return None
 
-        with patch('app.community.util.create_post', side_effect=create_post), \
-                patch('app.community.util.find_actor_or_create', return_value=author), \
-                patch('app.community.util.can_create_post', return_value=True):
+        with patch('app.community.backfill.create_post', side_effect=create_post), \
+                patch('app.community.backfill.find_actor_or_create', return_value=author), \
+                patch('app.community.backfill.can_create_post', return_value=True):
             backfill(env.community, {MODS_URL: EMPTY_MODS,
                                      OUTBOX_URL: {'type': 'OrderedCollection', 'orderedItems': entries}})
 

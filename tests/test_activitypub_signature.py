@@ -518,7 +518,7 @@ def test_a_banned_sender_is_handed_to_the_ban_processor(app, db_session):
     from unittest.mock import patch
     from app import db
 
-    with patch('app.activitypub.util.process_banned_message') as processor:
+    with patch('app.activitypub.signature.process_banned_message') as processor:
         _deliver(_Response(status_code=400, text='{"error":"person_is_banned_from_site"}',
                            payload={'error': 'person_is_banned_from_site'}))
 
@@ -1397,7 +1397,7 @@ def test_the_ban_handler_runs_only_for_a_400(app, db_session):
     from unittest.mock import patch
     from app import db
 
-    with patch('app.activitypub.util.process_banned_message') as processor:
+    with patch('app.activitypub.signature.process_banned_message') as processor:
         _deliver(_Response(status_code=403, text='{"error":"person_is_banned_from_site"}',
                            payload={'error': 'person_is_banned_from_site'}))
 

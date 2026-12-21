@@ -6,8 +6,8 @@ import pytest
 from flask import current_app
 
 from app import cli, db
-from app.activitypub.util import (create_post_reply, notify_about_post_reply, notify_about_post_task,
-                                  update_post_from_activity, update_post_reply_from_activity)
+from app.activitypub.util import create_post_reply, update_post_from_activity, update_post_reply_from_activity
+from app.shared.post_notices import notify_about_post_reply, notify_about_post_task
 from app.constants import NOTIF_COMMUNITY, NOTIF_FEED, NOTIF_POST, NOTIF_REPLY, NOTIF_TOPIC, NOTIF_USER
 from app.models import Notification, PostReply, Site, Topic
 from app.utils import utcnow

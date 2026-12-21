@@ -5,7 +5,7 @@ carrying `str(e)` and anything else (a subclass too) with a 500, and clients mat
 each text to its own status.
 """
 from app.extensions import db
-from app.activitypub.util import normalise_actor_string
+from app.activitypub.objects import normalise_actor_string
 from app.constants import POST_STATUS_PUBLISHED
 from app.local_only import hidden_here
 from app.models import Community, Post, User

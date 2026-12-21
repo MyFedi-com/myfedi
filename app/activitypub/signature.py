@@ -66,10 +66,11 @@ from app.relays.refusals import record_relay_refusal
 from app.rsa_keys import RsaKeys  # noqa: F401  (re-exported: RsaKeys has always been imported from here)
 from app.delivery_health import record_delivery
 from app.storefront import acting_domain, primary_domain, domain_base_url, domain_for_host, domain_rows, is_hosted_uri
-from app.models import utcnow, ActivityPubLog, Community, Instance, CommunityMember, User, SendQueue, public_key_pem
+from app.models import _as_text, utcnow, ActivityPubLog, Community, Instance, CommunityMember, User, SendQueue, public_key_pem
 from app.utils import HOSTED_FETCH_STATUS, RequestNotSendable, ResponseTooLarge, _capped_get, _capped_request, \
     get_request_capped, get_task_session, is_invalid_get_request_uri, user_agent
-import app.activitypub.util as activitypub_util
+from app.activitypub.actor_lookup import find_actor_by_url, validate_remote_actor
+from app.activitypub.objects import host_of
 
 
 def http_date(epoch_seconds=None):
@@ -256,7 +257,7 @@ def post_request(uri: str, body: dict | None, private_key: str, key_id: str,
                         except Exception:
                             banned_json = None
                         if banned_json is not None:
-                            activitypub_util.process_banned_message(banned_json, furl(uri).host, session)
+                            process_banned_message(banned_json, furl(uri).host, session)
                     elif result.status_code == 410:
                         # Gone is the inbox's answer about itself (RFC 9110 section 15.5.11), not the instance's:
                         # only that inbox gets nothing more, and only what is queued for it is dropped (owner
@@ -317,6 +318,44 @@ def post_request(uri: str, body: dict | None, private_key: str, key_id: str,
         session.close()
 
 
+def process_banned_message(banned_json, instance_domain: str, session):
+    """Record that a peer has told us one of our users is banned from it.
+
+    Reached from post_request when a delivery of ours comes back
+    `400` with `person_is_banned_from_site` in the body. Both the status and the
+    body are the peer's choice, so everything here is untrusted input.
+
+    D1379. `banned_json['message']` was read by hand: absent was `KeyError` and a
+    non-string was `AttributeError: ... has no attribute 'strip'` from inside
+    `find_actor_or_create`. The caller catches both -- into a logged failure --
+    but its `result.close()` sits after this branch, so a raise here leaked the
+    HTTP response, on every delivery to a peer that chose to answer this way.
+    D1372's family at a fifth site.
+    """
+    actor = _as_text(banned_json.get('message') if isinstance(banned_json, dict)
+                     else None)
+    if actor is None:
+        return
+    # only one stored here: the message is the peer's, so nothing is fetched or created for it
+    if validate_remote_actor(actor.strip()) and (banned_person := find_actor_by_url(actor.strip())):
+        instance = session.query(Instance).filter(Instance.domain == instance_domain.lower()).first()
+        if instance:
+            session.execute(text(
+                '''
+                INSERT INTO "instance_ban" (user_id, instance_id, banned_until)
+                VALUES (:user_id, :instance_id, :banned_until)
+                ON CONFLICT (user_id, instance_id)
+                DO UPDATE SET banned_until = EXCLUDED.banned_until
+                WHERE instance_ban.auto_ban IS NOT TRUE
+                '''
+            ), {
+                "user_id": banned_person.id,
+                "instance_id": instance.id,
+                "banned_until": utcnow() + timedelta(days=1)
+            })
+            session.commit()
+
+
 def signed_get_request(uri: str, private_key: str, key_id: str, content_type: str = "application/activity+json",
                        method: Literal["get", "post"] = "get", timeout: int = 10, ) -> httpx.Response:
     """A GET of `uri` signed as `key_id`, in the format double_knock picks (the other once on a 401). Each attempt
@@ -355,7 +394,7 @@ def signed_get_capped(uri: str, private_key: str, key_id: str, max_bytes: int,
     if is_hosted_uri(uri):   # one of our own domains (plan C4): never fetched over HTTP
         current_app.logger.info(f'hosted domain, not fetched: {uri}')
         return HOSTED_FETCH_STATUS, None
-    domain = activitypub_util.host_of(uri)
+    domain = host_of(uri)
 
     def send(signature_format: str) -> tuple[int, bytes | None]:
         # send_via_async: sign only; the GET itself goes through get_request_capped's cap and deadline
@@ -413,7 +452,7 @@ def _check_required(signed: set[str], required: frozenset[str], key_id: str | No
     names = ' '.join(sorted(missing))
     if enforce or current_app.config.get('SIG_REQUIRED_HEADERS_ENFORCE'):
         raise VerificationError(f'unsigned required header: {names}')
-    current_app.logger.warning(f'Signature from {activitypub_util.host_of(key_id or "")} does not sign: {names}')
+    current_app.logger.warning(f'Signature from {host_of(key_id or "")} does not sign: {names}')
 
 
 # The RFC 9421 components that stand in for each cavage header a signature must cover. "date" has none: an RFC 9421
@@ -551,7 +590,7 @@ def double_knock(uri: str, send) -> httpx.Response:
     """Send in the signature format `uri`'s instance is known to accept; on a 401 try the other format exactly
     once, remembering it when that succeeds. `send(signature_format)` makes one signed request. The format is read
     and written in short sessions of their own, so no database connection is held across the HTTP request."""
-    domain = activitypub_util.host_of(uri)
+    domain = host_of(uri)
     signature_format = _instance_signature_format(domain)
     response = send(signature_format)
     if response.status_code != 401:
@@ -606,8 +645,8 @@ def verify_refreshing_key(request, stored_key, required: frozenset[str] = frozen
         first_error = e
     if not isinstance(first_error, KeyRefetchable):
         raise first_error
-    key_host = activitypub_util.host_of(request_key_id(request) or '')
-    if not owner_url or not key_host or key_host != activitypub_util.host_of(owner_url):
+    key_host = host_of(request_key_id(request) or '')
+    if not owner_url or not key_host or key_host != host_of(owner_url):
         raise first_error
     if not app_pkg.redis_client.set(rate_key, 1, nx=True, ex=KEY_REFETCH_SECONDS):
         raise first_error

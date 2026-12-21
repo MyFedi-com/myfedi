@@ -186,7 +186,7 @@ PATHS = ('thumbnail_path', 'file_path')
 # itself, replace_local_upload_task copies the marks of our own row onto the copy it deletes the files of, and
 # _frame_thumbnail stores the frame its own _frame just wrote (or put in the bucket) as a Loops video file's thumbnail.
 MARK_SITES = {
-    ('app/activitypub/util.py', '_make_image_sizes'),
+    ('app/shared/post_images.py', '_make_image_sizes'),
     ('app/activitypub/util.py', 'replace_local_upload_task'),
     ('app/community/util.py', 'save_banner_file'),
     ('app/community/util.py', 'save_icon_file'),

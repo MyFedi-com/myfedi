@@ -20,8 +20,9 @@ from app.permissions import user_access
 from app import plugins
 from app.extensions import db, cache, limiter
 from app.activitypub.serializers.microblog import body_hashtags
-from app.activitypub.util import find_hashtag_or_create, make_image_sizes, notify_about_post, host_of, \
-    record_boost, remove_boost
+from app.activitypub.objects import find_hashtag_or_create, host_of, record_boost, remove_boost
+from app.shared.post_images import make_image_sizes
+from app.shared.post_notices import notify_about_post
 from app.atproto import identity as atproto_identity
 from app.connections.dispatch import (form_choice, post_edited, post_gone, post_published, post_restored,
                                       record_choices)

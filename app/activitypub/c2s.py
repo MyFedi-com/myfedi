@@ -13,7 +13,7 @@ from flask import g, jsonify, request
 from sqlalchemy import func
 
 from app.extensions import db
-from app.activitypub import actor as activitypub_actor
+from app.activitypub import actor_lookup as activitypub_actor
 from app.activitypub.entitlement import bearer_read_refused
 from app.activitypub.person import conversation_url, conversations_url, image_object, notification_url
 from app.activitypub.signature import default_context

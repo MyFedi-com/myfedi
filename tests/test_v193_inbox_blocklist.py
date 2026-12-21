@@ -11,7 +11,8 @@ import pytest
 import app.activitypub.actor as ap_actor
 import app.shared.blocklist as shared_blocklist
 from app import db
-from app.activitypub.actor import find_actor_by_url, schedule_actor_refresh
+from app.activitypub.actor import schedule_actor_refresh
+from app.activitypub.actor_lookup import find_actor_by_url
 from app.models import ActivityPubLog, Blocklist, BlocklistItem, BlocklistJoinRequest, BlocklistMember, User, \
     UserBlock, utcnow
 from tests.factories import a_keypair, inbox_activity, make_instance, make_site, make_user

@@ -86,7 +86,7 @@ def _run(env, *, content=None, content_type='image/png', directory='posts',
     Everything between them -- Pillow, the file writes, the thumbnailing -- runs for real,
     which is why the written files are cleaned up afterwards.
     """
-    from app.activitypub import util
+    from app.shared import post_images as util
 
     created = []
     ocr_calls = []
@@ -167,6 +167,13 @@ class TestLabellingAnImageAsAiGenerated:
         _run(seeded, c2pa=self.AI)
 
         assert db.session.get(Post, other.id).ai_generated is True
+
+    def test_an_image_with_no_manifest_reading_is_not_labelled(self, seeded):
+        """`if ai_image := inspect_image_c2pa(...)`: a reading that comes back empty is no
+        claim either way, so the post keeps the label it had."""
+        _run(seeded, c2pa={})
+
+        assert db.session.get(Post, seeded.post.id).ai_generated is False
 
     def test_an_avatar_is_not_inspected(self, seeded):
         """`if directory == 'posts'`. The same task resizes avatars and community icons, and
@@ -274,6 +281,71 @@ class TestTheChanImageFilter:
         assert db.session.get(File, filtered.image.id).width is not None
 
 
+class TestTheChanDetectionService:
+    """With `CHAN_DETECTION_ENDPOINT` set, the image's URL is sent to that service in place
+    of the local OCR, and its answer decides: a `greentext` label above 0.8 confidence
+    reports the post to user 1, as the OCR arm does."""
+
+    ENDPOINT = 'https://detector.example/classify'
+
+    @pytest.fixture
+    def detecting(self, seeded, monkeypatch):
+        seeded.site.enable_chan_image_filter = True
+        db.session.commit()
+        monkeypatch.delenv('ALLOW_4CHAN', raising=False)
+        monkeypatch.setitem(seeded.app.config, 'CHAN_DETECTION_ENDPOINT', self.ENDPOINT)
+        return seeded
+
+    def _run(self, env, verdict):
+        from app.shared import post_images
+
+        asked = []
+
+        def answer(url, *args, **kwargs):
+            if url.startswith(self.ENDPOINT):
+                asked.append(url)
+                return SimpleNamespace(json=lambda: verdict, close=lambda: None)
+            return _response(a_png())
+
+        with patch.object(post_images, 'get_request', side_effect=answer), \
+                patch.object(post_images, 'inspect_image_c2pa', return_value=None), \
+                patch.object(post_images.pytesseract, 'image_to_string') as ocr:
+            post_images.make_image_sizes_async(env.image.id, 50, 120, 'posts', True)
+        db.session.expire_all()
+        assert ocr.call_count == 0   # the service replaces the local OCR
+        return asked
+
+    def _notifications(self):
+        return Notification.query.filter_by(subtype='post_with_suspicious_image').all()
+
+    def test_a_confident_greentext_verdict_reports_the_post(self, detecting):
+        asked = self._run(detecting, {'label': 'greentext', 'confidence': 0.95})
+
+        assert asked == [f'{self.ENDPOINT}?url={detecting.image.source_url}']
+        notification, = self._notifications()
+        assert notification.user_id == 1 and notification.notif_type == NOTIF_REPORT
+        assert notification.author_id == detecting.post.user_id
+        assert notification.targets['post_id'] == detecting.post.id
+        assert notification.targets['suspect_user_user_name'] == detecting.author.user_name
+
+    @pytest.mark.parametrize('verdict', [{'label': 'greentext', 'confidence': 0.8},
+                                         {'label': 'photo', 'confidence': 0.99},
+                                         {'label': 'greentext'}],
+                             ids=['not_above_the_threshold', 'another_label', 'no_confidence'])
+    def test_any_other_verdict_reports_nothing(self, detecting, verdict):
+        assert len(self._run(detecting, verdict)) == 1
+        assert self._notifications() == []
+
+    def test_an_image_no_post_uses_reports_nothing(self, detecting):
+        """An avatar or a post deleted since: the verdict has no post to name."""
+        detecting.post.image_id = None
+        db.session.commit()
+
+        self._run(detecting, {'label': 'greentext', 'confidence': 0.95})
+
+        assert self._notifications() == []
+
+
 # --------------------------------------------------------------------------
 # What the task refuses to process
 # --------------------------------------------------------------------------
@@ -287,7 +359,7 @@ class TestWhatTheTaskWillNotProcess:
         seeded.image.source_url = 'https://peer.example/meme.gif'
         db.session.commit()
 
-        from app.activitypub import util
+        from app.shared import post_images as util
 
         with patch.object(util, 'get_request') as fetch:
             util.make_image_sizes_async(seeded.image.id, 50, 120, 'posts', False)
@@ -304,7 +376,7 @@ class TestWhatTheTaskWillNotProcess:
     def test_a_file_id_nobody_holds_is_harmless(self, seeded):
         """The task is queued with an id and runs up to ten seconds later, so the row may be
         gone by then."""
-        from app.activitypub import util
+        from app.shared import post_images as util
 
         with patch.object(util, 'get_request') as fetch:
             util.make_image_sizes_async(999999, 50, 120, 'posts', False)
@@ -351,7 +423,7 @@ class TestTheWidthCutoffAndTheMissingSite:
         (2026-11-20-multitenant-domain-config), so an unsaved Site reads it as any Site does:
         the filter is on, and the image is scanned.
         """
-        from app.activitypub import util
+        from app.shared import post_images as util
 
         real_get = None
 

@@ -40,8 +40,8 @@ import pytest
 from sqlalchemy.exc import DataError
 
 from app import db
-from app.activitypub.util import (create_post, notify_about_post,
-                                  notify_about_post_task)
+from app.activitypub.util import create_post
+from app.shared.post_notices import notify_about_post, notify_about_post_task
 from app.constants import (NOTIF_COMMUNITY, NOTIF_FEED, NOTIF_TOPIC,
                            NOTIF_USER)
 from app.models import ActivityPubLog, Instance, Notification, Post, Topic
@@ -295,7 +295,7 @@ def test_notify_about_post_dispatches_inline_only_under_debug(app, db_session, m
     """
     community, post, author = _seed_scenario()
     recorder = _Recorder()
-    monkeypatch.setattr('app.activitypub.util.notify_about_post_task', recorder)
+    monkeypatch.setattr('app.shared.post_notices.notify_about_post_task', recorder)
     monkeypatch.setitem(app.config, 'DEBUG', debug)
 
     notify_about_post(post)

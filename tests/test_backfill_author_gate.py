@@ -10,7 +10,7 @@ resolution (find_actor_or_create), as tests/test_backfill_reply_visibility.py do
 import pytest
 
 from app import db
-from app.community.util import retrieve_mods_and_backfill
+from app.community.backfill import retrieve_mods_and_backfill
 from app.models import BannedInstances, Post, PostReply
 from tests.factories import make_community, make_instance, make_site, make_user
 
@@ -54,8 +54,8 @@ def an_announce(number, author, replies=None):
 
 
 def run_backfill(community, answers, authors, monkeypatch):
-    monkeypatch.setattr('app.community.util.remote_object_to_json', lambda uri, *a, **k: answers.get(uri))
-    monkeypatch.setattr('app.community.util.find_actor_or_create',
+    monkeypatch.setattr('app.community.backfill.remote_object_to_json', lambda uri, *a, **k: answers.get(uri))
+    monkeypatch.setattr('app.community.backfill.find_actor_or_create',
                         lambda uri, *a, **k: authors.get(uri))
     retrieve_mods_and_backfill(community.id, 'remote.example', 'microblogs', None)
 

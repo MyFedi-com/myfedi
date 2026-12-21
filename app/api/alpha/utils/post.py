@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from app import plugins
 from app.extensions import db, cache
 from app.api.alpha.views import post_view, post_report_view, reply_view, community_view, user_view, scheduled_post_view, reply_stub_view, post_removal_ack_view, galleries_for_posts
-from app.activitypub.util import normalise_actor_string
+from app.activitypub.objects import normalise_actor_string
 from app.constants import *
 from app.storefront import BOOST_WINDOW, current_storefront, boosted_posts, domain_authority, unboosted_order_by
 from app.local_names import named_by_actor

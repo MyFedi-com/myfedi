@@ -34,17 +34,15 @@ import app.utils as app_utils
 from app.activitypub import util as ap_util
 from app.activitypub.entitlement import (SIGNED_FETCH_EXEMPT_EXACT, SIGNED_FETCH_EXEMPT_PREFIXES, _owner_candidates,
                                          _path_matches, addressees_of, signed_fetch_exempt)
-from app.activitypub.util import (AS_PUBLIC, CONTENT_WARNING_MAX_LENGTH, DISPATCHED_AP_TYPES, INBOX_URL_MAX,
-                                  MAX_GALLERY_IMAGES, MAX_IMAGE_SOURCE_URL_LENGTH, MAX_LANGUAGE_VARIANTS,
-                                  MAX_POST_URL_LENGTH, QUOTE_KEYS, _attributed_ids, _id_of, _is_tombstone,
-                                  _language_map, _note_urls, _same_id, _single_type, _type_holders,
-                                  activity_dedupe_key, activitypub_visibility, announce_target_uri, authority_of,
-                                  castopod_episode_url, content_warning_from, delivery_inbox_of, ensure_domains_match,
-                                  extract_domain_and_actor, gallery_attachments, host_of, is_top_level, is_vote,
-                                  language_variants_from, media_url_from, names_actor, normalise_activity_types,
-                                  normalise_actor_string, object_has_missing_fields, off_host_inbox, on_owner_host,
-                                  parse_ban_expiry, posting_warning_from_ap, primary_subtag, quote_id_from,
-                                  remote_flair_color, shared_inbox_of, stable_create_token)
+from app.activitypub.util import _attributed_ids, _id_of, _is_tombstone, _language_map, _note_urls, _same_id, \
+    _single_type, _type_holders, activity_dedupe_key, activitypub_visibility, announce_target_uri, AS_PUBLIC, \
+    authority_of, castopod_episode_url, content_warning_from, CONTENT_WARNING_MAX_LENGTH, delivery_inbox_of, \
+    DISPATCHED_AP_TYPES, ensure_domains_match, gallery_attachments, INBOX_URL_MAX, is_top_level, is_vote, \
+    language_variants_from, MAX_GALLERY_IMAGES, MAX_IMAGE_SOURCE_URL_LENGTH, MAX_LANGUAGE_VARIANTS, \
+    MAX_POST_URL_LENGTH, media_url_from, names_actor, normalise_activity_types, object_has_missing_fields, \
+    off_host_inbox, on_owner_host, parse_ban_expiry, posting_warning_from_ap, primary_subtag, quote_id_from, \
+    QUOTE_KEYS, remote_flair_color, shared_inbox_of, stable_create_token
+from app.activitypub.objects import extract_domain_and_actor, host_of, normalise_actor_string
 from app.models import language_from_ap
 from app.utils import random_chars, url_is_storable
 from tests.fuzz.targets._target import Target

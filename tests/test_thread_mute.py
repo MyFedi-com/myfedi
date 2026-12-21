@@ -14,7 +14,8 @@ from alembic.operations import Operations
 from sqlalchemy import inspect
 
 from app import db
-from app.activitypub.util import notify_about_post_reply, update_post_reply_from_activity
+from app.activitypub.util import update_post_reply_from_activity
+from app.shared.post_notices import notify_about_post_reply
 from app.constants import NOTIF_POST, NOTIF_REPLY
 from app.mastodon import ids
 from app.models import Notification, NotificationSubscription, Post, ThreadMute, User

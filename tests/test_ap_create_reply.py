@@ -26,7 +26,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 
 from app import db
-from app.activitypub.util import create_post_reply, notify_about_post_reply
+from app.activitypub.util import create_post_reply
+from app.shared.post_notices import notify_about_post_reply
 from app.constants import MICROBLOG_APPS, NOTIF_MENTION, NOTIF_POST, NOTIF_REPLY
 from app.models import ActivityPubLog, Language, Notification, PostReply, User, UserFlair
 from app.utils import utcnow

@@ -102,7 +102,8 @@ import pytest
 import time
 from types import SimpleNamespace
 
-from app.activitypub.util import OBJECT_MAX_BYTES, verify_object_from_source
+from app.activitypub.util import verify_object_from_source
+from app.activitypub.fetch import OBJECT_MAX_BYTES
 from app.utils import get_request_capped
 from tests.factories import (PEER_ACTOR_URI, PEER_OBJECT_HOST, PEER_OBJECT_URI,
                              announce_activity, note_document, seed_signing_site)

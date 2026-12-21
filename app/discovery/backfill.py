@@ -4,8 +4,8 @@ backfill, so the community opened empty. This runs the same backfill: moderators
 from flask import current_app
 
 from app.extensions import cache, celery, db
-from app.activitypub.util import remote_object_to_json
-from app.community.util import retrieve_mods_and_backfill
+from app.activitypub.fetch import remote_object_to_json
+from app.community.backfill import retrieve_mods_and_backfill
 from app.models import Community
 
 

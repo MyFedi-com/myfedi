@@ -3,7 +3,7 @@ a local-only comment's URL is never given out, and the profile of an account bar
 import pytest
 
 from app import db
-from app.activitypub.actor import find_actor_by_url
+from app.activitypub.actor_lookup import find_actor_by_url
 from app.constants import SRC_API
 from app.models import User
 from tests.factories import make_community, make_instance, make_post, make_post_reply, make_user

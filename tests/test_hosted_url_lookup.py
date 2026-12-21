@@ -19,7 +19,7 @@ import app.federation_urls as federation_urls
 import app.shared.tasks.maintenance as maintenance
 from app import db
 from app.activitypub.util import process_microblog_announce, resolve_remote_post_from_search
-from app.community.util import retrieve_mods_and_backfill
+from app.community.backfill import retrieve_mods_and_backfill
 from app.constants import APLOG_ANNOUNCE, APLOG_IGNORED, POST_STATUS_REVIEWING, VISIBILITY_DIRECT, VISIBILITY_FOLLOWERS
 from app.discovery import backfill, credits, sync
 from app.discovery.filters import host_is_excluded
@@ -332,7 +332,7 @@ def test_a_relayed_hosted_object_we_have_is_left_alone(hosted_url_lookup_env, ho
 def fetches(monkeypatch):
     """Every remote_object_to_json the backfill and discovery modules make."""
     calls = []
-    for module in ('app.community.util', 'app.discovery.backfill', 'app.discovery.sync'):
+    for module in ('app.community.backfill', 'app.discovery.backfill', 'app.discovery.sync'):
         monkeypatch.setattr(f'{module}.remote_object_to_json', lambda *a, **k: calls.append(a))
     return calls
 

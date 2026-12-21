@@ -9,7 +9,7 @@ from flask import current_app
 
 from app import cli, db
 from app.activitypub.routes import process_question_answer
-from app.activitypub.util import notify_about_post_reply
+from app.shared.post_notices import notify_about_post_reply
 from app.constants import NOTIF_POST, NOTIF_REPLY, SRC_API
 from app.models import Notification, NotificationSubscription, Reminder
 from app.shared.reply import choose_answer, subscribe_reply

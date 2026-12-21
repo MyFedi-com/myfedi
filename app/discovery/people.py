@@ -10,8 +10,10 @@ from flask import current_app
 from sqlalchemy import func
 
 from app.extensions import celery, db
-from app.activitypub.util import NEW_CONTENT_TYPES, create_resolved_object, find_actor_or_create, \
-    find_microblogging_community, host_of, remote_object_to_json
+from app.activitypub.util import create_resolved_object, find_actor_or_create, find_microblogging_community, \
+    NEW_CONTENT_TYPES
+from app.activitypub.objects import host_of
+from app.activitypub.fetch import remote_object_to_json
 from app.discovery import ADDS_PER_HOST_PER_RUN, ADDS_PER_RUN, KIND_PERSON, MAX_PER_HOST, POLL_SPACING_SECONDS
 from app.discovery.credits import _declares_a_dtd
 from app.discovery.filters import host_is_excluded

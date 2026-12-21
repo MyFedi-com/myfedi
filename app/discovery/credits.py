@@ -14,6 +14,8 @@ from xml.parsers import expat
 import httpx
 from flask import current_app
 
+from app.activitypub.actor_lookup import find_actor_by_url, validate_remote_actor
+from app.activitypub.objects import extract_domain_and_actor
 import app.activitypub.util as ap_util   # the module, not names: app.activitypub.util imports this module
 from app.extensions import cache, celery, db
 from app.activitypub.signature import HttpSignature
@@ -329,13 +331,12 @@ def _link_actor(document: dict) -> int | None:
     overwritten; a new one is created from the canonical document already in hand (no further fetch), behind the
     guards find_actor_or_create applies (banned and non-allowlisted instances, blocked words)."""
     actor_id = document['id']
-    actors = ap_util.activitypub_actor
     try:
-        if not actors.validate_remote_actor(actor_id):
+        if not validate_remote_actor(actor_id):
             return None
-        actor = actors.find_actor_by_url(actor_id)
+        actor = find_actor_by_url(actor_id)
         if actor is None:
-            server, address = ap_util.extract_domain_and_actor(actor_id)
+            server, address = extract_domain_and_actor(actor_id)
             actor = ap_util.actor_json_to_model(document, address, server)
     except Exception as error:   # a bad actor document or a racing create must cost one credit its link, not the episode its credits
         current_app.logger.warning(f'discovery: credit profile {actor_id} not linked: {type(error).__name__}')
@@ -365,7 +366,7 @@ def verified_credit_user(href, podcast, wanted: set | None = None) -> int | None
             return None
     if is_hosted_uri(href):   # a URL of ours: what it names was read from the database above, never fetched (C4)
         return None
-    if not ap_util.activitypub_actor.validate_remote_actor(href):   # banned or non-allowlisted hosts are not fetched
+    if not validate_remote_actor(href):   # banned or non-allowlisted hosts are not fetched
         return None
     document = _canonical_document(fetch_actor_document(href), href)
     if document is None or not _creditable(document, podcast) or not wanted & _document_urls(document):
