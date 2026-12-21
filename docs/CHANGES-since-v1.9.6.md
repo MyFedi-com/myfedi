@@ -1162,6 +1162,10 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
 - **The consent page labels the vote and follow scopes.** `read:favourites`, `write:favourites` and
   `write:follows` get plain-language descriptions like the other scopes, so every scope a C2S app needs is
   described rather than shown by its code alone (a test keeps it so).
+- **The consent page says when an app reaches private messages.** The descriptions of `read`, `write`,
+  `read:statuses` and `write:statuses` name them, as those scopes read, send, edit and delete them; `read:follows`
+  is described too: the people, communities and hashtags one follows, the follow requests, and the blocks, mutes
+  and private notes that the Mastodon API's relationships answer.
 - **The C2S notifications read.** A local person's actor document names `notifications` (also listed in
   `streams`), `GET /u/<name>/notifications` with the owner's bearer token (`read:notifications`): an
   `OrderedCollection` whose pages hold up to 50 notifications, newest first by notification id: replies and mentions

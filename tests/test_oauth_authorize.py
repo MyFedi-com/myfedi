@@ -73,20 +73,33 @@ def test_the_consent_page_names_the_app_and_what_it_asks_for(world):
 
 
 def test_each_scope_is_named_once_with_its_label_when_it_has_one(world):
-    query = _query(world, scope='read:statuses write:statuses read:follows')
+    query = _query(world, scope='read:statuses write:statuses read:lists')
     page = _signed_in(world).get('/oauth/authorize', query_string=query).get_data(as_text=True)
-    assert 'Read the posts and comments your account can see <code>read:statuses</code>' in page
-    assert 'Post, edit and delete your posts and comments <code>write:statuses</code>' in page
+    assert 'Read the posts and comments your account can see, and your private messages ' \
+           '<code>read:statuses</code>' in page
+    assert 'Write, edit and delete your posts, comments and private messages <code>write:statuses</code>' in page
     # unlabelled: its code alone, never the code twice
-    assert '<li><code>read:follows</code>' in page
-    assert all(page.count(name) == 1 for name in ('read:statuses', 'write:statuses', 'read:follows'))
+    assert '<li><code>read:lists</code>' in page
+    assert all(page.count(name) == 1 for name in ('read:statuses', 'write:statuses', 'read:lists'))
+
+
+@pytest.mark.parametrize('scope', ['read', 'write', 'read:statuses', 'write:statuses'])
+def test_a_scope_that_reaches_private_messages_says_so(world, scope):
+    """`read:statuses` lists the person's conversations and `write:statuses` sends in them; `read` and `write` include
+    those, so all four tell the person before they allow the app."""
+    page = _signed_in(world).get('/oauth/authorize', query_string=_query(world, scope=scope)).get_data(as_text=True)
+    line = next(line for line in page.splitlines() if f'<code>{scope}</code>' in line)
+    assert 'private messages' in line
 
 
 def test_the_vote_and_follow_scopes_are_labelled(world):
-    query = _query(world, scope='read:favourites write:favourites write:follows')
+    query = _query(world, scope='read:favourites write:favourites read:follows write:follows')
     page = _signed_in(world).get('/oauth/authorize', query_string=query).get_data(as_text=True)
     assert 'See the posts and comments you have upvoted <code>read:favourites</code>' in page
     assert 'Upvote and downvote posts and comments, and undo your votes <code>write:favourites</code>' in page
+    # with the follow requests, and the relationships of the Mastodon API: blocks, mutes and the private note
+    assert 'See the people, communities and hashtags you follow, your follow requests, and your blocks, mutes and ' \
+           'private notes on people <code>read:follows</code>' in page
     assert 'Follow and unfollow people and communities <code>write:follows</code>' in page
 
 
@@ -102,7 +115,8 @@ def test_every_scope_a_client_to_server_app_needs_has_a_label():
     """A C2S app asks for exactly the scopes its activities and reads need; none is shown by its code alone."""
     from app.activitypub.c2s import SCOPES
     from app.oauth_server.routes import SCOPE_LABELS
-    needed = set(SCOPES.values()) | {'read:statuses', 'read:favourites', 'read:notifications', 'read:blocks'}
+    needed = set(SCOPES.values()) | {'read:statuses', 'read:favourites', 'read:follows', 'read:notifications',
+                                    'read:blocks'}
     assert needed - set(SCOPE_LABELS) == set()
 
 
