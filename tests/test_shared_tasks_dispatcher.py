@@ -1,8 +1,8 @@
 """`task_selector` -- the dispatcher every task in this package routes through.
 
-`app/shared/tasks/__init__.py:62-68`. Twenty statements, and until this file
-existed it sat at 83.3333% with two missing: `:63`'s debug override and `:68`'s
-SYNCHRONOUS dispatch arm.
+`app/shared/tasks/__init__.py`. Until this file existed two of its statements were
+not covered: the debug override (`:63` below; the numbers are of that time) and the
+SYNCHRONOUS dispatch arm (`:68`).
 
 WHY THOSE TWO AND NOT THE OTHERS. `tests/conftest.py` sets `task_always_eager`,
 so `:66`'s `.delay()` already runs synchronously in every test that goes
@@ -16,36 +16,34 @@ and returns None; `:68` returns the task's own return value. Every test here
 asserts on the RETURN, because asserting the task ran would pass under both
 arms -- the vacuous shape this campaign exists to catch.
 
-HOW THE STUB REACHES THE DICT. `task_selector` builds `tasks` from imports
-performed INSIDE the function body, so those names resolve at call time.
-Patching `app.shared.tasks.flags.report_post` before the call therefore puts
-the stub into the dict. The stub cannot be used to exercise `:66`, which calls
-`.delay()` on a Celery task object a plain function does not have -- but `:66`
-needs no test, having been covered incidentally all along.
+HOW THE STUB REACHES THE DISPATCHER. `task_selector` looks a task up in Celery's
+registry (`celery.tasks`) by name when it is called, so a stub put there under
+the task's name is what it finds. The stub cannot be used to exercise `:66`,
+which calls `.delay()` on a Celery task object a plain function does not have --
+but `:66` needs no test, having been covered incidentally all along.
 """
 
+import importlib
+import json
+import subprocess
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from flask import current_app
 
-from app.shared.tasks import task_selector
+from app.extensions import celery
+from app.shared.tasks import TASKS, task_selector
 
 _SENTINEL = object()
 
 
 def _stub_report_post(monkeypatch):
-    """Replace `report_post` in ITS OWN MODULE with a recording stub.
+    """Register a recording stub under `report_post`'s name.
 
     Returns `SimpleNamespace(calls=[])`; the stub appends its kwargs and
     returns `_SENTINEL`, which is what makes `:68`'s return observable.
-
-    THE PATCH TARGET IS `app.shared.tasks.flags`, not `app.shared.tasks`.
-    `task_selector` does `from app.shared.tasks.flags import report_post`
-    inside its own body, so the name is looked up on the flags module when the
-    call happens. Patching `app.shared.tasks.report_post` would not exist to
-    patch, and patching the local `tasks` dict is impossible -- it is rebuilt
-    on every call.
     """
     record = SimpleNamespace(calls=[])
 
@@ -53,7 +51,7 @@ def _stub_report_post(monkeypatch):
         record.calls.append(kwargs)
         return _SENTINEL
 
-    monkeypatch.setattr('app.shared.tasks.flags.report_post', _stub)
+    monkeypatch.setitem(celery.tasks, 'app.shared.tasks.flags.report_post', _stub)
     return record
 
 
@@ -103,7 +101,7 @@ def test_debug_forces_synchronous_dispatch_despite_send_async_true(
 
 
 def test_an_unknown_task_key_raises_KeyError(db_session, monkeypatch):
-    """`tasks[task_key]` with a key the dict does not carry.
+    """`TASKS[task_key]` with a key the dict does not carry.
 
     A dispatcher's failure mode for a typo'd key, asserted by a NATURAL raise
     rather than an injected one. This is the behaviour that makes a
@@ -113,3 +111,21 @@ def test_an_unknown_task_key_raises_KeyError(db_session, monkeypatch):
 
     with pytest.raises(KeyError):
         task_selector('report_psot', send_async=False, user_id=1)
+
+
+@pytest.mark.parametrize('key', TASKS)
+def test_each_key_names_the_registered_task_of_its_module(app, key):
+    module, function = TASKS[key].split('.')
+    defined = getattr(importlib.import_module(f'app.shared.tasks.{module}'), function)
+    assert celery.tasks[f'app.shared.tasks.{TASKS[key]}'].run is defined.run
+
+
+def test_importing_app_registers_every_task():
+    """In a process of its own: here other tests import the task modules too, and hide it when `app` does not. A web
+    process that has not registered a task cannot queue it."""
+    program = ('import json, app; from app.extensions import celery; from app.shared.tasks import TASKS; '
+               'print(json.dumps([t for t in TASKS.values() if f"app.shared.tasks.{t}" not in celery.tasks]))')
+    done = subprocess.run([sys.executable, '-c', program], cwd=Path(__file__).parent.parent, capture_output=True,
+                          text=True, timeout=50)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout.splitlines()[-1]) == []

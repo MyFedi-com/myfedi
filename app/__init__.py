@@ -511,3 +511,5 @@ from app import branding, storefront   # down here, as above: memo_shape reads t
 from app.onion_media_routes import bp as onion_media_bp   # down here: it imports db and celery from this package
 from app.tokens.routes import bp as tokens_bp   # down here, as above: it imports db from this package
 from app.ui_routes import bp as ui_bp   # down here, as above
+from app.shared.tasks import adds, blocks, deletes, flags, follows, groups, likes, locks, media, notes, pages, \
+    people, removes, users   # noqa: F401 -- registers their tasks: task_selector finds them by name
