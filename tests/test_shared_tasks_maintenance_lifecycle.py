@@ -1410,6 +1410,21 @@ class TestArchiveOldPosts:
 
         assert recorder.calls == []
 
+    @pytest.mark.parametrize('visibility, handed_over', [('unlisted', True), ('followers', False), ('direct', False)])
+    def test_only_a_post_anyone_may_read_is_handed_over(self, db_session, monkeypatch, app, visibility, handed_over):
+        """archive_post leaves the others in the database, so they would be handed to it again on every run."""
+        recorder = _Recorder()
+        monkeypatch.setattr('app.shared.tasks.maintenance.archive_post', recorder)
+        instance, user, community, post = _seed()
+        old = self._past_the_recency_window(community, user)
+        old.visibility = visibility
+        db.session.commit()
+        monkeypatch.setitem(app.config, 'ARCHIVE_POSTS', 6)
+
+        archive_old_posts()
+
+        assert (old.id in [c[0] for c in recorder.calls]) is handed_over
+
     def test_no_s3_client_is_built_when_object_storage_is_off(self, db_session, monkeypatch, app):
         """`:911`'s FALSE arm, which is the default configuration
         (config.py:103-107 default all three S3 settings to '').

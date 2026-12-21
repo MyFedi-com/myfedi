@@ -259,6 +259,19 @@ class TestThePostsGeneratedImages:
         assert db.session.get(File, image.id).source_url == \
             'https://peer.test/probe.png'
 
+    def test_an_image_with_no_files_of_its_own(self, env):
+        """A picture only the peer holds: there is nothing here to delete, and the post is still archived."""
+        post = a_post(env, body='x' * 300, suffix='imageremote')
+        image = File(source_url='https://peer.test/probe.png')
+        db.session.add(image)
+        db.session.commit()
+        post.image_id = image.id
+        db.session.commit()
+        archive_post(post.id, None)
+        db.session.expire_all()
+        assert db.session.get(Post, post.id).archived is not None
+        assert db.session.get(File, image.id).source_url == 'https://peer.test/probe.png'
+
     def test_an_image_row_that_is_gone(self, env, monkeypatch):
         """`if image_file:` guards a row a foreign key says must exist --
         `post_image_id_fkey` refuses `image_id = 999999` outright -- so the

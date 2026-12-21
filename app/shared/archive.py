@@ -10,6 +10,7 @@ from app.constants import VISIBILITY_PUBLIC, VISIBILITY_UNLISTED
 from app.models import ArchivedPostReply, File, Post, PostReply, s3_key_from_url
 from app.post.util import post_replies
 from app.utils import ensure_directory_exists, get_task_session, gibberish, patch_db_session, store_files_in_s3
+from app.visibility import is_open
 
 
 def archive_post(post_id: int, s3_connection):
@@ -38,6 +39,11 @@ def archive_post(post_id: int, s3_connection):
             # reaches here twice today. That is the caller's care, not this
             # function's, and the cost of being wrong about it is unrecoverable.
             if post.archived:
+                return
+
+            # A post that is not public stays in the database: its text is for its followers, and an archive is a file
+            # anyone can read who guesses its name, post_<id>.json.gz
+            if not is_open(post):
                 return
 
             # Spec §3.4: an archive is a public file (under S3_PUBLIC_URL or app/static/media/archived), so a

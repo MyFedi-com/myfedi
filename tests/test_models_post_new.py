@@ -31,11 +31,11 @@ from sqlalchemy.exc import SAWarning
 from app import db
 from app.constants import (POST_TYPE_ARTICLE, POST_TYPE_IMAGE, POST_TYPE_LINK,
                            POST_TYPE_VIDEO)
-from app.models import Language, Post, Site, Tag
+from app.models import CommunityMember, Language, Post, Site, Tag
 from app.utils import site_language_id
 from app.shared.new_content import new_post
 from tests.factories import (make_community, make_community_flair,
-                             make_community_member, make_user)
+                             make_community_member, make_instance, make_user)
 
 AUTHOR = 'https://remote.test/u/someone'
 PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
@@ -537,3 +537,77 @@ class TestAMicroblogPost:
     def test_content_that_is_not_wrapped_in_a_paragraph(self, env):
         post = self.a_note(env, content='bare text')
         assert post.body_html.startswith('<p>')
+
+
+class TestAPostThatArrivesPinned:
+    """`stickied` in a peer's document: only a moderator, or the community's own server, may say so."""
+
+    def hosted_at(self, env, instance):
+        env.community.ap_id = 'probeland@remote.test'
+        env.community.ap_profile_id = 'https://remote.test/c/probeland'
+        env.community.instance_id = instance.id
+        db.session.commit()
+
+    def test_not_by_an_ordinary_member(self, env):
+        assert new(env, stickied=True).sticky is False
+
+    def test_nor_when_the_community_passed_it_on(self, env):
+        """Every accepted post is announced, as its author's server wrote it."""
+        self.hosted_at(env, make_instance('community.test'))
+        assert new(env, stickied=True).sticky is False
+
+    def test_by_a_moderator(self, env):
+        CommunityMember.query.filter_by(user_id=env.author.id, community_id=env.community.id).one().is_moderator = True
+        db.session.commit()
+        assert new(env, stickied=True).sticky is True
+
+    def test_by_the_communitys_own_server(self, env):
+        self.hosted_at(env, env.baseline.instance_remote)
+        assert new(env, stickied=True).sticky is True
+
+    @pytest.mark.parametrize('value', [False, None, 'yes', 1, [True]])
+    def test_anything_but_true_is_not_a_pin(self, env, value):
+        self.hosted_at(env, env.baseline.instance_remote)
+        assert new(env, stickied=value).sticky is False
+
+
+class TestATitleTakenFromAnAudioFile:
+    AUDIO = {'type': 'Audio', 'url': 'https://remote.test/episode.mp3'}
+
+    @pytest.fixture
+    def the_file_answers(self, http_mock):
+        http_mock.head(self.AUDIO['url']).mock(
+            return_value=httpx.Response(200, headers={'content-type': 'audio/mpeg'}))
+
+    def test_a_blocked_phrase_in_it_refuses_the_post(self, env):
+        with patch('app.shared.new_content.blocked_phrases', return_value=['buy now']):
+            assert new(env, attachment=[{**self.AUDIO, 'name': 'buy now, cheap'}]) is None
+        assert Post.query.filter_by(user_id=env.author.id).count() == 0
+
+    def test_it_is_the_title(self, env, the_file_answers):
+        with patch('app.shared.new_content.blocked_phrases', return_value=['buy now']):
+            assert new(env, attachment=[{**self.AUDIO, 'name': 'Episode 1'}]).title == 'Episode 1'
+
+    def test_it_is_cut_to_what_the_title_holds(self, env, the_file_answers):
+        assert new(env, attachment=[{**self.AUDIO, 'name': 'e' * 300}]).title == 'e' * 255
+
+    @pytest.mark.parametrize('name', [None, '', '  ', 5, ['x']])
+    def test_one_that_is_no_name_leaves_the_title_given(self, env, the_file_answers, name):
+        assert new(env, name='The title', attachment=[{**self.AUDIO, 'name': name}]).title == 'The title'
+
+
+class TestAnAttachmentWhoseUrlLeadsNowhere:
+    @pytest.mark.parametrize('kind', ['Document', 'Audio'])
+    def test_an_empty_url_leaves_the_next_attachment_to_be_read(self, env, http_mock, kind):
+        http_mock.head('https://remote.test/page').mock(
+            return_value=httpx.Response(200, headers={'content-type': 'text/html'}))
+        http_mock.get('https://remote.test/page').mock(return_value=httpx.Response(200, html='<p>a page</p>'))
+        post = new(env, attachment=[{'type': kind, 'url': ''}, {'type': 'Link', 'href': 'https://remote.test/page'}])
+        assert post.url == 'https://remote.test/page'
+
+    def test_a_link_with_no_host_is_kept_and_has_no_domain(self, env, http_mock):
+        http_mock.route().mock(side_effect=httpx.UnsupportedProtocol('not an http url'))  # as httpx answers one
+        link = 'magnet:?xt=urn:btih:c12fe1c06bba254a9dc9f519b335aa7c1367a88a'
+        post = new(env, attachment=[{'type': 'Link', 'href': link}])
+        assert post.url == link
+        assert post.domain_id is None

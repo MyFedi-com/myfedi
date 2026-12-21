@@ -86,7 +86,7 @@ from app.utils import recipients_for, emoji_url_filtered
 from app.activitypub.custom_emoji import emoji_tags, remote_emoji, learn_emoji, relayed_fetch_waiting, \
     _learns_for, _relayed_fetch_failed, _relayed_fetch_key, _SHORTCODE_RE
 from app.utils import captcha_enabled, feed_open_to, random_chars, site_language_id, is_hex_color, save_image_without_metadata, \
-    refuse_over_remote_thumbnail_cap
+    refuse_over_remote_thumbnail_cap, domain_refused
 from app.visibility import OPEN_VISIBILITIES, can_view, is_open, post_served_to_any_peer, post_title_for, \
     post_withheld_from_peers
 from app.mentions import stored_mentioned_users
@@ -5680,7 +5680,7 @@ def update_post_from_activity(post: Post, request_json: dict):
                 # above does not cover the hostless-but-parseable case ('https:///x'
                 # parses, .hostname is None). new_url is peer-supplied.
                 new_domain = domain_from_url(new_url)
-                if new_domain and new_domain.banned:
+                if new_domain and domain_refused(new_domain):
                     db.session.commit()
                     return  # reject change to url if new domain is banned
             if old_url != new_url:

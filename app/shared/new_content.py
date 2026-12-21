@@ -43,6 +43,24 @@ from app.utils import allowlist_html, blocked_or_banned_instances, blocked_phras
     strip_quote_fallback, tagged_hrefs, url_is_storable, wilson_confidence_lower_bound
 
 
+def event_link_from(event_json: dict):
+    """The link an Event is stored with: the `href` of its first Link attachment that is not its 'More info' link, or
+    None where there is none, or none that may be stored (D1404)."""
+    attachments = event_json.get('attachment')
+    for attachment in attachments if isinstance(attachments, list) else []:
+        attachment = _as_dict(attachment)   # D1397: a peer's entry may be anything
+        if attachment.get('type') == 'Link' and not is_more_info_link(attachment) and 'href' in attachment:
+            return attachment['href'] if url_is_storable(attachment['href']) else None
+    return None
+
+
+def may_arrive_pinned(user: User, community: Community) -> bool:
+    """Whether a post by `user` may arrive marked `stickied`: a moderator may pin, and the community's own server knows
+    what is pinned in it. Any other server's word is its author's. An Announce is no better: a community relays every
+    post it accepts, as the author's server wrote it, and tells of its pins by its featured collection and by Add."""
+    return community.is_moderator(user) or (not community.is_local() and user.instance_id == community.instance_id)
+
+
 def new_post(user: User, community: Community, request_json: dict, announce_id=None, backfill=False):
     object_type = request_json['object'].get('type')
     microblog = False
@@ -73,7 +91,7 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
     post = Post(user_id=user.id, community_id=community.id,
                 title=html.unescape(title),
                 comments_enabled=request_json['object']['commentsEnabled'] if 'commentsEnabled' in request_json['object'] else True,
-                sticky=request_json['object']['stickied'] if 'stickied' in request_json['object'] else False,
+                sticky=request_json['object'].get('stickied') is True and may_arrive_pinned(user, community),
                 nsfw=request_json['object']['sensitive'] if 'sensitive' in request_json['object'] else False,
                 nsfl=request_json['object']['nsfl'] if 'nsfl' in request_json['object'] else nsfl_in_title,
                 content_warning=content_warning_from(request_json['object']),
@@ -202,8 +220,11 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
                     continue
                 post.url = attachment['url']
                 mark_audio_attachment(post, attachment)
-                if 'name' in attachment:
-                    post.title = attachment['name']
+                name = _as_text(attachment.get('name'), 255)
+                if name and name.strip():   # it becomes the title, after the title given was held to the phrases above
+                    if any(blocked_phrase in name for blocked_phrase in blocked_phrases_list):
+                        return None
+                    post.title = name
                 if post.url:
                     break
         # Lastly, check for image posts. Mbin sends link posts with both image and link and we want to ignore the image in that case.
@@ -246,6 +267,11 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
 
     if post.url and not url_is_storable(post.url):
         post.url = None
+
+    # An Event keeps its Link, whatever else is attached before it (a banner, say, which becomes its image)
+    event_link = event_link_from(request_json['object']) if object_type == 'Event' else None
+    if event_link and not post.url:
+        post.url = event_link
 
     if post.url:
         thumbnail_url, embed_url = fixup_url(post.url)
@@ -317,6 +343,11 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
                 post.body = '\n'.join(lines)
                 post.body_html = markdown_to_html(post.body)
         domain = domain_from_url(post.url)
+        if event_link:
+            # The link is stored, so the post is its domain's; a refused domain is refused in the attachment too
+            if domain and domain_refused(domain):
+                raise Exception(domain.name + ' is blocked by admin')
+            domain = domain_from_url(event_link)
         # `if domain:` because domain_from_url returns None for a url whose host
         # it cannot determine -- unparseable, or parseable but hostless
         # ('https:///x' parses, .hostname is None). post.url is peer-supplied, so
@@ -430,7 +461,7 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
                     post.image = file
                     db.session.add(file)
 
-    if post is not None:
+    if post is not None:  # pragma: no branch -- the Post is made above, and every refusal has returned or raised
         if request_json['object']['type'] == 'Video':
             post.type = constants.POST_TYPE_VIDEO
             post.url = request_json['object']['id']
@@ -634,28 +665,7 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
             # update_post_from_activity's Links section compares an event's
             # url with itself rather than with a literal, so it tolerates
             # both and no migration is needed.
-            post.url = None
-            if ('attachment' in request_json['object'] and
-                    isinstance(request_json['object']['attachment'], list) and
-                    len(request_json['object']['attachment']) > 0):
-                for attachment_item in request_json['object']['attachment']:
-                    # D1397. `attachment_item['type']` with no membership test
-                    # at all: a dict without `type` was a KeyError and a string
-                    # element a TypeError. `.get` answers None for both, which
-                    # is not 'Link'.
-                    attachment_item = _as_dict(attachment_item)
-                    if attachment_item.get('type') == 'Link' and not is_more_info_link(attachment_item):
-                        if 'href' in attachment_item:
-                            post.url = attachment_item['href']
-                            break
-            # This write is BELOW the domain block above, so nothing there
-            # saw it: a Mobilizon event's link had no ban check and no parse
-            # check at all. None is this branch's own "no url" value, set a
-            # few lines up, and the two must not diverge. Same predicate as
-            # the Page path above, so an Event's link cannot carry a scheme
-            # a Page's link may not (D1404).
-            if post.url and not url_is_storable(post.url):
-                post.url = None
+            post.url = event_link   # chosen and checked above, where a banned domain still refuses the post
             image_url = image_url_from(request_json['object'].get('image'))  # D1352
             if image_url and post.image is None:
                 image = File(source_url=image_url)

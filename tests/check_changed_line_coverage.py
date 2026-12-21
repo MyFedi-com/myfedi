@@ -2,7 +2,7 @@
 
 tests/check_coverage_floors.py holds each module to a percentage, which lets a
 new untested line hide inside a module that is still above its floor. This gate
-looks at the lines themselves: every line the branch added under app/ that
+looks at the lines themselves: every line the branch or the working tree added under app/ that
 coverage.py measured and did not execute is a failure.
 
 Usage, after a run that wrote coverage.json:
@@ -14,8 +14,8 @@ line that no test took (`missing_branches`, written when the run used
 --cov-branch or `branch = True`). A report with no branch data at all is an
 error under --branches, not a pass.
 
-It runs `git diff --unified=0 <base-ref>..HEAD` over the given paths (all of
-app/ when none are given), collects each added line, and reports the ones
+It compares the working tree with <base-ref> over the given paths (all of app/
+when none are given), so work not yet committed is judged too, and collects each added line, and reports the ones
 coverage.json lists in `missing_lines` for that file. A line that is not
 executable (a comment, a blank line, a docstring, an excluded line) is in
 neither `executed_lines` nor `missing_lines` and is ignored. The report may key
@@ -28,6 +28,7 @@ error (exit 2), never "no uncovered lines, all clear":
   * a missing, unreadable or non-JSON report, or one that lists no files
     (every added line would then look like a non-statement);
   * a git failure (a base ref that does not exist, git not installed);
+  * a Python file git does not know yet, whose lines no diff shows (`git add` it);
   * a path argument that does not exist (git prints an empty diff for it);
   * an added line in a .py file the report has no entry for, because that
     file's lines cannot be judged either way.
@@ -54,6 +55,15 @@ HUNK = re.compile(r'^@@ -\S+ \+(\d+)(?:,(\d+))? @@')
 
 class GateError(Exception):
     """The gate cannot reach a verdict."""
+
+
+def untracked(paths):
+    """The files under the paths that git does not know yet and does not ignore."""
+    command = ['git', 'ls-files', '-z', '--others', '--exclude-standard', '--', *paths]
+    result = subprocess.run(command, capture_output=True, text=True)  # noqa: S603 a fixed argument list, no shell
+    if result.returncode != 0:
+        raise GateError(f'git ls-files failed: {result.stderr.strip()}')
+    return set(filter(None, result.stdout.split('\0')))
 
 
 def run_git(base_ref, paths, to='..HEAD'):
@@ -183,9 +193,15 @@ def main(argv):
             return 2
 
     try:
-        added = parse_added_lines(run_git(base_ref, paths))
+        added = parse_added_lines(run_git(base_ref, paths, to=''))
+        unknown = sorted(name for name in untracked(paths) if name.endswith('.py'))
     except GateError as exc:
         print(f'ERROR: {exc}', file=sys.stderr)
+        return 2
+
+    for name in unknown:
+        print(f'ERROR: {name} is not known to git, so its lines cannot be judged; `git add` it.', file=sys.stderr)
+    if unknown:
         return 2
 
     uncovered, unmeasured = uncovered_added_lines(added, coverage_data)

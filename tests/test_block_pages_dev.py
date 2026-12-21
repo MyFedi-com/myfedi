@@ -1,9 +1,9 @@
 """The `block_pages_dev` setting: posts linking to a *.pages.dev site are refused until an admin turns the rule off,
-at each place that applies it: a post received from another server, one made here, and one edited here."""
+at each place that applies it: a post received from another server, one edited there, one made here, and one edited here."""
 import pytest
 
 from app import cache, db
-from app.activitypub.util import create_post
+from app.activitypub.util import create_post, update_post_from_activity
 from app.constants import POST_TYPE_LINK, SRC_API
 from app.models import ActivityPubLog, Post
 from app.shared.post import edit_post, make_post
@@ -87,3 +87,18 @@ def test_a_post_can_be_edited_here_once_the_rule_is_off(db_session):
     edit_post(edit_input(url=URL), s.post, POST_TYPE_LINK, SRC_API, user=s.user, from_scratch=True)
 
     assert s.post.url == URL
+
+
+@pytest.mark.parametrize('setting, stored', [(True, 'https://ordinary.example/'), (False, URL)])
+def test_another_servers_edit_is_held_to_the_rule(app, db_session, monkeypatch, setting, stored):
+    monkeypatch.setattr('app.activitypub.util.opengraph_parse', lambda url: None)
+    set_setting('block_pages_dev', False)
+    post = _received(app, monkeypatch)
+    post.url = 'https://ordinary.example/'
+    db.session.commit()
+    set_setting('block_pages_dev', setting)
+
+    update_post_from_activity(post, {'type': 'Update', 'object': {
+        'id': post.ap_id, 'type': 'Page', 'name': 'Pet the Cat', 'attachment': [{'type': 'Link', 'href': URL}]}})
+
+    assert post.url == stored

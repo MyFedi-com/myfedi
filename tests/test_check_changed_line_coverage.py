@@ -177,15 +177,26 @@ def canned_diff(monkeypatch):
     seen = []
 
     def install(text):
-        def fake(base_ref, paths):
+        def fake(base_ref, paths, to='..HEAD'):
+            assert to == '', 'uncommitted work must be judged too'
             seen.append((base_ref, list(paths)))
             return text
         monkeypatch.setattr(gate, 'run_git', fake)
+        monkeypatch.setattr(gate, 'untracked', lambda paths: set())
         return seen
     return install
 
 
 class TestMain:
+
+    def test_a_python_file_git_does_not_know_fails_closed(self, cov_path, canned_diff, monkeypatch, capsys):
+        canned_diff('')
+        monkeypatch.setattr(gate, 'untracked', lambda paths: {'app/new.py', 'app/notes.txt'})
+        path = cov_path(report(**{'app/a.py': ([1], [])}))
+        assert gate.main([path, 'base']) == 2
+        err = capsys.readouterr().err
+        assert 'app/new.py is not known to git' in err
+        assert 'notes.txt' not in err
 
     def test_every_added_line_covered_passes(self, cov_path, canned_diff, capsys):
         canned_diff(diff_for('app/a.py', (3, 2)))
@@ -269,7 +280,7 @@ class TestMain:
         assert 'lists no files' in capsys.readouterr().err
 
     def test_a_failing_git_is_an_error_not_a_pass(self, cov_path, monkeypatch, capsys):
-        def broken(base_ref, paths):
+        def broken(base_ref, paths, to):
             raise gate.GateError('git diff failed: fatal: bad revision')
         monkeypatch.setattr(gate, 'run_git', broken)
 

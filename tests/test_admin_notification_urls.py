@@ -60,6 +60,49 @@ def test_the_ban_after_ai_posts_stores_the_accounts_id(models_post_new_branches_
     assert notify.call_args.args[1] == f'/user/{models_post_new_branches_env.author.id}'
 
 
+ONE_AI_IN_THREE = [json.dumps({'detection': answer}) for answer in ('ai', 'human', 'human')]
+
+
+def test_replies_mostly_written_by_a_person_bring_no_ban(models_post_reply_new_env, monkeypatch):
+    monkeypatch.setitem(current_app.config, 'DETECT_AI_ENDPOINT', 'https://ai.example/check')
+    replier = models_post_reply_new_env.replier
+    replier.created = utcnow()
+    db.session.commit()
+    with patch('app.shared.new_content.get_request', return_value=verdict()), \
+            patch('app.shared.new_content.recent_ai_detections', return_value=ONE_AI_IN_THREE) as recent, \
+            patch('app.shared.new_content.notify_admin') as notify:
+        a_reply(models_post_reply_new_env, body='x' * 300)
+    recent.assert_called_once()
+    notify.assert_not_called()
+    assert not replier.banned
+
+
+def test_an_unsure_verdict_on_a_reply_is_not_counted(models_post_reply_new_env, monkeypatch):
+    monkeypatch.setitem(current_app.config, 'DETECT_AI_ENDPOINT', 'https://ai.example/check')
+    models_post_reply_new_env.replier.created = utcnow()
+    db.session.commit()
+    unsure = MagicMock(status_code=200, json=lambda: {'confidence': 0.8, 'detection_result': 'ai'})
+    with patch('app.shared.new_content.get_request', return_value=unsure) as asked, \
+            patch('app.shared.new_content.recent_ai_detections') as recent:
+        a_reply(models_post_reply_new_env, body='x' * 300)
+    asked.assert_called_once()
+    recent.assert_not_called()
+
+
+def test_posts_mostly_written_by_a_person_bring_no_ban(models_post_new_branches_env, monkeypatch):
+    monkeypatch.setitem(current_app.config, 'DETECT_AI_ENDPOINT', 'https://ai.example/check')
+    author = models_post_new_branches_env.author
+    author.created = utcnow()
+    db.session.commit()
+    with patch('app.shared.new_content.get_request', return_value=verdict()), \
+            patch('app.shared.new_content.recent_ai_detections', return_value=ONE_AI_IN_THREE) as recent, \
+            patch('app.shared.new_content.notify_admin') as notify:
+        new(models_post_new_branches_env, content='x' * 300)
+    recent.assert_called_once()
+    notify.assert_not_called()
+    assert not author.banned
+
+
 @pytest.fixture
 def bobs(two_domains):
     first, onion = two_domains.domains

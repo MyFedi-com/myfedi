@@ -10,7 +10,7 @@ from app import db
 from app.post.util import convert_archived_replies_to_tree, post_replies
 from app.shared.archive import archive_post
 from app.visibility import RestrictedReply
-from tests.factories import bearer, make_post_reply
+from tests.factories import bearer, make_post, make_post_reply
 from tests.test_visibility_single_object import client_as
 from tests.test_visibility_reply_tree import _find
 
@@ -134,3 +134,27 @@ def test_the_direct_stub_renders_as_a_placeholder_and_the_unlisted_reply_as_itse
     by_id = {e['comment'].id: e['comment'] for e in tree}
     assert isinstance(by_id[w.direct_id], RestrictedReply)
     assert not isinstance(by_id[w.unlisted_id], RestrictedReply) and by_id[w.unlisted_id].body == 'unlisted words'
+
+
+@pytest.mark.parametrize('visibility', ['followers', 'direct'])
+def test_a_post_that_is_not_public_is_not_archived(app, visibility_single_object_world, visibility):
+    """The archive is a public file with a guessable name; the post's text is not for everyone."""
+    post = visibility_single_object_world.post
+    post.visibility, post.body = visibility, 'followers only words ' * 20   # long enough to be archived
+    db.session.commit()
+    before = set(glob.glob(f'{ARCHIVED_DIR}/*'))
+    archive_post(post.id, None)
+    db.session.expire_all()
+    assert set(glob.glob(f'{ARCHIVED_DIR}/*')) == before
+    assert post.archived is None
+    assert post.body.startswith('followers only words')
+
+
+def test_an_unlisted_post_is_archived(archived):
+    """Unlisted is open to anyone with the link, as it was before."""
+    post = make_post(archived.community, archived.author, 'https://m.example/s/unlisted')
+    post.visibility, post.body = 'unlisted', 'unlisted words ' * 30
+    db.session.commit()
+    archive_post(post.id, None)
+    db.session.expire_all()
+    assert post.archived == f'{ARCHIVED_DIR}/post_{post.id}.json.gz'

@@ -1155,6 +1155,8 @@ def archive_old_posts():
                   -- archive_post keeps local-only threads in the database and leaves them unarchived (spec §3.4),
                   -- so selecting them would hand them over again on every run
                   AND p.local_only = false
+                  -- likewise a post that is not public
+                  AND p.visibility IN ('public', 'unlisted')
                   AND NOT EXISTS (SELECT 1 FROM "post_reply" pr WHERE pr.post_id = p.id AND pr.local_only)
                   AND p.id NOT IN (
                       SELECT p2.id 

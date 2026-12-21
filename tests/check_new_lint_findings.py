@@ -33,7 +33,7 @@ import sys
 # Run as a script, the directory on sys.path is tests/ itself: the repository root is added so the import below
 # names the same module the tests import.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from tests.check_changed_line_coverage import GateError, parse_added_lines, run_git  # noqa: E402
+from tests.check_changed_line_coverage import GateError, parse_added_lines, run_git, untracked  # noqa: E402
 
 RULES = 'S'
 # Applied by ruff itself, so a finding it describes never reaches the report
@@ -65,15 +65,6 @@ def ruff_findings(paths):
         except (KeyError, TypeError, ValueError) as exc:
             raise GateError(f'cannot read ruff finding {item!r}') from exc
     return findings
-
-
-def untracked(paths):
-    """The files git does not know yet and does not ignore: every line of one is new."""
-    command = ['git', 'ls-files', '-z', '--others', '--exclude-standard', '--', *paths]
-    result = subprocess.run(command, capture_output=True, text=True)  # noqa: S603 a fixed argument list, no shell
-    if result.returncode != 0:
-        raise GateError(f'git ls-files failed: {result.stderr.strip()}')
-    return set(filter(None, result.stdout.split('\0')))
 
 
 def new_findings(findings, added, new_files=()):
