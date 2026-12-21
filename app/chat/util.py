@@ -189,6 +189,8 @@ def update_message(reply: ChatMessage):
     conversation_id = reply.conversation_id
 
     if recipient.is_local():
+        if not membership.notifies(conversation_id, recipient.id):   # a request of theirs, or muted: as send_message
+            return
         # Notify local recipient
         targets_data = {'gen': '0', 'conversation_id': conversation_id, 'message_id': reply.id}
         notify = Notification(title=shorten_string('Updated message from ' + user.display_name()),

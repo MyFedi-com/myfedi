@@ -1212,6 +1212,11 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   the shared edit actions, direct messages through the alpha API's steps, and each federates as before. A link can be
   set or changed on a text or link post, but not removed, as with the website's edit (spec
   `2026-12-20-c2s-edit-design.md`, E1-E5).
+- **Private messages past a block, and edits of muted ones.** The alpha API's `POST /private_message` and `PUT
+  /private_message` now refuse a message or an edit when either person blocked the other ("You cannot message this
+  account."), as the web chat does, and an edit needs what sending needs. An edited message no longer notifies a
+  local recipient who muted the conversation or has not accepted it, as a new one does not. Editing a message with no
+  recipient is not found, instead of saved and then an error.
 - **`notif_type` 15, a moderation notice.** `GET /api/alpha/user/notifications`
   now returns it. `notif_subtype` is the modlog action, such as
   `delete_post`; `notif_body` is the notice; `reason`, `post_id` and sometimes

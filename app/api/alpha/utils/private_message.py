@@ -159,17 +159,24 @@ def post_leave_conversation(auth, data):
     return
 
 
-def post_private_message(auth, data):
-    sender = authorise_api_user(auth, return_type='model')
-    # an account hidden here is as one nobody holds (follow-up F6): the same NoResultFound
-    recipient = without_local_only_actors(User.query.filter_by(id=data['recipient_id']), User, True).one()
-
+def _may_send(sender: User, recipient: User) -> None:
+    """Refuses a message, or an edit of one, that `sender` may not send `recipient`: a block either way (as the web
+    chat and the C2S and Mastodon APIs refuse it), a remote contact refused (spec 3.4), or the sender's standing."""
+    if recipient.has_blocked_user(sender.id) or sender.has_blocked_user(recipient.id):
+        raise Exception('You cannot message this account.')
     if refuses_remote_contact(sender, recipient):   # spec 3.4
         raise Exception(REMOTE_CONTACT_REFUSAL)
     if not sender.can_send_pm_to(recipient):
         raise Exception(
             "You are not permitted to send a private message at this time to this recipient, likely because your "
             "account is too new.")
+
+
+def post_private_message(auth, data):
+    sender = authorise_api_user(auth, return_type='model')
+    # an account hidden here is as one nobody holds (follow-up F6): the same NoResultFound
+    recipient = without_local_only_actors(User.query.filter_by(id=data['recipient_id']), User, True).one()
+    _may_send(sender, recipient)
 
     existing_conversation = Conversation.find_existing_conversation(recipient=recipient, sender=sender)
     if not existing_conversation:   # a request, unless the recipient follows the sender (spec 2026-11-10 §6)
@@ -213,6 +220,10 @@ def put_private_message(auth, data):
     # User may only edit own messages
     private_message = one_here(ChatMessage.query.filter_by(sender_id=user_id, id=chat_message_id, deleted=False),
                                ChatMessage)
+    # an edit notifies the recipient as a message does: the same rule. A message to nobody (D761) is not found, as its
+    # answer could not be built
+    recipient = User.query.filter_by(id=private_message.recipient_id).one()
+    _may_send(private_message.sender, recipient)
     base = object_base(private_message)   # the sender's federating base (plan C3)
     private_message.body = content = canonicalise_text(content, base)
     private_message.body_html = markdown_to_html(content, link_base=base)

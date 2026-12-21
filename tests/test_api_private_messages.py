@@ -29,7 +29,7 @@ from app.constants import (NOTIF_MESSAGE, REPORT_STATE_NEW,
 from app.chat import membership
 from app.models import (ChatMessage, Conversation, Notification, Report, Role,
                         RolePermission, Site, User, role_grant)
-from tests.factories import make_chat_message, make_conversation, make_user
+from tests.factories import make_chat_message, make_conversation, make_user, make_user_block
 
 
 def token(user):
@@ -485,6 +485,72 @@ def test_a_deleted_message_cannot_be_edited(app, env):
     with pytest.raises(Exception):
         put_private_message(token(alice), {'private_message_id': message.id,
                                            'content': 'something else'})
+
+
+@pytest.mark.parametrize('blocker', ['recipient', 'sender'])
+def test_a_block_either_way_refuses_a_message(app, env, blocker):
+    # as the web chat (chat/routes.py) and the C2S and Mastodon APIs (may_message) refuse it
+    from app.api.alpha.utils.private_message import post_private_message
+
+    alice, bob, stranger, conversation, message = env
+    make_user_block(bob, alice) if blocker == 'recipient' else make_user_block(alice, bob)
+    db.session.commit()
+
+    with pytest.raises(Exception) as refused:
+        post_private_message(token(alice), {'recipient_id': bob.id, 'content': 'hello'})
+
+    assert str(refused.value) == 'You cannot message this account.'
+    assert ChatMessage.query.count() == 1
+
+
+@pytest.mark.parametrize('blocker', ['recipient', 'sender'])
+def test_a_block_either_way_refuses_an_edit(app, env, blocker):
+    # an edit notifies the recipient as a message does, so the rule for sending one applies
+    from unittest.mock import patch
+
+    from app.api.alpha.utils.private_message import put_private_message
+
+    alice, bob, stranger, conversation, message = env
+    make_user_block(bob, alice) if blocker == 'recipient' else make_user_block(alice, bob)
+    db.session.commit()
+
+    with patch('app.chat.util.update_message') as told:
+        with pytest.raises(Exception) as refused:
+            put_private_message(token(alice), {'private_message_id': message.id, 'content': 'notice me'})
+
+    assert str(refused.value) == 'You cannot message this account.'
+    assert (db.session.get(ChatMessage, message.id).body, told.call_count) == ('SECRETBODY', 0)
+
+
+def test_an_edit_needs_what_sending_needs(app, env):
+    from unittest.mock import patch
+
+    from app.api.alpha.utils.private_message import put_private_message
+
+    alice, bob, stranger, conversation, message = env
+
+    with patch.object(User, 'can_send_pm_to', return_value=False), patch('app.chat.util.update_message') as told:
+        with pytest.raises(Exception) as refused:
+            put_private_message(token(alice), {'private_message_id': message.id, 'content': 'notice me'})
+
+    assert 'not permitted to send a private message' in str(refused.value)
+    assert (db.session.get(ChatMessage, message.id).body, told.call_count) == ('SECRETBODY', 0)
+
+
+def test_a_message_to_nobody_is_not_found_to_edit(app, env):
+    # D761: recipient_id is nullable. The answer names the recipient, so the edit used to be saved and then crash
+    from sqlalchemy.exc import NoResultFound
+
+    from app.api.alpha.utils.private_message import put_private_message
+
+    alice, bob, stranger, conversation, message = env
+    message.recipient_id = None
+    db.session.commit()
+
+    with pytest.raises(NoResultFound):
+        put_private_message(token(alice), {'private_message_id': message.id, 'content': 'to nobody'})
+
+    assert db.session.get(ChatMessage, message.id).body == 'SECRETBODY'
 
 
 def test_only_the_sender_may_delete_a_message(app, env):

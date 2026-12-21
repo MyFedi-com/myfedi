@@ -345,3 +345,24 @@ def test_a_message_without_pictures_has_no_attachment(app, db_session):
     sender, recipient = _seed('pixelfed')
     conversation, reply, delivery = _send(app, sender, recipient)
     assert 'attachment' not in delivery.call_args.args[1]['object'] and reply.files == []
+
+
+@pytest.mark.parametrize('state', ['muted', 'request'])
+def test_editing_a_message_does_not_notify_where_a_new_one_would_not(app, db_session, state):
+    # send_message asks membership.notifies (a request of theirs, or muted); an edit asks the same
+    from app.chat import membership
+    from app.chat.util import update_message
+    from app.models import Notification, User
+    sender, recipient = _local_pair()
+    conversation = make_conversation(sender, recipient)
+    if state == 'muted':
+        membership.update_member(conversation.id, recipient.id, muted=True)
+    else:
+        membership.update_member(conversation.id, recipient.id, state=membership.REQUEST)
+    reply = _edited(sender, recipient, conversation)
+
+    with app.test_request_context():
+        update_message(reply)
+
+    assert Notification.query.count() == 0
+    assert db.session.get(User, recipient.id).unread_notifications == 0
