@@ -35,6 +35,14 @@ def test_pages_are_counted_by_status(app, log):
         assert maintenance_page_24h(NOW) == MaintenanceUsage(4, [(502, 2), (503, 1), (504, 1)])
 
 
+def test_only_the_statuses_the_page_is_served_with_count(app, log):
+    """Caddy logs its automatic redirect to HTTPS (308) beside the pages; it is no maintenance page."""
+    write(log, {'ts': NOW - 1, 'status': 308, 'size': 0}, {'ts': NOW - 2, 'status': 502}, {'ts': NOW - 3, 'status': 200},
+          {'ts': NOW - 4, 'status': 500})
+    with app.app_context():
+        assert maintenance_page_24h(NOW) == MaintenanceUsage(1, [(502, 1)])
+
+
 def test_only_the_last_24_hours_count(app, log):
     write(log, {'ts': NOW - WINDOW_SECONDS - 1, 'status': 502}, {'ts': NOW - WINDOW_SECONDS, 'status': 503},
           {'ts': int(NOW) - 5, 'status': 504})

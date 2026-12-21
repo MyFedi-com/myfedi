@@ -7,6 +7,9 @@ seconds) and `status`, and no client data. Caddy's access log does this with a `
 `handle_errors` page, its format filter deleting `request` and `resp_headers`. The files Caddy rolls the log into sit
 beside it as `<stem>-<time><suffix>` and are read too.
 
+Only MAINTENANCE_STATUSES count. The log can hold other lines: Caddy answers a plain HTTP request with its automatic
+redirect to HTTPS (308) before any of the site's directives run, so nothing there can keep it out of the site's log.
+
 Read when the admin home renders: the proxy keeps the files small (it rolls them by size and age), and anything
 older than the window is skipped. Unset, nothing is shown; a log directory that cannot be read shows as unavailable.
 """
@@ -19,6 +22,7 @@ from typing import NamedTuple
 from flask import current_app
 
 WINDOW_SECONDS = 24 * 60 * 60
+MAINTENANCE_STATUSES = (502, 503, 504)   # what the proxy serves the page with
 
 
 class MaintenanceUsage(NamedTuple):
@@ -58,8 +62,8 @@ def maintenance_page_24h(now: float | None = None) -> MaintenanceUsage | None:
 
 
 def _counted_status(line: str, since: float) -> int | None:
-    """The status of one log line written since `since`, else None: a line that does not parse, lacks either field
-    or is older is skipped, as a line cut off by a roll would be."""
+    """The status of one maintenance page logged since `since`, else None: a line that does not parse, lacks either
+    field or is older is skipped, as a line cut off by a roll would be, and so is any other status."""
     try:
         entry = json.loads(line)
     except ValueError:
@@ -69,6 +73,6 @@ def _counted_status(line: str, since: float) -> int | None:
     stamp, status = entry.get('ts'), entry.get('status')
     if isinstance(stamp, bool) or not isinstance(stamp, (int, float)) or stamp < since:
         return None
-    if isinstance(status, bool) or not isinstance(status, int):
+    if isinstance(status, bool) or not isinstance(status, int) or status not in MAINTENANCE_STATUSES:
         return None
     return status
