@@ -2488,6 +2488,9 @@ choice, the owner ruled.
   own, not as anonymous visitors and pages, which they had come to dominate.
   The uptime endpoints `/health` and `/health2` are not counted as pages either, and Friendica's user agent
   (`Friendica 'Codename' version; url`, without a slash) groups as fediverse software like the others.
+  Misskey's forks, which name themselves in its place (Catodon, CherryPick, Foundkey, Cutiekey, Meisskey,
+  Calckey, Iceshrimp.NET), group as fediverse software too and are not challenged; before, a Catodon server's
+  link previews were counted among the browsers.
   What the challenge leaves open (signing in, the about and privacy pages, the APIs, federation) and any request but
   a GET or HEAD asks the classifier's `/v1/ancient` for a signed-out browser user agent (`Mozilla/`) with no pass and
   no token: a browser it calls ancient goes to the tarpit there too (a 303 for a POST), counted as a likely-malicious

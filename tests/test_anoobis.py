@@ -199,6 +199,8 @@ def test_an_onion_visitor_is_not_challenged(on):
 @pytest.mark.parametrize('user_agent', [
     'http.rb/5.2.0 (Mastodon/4.3.2; +https://mastodon.example/)', 'Lemmy/0.19.5; +https://lemmy.example',
     'Misskey/2024.10.1 (https://misskey.example)', 'GoToSocial/0.17.0 (+https://gts.example)',
+    'Catodon/24.10.0 (https://catodon.example)', 'CherryPick/4.11.1 (https://cherrypick.example)',
+    'Foundkey/13.0.0 (https://foundkey.example)', 'Cutiekey/2024.5.0 (https://cutiekey.example)',
     'Mozilla/5.0 (compatible; Bluesky Cardyb/1.1; +mailto:support@bsky.app)',
     'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
     'facebookexternalhit/1.1', 'TelegramBot (like TwitterBot)', 'Slackbot-LinkExpanding 1.0',

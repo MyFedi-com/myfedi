@@ -124,8 +124,11 @@ LOGIN_REDIRECTS_SHOWN = 15
 
 # Fediverse software fetching a page (a link preview, mostly) names itself, often inside another client's product
 # token ("http.rb/5.1.1 (Mastodon/4.3.0; +https://example.com/)"), which ua-parser reads as no browser
-FEDIVERSE = ('Mastodon', 'Misskey', 'Sharkey', 'Iceshrimp', 'Firefish', 'Pleroma', 'Akkoma', 'Lemmy', 'PieFed',
-             'Mbin', 'Friendica', 'Hubzilla', 'GoToSocial', 'Pixelfed', 'PeerTube', 'BookWyrm', 'WriteFreely')
+# Misskey's forks name themselves in place of Misskey ("Catodon/24.10 (https://catodon.example)"): Sharkey,
+# Iceshrimp (Iceshrimp.NET the rewrite), Firefish (Calckey until 2023), Catodon, CherryPick, Foundkey, Cutiekey, Meisskey
+FEDIVERSE = ('Mastodon', 'Misskey', 'Sharkey', 'Iceshrimp', 'Iceshrimp.NET', 'Firefish', 'Calckey', 'Catodon',
+             'CherryPick', 'Foundkey', 'Cutiekey', 'Meisskey', 'Pleroma', 'Akkoma', 'Lemmy', 'PieFed', 'Mbin',
+             'Friendica', 'Hubzilla', 'GoToSocial', 'Pixelfed', 'PeerTube', 'BookWyrm', 'WriteFreely')
 FEDIVERSE_SUFFIX = ' (fediverse)'   # agent_family's mark on a family that is fediverse software
 PRODUCT = re.compile(r'[A-Za-z][A-Za-z0-9._-]{0,39}')
 AGENT_LENGTH = 80

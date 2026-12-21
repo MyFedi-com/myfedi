@@ -147,6 +147,11 @@ def test_the_window_is_this_hour_and_the_23_before_it():
      'Version/18.1 Mobile/15E148 Safari/604.1', 'Mobile Safari 18 / iOS'),
     (MASTODON, 'Mastodon (fediverse)'),
     ('Misskey/2024.11.0 (https://misskey.example)', 'Misskey (fediverse)'),
+    # Misskey's forks name themselves: before, Catodon grouped as a plain "Catodon" among the browsers
+    ('Catodon/24.10.0 (https://catodon.example)', 'Catodon (fediverse)'),
+    ('CherryPick/4.11.1 (https://cherrypick.example)', 'CherryPick (fediverse)'),
+    ('Foundkey/13.0.0 (https://foundkey.example)', 'Foundkey (fediverse)'),
+    ('Iceshrimp.NET/2024.1 (https://iceshrimp.example)', 'Iceshrimp.NET (fediverse)'),
     # Friendica names itself without a slash: before, this grouped as plain "Friendica", beside its fediverse row
     ("Friendica 'Yellow Archangel' 2024.12-1576; https://friendica.example/", 'Friendica (fediverse)'),
     ('FriendicaFan/1.0', 'FriendicaFan'),   # a name that only begins with one is not that software

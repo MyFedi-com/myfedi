@@ -70,8 +70,8 @@ MAX_TOKEN_LENGTH = 512
 MOBILE = re.compile(r'Mobi|Android|iPhone|iPad|iPod|Windows Phone')
 ALLOWED_AGENTS = (
     # fediverse software fetching a link preview
-    'Mastodon', 'Friendica', 'PieFed', 'Lemmy', 'Misskey', 'Sharkey', 'Iceshrimp', 'Firefish', 'Pleroma', 'Akkoma',
-    'GoToSocial', 'Mbin', 'Pixelfed', 'PeerTube', 'Hubzilla', 'Bridgy', 'Synapse', 'Bluesky',
+    'Mastodon', 'Friendica', 'PieFed', 'Lemmy', 'Misskey', 'Sharkey', 'Iceshrimp', 'Firefish', 'Calckey', 'Catodon',
+    'CherryPick', 'Foundkey', 'Cutiekey', 'Meisskey', 'Pleroma', 'Akkoma', 'GoToSocial', 'Mbin', 'Pixelfed', 'PeerTube', 'Hubzilla', 'Bridgy', 'Synapse', 'Bluesky',
     # search engines
     'Googlebot', 'GoogleOther', 'bingbot', 'Kagibot', 'DuckDuckBot', 'Applebot',
     # link previews in chat and social apps
