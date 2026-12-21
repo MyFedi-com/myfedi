@@ -97,7 +97,9 @@ def test_the_vote_and_follow_scopes_are_labelled(world):
     page = _signed_in(world).get('/oauth/authorize', query_string=query).get_data(as_text=True)
     assert 'See the posts and comments you have upvoted <code>read:favourites</code>' in page
     assert 'Upvote and downvote posts and comments, and undo your votes <code>write:favourites</code>' in page
-    assert 'See the people, communities and hashtags you follow <code>read:follows</code>' in page
+    # with the follow requests, and the relationships of the Mastodon API: blocks, mutes and the private note
+    assert 'See the people, communities and hashtags you follow, your follow requests, and your blocks, mutes and ' \
+           'private notes on people <code>read:follows</code>' in page
     assert 'Follow and unfollow people and communities <code>write:follows</code>' in page
 
 

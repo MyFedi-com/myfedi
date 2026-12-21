@@ -62,7 +62,8 @@ SCOPE_LABELS = {
     'read:favourites': _l('See the posts and comments you have upvoted'),
     'read:notifications': _l('See your notifications'),
     'write:favourites': _l('Upvote and downvote posts and comments, and undo your votes'),
-    'read:follows': _l('See the people, communities and hashtags you follow'),
+    'read:follows': _l('See the people, communities and hashtags you follow, your follow requests, and your blocks, '
+                       'mutes and private notes on people'),
     'write:follows': _l('Follow and unfollow people and communities'),
     'read:blocks': _l('See the people and servers you have blocked'),
     'write:blocks': _l('Block and unblock people and servers'),
