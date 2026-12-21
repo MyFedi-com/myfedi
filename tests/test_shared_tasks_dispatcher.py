@@ -125,7 +125,8 @@ def test_importing_app_registers_every_task():
     process that has not registered a task cannot queue it."""
     program = ('import json, app; from app.extensions import celery; from app.shared.tasks import TASKS; '
                'print(json.dumps([t for t in TASKS.values() if f"app.shared.tasks.{t}" not in celery.tasks]))')
-    done = subprocess.run([sys.executable, '-c', program], cwd=Path(__file__).parent.parent, capture_output=True,
+    done = subprocess.run([sys.executable, '-c', program],  # noqa: S603 - the program above
+                          cwd=Path(__file__).parent.parent, capture_output=True,
                           text=True, timeout=50)
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout.splitlines()[-1]) == []

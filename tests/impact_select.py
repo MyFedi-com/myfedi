@@ -76,7 +76,8 @@ WORTH_A_POOL = 64   # files to parse; starting worker processes costs about as m
 
 
 def git(*args, **options):
-    return subprocess.run(['git', *args], capture_output=True, check=True, **options).stdout.decode(errors='replace')
+    done = subprocess.run(['git', *args], capture_output=True, check=True, **options)  # noqa: S603, S607 - no shell
+    return done.stdout.decode(errors='replace')
 
 
 # --- what a file says -------------------------------------------------------------------------------------------------
@@ -240,7 +241,8 @@ class Repository:
 
     def source(self, blob):
         if self.reader is None:
-            self.reader = subprocess.Popen(['git', 'cat-file', '--batch'], stdin=subprocess.PIPE,
+            self.reader = subprocess.Popen(['git', 'cat-file', '--batch'],  # noqa: S607 - a fixed command
+                                           stdin=subprocess.PIPE,
                                            stdout=subprocess.PIPE)
         self.reader.stdin.write(blob.encode() + b'\n')
         self.reader.stdin.flush()

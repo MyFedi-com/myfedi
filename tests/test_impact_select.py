@@ -78,7 +78,9 @@ class Checkout:
         self.records = recording()
 
     def git(self, *args):
-        return subprocess.run(['git', *args], cwd=self.root, check=True, capture_output=True, text=True).stdout.strip()
+        done = subprocess.run(['git', *args], cwd=self.root,  # noqa: S603, S607 - on a repository in tmp_path
+                              check=True, capture_output=True, text=True)
+        return done.stdout.strip()
 
     def write(self, path, text):
         path = self.root / path

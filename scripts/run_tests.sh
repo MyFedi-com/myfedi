@@ -67,13 +67,13 @@ else
 fi
 
 # Security lint (ruff's S rules) on the lines this branch added, on the host like the JavaScript tests: against
-# LINT_BASE if set, else where the branch left its upstream. CI runs the same gate against the pushed range.
+# LINT_BASE if set, else where the branch left its upstream or, with none, `main`. CI runs the same gate against the pushed range.
 if [ -z "$shard" ] && command -v ruff >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
-    lint_base="${LINT_BASE:-$(git merge-base HEAD '@{upstream}' 2>/dev/null || true)}"
+    lint_base="${LINT_BASE:-$(git merge-base HEAD '@{upstream}' 2>/dev/null || git merge-base HEAD main 2>/dev/null || true)}"
     if [ -n "$lint_base" ]; then
         python3 tests/check_new_lint_findings.py "$lint_base"
     else
-        echo "run_tests.sh: no upstream branch and no LINT_BASE; the security lint on added lines did not run." >&2
+        echo "run_tests.sh: no upstream branch, no main and no LINT_BASE; the security lint on added lines did not run." >&2
     fi
 fi
 

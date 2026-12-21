@@ -38,6 +38,7 @@ def run(tmp_path):
     stubs.mkdir()
     shutil.copy(SCRIPT, root / 'scripts')
     (root / 'tests/impact_select.py').write_text(SELECTOR)
+    (root / 'tests/check_new_lint_findings.py').write_text('import sys\nprint("linted since", sys.argv[1])')
     for name, text in {'podman-compose': COMPOSE, 'npm': '#!/bin/sh\n', 'node': '#!/bin/sh\n',
                        'ruff': '#!/bin/sh\n'}.items():
         (stubs / name).write_text(text)
@@ -46,11 +47,12 @@ def run(tmp_path):
            'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_CONFIG_NOSYSTEM': '1'}
     for command in (['init', '-qb', 'main'], ['-c', 'user.name=a', '-c', 'user.email=a@test.example', 'commit', '-qm',
                                               'x', '--allow-empty']):
-        subprocess.run(['git', *command], cwd=root, env=env, check=True)
+        subprocess.run(['git', *command], cwd=root, env=env, check=True)  # noqa: S603, S607 - in tmp_path
 
     def call(*args, **extra):
         (tmp_path / 'calls').write_text('')
-        done = subprocess.run(['bash', 'scripts/run_tests.sh', *args], cwd=root, env={**env, **extra},
+        done = subprocess.run(['bash', 'scripts/run_tests.sh', *args],  # noqa: S603, S607 - our own script
+                              cwd=root, env={**env, **extra},
                               capture_output=True, text=True, timeout=30)
         done.calls = (tmp_path / 'calls').read_text().splitlines()
         done.pytests = [line.split('test-runner ', 1)[1] for line in done.calls if ' pytest ' in f'{line} ']
@@ -66,6 +68,21 @@ def test_the_chosen_modules_run_in_parallel_then_their_serial_tests(run):
     assert parallel.endswith("pytest -p tests.impact_recorder -n 2 --dist loadgroup --max-worker-restart 0 -m not serial "
                              "tests/test_a.py tests/test_b.py -q")
     assert serial.endswith('pytest -p tests.impact_recorder -m serial tests/test_a.py tests/test_b.py -q')
+
+
+def test_the_security_lint_of_a_branch_never_pushed_starts_at_main(run, tmp_path):
+    def git(*args):
+        done = subprocess.run(['git', *args], cwd=tmp_path / 'checkout',  # noqa: S603, S607 - in tmp_path
+                              env={**os.environ, 'HOME': str(tmp_path)}, check=True, capture_output=True, text=True)
+        return done.stdout.strip()
+    main = git('rev-parse', 'main')
+    git('switch', '-qc', 'feat/x')
+    git('-c', 'user.name=a', '-c', 'user.email=a@test.example', '-c', 'commit.gpgsign=false',
+        'commit', '-qm', 'y', '--allow-empty')
+    assert f'linted since {main}' in run('--affected', CHOSEN='').stdout
+    assert 'linted since other' in run('--affected', CHOSEN='', LINT_BASE='other').stdout
+    git('branch', '-qD', 'main')
+    assert 'the security lint on added lines did not run' in run('--affected', CHOSEN='').stderr
 
 
 def test_no_more_workers_than_usual(run):
@@ -118,7 +135,8 @@ def test_a_run_is_recorded_whether_it_passes_or_not(run, args, extra):
 
 def test_the_recorder_loads_as_a_whole_run_starts_it():
     """`-p` is imported before pytest puts the repository on sys.path, so how pytest is started decides whether it can."""
-    done = subprocess.run([sys.executable, '-m', 'pytest', '-p', 'tests.impact_recorder', '--version'],
+    done = subprocess.run([sys.executable, '-m', 'pytest',  # noqa: S603 - a fixed command
+                           '-p', 'tests.impact_recorder', '--version'],
                           cwd=SCRIPT.parent.parent, env={'PATH': os.environ['PATH']}, capture_output=True, text=True,
                           timeout=50)
     assert done.returncode == 0, done.stderr

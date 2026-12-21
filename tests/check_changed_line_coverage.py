@@ -56,13 +56,13 @@ class GateError(Exception):
     """The gate cannot reach a verdict."""
 
 
-def run_git(base_ref, paths):
-    """The text of `git diff --unified=0 <base_ref>..HEAD -- <paths>`.
+def run_git(base_ref, paths, to='..HEAD'):
+    """The text of `git diff --unified=0 <base_ref>..HEAD -- <paths>`, or with to='' of the working tree against base_ref.
 
     Raises GateError when git is missing or exits non-zero, because an empty
     answer from a failed command would read as "nothing was added".
     """
-    command = ['git', 'diff', '--unified=0', '--no-color', '--no-ext-diff', f'{base_ref}..HEAD', '--', *paths]
+    command = ['git', 'diff', '--unified=0', '--no-color', '--no-ext-diff', f'{base_ref}{to}', '--', *paths]
     try:
         result = subprocess.run(command, capture_output=True, text=True)
     except OSError as exc:

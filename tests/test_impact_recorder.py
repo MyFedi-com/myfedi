@@ -34,7 +34,7 @@ def recorder(tmp_path, monkeypatch):
 
 def compiled(recorder, name, source='def f():\n    return 1\n'):
     scope = {'functools': functools}
-    exec(compile(source, recorder.root + name, 'exec'), scope)
+    exec(compile(source, recorder.root + name, 'exec'), scope)  # noqa: S102 - source from the tests below
     return scope
 
 
@@ -72,7 +72,8 @@ def watching(recorder):
 
 
 def at(recorder, name, source, **scope):
-    exec(compile(source, recorder.root + name, 'exec'), {'os': os, 'Path': Path, **scope})
+    exec(compile(source, recorder.root + name, 'exec'),  # noqa: S102 - source from the tests below
+         {'os': os, 'Path': Path, **scope})
 
 
 def test_what_is_opened_listed_and_started(watching, tmp_path):
@@ -92,11 +93,11 @@ def test_what_is_opened_listed_and_started(watching, tmp_path):
     os.listdir()
     os.scandir(None).close()
     assert not list(Path('app').glob('*'))
-    subprocess.run(['true'], check=True)
-    subprocess.run('true', check=True)
-    subprocess.run('exit 0', shell=True, check=True)
-    subprocess.run(['shown'], executable='/bin/true', check=True)
-    os.system('exit 0')
+    subprocess.run(['true'], check=True)  # noqa: S607 - a fixed command
+    subprocess.run('true', check=True)  # noqa: S607 - a fixed command
+    subprocess.run('exit 0', shell=True, check=True)  # noqa: S602, S607 - a fixed command
+    subprocess.run(['shown'], executable='/bin/true', check=True)  # noqa: S607 - a fixed command
+    os.system('exit 0')  # noqa: S605, S607 - a fixed command
     os.waitpid(os.posix_spawn('/bin/true', ['true'], {}), 0)
     assert watching.records == {A: {'code': set(), 'read': {'a.txt', 'b.txt', 'c.txt'}, 'listed': {'', 'app'},
                                     'spawned': {'true', 'sh'}}}
@@ -127,7 +128,7 @@ def test_nothing_is_noted_when_off(watching, tmp_path):
     open('a.txt').close()
     os.close(os.open('a.txt', os.O_RDONLY))
     os.listdir('.')
-    subprocess.run(['true'], check=True)
+    subprocess.run(['true'], check=True)  # noqa: S607 - a fixed command
     assert watching.records == {}
 
 
@@ -148,7 +149,8 @@ def test_what_is_watched_is_put_back_and_behaves_as_before(recorder, tmp_path):
 @pytest.mark.parametrize('reader', impact_recorder.NOT_READERS)
 def test_a_reader_whose_reading_does_not_matter(watching, tmp_path, reader):
     (tmp_path / 'a.txt').write_text('x')
-    exec(compile('Path("a.txt").read_bytes(); os.listdir(".")', '/elsewhere' + reader, 'exec'), {'Path': Path, 'os': os})
+    exec(compile('Path("a.txt").read_bytes(); os.listdir(".")',  # noqa: S102 - fixed source
+                 '/elsewhere' + reader, 'exec'), {'Path': Path, 'os': os})
     assert watching.records == {}
 
 
@@ -156,7 +158,8 @@ def test_what_pytest_runs_reads_for_itself(watching, tmp_path):
     (tmp_path / 'a.txt').write_text('x')
     watching.enter(OUTSIDE, A)
     module = compile('open("a.txt").close()', watching.root + A, 'exec')
-    exec(compile('exec(module)', '/elsewhere' + impact_recorder.NOT_READERS[0], 'exec'), {'module': module})
+    exec(compile('exec(module)',  # noqa: S102 - fixed source
+                 '/elsewhere' + impact_recorder.NOT_READERS[0], 'exec'), {'module': module})
     assert watching.records[A]['read'] == {'a.txt'}
 
 
@@ -198,7 +201,7 @@ def two(): return object()
 def three(): return object()
 ''')
     theirs = {}
-    exec(compile('@functools.cache\ndef f(): return object()\n', '/elsewhere/y.py', 'exec'),
+    exec(compile('@functools.cache\ndef f(): return object()\n', '/elsewhere/y.py', 'exec'),  # noqa: S102 - ours
          {'functools': functools}, theirs)
     builtin = functools.lru_cache(len)
     assert builtin('ab') == 2 and three_kept(ours)
@@ -355,7 +358,8 @@ def test_recording_a_project(tmp_path, workers):
         (tmp_path / path).write_text(text)
     shutil.copy(impact_recorder.__file__, tmp_path / 'tests')
     (tmp_path / 'pytest.ini').write_text('[pytest]\n')
-    done = subprocess.run([sys.executable, '-m', 'pytest', '-q', '-p', 'tests.impact_recorder', *workers, 'tests'],
+    done = subprocess.run([sys.executable, '-m', 'pytest', '-q',  # noqa: S603 - on the project above
+                           '-p', 'tests.impact_recorder', *workers, 'tests'],
                           cwd=tmp_path, env={'PATH': os.environ['PATH'], 'IMPACT_DIR': 'out'}, capture_output=True,
                           text=True, timeout=50)
     assert done.returncode == 0, done.stdout + done.stderr
@@ -410,7 +414,8 @@ def test_which_modules_passed_whole(tmp_path, arguments, passed, failed):
         (tmp_path / f'tests/{name}.py').write_text(text)
     shutil.copy(impact_recorder.__file__, tmp_path / 'tests')
     (tmp_path / 'pytest.ini').write_text('[pytest]\n')
-    subprocess.run([sys.executable, '-m', 'pytest', '-q', '-p', 'tests.impact_recorder', '--continue-on-collection-errors',
+    subprocess.run([sys.executable, '-m', 'pytest', '-q',  # noqa: S603 - on the project above
+                    '-p', 'tests.impact_recorder', '--continue-on-collection-errors',
                     *arguments], cwd=tmp_path, env={'PATH': os.environ['PATH'], 'IMPACT_DIR': 'out'},
                    capture_output=True, timeout=50)
     assert impact_select.merge(tmp_path / 'out')[1:] == (passed, failed)

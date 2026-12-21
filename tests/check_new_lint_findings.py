@@ -11,8 +11,10 @@ Usage:
     python tests/check_new_lint_findings.py <base-ref> [paths...]
 
 It runs `ruff check --select S` over the given paths (the whole repository when
-none are given) and `git diff --unified=0 <base-ref>..HEAD` over the same
-paths, and reports each finding that falls on an added line. `S101` (`assert`)
+none are given) and `git diff --unified=0 <base-ref>` over the same paths, and
+reports each finding that falls on an added line. That is the working tree, new
+files included, so a change is judged before it is committed; in CI's clean
+checkout it is what was pushed. `S101` (`assert`)
 is not reported under tests/, where assert is the point. A finding the author
 has judged safe takes `# noqa: S<code>` with the reason beside it, which ruff
 honours, so it never reaches this gate.
@@ -65,9 +67,18 @@ def ruff_findings(paths):
     return findings
 
 
-def new_findings(findings, added):
-    """The findings that fall on an added line."""
-    return sorted(f for f in findings if f[1] in added.get(f[0], ()))
+def untracked(paths):
+    """The files git does not know yet and does not ignore: every line of one is new."""
+    command = ['git', 'ls-files', '-z', '--others', '--exclude-standard', '--', *paths]
+    result = subprocess.run(command, capture_output=True, text=True)  # noqa: S603 a fixed argument list, no shell
+    if result.returncode != 0:
+        raise GateError(f'git ls-files failed: {result.stderr.strip()}')
+    return set(filter(None, result.stdout.split('\0')))
+
+
+def new_findings(findings, added, new_files=()):
+    """The findings that fall on an added line, or in a new file."""
+    return sorted(f for f in findings if f[0] in new_files or f[1] in added.get(f[0], ()))
 
 
 def main(argv):
@@ -76,8 +87,8 @@ def main(argv):
         return 2
     base, paths = argv[0], argv[1:] or ['.']
     try:
-        added = parse_added_lines(run_git(base, paths))
-        found = new_findings(ruff_findings(paths), added)
+        added = parse_added_lines(run_git(base, paths, to=''))
+        found = new_findings(ruff_findings(paths), added, untracked(paths))
     except GateError as exc:
         print(f'check_new_lint_findings: {exc}', file=sys.stderr)
         return 2

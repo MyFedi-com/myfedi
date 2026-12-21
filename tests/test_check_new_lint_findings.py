@@ -27,10 +27,12 @@ def finding(path, row, code='S608', message='Possible SQL injection'):
 def stub(monkeypatch, tmp_path):
     """Stub subprocess.run: `git` answers state['diff'], `ruff` answers state['ruff'] (a list, or raw text)."""
     monkeypatch.chdir(tmp_path)
-    state = {'diff': '', 'ruff': [], 'ruff_rc': 0, 'git_rc': 0, 'calls': []}
+    state = {'diff': '', 'untracked': '', 'ruff': [], 'ruff_rc': 0, 'git_rc': 0, 'ls_rc': 0, 'calls': []}
 
     def run(command, capture_output, text):
         state['calls'].append(command)
+        if command[:2] == ['git', 'ls-files']:
+            return subprocess.CompletedProcess(command, state['ls_rc'], state['untracked'], 'no list')
         if command[0] == 'git':
             return subprocess.CompletedProcess(command, state['git_rc'], state['diff'], 'bad ref')
         out = state['ruff'] if isinstance(state['ruff'], str) else json.dumps(state['ruff'])
@@ -54,6 +56,19 @@ def test_a_finding_on_an_untouched_line_passes(stub, tmp_path, capsys):
     assert 'No security lint finding' in capsys.readouterr().out
 
 
+def test_a_finding_in_a_file_not_yet_added_fails(stub, tmp_path, capsys):
+    stub['untracked'] = 'app/new one.py\0app/other.py\0'
+    stub['ruff'] = [finding(str(tmp_path / 'app/new one.py'), 9), finding(str(tmp_path / 'app/x.py'), 9)]
+    assert gate.main(['base']) == 1
+    assert capsys.readouterr().out.splitlines() == ['app/new one.py:9: S608 Possible SQL injection']
+
+
+def test_no_list_of_new_files_is_an_error(stub, capsys):
+    stub['ls_rc'] = 128
+    assert gate.main(['base']) == 2
+    assert 'git ls-files failed: no list' in capsys.readouterr().err
+
+
 def test_ruff_runs_the_security_rules_with_the_tests_exemption_over_the_given_paths(stub):
     gate.main(['base', 'app/', 'tests/'])
     ruff = next(c for c in stub['calls'] if c[0] != 'git')
@@ -61,7 +76,8 @@ def test_ruff_runs_the_security_rules_with_the_tests_exemption_over_the_given_pa
     assert gate.TEST_IGNORES in ruff and '--exit-zero' in ruff
     assert ruff[-2:] == ['app/', 'tests/']
     git = next(c for c in stub['calls'] if c[0] == 'git')
-    assert 'base..HEAD' in git and git[-2:] == ['app/', 'tests/']
+    assert 'base' in git and 'base..HEAD' not in git   # the working tree
+    assert git[-2:] == ['app/', 'tests/']
 
 
 def test_the_whole_repository_by_default(stub):
