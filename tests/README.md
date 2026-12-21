@@ -329,6 +329,9 @@ and nothing of it can be committed. The import graph is no substitute: nearly ev
 - A module all of whose tests ran and passed gets a new record, whatever became of the rest of the run.
 - A module that failed is taken out of the map, so it runs every time until it passes.
 - Nothing is recorded when a file changed during the run.
+- What a worker keeps from one module to the next (functools caches, compiled templates) is emptied between modules while
+  recording, so a record does not depend on which modules ran before. Setting a template global in a test therefore goes
+  through the `template_global` fixture: a macro template keeps the globals it was first imported with.
 - A run that covers more than 98% of the functions in `app/` is a new **baseline**: the map starts again from it. The whole
   suite covers 99.7%. After 30 days without a baseline, `--affected` runs the whole suite to get one
   (`BASELINE_SHARE`, `BASELINE_DAYS`).

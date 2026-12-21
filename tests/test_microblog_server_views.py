@@ -346,10 +346,10 @@ class TestPostLinks:
         assert 'href="/c/microblogs@mastodon.example"' in rendered
         assert '>@mastodon.example</span>' in rendered
 
-    def test_a_teaser_that_hides_its_community_makes_no_link_lookup(self, app, live, monkeypatch):
+    def test_a_teaser_that_hides_its_community_makes_no_link_lookup(self, app, live, template_global):
         post = live.toot(microblog=False)
         calls = []
-        monkeypatch.setitem(app.jinja_env.globals, 'post_community_link', lambda p: calls.append(p) or 'x')
+        template_global('post_community_link', lambda p: calls.append(p) or 'x')
 
         with app.test_request_context():
             for template in ('post/post_teaser/_macros.html', 'themes/dillo/post/post_teaser/_macros.html'):

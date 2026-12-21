@@ -15,8 +15,11 @@ sys.monitoring reports a function's start once per bucket (DISABLE until the nex
 cheap. A module is the unit because its fixtures run in whichever of its tests comes first.
 
 A worker runs many modules, and what is memoised for one is not run again for the next. So functools caches made by
-this repository's code, and linecache, are emptied at every change of module: any module may be a worker's first, so no
-test can rely on a warm one.
+this repository's code, Jinja's compiled templates, and linecache, are emptied at every change of module: any module may
+be a worker's first, so no test can rely on a warm one.
+
+Left out, as whichever module happens to be there gets it: this file, annotations (Python evaluates a function's once, for
+whoever asks first), and all that comes after the last test.
 
 What opens files, lists directories and starts programs is wrapped, wherever a loaded module keeps it. sys.addaudithook
 would see those too, but Python calls such a hook for every audited event, `id()` among them, and SQLAlchemy calls that
@@ -34,6 +37,7 @@ import sys
 import weakref
 from pathlib import Path
 
+import jinja2
 import pytest
 
 ROOT = str(Path(__file__).resolve().parent.parent) + os.sep
@@ -65,7 +69,7 @@ class Recorder:
         self.root, self.tool = root, tool
         self.records = {}
         self.code_bucket = self.file_bucket = OUTSIDE
-        self.caches = weakref.WeakSet()
+        self.caches, self.environments = weakref.WeakSet(), weakref.WeakSet()
         self.on = False
         self.undo = []
         self.collected, self.finished, self.failed = {}, {}, set()   # test module -> how many tests; which; modules
@@ -78,7 +82,7 @@ class Recorder:
 
     def started(self, code, _offset):
         """sys.monitoring's PY_START."""
-        if code.co_filename.startswith(self.root):
+        if code.co_filename.startswith(self.root) and code.co_name != '__annotate__' and code.co_filename != __file__:
             self.add(self.code_bucket, 'code', (code.co_filename[len(self.root):], code.co_qualname))
         return sys.monitoring.DISABLE
 
@@ -178,6 +182,9 @@ class Recorder:
         linecache.clearcache()
         for cached in list(self.caches):
             cached.cache_clear()
+        for environment in list(self.environments):
+            if environment.cache is not None:   # cache_size=0
+                environment.cache.clear()
 
     def watch_caches(self):
         """Have functools.lru_cache (and functools.cache, which calls it) note the caches this repository makes."""
@@ -192,6 +199,17 @@ class Recorder:
 
         functools.lru_cache = lru_cache
 
+    def watch_templates(self):
+        """Note the Jinja environments, each of which keeps its compiled templates."""
+        original = jinja2.Environment.__init__
+
+        @functools.wraps(original)
+        def init(environment, *args, **options):
+            original(environment, *args, **options)
+            self.environments.add(environment)
+        jinja2.Environment.__init__ = init
+        self.undo.append(functools.partial(setattr, jinja2.Environment, '__init__', original))
+
     def noted(self, cached):
         code = getattr(cached.__wrapped__, '__code__', None)
         if code is not None and code.co_filename.startswith(self.root):
@@ -201,17 +219,21 @@ class Recorder:
     def start(self):
         self.on = True
         self.watch_caches()
+        self.watch_templates()
         self.watch()
         sys.monitoring.use_tool_id(self.tool, 'impact')
         sys.monitoring.register_callback(self.tool, sys.monitoring.events.PY_START, self.started)
         sys.monitoring.set_events(self.tool, sys.monitoring.events.PY_START)
 
+    def pause(self):
+        self.on = False
+        sys.monitoring.set_events(self.tool, 0)
+
     def stop(self, directory):
         """Write the records. Events stop first: they would report the interpreter's shutdown, its globals gone."""
-        self.on = False
+        self.pause()
         while self.undo:
             self.undo.pop()()
-        sys.monitoring.set_events(self.tool, 0)
         sys.monitoring.free_tool_id(self.tool)
         directory = Path(directory)
         directory.mkdir(parents=True, exist_ok=True)
@@ -280,6 +302,11 @@ class Hooks:
     def pytest_runtest_logstart(self, nodeid):
         module = nodeid.split('::', 1)[0]
         self.recorder.enter(module, module)
+
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_sessionfinish(self):
+        """The run's own bookkeeping follows, which would be put down to the worker's last module."""
+        self.recorder.pause()
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_unconfigure(self):

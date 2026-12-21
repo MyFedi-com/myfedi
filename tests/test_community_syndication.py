@@ -63,7 +63,7 @@ def csrf(app, client):
 
 
 @pytest.fixture
-def env(app, db_session):
+def env(app, db_session, monkeypatch):
     """Two communities. The viewer moderates the first and has no standing in
     the second -- which is the whole point of D1010."""
     site = db.session.get(Site, 1)
@@ -82,7 +82,7 @@ def env(app, db_session):
     membership = make_community_member(mod, mine)
     membership.is_moderator = True
     db.session.commit()
-    app.config['RSS_FEEDS'] = True
+    monkeypatch.setitem(app.config, 'RSS_FEEDS', True)
     client = app.test_client()
     login(client, mod)
     return client, mine, theirs, mod
@@ -740,16 +740,13 @@ def test_a_non_moderator_cannot_reach_the_edit_form(app, env):
     assert response.status_code == 403
 
 
-def test_the_feature_can_be_turned_off(app, env):
+def test_the_feature_can_be_turned_off(app, env, monkeypatch):
     """`and current_app.config['RSS_FEEDS']` gates the edit form as well as
     the "add" button, so an instance with the feature off refuses the form
     rather than only hiding the link to it."""
     client, mine, theirs, mod = env
-    app.config['RSS_FEEDS'] = False
-    try:
-        response = client.get(f'/community/community/{mine.id}/feed/new')
-    finally:
-        app.config['RSS_FEEDS'] = True
+    monkeypatch.setitem(app.config, 'RSS_FEEDS', False)
+    response = client.get(f'/community/community/{mine.id}/feed/new')
 
     assert response.status_code == 403
 

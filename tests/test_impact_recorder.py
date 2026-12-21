@@ -16,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import jinja2
 import pytest
 
 from tests import impact_recorder, impact_select
@@ -213,6 +214,25 @@ def three(): return object()
     assert ours['one']() is after[0]
 
 
+def test_compiled_templates_are_dropped_for_each_module(recorder, monkeypatch):
+    monkeypatch.setattr(jinja2.Environment, '__init__', jinja2.Environment.__init__)   # put back afterwards
+    recorder.watch_templates()
+    kept, uncached = (jinja2.Environment(loader=jinja2.DictLoader({'x': 'x'}), autoescape=True, cache_size=size)
+                      for size in (400, 0))
+    first = kept.get_template('x')
+    assert kept.get_template('x') is first and uncached.cache is None
+    recorder.enter(A, A)
+    assert kept.get_template('x') is not first
+
+
+def test_what_belongs_to_no_module_is_left_out(recorder, monkeypatch):
+    scope = compiled(recorder, 'app/x.py', 'def f(a: int): pass\n')
+    recorder.started(scope['f'].__annotate__.__code__, 0)
+    monkeypatch.setattr(recorder, 'root', impact_recorder.ROOT)
+    recorder.started(Recorder.add.__code__, 0)
+    assert recorder.records == {}
+
+
 def three_kept(scope):
     return scope['three'].cache_parameters() == {'maxsize': 2, 'typed': False}
 
@@ -283,6 +303,9 @@ def test_start_and_stop(recorder, monkeypatch, tmp_path):
         f()
         f()
         recorder.enter(B, B)
+        f()
+        Hooks(recorder, tmp_path).pytest_sessionfinish()
+        recorder.enter('tests/test_c.py', 'tests/test_c.py')
         f()
     finally:
         Hooks(recorder, tmp_path / 'deep' / 'out').pytest_unconfigure()
@@ -374,7 +397,10 @@ def test_recording_a_project(tmp_path, workers):
                 continue
             for kind in impact_recorder.KINDS:
                 records.setdefault(record['module'], {}).setdefault(kind, set()).update(map(str, record[kind]))
-    for module in (A, B):   # the same for both, though one worker may have run both
+    alike = [{kind: {str(each).replace(module, '') for each in records[module][kind]} for kind in impact_recorder.KINDS}
+             for module in (A, B)]
+    assert alike[0] == alike[1]   # though one worker may have run both
+    for module in (A, B):
         ran = records[module]['code']
         assert {str([file, name]) for file, name in [
             ('lib.py', 'page'), ('lib.py', 'kept'), ('lib.py', 'inner'), (module, 'shown'), (module, 'test_page'),

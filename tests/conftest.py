@@ -445,6 +445,7 @@ def clear_stale_redis_keys():
                         'lemmy-totp-pending:*', 'signup-code:*', 'signup-sends:*',
                         'usage:*',    # the admin home's usage counts (app/usage_stats.py), recorded by every request
                         'emoji-relay-fetch:*',   # a relayed reaction's origin backing off, per relay and instance
+                        'profile-links*', 'profile-update:*',   # a person's links checked, or profile sent, just now
                         'refreshing_*',   # an actor's refresh under way, per user, community and feed id
                         'gone-inbox:*'):   # an inbox that answered a delivery 410 Gone (app/activitypub/signature.py)
             stale.extend(redis_client.keys(pattern))
@@ -861,6 +862,17 @@ def signing_peer(db_session):
     sender.ap_fetched_at = utcnow()
     db.session.commit()
     return sender
+
+
+@pytest.fixture
+def template_global(app, monkeypatch):
+    """`template_global(name, value)` gives templates another global for one test. A macro template Jinja has imported
+    keeps the globals it was imported with, so the test also gets a template cache of its own: with the shared one it
+    would not see `value` in macros imported before, and later tests would still see it in those it imported first."""
+    def give(name, value):
+        monkeypatch.setattr(app.jinja_env, 'cache', {})
+        monkeypatch.setitem(app.jinja_env.globals, name, value)
+    return give
 
 
 @pytest.fixture(autouse=True)

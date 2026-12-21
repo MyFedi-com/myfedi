@@ -285,16 +285,13 @@ class TestPostCard:
         db.session.commit()
         assert link(card(app, post), 'Vote in the poll')
 
-    def test_an_event_shows_when_it_starts(self, app, env, monkeypatch):  # noqa: F811
+    def test_an_event_shows_when_it_starts(self, app, env, template_global):  # noqa: F811
         _client, _community, post, *_rest = env
         post.type = POST_TYPE_EVENT
         db.session.commit()
         start = utcnow().replace(year=2030, month=1, day=2, hour=3, minute=4, second=0)
-        app.jinja_env.globals['get_event_start'], old = (lambda post_id: start), app.jinja_env.globals['get_event_start']
-        try:
-            assert card(app, post).find(class_='m-post-link').find('time')['datetime'] == '2030-01-02T03:04:00Z'
-        finally:
-            app.jinja_env.globals['get_event_start'] = old
+        template_global('get_event_start', lambda post_id: start)
+        assert card(app, post).find(class_='m-post-link').find('time')['datetime'] == '2030-01-02T03:04:00Z'
 
     def test_marks_flair_and_warnings(self, app, env):  # noqa: F811
         from app.models import CommunityFlair
@@ -419,17 +416,13 @@ class TestComment:
         assert self.tree(app, gone, outsider).find(string='Deleted by a moderator')
         assert not self.tree(app, gone, outsider, show_deleted=True).find(string='Deleted by a moderator')
 
-    def test_a_filtered_comment_says_why(self, app, env):  # noqa: F811
+    def test_a_filtered_comment_says_why(self, app, env, template_global):  # noqa: F811
         _client, _community, post, _mod, author, outsider = env
         reply = a_reply(post, author)
-        old = app.jinja_env.globals['reply_filter_keyword']
-        app.jinja_env.globals['reply_filter_keyword'] = lambda reply: 'politics'
-        try:
-            soup = self.tree(app, reply, outsider)
-            assert not soup.find('details', class_='m-comment-fold').has_attr('open') and soup.find(string='Filtered: politics')
-            assert self.tree(app, reply, outsider, no_content_filter=True).find('details', class_='m-comment-fold').has_attr('open')
-        finally:
-            app.jinja_env.globals['reply_filter_keyword'] = old
+        template_global('reply_filter_keyword', lambda reply: 'politics')
+        soup = self.tree(app, reply, outsider)
+        assert not soup.find('details', class_='m-comment-fold').has_attr('open') and soup.find(string='Filtered: politics')
+        assert self.tree(app, reply, outsider, no_content_filter=True).find('details', class_='m-comment-fold').has_attr('open')
 
     def test_replies_nest_and_stop_at_the_cutoff(self, app, env):  # noqa: F811
         from app.visibility import RestrictedReply
