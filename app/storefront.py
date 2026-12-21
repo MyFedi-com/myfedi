@@ -801,6 +801,23 @@ def storefront_url() -> str:
     return f'{storefront.scheme}://{_authority(storefront)}'
 
 
+def site_page_base() -> str:
+    """Origin of the canonical link of the site's own pages, the ones every domain serves alike (home, About, the
+    community and topic listings, CMS pages): the default domain's, whichever domain serves the page, so search
+    engines index one copy instead of one per domain. A post, community or profile is named on the domain that owns
+    it instead, by its own URL. An onion storefront names itself: its pages name only onion URLs (rewrite_links)."""
+    if current_storefront().is_onion:
+        return storefront_url()
+    default = default_domain()
+    return f'{default.scheme}://{_authority(default)}'
+
+
+def serves_site_pages() -> bool:
+    """Whether the site's own pages are canonical on the current storefront (site_page_base), and so belong in its
+    sitemap: on the default domain and the onion."""
+    return site_page_base() == storefront_url()
+
+
 def storefront_host() -> str:
     """`host[:port]` of the current storefront, for naming this site in text a visitor reads."""
     return _authority(current_storefront())
@@ -997,15 +1014,24 @@ def _is_link_attr(tag, name: str, render: bool) -> bool:
                        (name == 'content' and tag.name == 'meta'))
 
 
+def _names_the_canonical(tag) -> bool:
+    """Whether `tag` states the page's canonical URL: `<link rel="canonical">` or `<meta property="og:url">`."""
+    if tag.name == 'link':   # html.parser splits `rel` into a list, as a multi-valued attribute
+        return 'canonical' in [value.lower() for value in tag.get('rel') or []]
+    return tag.name == 'meta' and (tag.get('property') or '').lower() == 'og:url'
+
+
 def _rebase_links(html: str, base: str, hosts: frozenset[str], render: bool, embedded: frozenset[str] = frozenset(),
-                  s3_host: str = '', proxy: bool = False) -> str:
+                  s3_host: str = '', proxy: bool = False, keep_canonical: bool = False) -> str:
     """`html` with its link attributes on `base` where their host is in `hosts`. The parse is skipped when no host
     appears in the text at all (case-insensitively), and `html` itself comes back when no attribute moved, so markup
     is re-serialised only when a link really changes. With `embedded`, a stored link also has any URL of those hosts
     inside it moved (`?u=http://abc.onion/x`), as `canonicalise_text` moves them in text. With `s3_host`, the one
     parse also hides what loads from that host (`_hide_s3`), and is never skipped: no raw-text check can see a host
     spelled with an entity or a percent-escape. With `proxy` (an onion storefront), the same parse then points remote
-    media at the onion's media proxy (`_proxy_remote`), and is never skipped either: any host may be remote."""
+    media at the onion's media proxy (`_proxy_remote`), and is never skipped either: any host may be remote. With
+    `keep_canonical`, the page's canonical URL (`_names_the_canonical`) stays where the page put it: the domain whose
+    copy search engines should index, which is not always the one serving it."""
     lowered = html.lower()
     if not s3_host and not proxy and not any(host in lowered for host in hosts):
         return html
@@ -1020,7 +1046,7 @@ def _rebase_links(html: str, base: str, hosts: frozenset[str], render: bool, emb
             continue
         if proxy and _proxy_remote_or_the_tag(soup, tag):   # after S3 hiding: what it hid is gone by now
             changed = True
-        if tag.parent is None or tag.decomposed:
+        if tag.parent is None or tag.decomposed or keep_canonical and _names_the_canonical(tag):
             continue
         for name, value in tag.attrs.items():
             if not _is_link_attr(tag, name, render):
@@ -1563,9 +1589,11 @@ def rewrite_links(body: str, storefront: DomainInfo) -> str:
     (`_hide_s3`) and remote media pointed at the media proxy (`_proxy_remote`), in one parse. Off the onion, `body`
     itself, unparsed, when no such host appears in it and there is no S3 host to hide; an onion page is always
     parsed. Links already on `storefront` are left alone, so a clearnet page that names only its own storefront is
-    never parsed."""
+    never parsed. Off the onion the page's canonical URL is kept as it is (site_page_base, and a post's or community's
+    own URL on the domain that owns it); an onion page names only onion URLs, its canonical too."""
     return _rebase_links(body, _origin(storefront), _local_hosts() - {normalise_host(storefront.domain)}, render=True,
-                         s3_host=_s3_host_to_hide(storefront), proxy=storefront.is_onion)
+                         s3_host=_s3_host_to_hide(storefront), proxy=storefront.is_onion,
+                         keep_canonical=not storefront.is_onion)
 
 
 def storefront_html(html: str | None) -> str | None:

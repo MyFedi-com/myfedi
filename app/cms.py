@@ -6,6 +6,7 @@ page goes, so nothing in a template names /donate.
 A page may be for members only (CmsPage.members_only): somebody not logged in is sent to log in instead, and is not
 shown links to it. Every place that serves a page asks members_only_refusal first.
 """
+from datetime import datetime
 from urllib.parse import quote
 
 from flask import current_app, url_for
@@ -84,8 +85,14 @@ def members_only_refusal(page: CmsPage):
 HELP_URL = '/help'
 
 
-def public_help_urls() -> list[str]:
-    """The help pages a logged-out reader may open, for the sitemap: /help and every page under it."""
+def public_help_pages() -> list[tuple[str, datetime | None]]:
+    """The help pages a logged-out reader may open, for the sitemap: /help and every page under it, each with when it
+    was last edited (None if never recorded), in URL order."""
     pages = CmsPage.query.filter((CmsPage.url == HELP_URL) | CmsPage.url.startswith(HELP_URL + '/'),
                                  CmsPage.members_only.is_(False))
-    return sorted({quote(page.url) for page in pages})
+    newest: dict[str, datetime | None] = {}
+    for page in pages:
+        url, edited = quote(page.url), page.edited_at or page.created_at
+        if url not in newest or (edited is not None and (newest[url] is None or edited > newest[url])):
+            newest[url] = edited
+    return sorted(newest.items())

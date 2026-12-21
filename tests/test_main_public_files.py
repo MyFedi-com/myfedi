@@ -141,7 +141,12 @@ class TestWhatACrawlerIsGiven:
             assert page in body
 
     def a_cms_page(self, url, **flags):
-        db.session.add(CmsPage(url=url, title='A page', body='x', body_html='<p>x</p>', **flags))
+        page = CmsPage(url=url, title='A page', body='x', body_html='<p>x</p>', **flags)
+        db.session.add(page)
+        db.session.commit()
+        for name in ('edited_at', 'created_at'):   # a None given is the column default on insert: unset it after
+            if name in flags and flags[name] is None:
+                setattr(page, name, None)
         db.session.commit()
 
     def test_the_sitemap_lists_the_public_help_pages(self, env):
@@ -178,6 +183,86 @@ class TestWhatACrawlerIsGiven:
         env.community.instance_id = env.baseline.instance_remote.id
         db.session.commit()
         assert 'probeland' not in self.sitemap()
+
+    def a_sister(self):
+        from app import cache
+        from app.models import SiteDomain
+        from app.storefront import clear_domain_cache
+        sister = SiteDomain(domain='sister.example', scheme='https', federates=True)
+        db.session.add(sister)
+        db.session.commit()
+        clear_domain_cache()
+        cache.clear()
+        return sister
+
+    def sister_sitemap(self):
+        from flask import current_app as app
+        return app.test_client().get('/sitemap.xml', base_url='https://sister.example').data.decode()
+
+    def test_a_sister_domain_lists_none_of_the_site_s_own_pages(self, env):
+        """A sister domain's home, About, community listing and help pages name the default domain's as canonical
+        (owner ruling 2026-12-20), and a sitemap lists only canonical URLs."""
+        self.a_cms_page('/help')
+        self.a_sister()
+        body = self.sister_sitemap()
+        for page in ('https://sister.example/</loc>', '/about</loc>', '/communities</loc>', '/help</loc>'):
+            assert page not in body
+        assert '/about</loc>' in self.sitemap()   # the default domain still lists them
+
+    def test_but_it_lists_its_own_communities_and_posts(self, env):
+        sister = self.a_sister()
+        community = make_community('sisterland')
+        community.instance_id, community.site_domain_id = sister.instance_id, sister.id
+        post = make_post(community, env.member, ap_id='https://sister.example/post/1', title='a sister post')
+        post.instance_id = sister.instance_id
+        post.slug = None
+        db.session.commit()
+        body = self.sister_sitemap()
+        assert 'https://sister.example/c/sisterland</loc>' in body
+        assert f'https://sister.example/post/{post.id}</loc>' in body
+        assert 'probeland' not in body
+
+    def test_nor_its_about_page_when_it_requires_login(self, env):
+        sister = self.a_sister()
+        sister.config().private_instance = True
+        db.session.commit()
+        assert '/about</loc>' not in self.sister_sitemap()
+        db.session.get(Site, 1).private_instance = True
+        db.session.commit()
+        assert '/about</loc>' in self.sitemap()   # the default domain's, members-only too, still lists it
+
+    def test_a_help_page_carries_when_it_was_last_edited(self, env):
+        from datetime import datetime
+        self.a_cms_page('/help', edited_at=datetime(2026, 1, 2, 3, 4, 5))
+        self.a_cms_page('/help/never', edited_at=None, created_at=None)
+        body = self.sitemap()
+        assert '<lastmod>2026-01-02T03:04:05' in body.split('/help</loc>', 1)[1].split('</url>', 1)[0]
+        never = body.split('/help/never</loc>', 1)[1].split('</url>', 1)[0]
+        assert '<lastmod>' not in never
+
+    def test_the_newest_edit_wins_when_two_rows_share_a_help_url(self, env):
+        from datetime import datetime
+        self.a_cms_page('/help', edited_at=None, created_at=None)
+        self.a_cms_page('/help', edited_at=datetime(2026, 1, 1))
+        self.a_cms_page('/help', edited_at=None, created_at=None)
+        self.a_cms_page('/help', edited_at=datetime(2026, 3, 1))
+        self.a_cms_page('/help', edited_at=datetime(2026, 2, 1))
+        body = self.sitemap()
+        assert body.count('/help</loc>') == 1
+        assert '<lastmod>2026-03-01' in body
+
+    def test_a_community_carries_its_last_activity(self, env):
+        from datetime import datetime
+        env.community.last_active = datetime(2026, 4, 5, 6, 7, 8)
+        db.session.commit()
+        entry = self.sitemap().split('/c/probeland</loc>', 1)[1].split('</url>', 1)[0]
+        assert '<lastmod>2026-04-05T06:07:08' in entry
+
+    def test_and_none_when_it_has_none(self, env):
+        env.community.last_active = None
+        db.session.commit()
+        entry = self.sitemap().split('/c/probeland</loc>', 1)[1].split('</url>', 1)[0]
+        assert '<lastmod>' not in entry
 
     @pytest.mark.parametrize('ai_crawlers', [False, True])
     @pytest.mark.parametrize('tarpit', ['', '/maze/'])

@@ -21,7 +21,7 @@ from flask_babel import _
 
 from app.branding import current_branding
 from app.payments.shortcodes import SHORTCODE
-from app.storefront import storefront_url
+from app.storefront import site_page_base
 from app.utils import html_to_text, markdown_to_html, shorten_string
 
 TITLE_SEPARATOR = ' – '
@@ -88,7 +88,7 @@ def topic_context(name: str) -> str:
 
 def cms_page_head(page) -> dict:
     """What the page's <head> says of it, for search results and link previews: its own title, the start of its text,
-    without payment shortcodes, and its address on the domain it is served on."""
+    without payment shortcodes, and its address on the default domain (site_page_base)."""
     text = re.sub(r'\s+', ' ', SHORTCODE.sub('', html_to_text(page.body_html))).strip()
     return {'title': page.title, 'description': shorten_string(text, DESCRIPTION_CUT),
-            'canonical': storefront_url() + quote(page.url)}
+            'canonical': site_page_base() + quote(page.url)}

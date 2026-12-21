@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1" xsi:schemaLocation="http://www.sitemaps.org/schemas/sitemap/0.9 http://www.sitemaps.org/schemas/sitemap/0.9/sitemap.xsd http://www.google.com/schemas/sitemap-image/1.1 http://www.google.com/schemas/sitemap-image/1.1/sitemap-image.xsd" xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-{% for page in pages %}
+{% for page, edited in pages %}
 	<url>
 		<loc>{{ site_url }}{{ page }}</loc>
+		{% if edited %}<lastmod>{{ ap_datetime(edited) }}</lastmod>{% endif %}
 	</url>
 {% endfor %}
 {% for community in communities %}
 	<url>
 		<loc>{{ site_url }}/c/{{ community.link() }}</loc>
+		{% if community.last_active %}<lastmod>{{ ap_datetime(community.last_active) }}</lastmod>{% endif %}
 	</url>
 {% endfor %}
 {% for name in profile_names %}

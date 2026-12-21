@@ -16,7 +16,7 @@ from app import db, cache, limiter, plugins
 from app import anoobis as anoobis_challenge
 from app.cookies import cookie_secure
 from app.usage_stats import record_script_run, record_trap_hit, record_verdict
-from app.cms import members_only_refusal, public_help_urls
+from app.cms import members_only_refusal, public_help_pages
 from app.page_meta import cms_page_head
 from app.branding import current_branding, onion_url, own_value
 from app.activitypub.util import users_total, active_month, local_posts, local_communities, \
@@ -66,7 +66,8 @@ from app.reading import home_caught_up
 from app.share_target import shared_actor
 from app.storefront import current_instance_id, current_storefront, primary_domain, domain_authority, \
     domain_base_url, hidden_instance_ids, hosted_instance_ids, local_feed_instance_ids, local_feed_instances_sql, \
-    local_feed_sql, on_domain, storefront_host, storefront_cache_key, storefront_link, storefront_url
+    local_feed_sql, on_domain, serves_site_pages, site_page_base, storefront_host, storefront_cache_key, storefront_link, \
+    storefront_url
 from app.utils import can_create_post, validation_required, approval_required, show_ban_message, user_ip_banned, quoted_etag
 from app.utils import render_template, ensure_rss_token, get_setting, request_etag_matches, return_304, blocked_domains, \
     site_last_active, \
@@ -259,12 +260,12 @@ def home_feed_source(view_filter: str):
 
 
 def home_canonical(page: int, tag: str) -> str:
-    """The home page's own URL on this domain, for its canonical link: `/home` is `/`, and of the query string only
-    what changes the listing (`page`, `tag`) is kept, so stray parameters are not seen as more pages. Each domain
-    names itself: a sister domain is its own instance, never a copy of another."""
+    """The home page's URL for its canonical link, on the default domain (site_page_base): `/home` is `/`, and of the
+    query string only what changes the listing (`page`, `tag`) is kept, so stray parameters are not seen as more
+    pages."""
     path = '/' if request.path in ('/', '/home') else request.path
     query = urlencode([(name, value) for name, value in (('page', page), ('tag', tag)) if value])
-    return storefront_url() + path + (f'?{query}' if query else '')
+    return site_page_base() + path + (f'?{query}' if query else '')
 
 
 def site_json_ld(branding) -> dict:
@@ -790,7 +791,7 @@ def list_communities():
         "discovered": discovered,
         "faves": faves,
         # One page per page of the listing for search engines, whatever its filters and sort (as topics do).
-        "canonical": storefront_url() + url_for('main.list_communities', page=page if page > 1 else None),
+        "canonical": site_page_base() + url_for('main.list_communities', page=page if page > 1 else None),
     })
 
     return render_template('list_communities.html', **context)
@@ -978,7 +979,7 @@ def about_page():
                            domains_amount=domains_amount, community_amount=community_amount, instance=instance,
                            admins=admins, staff=staff, cms_page=cms_page,
                            title=_('About %(site_name)s', site_name=branding.name), description=description,
-                           canonical=storefront_url() + '/about', json_ld=site_json_ld(branding))
+                           canonical=site_page_base() + '/about', json_ld=site_json_ld(branding))
 
 
 @bp.route('/privacy')
@@ -1053,7 +1054,7 @@ def sitemap():
         # (app.profile_search) and the About page, unless an admin made it members-only. Its posts, communities and
         # home page ask for a login, so a crawler is not sent to them.
         about = CmsPage.query.filter(CmsPage.url == '/about').first()
-        pages = [] if about is not None and about.members_only else ['/about']
+        pages = [] if about is not None and about.members_only or not serves_site_pages() else [('/about', None)]
         resp = make_response(render_template('sitemap.xml', posts=[], communities=[], pages=pages,
                                              profile_names=listed_profile_names(), current_app=current_app))
         resp.mimetype = 'text/xml'
@@ -1074,8 +1075,11 @@ def sitemap():
     communities = communities.order_by(Community.name).limit(500)
 
     # The pages every visitor starts from, before any post exists to list (an empty sitemap tells a crawler nothing), and
-    # the site's own help pages.
-    pages = ['/', '/about', '/communities', *public_help_urls()]
+    # the site's own help pages, each with when its text last changed where that is known. Only on the default domain:
+    # every other domain serves the same pages with their canonical link on it (site_page_base), and a sitemap lists
+    # only canonical URLs.
+    pages = [('/', None), ('/about', None), ('/communities', None), *public_help_pages()] \
+        if serves_site_pages() else []
 
     resp = make_response(render_template('sitemap.xml', posts=posts, communities=communities, pages=pages,
                                          profile_names=listed_profile_names(), current_app=current_app))

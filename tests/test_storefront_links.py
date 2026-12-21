@@ -131,6 +131,28 @@ def test_rewrite_links_attributes(app, storefront_presentation_onion):
     assert f'<span content="https://{CANONICAL}/x"></span>' in out    # content is a link only on <meta>
 
 
+@pytest.mark.parametrize('canonical', [
+    f'<link rel="canonical" href="https://{CANONICAL}/about"/>',
+    f'<link href="https://{CANONICAL}/about" rel="Canonical"/>',
+    f'<meta content="https://{CANONICAL}/about" property="OG:URL"/>',
+])
+def test_a_clearnet_sister_keeps_the_page_s_canonical_url(app, storefront_presentation_onion, canonical):
+    """A canonical names the domain whose copy search engines should index (site_page_base, or the domain that owns
+    a post): moved onto the sister serving the page, it made every domain's copy name itself (owner ruling
+    2026-12-20). Every other link still moves."""
+    db.session.add(SiteDomain(domain='sister.test', scheme='https', federates=True))
+    db.session.commit()
+    storefront.clear_domain_cache()
+    body = (f'<html><head>{canonical}<link rel="alternate" href="https://{CANONICAL}/about.rss"/>'
+            f'<meta property="og:image" content="https://{CANONICAL}/a.jpg"/></head>'
+            f'<body><a href="https://{CANONICAL}/x">x</a></body></html>')
+    out = rewrite_links(body, domain_for_host('sister.test'))
+    assert canonical in out
+    assert 'href="https://sister.test/about.rss"' in out
+    assert 'content="https://sister.test/a.jpg"' in out
+    assert '<a href="https://sister.test/x">x</a>' in out
+
+
 def test_rewrite_links_returns_unchanged_body_when_nothing_moves(app, storefront_presentation_onion):
     body = f'<p>@someone@{CANONICAL.upper()} says hi</p><br>'
     assert rewrite_links(body, domain_for_host(ONION)) is body   # parsed, but no attribute moved: not re-serialised

@@ -17,7 +17,7 @@ import app.feed.routes as feed_routes
 from app.inoculation import inoculation
 from app.models import Post, Community, Tag, post_tag, Topic, FeedItem, Feed, FeaturedTag, FollowedTag
 from app.federation_urls import domain_site_name
-from app.storefront import boosted_order_by, current_storefront, storefront_link, storefront_url
+from app.storefront import boosted_order_by, current_storefront, site_page_base, storefront_link, storefront_url
 from app.tag import bp
 # The module, not the name: app.topic.routes reaches this file through
 # app.activitypub before get_all_child_topic_ids is defined (import cycle: topic.routes)
@@ -180,7 +180,7 @@ def show_tag(tag):
 
         # The tag's own URL, with the page but none of the sort and filter options, so search engines see one page per
         # tag (and per page of it) instead of a duplicate for every option.
-        canonical = storefront_url() + url_for('tag.show_tag', tag=tag.name, page=page if page > 1 else None)
+        canonical = site_page_base() + url_for('tag.show_tag', tag=tag.name, page=page if page > 1 else None)
 
         return render_template('tag/tag.html', tag=tag, title=tag.name, posts=posts, canonical=canonical,
                                description=page_description('', tag_context(tag.display_as or tag.name)),

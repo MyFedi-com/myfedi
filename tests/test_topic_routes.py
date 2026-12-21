@@ -1278,6 +1278,30 @@ def test_every_option_of_a_topics_first_page_names_the_bare_topic_as_canonical(a
     assert _canonical(render) == '/topic/fediverse'
 
 
+def test_a_sister_domain_names_the_default_domain_s_topic_page(app, db_session):
+    from flask import current_app
+    _seed()
+    topic = _topic()
+    _community_in(topic)
+    canonical = _sister_request_canonical(app, '/topic/fediverse?layout=list', 'topic')
+    assert canonical == f"https://{current_app.config['SERVER_NAME']}/topic/fediverse"
+
+
+def _sister_request_canonical(app, path, module):
+    """The canonical a listing names when a sister domain serves it: the default domain's page (owner ruling
+    2026-12-20), so search engines index one copy instead of one per domain."""
+    from app import cache
+    from app.models import SiteDomain
+    from app.storefront import clear_domain_cache
+    db.session.add(SiteDomain(domain='sister.example', scheme='https', federates=True))
+    db.session.commit()
+    clear_domain_cache()
+    cache.clear()
+    with patch(f'app.{module}.routes.render_template', return_value='rendered') as render:
+        assert app.test_client().get(path, base_url='https://sister.example').status_code == 200
+    return render.call_args.kwargs['canonical']
+
+
 def test_a_later_page_of_a_topic_keeps_its_page_in_the_canonical(app, db_session):
     """Topic pages count from 0, so ?page=1 is the second page and keeps its parameter."""
     _seed()

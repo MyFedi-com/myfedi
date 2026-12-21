@@ -650,6 +650,15 @@ page first, on `/about`), else (home) its sidebar or (About) its tagline, where 
 alone. The communities listing has a canonical link keeping only
 the page number. robots.txt no longer refuses YandexBot, SeznamBot, Baiduspider, PetalBot or Sogou, search engines
 whose crawlers can be verified; 360Spider, Yisouspider, Bytespider and the AI crawlers stay refused.
+The site's own pages, which every hosted domain serves alike (home, About, the communities, topic and tag listings,
+CMS pages such as help), name the default domain's page as canonical on every domain (`storefront.site_page_base`),
+where each domain used to name itself, so search engines index one copy instead of one per domain; posts,
+communities and profiles still name the domain that owns them. The response rewrite that moves our links onto the
+domain serving a page no longer moves its canonical link or `og:url` off the onion: it had made every domain's copy,
+posts included, name itself whatever the page said. The onion still names itself, as its pages name only onion URLs.
+A sitemap lists only canonical URLs, so only the default domain's (and the onion's) lists those pages; another
+domain's lists its own communities, posts and profiles. Help pages carry when they were last edited and communities
+when they were last active.
 A video's poster, wherever it plays (post page, Tube player, feeds, both UIs
 and the dillo theme), is its picture only when we hold a copy of it
 (`File.poster_url`): a peer's address, which the poster fell back to, and an

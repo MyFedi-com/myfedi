@@ -18,7 +18,7 @@ from app.inoculation import inoculation
 from app.models import Topic, Community, NotificationSubscription, PostReply, utcnow
 from app.federation_urls import domain_site_name
 from app.page_meta import page_description, topic_context
-from app.storefront import current_storefront, storefront_link, storefront_query_cache_key, storefront_url
+from app.storefront import current_storefront, site_page_base, storefront_link, storefront_query_cache_key, storefront_url
 from app.topic import bp
 from app.topic.forms import SuggestTopicsForm
 from app.local_only import found_here, local_only_visible_rss, without_local_only, without_local_only_actors
@@ -200,7 +200,7 @@ def show_topic(topic_path):
         # The topic's own URL (its path as the topics' machine names), with the page and the comments listing but none
         # of the sort and layout options, so search engines see one page per listing (and per page of it) instead of
         # a duplicate for every option. Pages count from 0, the first page, which needs no parameter.
-        canonical = storefront_url() + url_for('topic.show_topic', topic_path='/'.join(machine_names),
+        canonical = site_page_base() + url_for('topic.show_topic', topic_path='/'.join(machine_names),
                                                page=page if page > 0 else None,
                                                content_type=content_type if content_type != 'posts' else None)
 

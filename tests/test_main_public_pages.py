@@ -142,8 +142,8 @@ def canonical_of(body):
 
 
 class TestTheHomePageCanonical:
-    """The home page names itself on the domain it is served on, so its sort, filter and stray query strings do not
-    look like many pages to a search engine, and a sister domain is never folded into another."""
+    """The home page names one URL for search engines, so its sort, filter and stray query strings do not look like
+    many pages to a search engine."""
 
     @pytest.mark.parametrize('path, expected', [
         ('/', '/'),
@@ -155,19 +155,53 @@ class TestTheHomePageCanonical:
         ('/home/top/all?page=2', '/home/top/all?page=2'),
         ('/home/new/all?tag=cats&page=3&utm_source=x', '/home/new/all?page=3&tag=cats'),
     ])
-    def test_it_names_itself_on_this_domain(self, env, path, expected):
+    def test_it_names_itself_on_the_default_domain(self, env, path, expected):
         body = env.client.get(path).get_data(as_text=True)
         assert canonical_of(body) == f"https://{current_app.config['SERVER_NAME']}{expected}"
 
-    def test_a_sister_domain_names_itself(self, app, env):
-        from app.models import SiteDomain
-        from app.storefront import clear_domain_cache
-        db.session.add(SiteDomain(domain='sister.example', scheme='https', federates=True))
+
+def a_sister(domain='sister.example', **columns):
+    from app.models import SiteDomain
+    from app.storefront import clear_domain_cache
+    sister = SiteDomain(domain=domain, scheme='https', federates=True, **columns)
+    db.session.add(sister)
+    db.session.commit()
+    clear_domain_cache()
+    cache.clear()
+    return sister
+
+
+class TestTheSitePagesOnASisterDomain:
+    """Every hosted domain serves the site's own pages alike, so each named itself and search engines filed one copy
+    per domain, splitting the site's standing between them. A sister domain's copy now names the default domain's
+    page as canonical (owner ruling 2026-12-20)."""
+
+    @pytest.mark.parametrize('path, expected', [
+        ('/', '/'),
+        ('/home/new/all?tag=cats&page=3', '/home/new/all?page=3&tag=cats'),
+        ('/about', '/about'),
+        ('/communities', '/communities'),
+        ('/communities?page=2', '/communities?page=2'),
+        ('/help', '/help'),
+    ])
+    def test_its_site_pages_name_the_default_domain(self, app, env, path, expected):
+        db.session.add(CmsPage(url='/help', title='Help', body='hello', body_html='<p>hello</p>'))
         db.session.commit()
+        a_sister()
+        body = app.test_client().get(path, base_url='https://sister.example').get_data(as_text=True)
+        assert canonical_of(body) == f"https://{current_app.config['SERVER_NAME']}{expected}"
+
+    def test_a_default_domain_the_admin_chose_is_the_one_named(self, app, env):
+        """The default domain need not be the primary one (spec 2026-12-05-default-domain-design.md): then even the
+        primary domain's copy names the chosen default's page."""
+        chosen = a_sister('chosen.example')
+        db.session.get(Site, 1).default_domain_id = chosen.id
+        db.session.commit()
+        from app.storefront import clear_domain_cache
         clear_domain_cache()
         cache.clear()
-        body = app.test_client().get('/', base_url='https://sister.example').get_data(as_text=True)
-        assert canonical_of(body) == 'https://sister.example/'
+        body = app.test_client().get('/about').get_data(as_text=True)
+        assert canonical_of(body) == 'https://chosen.example/about'
 
 
 class TestTheStaticPages:

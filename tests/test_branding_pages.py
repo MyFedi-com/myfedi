@@ -370,3 +370,14 @@ def test_an_about_cms_page_describes_it_with_its_first_paragraph(app, branded):
                            body_html='<h2>Who we are</h2><p>The page\nopening.</p><p>The rest.</p>'))
     db.session.commit()
     assert '<meta name="description" content="The page opening." />' in page(app, '/about')
+
+
+def test_the_onion_names_its_own_site_pages(app, branded):
+    """A sister domain's copy of the site's own pages names the default domain's as canonical (owner ruling
+    2026-12-20), but an onion page names only onion URLs, its canonical too, and its sitemap still lists them."""
+    about = page(app, '/about', onion=True)
+    assert re.search(rf'<link rel="canonical" href="http://{re.escape(ONION)}/about"', about)
+    from app import cache
+    cache.clear()
+    sitemap = visit(app, '/sitemap.xml', onion=True).get_data(as_text=True)
+    assert f'http://{ONION}/about</loc>' in sitemap
