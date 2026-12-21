@@ -1202,6 +1202,12 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   shared action the alpha API's link posts use (http or https only; its preview is read as for any link post). A link
   post may have no body; one with neither a `name` nor body text is 422 "Title can't be blank". Replies and direct
   messages share no link (spec `2026-12-20-c2s-link-posts-design.md`, P1-P4).
+- **C2S edits.** An outbox `Update` of an embedded `Note`, `Article` or `Page` naming one of the owner's posts,
+  comments or direct messages edits it, as a partial update (the C2S rule): each field it names (text, a post's
+  `name` and link, `summary`, `sensitive`) replaces the stored one, and the rest are kept. Posts and comments go through
+  the shared edit actions, direct messages through the alpha API's steps, and each federates as before. A link can be
+  set or changed on a text or link post, but not removed, as with the website's edit (spec
+  `2026-12-20-c2s-edit-design.md`, E1-E5).
 - **`notif_type` 15, a moderation notice.** `GET /api/alpha/user/notifications`
   now returns it. `notif_subtype` is the modlog action, such as
   `delete_post`; `notif_body` is the notice; `reason`, `post_id` and sometimes

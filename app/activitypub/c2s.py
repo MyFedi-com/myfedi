@@ -22,6 +22,7 @@ from app.constants import NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST, NOTIF_MENTION, NOT
     POST_TYPE_ARTICLE, POST_TYPE_LINK, SRC_API, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
 from app.local_only import hidden_here, without_local_only_actors
 from app.mastodon.chats import DirectRefused, visible_person, write_direct_to
+from app.chat.util import update_message
 from app.mastodon.notifications import shown
 from app.mastodon.errors import failure
 from app.mastodon.instance import MAX_CHARACTERS
@@ -30,9 +31,12 @@ from app.mastodon.ids import bound, kind_of, posted
 from app.mastodon.paging import Window, page
 from app.mastodon.readable import readable
 from app.bearer import bearer_credentials
-from app.models import ActivityPubLog, Community, CommunityMember, Language, Notification, Post, PostReply, PostReplyVote, PostVote, \
+from app.models import ActivityPubLog, ChatMessage, Community, CommunityMember, Language, Notification, Post, PostReply, PostReplyVote, PostVote, \
     User, UserFollower
 from app.oauth_scopes import covers
+from app.clock import utcnow
+from app.federation_urls import object_base
+from app.rfc3339 import utc_z
 from app.reads.replies import WHOLE_THREAD, reply_tree, thread_replies
 from app.reads.viewer import Restrictions
 from app.visibility import can_view
@@ -41,9 +45,9 @@ from app.shared import community as shared_community
 from app.shared import post as shared_post
 from app.shared import reply as shared_reply
 from app.shared import user as shared_user
-from app.storefront import current_storefront, domain_base_url
+from app.storefront import canonicalise_text, current_storefront, domain_base_url
 from app.utils import Authorised, blocked_communities, blocked_or_banned_instances, communities_banned_from, \
-    gibberish, html_to_text, markdown_to_html, microblog_content_to_title, site_language_id
+    gibberish, html_to_text, is_local_microblogs, markdown_to_html, microblog_content_to_title, site_language_id
 
 PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 _PUBLIC_NAMES = frozenset((PUBLIC, 'as:Public', 'Public'))
@@ -57,7 +61,8 @@ _BLOCKS = ('p', 'div', 'li', 'blockquote', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 
 # The Mastodon scope that covers each activity (spec §4); an Undo takes the scope of what it undoes. A Read takes the
 # scope Mastodon's markers ask for (spec 2026-12-20-c2s-notifications-read-state-design §4)
 SCOPES = {'Create': 'write:statuses', 'Delete': 'write:statuses', 'Like': 'write:favourites',
-          'Dislike': 'write:favourites', 'Follow': 'write:follows', 'Read': 'write:statuses'}
+          'Dislike': 'write:favourites', 'Follow': 'write:follows', 'Read': 'write:statuses',
+          'Update': 'write:statuses'}
 UNDOABLE = frozenset(('Like', 'Dislike', 'Follow'))
 _DIRECTIONS = {'Like': 'upvote', 'Dislike': 'downvote'}
 
@@ -426,7 +431,130 @@ def _read(activity: dict, owner: User, auth: Authorised) -> dict:
     return _logged({'type': 'Read', 'actor': activity['actor'], 'object': named})
 
 
-_HANDLERS = {'Create': _create, 'Like': _vote, 'Dislike': _vote, 'Follow': _follow, 'Delete': _delete, 'Read': _read}
+# ------------------------------------------------------------------------------------------------- editing
+
+
+def _names_text(obj: dict) -> bool:
+    """Whether the object carries text at all: what `_text` reads, present (spec 2026-12-20-c2s-edit-design E2)."""
+    source = obj.get('source')
+    content_map = obj.get('contentMap')
+    return (isinstance(source, dict) and source.get('mediaType') in ('text/markdown', 'text/plain')
+            and isinstance(source.get('content'), str)) or isinstance(obj.get('content'), str) or \
+        (isinstance(content_map, dict) and len(content_map) == 1)
+
+
+def _edited_language(obj: dict, kept: int | None) -> int | None:
+    """The language a single `contentMap` entry names, if known here; else the stored one (E2)."""
+    content_map = obj.get('contentMap')
+    if isinstance(content_map, dict) and len(content_map) == 1:
+        language = Language.query.filter(func.lower(Language.code) == next(iter(content_map)).lower()).first()
+        if language is not None:
+            return language.id
+    return kept
+
+
+def _edited_link(obj: dict, kept: str | None) -> str | None:
+    """The post's link after the edit (E2): `attachment`'s first Link when it is present (none when it holds none),
+    else `url` when it is present (none when null or blank), else the stored one."""
+    if 'attachment' in obj:
+        return _link({'attachment': obj['attachment']})
+    if 'url' in obj:
+        return _link({'url': obj['url']})
+    return kept
+
+
+def _warning(obj: dict, kept: str | None) -> str | None:
+    if 'summary' not in obj:
+        return kept
+    return (obj['summary'] if isinstance(obj['summary'], str) else '').strip() or None
+
+
+def _edited_text(obj: dict, kept: str) -> str:
+    text = _text(obj) if _names_text(obj) else kept
+    if not text.strip():
+        raise Refused("Validation failed: Text can't be blank")
+    if len(text) > MAX_CHARACTERS:
+        raise Refused(f'Validation failed: Text is longer than {MAX_CHARACTERS} characters')
+    return text
+
+
+def _own_message(url, owner: User) -> ChatMessage | None:
+    if not isinstance(url, str):
+        return None
+    return ChatMessage.query.filter_by(ap_id=url, sender_id=owner.id, deleted=False).first()
+
+
+def _update(activity: dict, owner: User, auth: Authorised) -> dict:
+    """The owner edits a post, comment or direct message of theirs (spec 2026-12-20-c2s-edit-design E1-E5): the
+    fields the object names replace the stored ones, through the shared actions, which federate the edit."""
+    obj = activity.get('object')
+    if not isinstance(obj, dict) or obj.get('type') not in OBJECT_TYPES:
+        raise Refused('an Update needs a Note, Article or Page')
+    _refuse_other_actor(obj, 'attributedTo', owner)
+    named = _url(obj.get('id'))
+    message = _own_message(named, owner)
+    if message is not None:
+        return _edited_message(activity, obj, message, owner)
+    row = _seen_object(named, owner)
+    if row.user_id != owner.id:
+        raise Refused('This action is not allowed', 403)
+    warning = _warning(obj, row.content_warning)
+    if isinstance(row, PostReply):
+        text = _edited_text(obj, row.body or '')
+        shared_reply.edit_reply({'body': text, 'notify_author': row.notify_author, 'distinguished': row.distinguished,
+                                 'language_id': _edited_language(obj, row.language_id), 'content_warning': warning},
+                                row, row.post, SRC_API, auth)
+    else:
+        link = _edited_link(obj, row.url)
+        if link != row.url and row.type not in (POST_TYPE_ARTICLE, POST_TYPE_LINK):
+            raise Refused("Validation failed: This post's link can't be changed")
+        if link is None and row.url:   # the shared action keeps a link it is not given, as the website's edit does
+            raise Refused("Validation failed: This post's link can't be removed")
+        text = _text(obj) if _names_text(obj) else (row.body or '')
+        if link is None:
+            text = _edited_text(obj, row.body or '')
+        elif len(text) > MAX_CHARACTERS:
+            raise Refused(f'Validation failed: Text is longer than {MAX_CHARACTERS} characters')
+        if 'name' in obj:
+            if not isinstance(obj['name'], str) or not obj['name'].strip():
+                raise Refused("Validation failed: Title can't be blank")
+            title = ' '.join(obj['name'].split())[:TITLE_MAX]
+        elif is_local_microblogs(row.community) and _names_text(obj):   # a microblog post's title is its text's
+            title = _title({}, text)
+        else:
+            title = row.title
+        kind = POST_TYPE_LINK if row.type == POST_TYPE_ARTICLE and link else row.type
+        nsfw = obj['sensitive'] is True if 'sensitive' in obj else row.nsfw
+        shared_post.edit_post({'title': title, 'body': text, 'url': link, 'nsfw': nsfw,
+                               'ai_generated': row.ai_generated, 'notify_author': row.notify_author,
+                               'language_id': _edited_language(obj, row.language_id), 'content_warning': warning},
+                              row, kind, SRC_API, auth=auth)
+    db.session.expire(row)
+    served = _served(activity, None)
+    served['object'] = {**create_activity_of(row)['object'], 'updated': utc_z(row.edited_at)}
+    return _logged(served)
+
+
+def _edited_message(activity: dict, obj: dict, message: ChatMessage, owner: User) -> dict:
+    """A direct message's new text, as the alpha API's put_private_message writes and federates it (E2, E4)."""
+    text = _edited_text(obj, message.body or '')
+    base = object_base(message)
+    message.body = text = canonicalise_text(text, base)
+    message.body_html = markdown_to_html(text, link_base=base)
+    message.edited_at = utcnow()
+    db.session.commit()
+    update_message(message)
+    recipient = db.session.get(User, message.recipient_id) if message.recipient_id else None
+    to = [recipient.public_url()] if recipient is not None else []
+    note = {'type': 'Note', 'id': message.ap_id, 'attributedTo': owner.public_url(), 'content': message.body_html,
+            'to': to, 'updated': utc_z(message.edited_at)}
+    served = _served(activity, None)
+    served['object'] = note
+    return _logged(served)
+
+
+_HANDLERS = {'Create': _create, 'Like': _vote, 'Dislike': _vote, 'Follow': _follow, 'Delete': _delete, 'Read': _read,
+             'Update': _update}
 
 
 def _scope_of(activity: dict, owner: User) -> tuple[str, dict | None]:

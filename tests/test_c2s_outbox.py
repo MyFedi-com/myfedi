@@ -324,7 +324,7 @@ def test_the_wrong_media_type_is_415_and_a_body_not_an_object_400(world):
                                                          'activitystreams"').status_code == 201
 
 
-@pytest.mark.parametrize('kind', ['Block', 'Announce', 'Update', None])
+@pytest.mark.parametrize('kind', ['Block', 'Announce', None])   # Update: C2S stage 10, tests/test_c2s_edit.py
 def test_an_activity_type_not_in_stage_1_is_422_with_nothing_done(world, kind):
     response = _post(world, {'type': kind, 'object': _their_post(world).ap_id})
     assert response.status_code == 422 and response.get_json()['error'] == 'unsupported activity'
