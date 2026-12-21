@@ -58,15 +58,17 @@ def test_the_exempt_and_ap_only_lists_are_pinned():
     # followers: its address only, for a C2S client's followers-only post; the collection stays refused unsigned
     # liked: its address only, where the person's C2S client reads their likes with their token (C2S stage 3)
     # notifications: likewise, where it reads their notifications (C2S stage 5); communities and communityDirectory,
-    # where it reads the communities they joined and the ones this server knows (C2S stage 6)
+    # where it reads the communities they joined and the ones this server knows (C2S stage 6); conversations, where it
+    # reads their direct messages (C2S stage 11)
     assert MINIMAL_ACTOR_FIELDS == ('@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'followers',
                                     'following', 'liked', 'notifications', 'communities', 'communityDirectory',
-                                    'publicKey', 'alsoKnownAs')
+                                    'conversations', 'publicKey', 'alsoKnownAs')
     # read unsigned with a Bearer token, by its owner only (C2S spec §3)
     assert BEARER_READ_ENDPOINTS == ('activitypub.user_outbox', 'activitypub.read_user_inbox', 'activitypub.user_liked',
                                      'activitypub.user_following', 'activitypub.user_notifications',
                                      'activitypub.user_communities', 'activitypub.user_community_directory',
-                                     'activitypub.user_community_posts', 'activitypub.user_post_comments')
+                                     'activitypub.user_community_posts', 'activitypub.user_post_comments',
+                                     'activitypub.user_conversations', 'activitypub.user_conversation')
 
 
 def _refusal(app, path='/post/1', method='GET', accept=AP_ACCEPT, secure=True):
@@ -320,9 +322,9 @@ MINIMAL_ACTOR_KEYS = {'@context', 'id', 'type', 'preferredUsername', 'inbox', 'o
 
 def _minimal_keys(kind: str) -> set:
     """A person's minimal document also names its liked collection (C2S stage 3), its notifications (stage 5) and its
-    community reads (stage 6); a community or feed has none of them."""
-    return MINIMAL_ACTOR_KEYS | ({'liked', 'notifications', 'communities', 'communityDirectory'} if kind == 'user'
-                                 else set())
+    community reads (stage 6) and its conversations (stage 11); a community or feed has none of them."""
+    return MINIMAL_ACTOR_KEYS | ({'liked', 'notifications', 'communities', 'communityDirectory', 'conversations'}
+                                 if kind == 'user' else set())
 
 
 @pytest.fixture

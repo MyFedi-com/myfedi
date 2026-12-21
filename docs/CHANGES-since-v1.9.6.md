@@ -1212,6 +1212,12 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   the shared edit actions, direct messages through the alpha API's steps, and each federates as before. A link can be
   set or changed on a text or link post, but not removed, as with the website's edit (spec
   `2026-12-20-c2s-edit-design.md`, E1-E5).
+- **C2S direct messages.** An owner's client reads their conversations with their token (`read:statuses`): the actor
+  names `conversations`, a collection of conversations, each with the other person, the last message and whether it is
+  unread or a message request, and each a collection of its messages, newest first; `?with=<actor id>` finds the one
+  with a person. In the outbox, a `Read` of a message marks its conversation read up to it, an `Accept` of a
+  conversation accepts a message request, an `Ignore` hides it until its next message, and a `Delete` deletes one of
+  the owner's own messages (spec `2026-12-20-c2s-messages-design.md`, M1-M10).
 - **Private messages past a block, and edits of muted ones.** The alpha API's `POST /private_message` and `PUT
   /private_message` now refuse a message or an edit when either person blocked the other ("You cannot message this
   account."), as the web chat does, and an edit needs what sending needs. An edited message no longer notifies a

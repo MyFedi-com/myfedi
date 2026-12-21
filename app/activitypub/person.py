@@ -34,7 +34,13 @@ def c2s_terms(user) -> dict:
             # a post's comments as the owner is shown them (spec 2026-12-20-c2s-comments-read-design C1)
             'comments': {'@id': 'c2s:comments', '@type': '@id'},
             # the notification row an item shows, what a Read names (spec 2026-12-20-c2s-notifications-read-state-design R1)
-            'notification': {'@id': 'c2s:notification', '@type': '@id'}}
+            'notification': {'@id': 'c2s:notification', '@type': '@id'},
+            # the owner's direct messages (spec 2026-12-20-c2s-messages-design M1, M3, M5)
+            'conversations': {'@id': 'c2s:conversations', '@type': '@id'},
+            'participants': {'@id': 'c2s:participants'},
+            'latest': {'@id': 'c2s:latest'},
+            'request': {'@id': 'c2s:request', '@type': 'xsd:boolean'},
+            'message': {'@id': 'c2s:message', '@type': '@id'}}
 
 
 def notifications_url(user) -> str:
@@ -65,6 +71,16 @@ def community_posts_url(user, community) -> str:
 def comments_url(user, post) -> str:
     """A post's comments as the owner is shown them (spec 2026-12-20-c2s-comments-read-design C1, C2)."""
     return f'{user.public_url()}/posts/{post.id}/comments'
+
+
+def conversations_url(user) -> str:
+    """The owner's direct message conversations (spec 2026-12-20-c2s-messages-design M1, M2)."""
+    return f'{user.public_url()}/conversations'
+
+
+def conversation_url(user, conversation_id: int) -> str:
+    """One conversation's messages (M3, M4)."""
+    return f'{conversations_url(user)}/{conversation_id}'
 
 
 def image_object(url: str, base: str) -> dict:
@@ -108,7 +124,8 @@ def person_document(user) -> dict:
     # K1: the owner's community reads, likewise
     actor['communities'] = communities_url(user)
     actor['communityDirectory'] = directory_url(user)
-    actor['streams'] = [notifications_url(user), communities_url(user), directory_url(user)]
+    actor['conversations'] = conversations_url(user)   # M1: their direct messages, likewise
+    actor['streams'] = [notifications_url(user), communities_url(user), directory_url(user), conversations_url(user)]
     if user.also_known_as:
         # Account migration: Mastodon moves an account only to one that names it here (a back-reference)
         actor['alsoKnownAs'] = list(user.also_known_as)

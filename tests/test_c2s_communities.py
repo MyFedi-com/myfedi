@@ -99,7 +99,7 @@ def test_the_person_names_both_reads_lists_them_in_streams_and_defines_the_terms
     assert document['communities'] == f"{document['id']}/communities"
     assert document['communityDirectory'] == f"{document['id']}/communities/all"
     assert document['streams'] == [f"{document['id']}/notifications", document['communities'],
-                                   document['communityDirectory']]
+                                   document['communityDirectory'], document['conversations']]
     terms = document['@context'][-1] if 'c2s' in document['@context'][-1] else \
         next(part for part in document['@context'] if isinstance(part, dict) and 'c2s' in part)
     assert terms['communities']['@type'] == terms['communityDirectory']['@type'] == terms['posts']['@type'] == '@id'

@@ -31,7 +31,8 @@ from app.onion_store import onion_store_optional
 from app.activitypub.actor import find_actor_by_url
 from app.activitypub import featured_collections
 from app.activitypub.featured_collections import FEATURED_CONTEXT_TERMS
-from app.activitypub.person import c2s_terms, comments_url, communities_url, community_posts_url, directory_url, \
+from app.activitypub.person import c2s_terms, comments_url, communities_url, community_posts_url, \
+    conversation_url, conversations_url, directory_url, \
     notifications_url, notification_url, person_document, image_object
 from app.activitypub.entitlement import PRIVATE_HEADERS, actor_document, addressees_of, audience_entitles, bearer_read_refused, signed_requester_actor, \
     without_blind_addressing
@@ -39,6 +40,7 @@ from app.activitypub.signature import POST_REQUIRED, HttpSignature, publish_asyn
     send_post_request, verify_with_key_refresh, request_key_id
 from app.activitypub.custom_emoji import learn_emoji, remote_emoji
 from app.activitypub.util import learn_relayed_reaction_emoji, resolve_undone
+from app.mastodon.chats import member_conversation
 from app.mastodon.ids import status_id
 from app.activitypub.util import MEDIA_OBJECT_TYPES, NEW_CONTENT_TYPES, follow_answer_inbox, MEDIA_URL_KIND, media_url_from, activity_dedupe_key, community_actor_data, refresh_community_profile_task, claim_activity, release_activity, host_of, comparable_authority, users_total, active_half_year, active_month, local_posts, local_comments, \
     post_to_activity, post_count_collections, comment_count_collections, find_actor_or_create_cached, find_liked_object, \
@@ -3327,6 +3329,60 @@ def user_post_comments(actor, post_id):
         document = paged_outbox(address, len(thread),
                                 lambda offset, limit: [readers_create(row, user) for row in thread[offset:offset + limit]])
     document['@context'] = default_context() + [c2s_terms(user)]
+    return _owner_collection(document)
+
+
+@bp.route('/u/<actor>/conversations', methods=['GET'])
+def user_conversations(actor):
+    """The owner's direct message conversations (C2S stage 11, spec 2026-12-20-c2s-messages-design M2, M3), the newest
+    activity first; `with` names one person's (M6)."""
+    actor = actor.strip()
+    if not is_activitypub_request():   # M7: a browser goes to the website's chat
+        return redirect(url_for('chat.chat_home'))
+    user = local_actor_user(actor)
+    if (refused := c2s.messages_reader_refused(user)) is not None:
+        return refused
+    address = conversations_url(user)
+    context = default_context() + [c2s_terms(user)]
+    if 'page' not in request.args:
+        return _owner_collection({"@context": context, "type": "OrderedCollection", "id": address,
+                                  "first": f"{address}?page=true"})
+    this_page = f"{address}?page=true"
+    if 'with' in request.args:
+        rows, more = c2s.conversation_with(user, request.args['with']), False
+        this_page += f"&with={quote(request.args['with'], safe='')}"
+    else:
+        rows, cursor, more = c2s.conversations_page(user, OUTBOX_PAGE_SIZE)
+        this_page += f"&max_id={cursor}" if cursor is not None else ''
+    document = {"@context": context, "type": "OrderedCollectionPage", "id": this_page, "partOf": address,
+                "orderedItems": [c2s.conversation_item(user, row) for row in rows]}
+    if more:
+        document['next'] = f"{address}?page=true&max_id={rows[-1].id}"
+    return _owner_collection(document)
+
+
+@bp.route('/u/<actor>/conversations/<int:conversation_id>', methods=['GET'])
+def user_conversation(actor, conversation_id):
+    """One conversation's messages (M4, M5), newest first; 404 for one the owner is not in."""
+    actor = actor.strip()
+    if not is_activitypub_request():
+        return redirect(url_for('chat.chat_home', conversation_id=conversation_id))
+    user = local_actor_user(actor)
+    if (refused := c2s.messages_reader_refused(user)) is not None:
+        return refused
+    conversation = member_conversation(conversation_id)
+    if conversation is None:
+        abort(404)
+    context = default_context() + [c2s_terms(user)]
+    if 'page' not in request.args:
+        return _owner_collection({"@context": context, **c2s.conversation_item(user, conversation)})
+    address = conversation_url(user, conversation.id)
+    rows, cursor, more = c2s.messages_page(conversation, OUTBOX_PAGE_SIZE)
+    document = {"@context": context, "type": "OrderedCollectionPage",
+                "id": f"{address}?page=true" + (f"&max_id={cursor}" if cursor is not None else ''),
+                "partOf": address, "orderedItems": [c2s.message_item(user, row) for row in rows]}
+    if more:
+        document['next'] = f"{address}?page=true&max_id={rows[-1].id}"
     return _owner_collection(document)
 
 

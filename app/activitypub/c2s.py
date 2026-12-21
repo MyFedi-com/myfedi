@@ -15,15 +15,17 @@ from sqlalchemy import func
 from app import db
 from app.activitypub import actor as activitypub_actor
 from app.activitypub.entitlement import bearer_read_refused
-from app.activitypub.person import notification_url
+from app.activitypub.person import conversation_url, conversations_url, image_object, notification_url
 from app.activitypub.signature import default_context
 from app.activitypub.util import create_activity_of, find_liked_object, find_microblogging_community
 from app.constants import NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST, NOTIF_MENTION, NOTIF_POST, NOTIF_REPLY, \
     POST_TYPE_ARTICLE, POST_TYPE_LINK, SRC_API, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
 from app.local_only import hidden_here, without_local_only_actors
-from app.mastodon.chats import DirectRefused, visible_person, write_direct_to
-from app.mastodon.direct import may_message
-from app.chat.util import update_message
+from app.mastodon.chats import DirectRefused, conversation_messages, conversations_after, member_conversation, \
+    unread_messages, visible_person, write_direct_to
+from app.mastodon.direct import mark_read, may_message
+from app.chat import membership
+from app.chat.util import message_attachments, update_message
 from app.mastodon.notifications import shown
 from app.mastodon.errors import failure
 from app.mastodon.instance import MAX_CHARACTERS
@@ -32,11 +34,11 @@ from app.mastodon.ids import bound, kind_of, posted
 from app.mastodon.paging import Window, page
 from app.mastodon.readable import readable
 from app.bearer import bearer_credentials
-from app.models import ActivityPubLog, ChatMessage, Community, CommunityMember, Language, Notification, Post, PostReply, PostReplyVote, PostVote, \
-    User, UserFollower
+from app.models import ActivityPubLog, ChatMessage, Community, CommunityMember, Conversation, Language, Notification, \
+    Post, PostReply, PostReplyVote, PostVote, User, UserFollower
 from app.oauth_scopes import covers
 from app.clock import utcnow
-from app.federation_urls import object_base
+from app.federation_urls import object_base, owner_domain
 from app.rfc3339 import utc_z
 from app.reads.replies import WHOLE_THREAD, reply_tree, thread_replies
 from app.reads.viewer import Restrictions
@@ -46,9 +48,10 @@ from app.shared import community as shared_community
 from app.shared import post as shared_post
 from app.shared import reply as shared_reply
 from app.shared import user as shared_user
+from app.shared.tasks import task_selector
 from app.storefront import canonicalise_text, current_storefront, domain_base_url
 from app.utils import Authorised, blocked_communities, blocked_or_banned_instances, communities_banned_from, \
-    gibberish, html_to_text, is_local_microblogs, markdown_to_html, microblog_content_to_title, site_language_id
+    ap_datetime, gibberish, html_to_text, is_local_microblogs, markdown_to_html, microblog_content_to_title, site_language_id
 
 PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 _PUBLIC_NAMES = frozenset((PUBLIC, 'as:Public', 'Public'))
@@ -63,7 +66,7 @@ _BLOCKS = ('p', 'div', 'li', 'blockquote', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 
 # scope Mastodon's markers ask for (spec 2026-12-20-c2s-notifications-read-state-design §4)
 SCOPES = {'Create': 'write:statuses', 'Delete': 'write:statuses', 'Like': 'write:favourites',
           'Dislike': 'write:favourites', 'Follow': 'write:follows', 'Read': 'write:statuses',
-          'Update': 'write:statuses'}
+          'Update': 'write:statuses', 'Accept': 'write:statuses', 'Ignore': 'write:statuses'}
 UNDOABLE = frozenset(('Like', 'Dislike', 'Follow'))
 _DIRECTIONS = {'Like': 'upvote', 'Dislike': 'downvote'}
 
@@ -381,6 +384,14 @@ def _undo(activity: dict, undone: dict, owner: User, auth: Authorised) -> dict:
 
 
 def _delete(activity: dict, owner: User, auth: Authorised) -> dict:
+    message = _own_message(_url(activity.get('object')), owner)
+    if message is not None:   # M10, as the web and the Mastodon API delete one
+        message.deleted = True
+        db.session.commit()
+        task_selector('delete_pm', message_id=message.id)
+        recipient = db.session.get(User, message.recipient_id) if message.recipient_id else None
+        return _logged({'type': 'Delete', 'actor': activity['actor'], 'object': message.ap_id,
+                        'to': [recipient.public_url()] if recipient is not None else []})
     row = _seen_object(_url(activity.get('object')), owner)
     if row.user_id != owner.id:
         raise Refused('This action is not allowed', 403)
@@ -415,9 +426,12 @@ def _logged(activity: dict) -> dict:
 def _read(activity: dict, owner: User, auth: Authorised) -> dict:
     """The owner has read their notifications up to the one the object names (spec
     2026-12-20-c2s-notifications-read-state-design R2-R4): every one of the kinds the collection lists, up to that
-    row, marked read, and the unread count set from what is left. Logged without addressing, so served to no one,
-    and never delivered."""
+    row, marked read, and the unread count set from what is left. A direct message's read position marks its
+    conversation read up to it instead (spec 2026-12-20-c2s-messages-design M8). Logged without addressing, so served
+    to no one, and never delivered."""
     named = _url(activity.get('object'))
+    if named is not None and named.startswith(f'{conversations_url(owner)}/'):
+        return _read_messages(activity, named, owner)
     prefix = notification_url(owner, '')
     marker = named[len(prefix):] if named is not None and named.startswith(prefix) else ''
     if re.fullmatch(r'[0-9]{1,10}', marker) is None or not 0 < int(marker) <= _PG_INT_MAX:
@@ -430,6 +444,41 @@ def _read(activity: dict, owner: User, auth: Authorised) -> dict:
     owner.unread_notifications = Notification.query.filter(Notification.user_id == owner.id,
                                                            Notification.read.isnot(True)).count()
     return _logged({'type': 'Read', 'actor': activity['actor'], 'object': named})
+
+
+def _named_conversation(url: str | None, owner: User) -> Conversation:
+    """The conversation of the owner's that `url` names (M3's `id`), hidden by them or not."""
+    prefix = f'{conversations_url(owner)}/'
+    conversation = member_conversation(url[len(prefix):]) if url is not None and url.startswith(prefix) else None
+    if conversation is None:
+        raise _unknown()
+    return conversation
+
+
+def _read_messages(activity: dict, named: str, owner: User) -> dict:
+    address, _, marker = named.partition('#')
+    conversation = _named_conversation(address, owner)
+    if re.fullmatch(r'[0-9]{1,10}', marker) is None or int(marker) > _PG_INT_MAX or \
+            conversation_messages(conversation.id).filter(ChatMessage.id == int(marker)).first() is None:
+        raise _unknown()
+    mark_read(owner, unread_messages(conversation, owner.id).filter(ChatMessage.id <= int(marker)))
+    return _logged({'type': 'Read', 'actor': activity['actor'], 'object': named})
+
+
+def _accept(activity: dict, owner: User, auth: Authorised) -> dict:
+    """A message request accepted (M9)."""
+    return _member_state(activity, owner, state=membership.ACTIVE)
+
+
+def _ignore(activity: dict, owner: User, auth: Authorised) -> dict:
+    """A conversation hidden until its next message (M9)."""
+    return _member_state(activity, owner, hidden=True)
+
+
+def _member_state(activity: dict, owner: User, **values) -> dict:
+    named = _url(activity.get('object'))
+    membership.update_member(_named_conversation(named, owner).id, owner.id, **values)
+    return _logged({'type': activity['type'], 'actor': activity['actor'], 'object': named})
 
 
 # ------------------------------------------------------------------------------------------------- editing
@@ -558,7 +607,7 @@ def _edited_message(activity: dict, obj: dict, message: ChatMessage, owner: User
 
 
 _HANDLERS = {'Create': _create, 'Like': _vote, 'Dislike': _vote, 'Follow': _follow, 'Delete': _delete, 'Read': _read,
-             'Update': _update}
+             'Update': _update, 'Accept': _accept, 'Ignore': _ignore}
 
 
 def _scope_of(activity: dict, owner: User) -> tuple[str, dict | None]:
@@ -951,6 +1000,85 @@ def notifications_page(user: User, size: int) -> tuple[list[tuple], int | None, 
     rows = query.order_by(Notification.id.desc()).limit(size + 1).all()
     read = rows[:size]
     return shown(read, user.id), after, read[-1].id if read else None, len(rows) > size
+
+
+# ------------------------------------------------------------------------------------- reading one's direct messages
+
+
+def messages_reader_refused(user: User):
+    """None when this GET of `user`'s conversations is its owner's, with a Bearer token covering `read:statuses` (spec
+    2026-12-20-c2s-messages-design M7), else the refusal."""
+    if bearer_credentials(request.headers.get('Authorization')) is None:
+        return _invalid_token()
+    refused = _owner_reader_refused(user, 'read:statuses', 'conversations')
+    if refused is None:
+        g.oauth_user = user   # member_conversation reads the viewer from here
+    return refused
+
+
+def conversations_page(user: User, size: int) -> tuple[list[Conversation], int | None, bool]:
+    """One page of the owner's conversations (M2), at most `size`; the conversation id it continues after (None for the
+    first page); and whether more remain."""
+    after = _int_arg('max_id')
+    rows = conversations_after(user.id, str(after or ''), size + 1)
+    return rows[:size], after, len(rows) > size
+
+
+def conversation_with(user: User, url: str) -> list[Conversation]:
+    """The owner's conversation with the person `url` names (M6), hidden by the owner or not: one, or none."""
+    person = known_actor(url)
+    found = Conversation.find_existing_conversation(recipient=person, sender=user) if isinstance(person, User) else None
+    return [found] if found is not None and member_conversation(found.id) is not None else []
+
+
+def messages_page(conversation: Conversation, size: int) -> tuple[list[ChatMessage], int | None, bool]:
+    """One page of a conversation's messages (M4), newest first, as conversations_page."""
+    after = _int_arg('max_id')
+    query = conversation_messages(conversation.id)
+    if after is not None:
+        query = query.filter(ChatMessage.id < after)
+    rows = query.order_by(ChatMessage.id.desc()).limit(size + 1).all()
+    return rows[:size], after, len(rows) > size
+
+
+def _participant(person: User) -> dict:
+    item = {'type': 'Service' if person.bot else 'Person', 'id': person.public_url(),
+            'preferredUsername': person.user_name, 'name': person.display_name(), 'url': person.public_url()}
+    if person.avatar_id is not None:
+        item['icon'] = image_object(person.avatar_image(), domain_base_url(owner_domain(person)))
+    return item
+
+
+def conversation_item(user: User, conversation: Conversation) -> dict:
+    """A conversation as the owner's list holds it (M3)."""
+    address = conversation_url(user, conversation.id)
+    item = {'type': 'OrderedCollection', 'id': address, 'first': f'{address}?page=true',
+            'participants': [_participant(person) for person in conversation.members if person.id != user.id]}
+    latest = conversation_messages(conversation.id).order_by(ChatMessage.id.desc()).first()
+    if latest is not None:
+        item['latest'] = message_item(user, latest)
+    if unread_messages(conversation, user.id).first() is not None:
+        item['unread'] = True
+    if membership.member(conversation.id, user.id).state == membership.REQUEST:
+        item['request'] = True
+    return item
+
+
+def message_item(user: User, message: ChatMessage) -> dict:
+    """A direct message as an activity (M5). The Create has no id, as none was kept for it."""
+    sender, to = message.sender.public_url(), [db.session.get(User, message.recipient_id).public_url()]
+    published = ap_datetime(message.created_at)
+    note = {'type': 'Note', 'id': message.ap_id, 'attributedTo': sender, 'to': to, 'published': published,
+            'content': message.body_html or ''}
+    if message.sender_id == user.id:
+        note['source'] = {'content': message.body or '', 'mediaType': 'text/markdown'}
+    if attachments := message_attachments(message):
+        note['attachment'] = attachments
+    item = {'type': 'Create', 'actor': sender, 'to': to, 'published': published, 'object': note,
+            'message': f'{conversation_url(user, message.conversation_id)}#{message.id}'}
+    if message.recipient_id == user.id and not message.read:
+        item['unread'] = True
+    return item
 
 
 def created_here(activity_id: str) -> dict | None:

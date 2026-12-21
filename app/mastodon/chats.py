@@ -73,13 +73,13 @@ def readable_chat(message: ChatMessage | None, viewer_id: int | None) -> bool:
         viewer_id in (message.sender_id, message.recipient_id) and _in(message.conversation_id, viewer_id)
 
 
-def _messages(conversation_id: int):
+def conversation_messages(conversation_id: int):
     return ChatMessage.query.filter(ChatMessage.conversation_id == conversation_id, ChatMessage.deleted.is_(False),
                                     ChatMessage.recipient_id.isnot(None))
 
 
 def _before(message: ChatMessage):
-    return _messages(message.conversation_id).filter(ChatMessage.id < message.id).order_by(ChatMessage.id.desc())
+    return conversation_messages(message.conversation_id).filter(ChatMessage.id < message.id).order_by(ChatMessage.id.desc())
 
 
 def chat_status(message: ChatMessage, viewer_id: int) -> dict:
@@ -109,7 +109,7 @@ def chat_status(message: ChatMessage, viewer_id: int) -> dict:
 def chat_context(message: ChatMessage, viewer_id: int) -> dict:
     """Its conversation either side of it, oldest first: ancestors before it, descendants after."""
     before = list(reversed(_before(message).limit(MAX_CONTEXT).all()))
-    after = _messages(message.conversation_id).filter(ChatMessage.id > message.id).order_by(ChatMessage.id) \
+    after = conversation_messages(message.conversation_id).filter(ChatMessage.id > message.id).order_by(ChatMessage.id) \
         .limit(MAX_CONTEXT).all()
     return {'ancestors': [chat_status(row, viewer_id) for row in before],
             'descendants': [chat_status(row, viewer_id) for row in after]}
@@ -214,7 +214,7 @@ def _send(me: User, conversation: Conversation, text: str, files: list) -> ChatM
 # ---------------------------------------------------------------------------------------------- conversations
 
 
-def _conversation(raw) -> Conversation | None:
+def member_conversation(raw) -> Conversation | None:
     raw = str(raw)
     if not raw.isdigit() or len(raw) > 10 or int(raw) >= CHAT_ID_LIMIT:
         return None
@@ -222,14 +222,14 @@ def _conversation(raw) -> Conversation | None:
     return conversation if conversation is not None and _in(conversation.id, g.oauth_user.id) else None
 
 
-def _unread(conversation: Conversation, viewer_id: int):
-    return _messages(conversation.id).filter(ChatMessage.recipient_id == viewer_id, ChatMessage.read.is_(False))
+def unread_messages(conversation: Conversation, viewer_id: int):
+    return conversation_messages(conversation.id).filter(ChatMessage.recipient_id == viewer_id, ChatMessage.read.is_(False))
 
 
 def conversation_entity(conversation: Conversation) -> dict:
     viewer_id = g.oauth_user.id
-    last = _messages(conversation.id).order_by(ChatMessage.id.desc()).first()
-    return {'id': str(conversation.id), 'unread': _unread(conversation, viewer_id).first() is not None,
+    last = conversation_messages(conversation.id).order_by(ChatMessage.id.desc()).first()
+    return {'id': str(conversation.id), 'unread': unread_messages(conversation, viewer_id).first() is not None,
             'accounts': [account(person, viewer_id) for person in conversation.members if person.id != viewer_id],
             'last_status': chat_status(last, viewer_id) if last else None}
 
@@ -250,22 +250,27 @@ def listed_conversations(viewer_id: int):
     return without_hidden_conversations(query, Conversation.id)
 
 
-@bp.route('/api/v1/conversations')
-@require_oauth('read:statuses')
-def conversations():
-    """The person's chats, newest first (as the web lists them): joined, not hidden, holding a message; `max_id` a
-    conversation's id, for the next page."""
-    query = listed_conversations(g.oauth_user.id)
-    max_id = request.args.get('max_id', '')
+def conversations_after(viewer_id: int, max_id: str, limit: int) -> list[Conversation]:
+    """At most `limit` of the listed conversations, the newest activity first, those past the conversation `max_id`
+    names (from the start when it names none). The C2S API's list asks it too."""
+    query = listed_conversations(viewer_id)
     if max_id.isdigit() and int(max_id) < CHAT_ID_LIMIT and (bound := db.session.get(Conversation, int(max_id))):
         stamp = bound.updated_at or bound.created_at
         query = query.filter((func.coalesce(Conversation.updated_at, Conversation.created_at) < stamp) |
                              ((func.coalesce(Conversation.updated_at, Conversation.created_at) == stamp) &
                               (Conversation.id < bound.id)))
+    return query.order_by(func.coalesce(Conversation.updated_at, Conversation.created_at).desc(),
+                          Conversation.id.desc()).limit(limit).all()
+
+
+@bp.route('/api/v1/conversations')
+@require_oauth('read:statuses')
+def conversations():
+    """The person's chats, newest first (as the web lists them): joined, not hidden, holding a message; `max_id` a
+    conversation's id, for the next page."""
     limit = request.args.get('limit', '')
     limit = min(max(int(limit), 1), MAX_CONVERSATIONS) if limit.isdigit() else 20
-    rows = query.order_by(func.coalesce(Conversation.updated_at, Conversation.created_at).desc(),
-                          Conversation.id.desc()).limit(limit).all()
+    rows = conversations_after(g.oauth_user.id, request.args.get('max_id', ''), limit)
     response = jsonify([conversation_entity(row) for row in rows])
     if len(rows) == limit:
         response.headers['Link'] = f'<{request.base_url}?max_id={rows[-1].id}&limit={limit}>; rel="next"'
@@ -276,12 +281,12 @@ def conversations():
 @require_oauth('write:conversations')
 def read_conversation(conversation_id):
     """Its messages to the viewer read, with their notifications (as Pixelfed's app reads one)."""
-    conversation = _conversation(conversation_id)
+    conversation = member_conversation(conversation_id)
     if conversation is None:
         return _not_found()
     me = g.oauth_user
     read_ids = set()
-    for message in _unread(conversation, me.id).all():
+    for message in unread_messages(conversation, me.id).all():
         message.read = True
         read_ids.add(message.id)
     for notification in Notification.query.filter_by(user_id=me.id, notif_type=NOTIF_MESSAGE,
@@ -297,7 +302,7 @@ def read_conversation(conversation_id):
 @require_oauth('write:conversations')
 def hide_conversation(conversation_id):
     """Out of the viewer's list, as the web hides one: its messages stay, and a new one brings it back."""
-    conversation = _conversation(conversation_id)
+    conversation = member_conversation(conversation_id)
     if conversation is None:
         return _not_found()
     membership.update_member(conversation.id, g.oauth_user.id, hidden=True)
