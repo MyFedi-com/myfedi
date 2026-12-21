@@ -114,6 +114,15 @@ def open_registrations(storefront: DomainInfo, site=None) -> bool:
     return registration_mode_of(storefront) != REFERRAL_MODE and registration_mode_on(storefront) != 'Closed'
 
 
+def nodeinfo_open_registrations(storefront: DomainInfo) -> bool:
+    """NodeInfo's `openRegistrations`, what server directories show: whether anyone may sign up on `storefront` on the
+    web, paying where its members pay. False when its registration mode is closed or by referral code, which is closed
+    to the public. A paid domain is open here where `open_registrations` (the Mastodon API's, which a client acts on)
+    calls it closed: a client cannot take the first fee, but a visitor to `/register` can pay it (owner ruling
+    2026-12-21)."""
+    return registration_mode_of(storefront) not in (REFERRAL_MODE, 'Closed')
+
+
 _NOT_IN_AUTHORITY = frozenset('@/\\?#')
 
 

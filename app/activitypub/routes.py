@@ -83,7 +83,7 @@ from app.mastodon.pixelfed_config import pixelfed_configuration
 from app.federation_urls import activity_id, community_collection_id, domain_site_name, federating_storefront, instance_actor_url, \
     is_federating_url, object_base, owned_elsewhere, owner_base, owner_domain
 from app.storefront import acting_for, current_storefront, primary_domain, domain_authority, domain_base_url, \
-    domain_for_host, federating_base, hosted_instance_ids, is_served_name, open_registrations, registration_mode_on, \
+    domain_for_host, federating_base, hosted_instance_ids, is_served_name, nodeinfo_open_registrations, registration_mode_on, \
     storefront_cache_key
 from app.discovery.podcast import PODCAST_DROP, podcast_person_follow_target, podcast_route_for, podcast_twin_user
 from app.constants import *
@@ -452,7 +452,7 @@ def nodeinfo2():
             "activitypub"
         ],
         "usage": nodeinfo_usage(domain),
-        "openRegistrations": open_registrations(domain, g.site),
+        "openRegistrations": nodeinfo_open_registrations(domain),
         # services and metadata are required by the NodeInfo 2.0 schema, as by 2.1's (metadata may be empty)
         "services": {
             "inbound": [],
@@ -485,7 +485,7 @@ def nodeinfo21():
             "activitypub"
         ],
         "usage": nodeinfo_usage(domain),
-        "openRegistrations": open_registrations(domain, g.site),
+        "openRegistrations": nodeinfo_open_registrations(domain),
         "services": {
             "inbound": [],
             "outbound": []

@@ -15,8 +15,8 @@ from sqlalchemy import inspect, text
 from app import db
 from app.domain_config import effective, site_view
 from app.models import SiteDomain, default_config, utcnow
-from app.storefront import (clear_domain_cache, primary_domain, domain_by_id, open_registrations, paid_registration,
-                            public_registration_open, registration_mode_of, registration_mode_on, signup_open_to)
+from app.storefront import (clear_domain_cache, primary_domain, domain_by_id, nodeinfo_open_registrations,
+                            open_registrations, paid_registration, public_registration_open, registration_mode_of, registration_mode_on, signup_open_to)
 from app.utils import login_required_here
 from tests.schema_history import PrimaryAndDefault, load_revision
 from tests.two_domains import request_on
@@ -55,20 +55,24 @@ def test_a_sisters_blank_mode_is_the_default_domains_and_its_own_is_its_own(sist
     assert registration_mode_of(primary_domain()) == 'RequireApplication'
 
 
-@pytest.mark.parametrize('mode, paid, public, advertised, open_', [
-    ('Open', False, True, 'Open', True),
-    ('RequireApplication', False, True, 'RequireApplication', True),
-    ('ReferralCode', False, True, 'RequireApplication', False),   # RC6: offered as an application
-    ('Closed', False, False, 'Closed', False),
-    ('Open', True, False, 'Closed', False),                       # paid: only /register, which leads to paying
-    ('ReferralCode', True, False, 'RequireApplication', False),   # M4: a paid domain still takes a code
-    ('Closed', True, False, 'Closed', False),
+@pytest.mark.parametrize('mode, paid, public, advertised, open_, listed_open', [
+    ('Open', False, True, 'Open', True, True),
+    ('RequireApplication', False, True, 'RequireApplication', True, True),
+    ('ReferralCode', False, True, 'RequireApplication', False, False),   # RC6: offered as an application
+    ('Closed', False, False, 'Closed', False, False),
+    ('Open', True, False, 'Closed', False, True),                       # paid: only /register, which leads to paying
+    ('RequireApplication', True, False, 'Closed', False, True),
+    ('ReferralCode', True, False, 'RequireApplication', False, False),   # M4: a paid domain still takes a code
+    ('Closed', True, False, 'Closed', False, False),
 ])
-def test_what_a_domain_offers(sister, mode, paid, public, advertised, open_):
+def test_what_a_domain_offers(sister, mode, paid, public, advertised, open_, listed_open):
+    """`listed_open` is NodeInfo's, what directories show: a paid domain open to anyone who pays is open there, though
+    clients, which cannot take the fee, are told it is closed (owner ruling 2026-12-21)."""
     change(sister, registration_mode=mode, paid_membership=paid)
     domain = info(sister)
     assert (paid_registration(domain), public_registration_open(domain)) == (paid, public)
     assert (registration_mode_on(domain), open_registrations(domain)) == (advertised, open_)
+    assert nodeinfo_open_registrations(domain) is listed_open
 
 
 def test_a_closed_domain_is_opened_by_a_code_only_where_codes_are_on(sister):
