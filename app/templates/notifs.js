@@ -38,6 +38,12 @@ function showUnread(numNotifs) {
     }
 }
 
+// Whether the page at `path` shows conversation `id`, the one page whose messages a new one should reload: reloading
+// marks them read (chat_conversation), so any other page must leave them unread
+function showsConversation(path, id) {
+    return path.replace(/\/+$/, '') === `/chat/${id}`;
+}
+
 function connect() {
     const userId = "{{ current_user.id }}";
     eventSource = new EventSource(`{{ notif_server }}/notifications/stream?user_id=${userId}`);
@@ -57,7 +63,7 @@ function connect() {
         }
 
         // SSE message telling the frontend that a new chat message has arrived
-        if(data['conversation'] && location.href.indexOf(`chat/${data['conversation']}`)) {
+        if(data['conversation'] && showsConversation(location.pathname, data['conversation'])) {
             fetch(`/chat/refresh-conversation/${data['conversation']}`)
                 .then(function(response) {
                     if (!response.ok) throw new Error('Network response was not ok');
