@@ -63,10 +63,15 @@ for a direct message (`app.chat.util.update_message`).
   message needs text (422 "Validation failed: Text can't be blank"); text over the Mastodon API's limit is 422 as for
   a `Create`. Everything the shared actions refuse (a community deleted on its home server, a URL that is not `http`
   or `https`, a banned domain) is refused with their message, and nothing is changed.
+  A direct message is edited only while its sender may still message its recipient (the rule for sending one,
+  `may_message`: a block either way is 403 "You cannot message this account."), since its edit notifies the
+  recipient as a message does.
 - **E4, delivery.** The shared actions and the direct-message steps federate the edit as an `Update` of the whole
   object, as the website's edit does; nothing new is federated.
 - **E5, the answer.** 201 with the `Update` as kept in the activity log, served under its addressing (spec §2.5): its
-  `object` is the edited object as the outbox serves it (a post or comment as `create_activity_of` gives it, a direct
+  addressing is the object's (a post's or comment's as `create_activity_of` gives it, a direct message's recipient
+  alone), never what the client sent, since it embeds the edited text; its `object` is the edited object as the
+  outbox serves it (a post or comment as `create_activity_of` gives it, a direct
   message as the `Create` of one gives it), with `updated`.
 
 ## 6. Tests

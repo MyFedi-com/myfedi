@@ -10,7 +10,7 @@ from app import db
 from app.constants import POST_TYPE_ARTICLE, POST_TYPE_IMAGE, POST_TYPE_LINK
 from app.models import ChatMessage, Language, Post, PostReply
 from app.oauth_server import tokens
-from tests.factories import make_community, make_user
+from tests.factories import make_community, make_user, make_user_block
 
 AS = 'application/activity+json'
 LINK = 'https://recipes.example/pie'
@@ -240,6 +240,37 @@ def test_a_message_to_nobody_answers_with_no_addressee(world):
     message.recipient_id = None
     db.session.commit()
     assert _ok(_update(world, message.ap_id, **_text('Still here')))['object']['to'] == []
+
+
+def test_the_update_is_addressed_as_its_object_never_as_the_client_says(world):
+    # E5: the logged Update embeds the edited object, so it is served only to the object's own readers
+    created = _ok(_send(world, {'type': 'Note', 'to': [world['other'].public_url()], **_text('Hello there')}))
+    message = ChatMessage.query.filter_by(ap_id=created['object']['id']).one()
+    body = {'type': 'Update', 'to': [c2s.PUBLIC], 'cc': [c2s.PUBLIC], 'audience': c2s.PUBLIC,
+            'object': {'type': 'Note', 'id': message.ap_id, **_text('Secret now')}}
+    answer = _ok(_send(world, body))
+    assert (answer['to'], 'cc' in answer, 'audience' in answer) == ([world['other'].public_url()], False, False)
+    followers = world['me'].followers_url()
+    made = _ok(_send(world, {'type': 'Note', 'to': [followers], **_text('Only for followers.')}))
+    post = Post.query.filter_by(ap_id=made['object']['id']).one()
+    body = {'type': 'Update', 'to': [c2s.PUBLIC], 'object': {'type': 'Note', 'id': post.ap_id, **_text('Still theirs.')}}
+    answer = _ok(_send(world, body))
+    assert c2s.PUBLIC not in answer.get('to', []) + answer.get('cc', [])
+    assert followers in answer.get('to', []) + answer.get('cc', [])
+    public = _post(world)
+    answer = _ok(_send(world, {'type': 'Update', 'to': [world['other'].public_url()],
+                               'object': {'type': 'Page', 'id': public.ap_id, **_text('Open to all.')}}))
+    assert (answer['to'], answer['cc']) == ([c2s.PUBLIC], [world['cooking'].public_url()])
+
+
+def test_a_direct_message_cannot_be_edited_past_a_block(world):
+    # E3: an edit reaches the recipient as a message does, so the rule for sending one applies
+    created = _ok(_send(world, {'type': 'Note', 'to': [world['other'].public_url()], **_text('Hello there')}))
+    message = ChatMessage.query.filter_by(ap_id=created['object']['id']).one()
+    make_user_block(world['other'], world['me'])
+    db.session.commit()
+    _refused(_update(world, message.ap_id, **_text('Notice me')), 403, 'You cannot message this account.')
+    assert (_fresh(message).body, world['tasks']) == ('Hello there', [])
 
 
 # ------------------------------------------------------------------------------------------------------------ E3

@@ -22,6 +22,7 @@ from app.constants import NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST, NOTIF_MENTION, NOT
     POST_TYPE_ARTICLE, POST_TYPE_LINK, SRC_API, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
 from app.local_only import hidden_here, without_local_only_actors
 from app.mastodon.chats import DirectRefused, visible_person, write_direct_to
+from app.mastodon.direct import may_message
 from app.chat.util import update_message
 from app.mastodon.notifications import shown
 from app.mastodon.errors import failure
@@ -530,27 +531,30 @@ def _update(activity: dict, owner: User, auth: Authorised) -> dict:
                                'language_id': _edited_language(obj, row.language_id), 'content_warning': warning},
                               row, kind, SRC_API, auth=auth)
     db.session.expire(row)
-    served = _served(activity, None)
-    served['object'] = {**create_activity_of(row)['object'], 'updated': utc_z(row.edited_at)}
+    created = create_activity_of(row)   # addressed as the object is, so served only to its readers (E5)
+    served = {'type': 'Update', 'actor': activity['actor'],
+              'object': {**created['object'], 'updated': utc_z(row.edited_at)},
+              **{field: created[field] for field in _SERVED_ADDRESS_FIELDS}}   # create_activity_of sets all three
     return _logged(served)
 
 
 def _edited_message(activity: dict, obj: dict, message: ChatMessage, owner: User) -> dict:
     """A direct message's new text, as the alpha API's put_private_message writes and federates it (E2, E4)."""
     text = _edited_text(obj, message.body or '')
+    recipient = db.session.get(User, message.recipient_id) if message.recipient_id else None
+    refusal = may_message(owner, recipient) if recipient is not None else None
+    if refusal:   # an edit reaches the recipient as a message does (E3): a block stops it
+        raise Refused(refusal[0].get_json()['error'], refusal[1])
     base = object_base(message)
     message.body = text = canonicalise_text(text, base)
     message.body_html = markdown_to_html(text, link_base=base)
     message.edited_at = utcnow()
     db.session.commit()
     update_message(message)
-    recipient = db.session.get(User, message.recipient_id) if message.recipient_id else None
-    to = [recipient.public_url()] if recipient is not None else []
+    to = [recipient.public_url()] if recipient is not None else []   # its recipient alone, whatever the client says
     note = {'type': 'Note', 'id': message.ap_id, 'attributedTo': owner.public_url(), 'content': message.body_html,
             'to': to, 'updated': utc_z(message.edited_at)}
-    served = _served(activity, None)
-    served['object'] = note
-    return _logged(served)
+    return _logged({'type': 'Update', 'actor': activity['actor'], 'object': note, 'to': to})
 
 
 _HANDLERS = {'Create': _create, 'Like': _vote, 'Dislike': _vote, 'Follow': _follow, 'Delete': _delete, 'Read': _read,
