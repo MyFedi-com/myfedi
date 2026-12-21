@@ -40,6 +40,8 @@ This repo is application code only and must stay deployment agnostic:
 
 - `./scripts/run_tests.sh [pytest args]`: runs the suite in disposable podman-compose containers (`compose.test.yaml`); also
   runs the JS tests if `node` is installed. `./scripts/run_tests.sh --down` cleans up after a killed run.
+- `./scripts/run_tests.sh --affected [BASE] [pytest args]`: only the test modules a change affects, chosen from the map
+  that every local run updates (tests/README.md). For the time while you work; CI still runs everything.
 - `./scripts/run_tests_remote.sh [pytest args]`: the same on another podman connection (`REMOTE_PODMAN`, default
   `remote-gpu`). Prefer it for full-suite or coverage runs so the laptop isn't loaded.
 - CI (`.github/workflows/tests.yml`) splits the suite over four machines (`--shard=I/4`, tests/README.md) and

@@ -312,6 +312,58 @@ on four machines at once, then combines their coverage in its final `tests` job
 - A shard's coverage data (`.coverage`) means nothing alone: combine every shard's
   (`coverage combine`) before reporting or checking the floors.
 
+## Running only the tests a change affects (`--affected`)
+
+    ./scripts/run_tests.sh --affected              # what changed since the branch left its upstream, else `main`
+    ./scripts/run_tests.sh --affected HEAD~3 -x    # since a commit; the rest goes to pytest
+
+It compares the working tree, untracked files included, with that commit and runs the test modules the difference can
+affect. It prints how many there are and why; every reason with its modules goes to `last-selection.txt` in the map's
+directory. It is for the time while you work. CI runs the whole suite on every push: a wrong choice is caught there.
+
+**The map.** Every run of the whole suite on this machine, and every `--affected` run, records what each test module ran
+and read (`tests/impact_recorder.py`; `IMPACT_RECORD=0` turns it off; a shard, a run that names its tests and
+`run_tests_remote.sh` do not). The map is `test-impact/map.json` in the common git directory, so all worktrees share one
+and nothing of it can be committed. The import graph is no substitute: nearly every test imports nearly everything.
+
+- A module all of whose tests ran and passed gets a new record, whatever became of the rest of the run.
+- A module that failed is taken out of the map, so it runs every time until it passes.
+- Nothing is recorded when a file changed during the run.
+- A run that covers more than 98% of the functions in `app/` is a new **baseline**: the map starts again from it. The whole
+  suite covers 99.7%. After 30 days without a baseline, `--affected` runs the whole suite to get one
+  (`BASELINE_SHARE`, `BASELINE_DAYS`).
+- Each run adds a line to `history.jsonl` beside the map: what share of `app/` it covered, whether it was a baseline, and how
+  many of the modules it ran did something else than the map said (`differ`, `gained`, `lost`). If `differ` stays low long
+  after a baseline, the 30 days can be longer.
+
+**The choice** (`tests/impact_select.py`, whose docstring has the rules):
+
+| Changed | Runs the modules that |
+|---|---|
+| a function's code | ran it |
+| a function added, removed or run at import; a constant | ran a function that uses the name, in that file or through an import of it |
+| an import that takes a name from another module | the same: the functions of that file using the name, and of files importing it from there |
+| a class attribute, a column, a method added or removed | ran any function or template that mentions its name |
+| a module-level statement that binds no name | ran anything in that file |
+| a decorator, a bare statement, or which modules a file imports: each may register a route | walk the routes or commands, besides the above |
+| a template | rendered it, through `extends`, `include` and `import` too |
+| any other file | read it; if it is new or gone, listed a directory above it |
+| `migrations/`, `tests/conftest.py`, `app/__init__.py`, `app/extensions.py`, `config.py`, requirements, the test containers; a function a session-scoped fixture runs; a file no rule knows | are in the suite: everything |
+
+Modules that are not in the map, that changed themselves, or that start other programs (whose work is not recorded) run
+every time.
+
+**Records of different ages** are each judged by the tree they were made on: functions changed since then are followed by
+name for that module, as its record cannot know what they call now, and a test module that itself changed since then runs.
+Each selection prints the baseline's age. The whole suite runs when there is no map, or it is damaged or of another
+format. A module whose tree git no longer has (one never committed, after some weeks) counts as not in the map.
+
+**What it cannot see:** a test whose outcome depends on a file merely existing (`Path.exists`), a name put together at
+run time (`getattr(x, 'a' + 'b')`), and a result kept in a module's dict rather than in a `global` or a `functools`
+cache, for which only the first module of a worker runs the function.
+Nor a call that arrived from elsewhere: if code you pulled made `a` call `b`, and you now change `b`, the modules that ran
+`a` are not chosen until they have run here once since.
+
 ## Fuzzing
 
 Every parser of remote or user-supplied bytes is fuzzed with atheris

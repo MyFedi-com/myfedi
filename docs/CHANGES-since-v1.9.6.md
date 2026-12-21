@@ -2814,6 +2814,8 @@ decides redirect safety (`0c923ae2`).
 - The test database runs with `jit=off`. The suite's tables are never
   analysed, so the planner JIT-compiled small queries at about 2.7 s each
   (`compose.test.yaml`).
+- `scripts/run_tests.sh --affected [BASE]` runs only the test modules a change affects, chosen from what earlier local runs
+  recorded (tests/README.md)
 - `run_tests.sh` also runs the client-side tests for `live_feed.js` with node
   when it is installed, and fails below 100% coverage.
 - `tests/fuzz/` holds the atheris targets (`tests/fuzz/targets/`, one module

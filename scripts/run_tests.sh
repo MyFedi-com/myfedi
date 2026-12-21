@@ -4,6 +4,8 @@
 #
 #   ./scripts/run_tests.sh                      # everything
 #   ./scripts/run_tests.sh tests/test_foo.py -v # passed straight through to pytest
+#   ./scripts/run_tests.sh --affected [BASE] [pytest args]
+#                                       # only the test modules the changes since BASE affect (tests/README.md)
 #   ./scripts/run_tests.sh --down               # remove a stack left by a killed run
 set -euo pipefail
 
@@ -29,6 +31,19 @@ if [ "${1:-}" = "--down" ]; then
     # the stack belonging to THIS checkout. Another checkout's stack keeps running.
     $COMPOSE down
     exit 0
+fi
+
+# --affected [BASE] (tests/impact_select.py): the first argument, replaced further down by the test modules it chooses.
+# BASE is the next argument if that names a commit.
+affected=false
+affected_base=()
+if [ "${1:-}" = "--affected" ]; then
+    affected=true
+    shift
+    if [ -n "${1:-}" ] && [ "${1#-}" = "$1" ] && git rev-parse -q --verify "$1^{commit}" >/dev/null 2>&1; then
+        affected_base=("$1")
+        shift
+    fi
 fi
 
 # --shard=I/N (tests/sharding.py): this run is one machine's share of a split suite. The JavaScript tests below
@@ -59,6 +74,21 @@ if [ -z "$shard" ] && command -v ruff >/dev/null 2>&1 && command -v git >/dev/nu
         python3 tests/check_new_lint_findings.py "$lint_base"
     else
         echo "run_tests.sh: no upstream branch and no LINT_BASE; the security lint on added lines did not run." >&2
+    fi
+fi
+
+# The choice comes before the stack, so a change that affects no test starts none.
+if [ "$affected" = true ]; then
+    chosen=$(python3 tests/impact_select.py select "${affected_base[@]}")
+    if [ -z "$chosen" ]; then
+        echo "run_tests.sh: no test module is affected."
+        exit 0
+    elif [ "$chosen" = ALL ]; then
+        affected=false   # an ordinary run of the whole suite, which records a new map
+        set -- tests/ "$@"
+    else
+        mapfile -t chosen_modules <<< "$chosen"
+        set -- "${chosen_modules[@]}" "$@"
     fi
 fi
 
@@ -169,6 +199,11 @@ if [ "$WORKERS" -gt 7 ]; then
     WORKERS=7
 fi
 
+# --affected names files too, but often hundreds: a worker for each, up to the usual number.
+if [ "$affected" = true ] && [ "${#chosen_modules[@]}" -lt "$WORKERS" ]; then
+    WORKERS=${#chosen_modules[@]}
+fi
+
 # True when the caller asked for a SUBSET of the suite -- a file, a node id, a
 # -k expression -- or has already said how it wants to be distributed. `tests`
 # and `tests/` are the whole suite, so they do not count as a subset; anything
@@ -222,8 +257,34 @@ if [ "${1:-}" = "--fuzz" ]; then
     exit "$status"
 fi
 
+# A run of the whole suite on this machine, or of what --affected chose, also records which test runs what
+# (tests/impact_recorder.py) and updates the map --affected chooses from. IMPACT_RECORD=0 leaves that out. Modules that
+# failed, or did not run whole, are not recorded; nothing is when the tree changed meanwhile.
+recording=()
+if [ "${IMPACT_RECORD:-1}" != 0 ] && [ -z "$shard" ] && [ -z "${CONTAINER_CONNECTION:-}" ] \
+        && { [ "$affected" = true ] || ! names_a_subset "$@"; }; then
+    recording_tree=$(python3 tests/impact_select.py tree 2>/dev/null || true)
+    recording_dir="tmp/impact-map.$$"
+    rm -rf tmp/impact-map.*   # what a run that was cut short left
+    [ -n "$recording_tree" ] && recording=(env "IMPACT_DIR=/app/$recording_dir")
+    for argument in "$@"; do
+        case "$argument" in --lf|--last-failed) recording=() ;; esac   # it hides tests before they can be counted
+    done
+fi
+# `python -m` puts /app on sys.path, where a plugin named by -p has to be found: the `pytest` command does not.
+runner=(pytest)
+[ "${#recording[@]}" -gt 0 ] && runner=(python -m pytest -p tests.impact_recorder)
+keep_recording() {
+    [ "${#recording[@]}" -gt 0 ] || return 0
+    if [ "$(python3 tests/impact_select.py tree)" = "$recording_tree" ]; then
+        python3 tests/impact_select.py install "$recording_dir" "$recording_tree" && rm -rf "$recording_dir"
+    else
+        echo "run_tests.sh: the tree changed during the run; the map for --affected stays as it was." >&2
+    fi
+}
+
 status=0
-if [ "$WORKERS" -gt 1 ] && ! names_a_subset "$@"; then
+if [ "$WORKERS" -gt 1 ] && { [ "$affected" = true ] || ! names_a_subset "$@"; }; then
     # Each worker mounts its own copy of app/static (tests/private_static.py), which takes a user namespace. Where the
     # host refuses one, the modules that write there share one worker instead: slower, the same tests.
     private_static=(env PYFEDI_PRIVATE_STATIC=1 unshare --user --map-root-user --mount)
@@ -231,21 +292,25 @@ if [ "$WORKERS" -gt 1 ] && ! names_a_subset "$@"; then
         echo "run_tests.sh: no user namespace here; the tests that write to app/static share one worker." >&2
         private_static=()
     fi
-    $COMPOSE exec -T test-runner "${private_static[@]}" pytest -n "$WORKERS" --dist loadgroup --max-worker-restart 0 -m 'not serial' "$@" \
-        || status=$?
+    $COMPOSE exec -T test-runner "${recording[@]}" "${private_static[@]}" "${runner[@]}" -n "$WORKERS" \
+        --dist loadgroup --max-worker-restart 0 -m 'not serial' "$@" || status=$?
+    # Every chosen test may be a serial one: nothing to run in this phase is then not a failure.
+    [ "$affected" = true ] && [ "$status" -eq 5 ] && status=0
     serial_args=(-m serial)
     for argument in "$@"; do
         case "$argument" in --cov|--cov=*) serial_args+=(--cov-append); break ;; esac
     done
     echo "Running the serial tests alone..."
     serial_status=0
-    $COMPOSE exec -T test-runner pytest "${serial_args[@]}" "$@" || serial_status=$?
+    $COMPOSE exec -T test-runner "${recording[@]}" "${runner[@]}" "${serial_args[@]}" "$@" || serial_status=$?
     [ "$serial_status" -eq 5 ] && serial_status=0   # none marked serial: nothing to run is not a failure
     [ "$serial_status" -gt "$status" ] && status=$serial_status
+    keep_recording || true
     exit "$status"
 fi
 
 # Not `exec`: the shell has to survive pytest so the EXIT trap removes the stack.
 # pytest's exit status is still the script's.
-$COMPOSE exec -T test-runner pytest "$@" || status=$?
+$COMPOSE exec -T test-runner "${recording[@]}" "${runner[@]}" "$@" || status=$?
+keep_recording || true
 exit "$status"
