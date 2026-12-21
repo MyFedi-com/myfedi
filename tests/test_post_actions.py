@@ -1848,6 +1848,31 @@ def test_refetching_a_post_from_its_home_instance(app, env):
     assert updated.call_args.args[1]['type'] == 'Update'
 
 
+def test_refetching_a_post_whose_remote_copy_is_refused_leaves_it_alone(app, env):
+    """A remote copy holding a blocked phrase is not applied, so the link and the image taken off for it come back."""
+    anon, community, post, mod, author, outsider = env
+    image = File(source_url='https://remote.example/i/1.jpg')
+    db.session.add(image)
+    db.session.commit()
+    post.ap_id = 'https://remote.example/post/1'
+    post.url = 'https://remote.example/x'
+    post.image_id = image.id
+    db.session.commit()
+    before = (post.url, post.image_id, post.domain_id)
+    client = an_admin(app, outsider)
+    token = csrf(app, client)
+
+    with patch('app.post.routes.get_request') as fetched:
+        fetched.return_value.status_code = 200
+        fetched.return_value.json.return_value = {'type': 'Page'}
+        with patch('app.post.routes.update_post_from_activity', return_value=False):
+            client.post(f'/post/{post.id}/fixup_from_remote', data={'csrf_token': token})
+
+    db.session.refresh(post)
+    assert (post.url, post.image_id, post.domain_id) == before
+    assert File.query.count() == 1
+
+
 def test_refetching_a_post_that_has_no_image(app, env):
     anon, community, post, mod, author, outsider = env
     post.ap_id = 'https://remote.example/post/1'

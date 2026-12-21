@@ -3150,6 +3150,14 @@ def domain_refused(domain: Domain) -> bool:
     return bool(domain.banned) or (domain.name.endswith('.pages.dev') and bool(get_setting('block_pages_dev', True)))
 
 
+def link_refused(url: str) -> bool:
+    """Whether no post may link to `url`, for its domain (domain_refused). Nothing is stored for a domain not seen yet."""
+    name = domain_name_from_url(url)
+    if name is None:
+        return False
+    return domain_refused(db.session.query(Domain).filter_by(name=name).first() or Domain(name=name))
+
+
 def domain_from_email(email: str) -> str:
     if email is None or email.strip() == '':
         return ''
@@ -3410,6 +3418,12 @@ def blocked_phrases() -> List[str]:
         return blocked_phrases
     else:
         return []
+
+
+def holds_blocked_phrase(texts) -> bool:
+    """Whether any of `texts` holds a phrase the instance discards incoming content for. A None or '' holds none."""
+    phrases = blocked_phrases()
+    return any(phrase in text for text in texts if text for phrase in phrases)
 
 
 def blocked_referrers() -> List[str]:

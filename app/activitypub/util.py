@@ -82,7 +82,7 @@ import app.activitypub.serializers.podcast as podcast_serializer   # likewise
 import app.activitypub.featured_collections as featured_collections   # likewise
 import urllib.parse
 from app.permissions import shown_as_admin_ids
-from app.utils import recipients_for, emoji_url_filtered
+from app.utils import recipients_for, emoji_url_filtered, holds_blocked_phrase, link_refused
 from app.activitypub.custom_emoji import emoji_tags, remote_emoji, learn_emoji, relayed_fetch_waiting, \
     _learns_for, _relayed_fetch_failed, _relayed_fetch_key, _SHORTCODE_RE
 from app.utils import captcha_enabled, feed_open_to, random_chars, site_language_id, is_hex_color, save_image_without_metadata, \
@@ -5035,6 +5035,8 @@ def notify_about_post_reply(parent_reply: Union[PostReply, None], new_reply: Pos
 
 
 def update_post_reply_from_activity(reply: PostReply, request_json: dict):
+    """Apply another server's edit to `reply`. Answers False, with the reply left as it was, for an edit holding a blocked
+    phrase: the caller must not pass that one on."""
     # the same lock, content and language rules as update_post_from_activity (D249, D250, D252, D253)
     with app_pkg.redis_client.lock(f"lock:post_reply:{reply.id}", timeout=120, blocking_timeout=60):
         reply.quote_ap_id = quote_id_from(request_json['object'])  # C2: an Update sets, changes or clears the quote
@@ -5101,6 +5103,14 @@ def update_post_reply_from_activity(reply: PostReply, request_json: dict):
                     reply.body = reply.body + f"\n\n![{alt_text}]({url})"
             if attachment_list:
                 reply.body_html = markdown_to_html(reply.body)
+
+        # An edit is held to the phrases a new reply is (new_reply), before any of it is stored
+        texts = [html_to_text(variant['body_html']) for variant in (reply.language_variants or {}).values()]
+        if request_json['object'].get('content') is not None or request_json['object'].get('attachment'):
+            texts.append(reply.body)
+        if holds_blocked_phrase(texts):
+            db.session.expire(reply)    # drops what was set on it above
+            return False
 
         try:
             reply.ap_updated = datetime.fromisoformat(request_json['object']['updated']) if 'updated' in request_json['object'] else utcnow()
@@ -5206,10 +5216,25 @@ def drop_stale_audio_marker(post: Post, attachment: dict, url: str):
         post.extensions = {key: value for key, value in post.extensions.items() if key != 'media_type'}
 
 
+def attachments_of(obj: dict) -> list:
+    """The entries of a peer object's `attachment` list as dicts, and none when it is not a list."""
+    attachments = obj.get('attachment')
+    return [_as_dict(attachment) for attachment in attachments] if isinstance(attachments, list) else []
+
+
+def audio_title_from(attachment: dict) -> str | None:
+    """The title an Audio attachment gives its post, cut to what the title holds, or None when it gives none."""
+    name = _as_text(attachment.get('name'), 255) if attachment.get('type') == 'Audio' else None
+    return name if name and name.strip() else None
+
+
 def update_post_from_activity(post: Post, request_json: dict):
+    """Apply another server's edit to `post`. Answers False, with the post left as it was, for an edit holding a blocked
+    phrase: the caller must not pass that one on."""
     try:
         with app_pkg.redis_client.lock(f"lock:post:{post.id}", timeout=120, blocking_timeout=60):
             object_type = request_json['object'].get('type')
+            stored_url = post.url   # what the post keeps when the edit's link is refused
             post.quote_ap_id = quote_id_from(request_json['object'])  # C2: an Update sets, changes or clears the quote
             # C1. A Castopod episode Note carries no attachment: the url (audio) and image the post holds came from the
             # PodcastEpisode it links to. While the Note still opens with that link, the Update keeps them.
@@ -5278,18 +5303,32 @@ def update_post_from_activity(post: Post, request_json: dict):
                     # is the one consumer that can tell None from '': it gates the
                     # outbound attachment on `post.url is not None`, so '' would
                     # federate {"href": ""} back out.
-                    post.url = link if url_is_storable(link) else None
+                    # A refused domain's link is not taken: a Video or an Event reaches no other check of it.
+                    if not url_is_storable(link):
+                        post.url = None
+                    elif not link_refused(link):
+                        post.url = link
                 elif post.type == POST_TYPE_EVENT and post.url is not None and post.url == post.quote_ap_id:
                     # C2: a row ingested before quotes were read took the quote's fallback link as its url. The link arm
                     # below clears that url on other posts, turning them into discussions; an event keeps the url it
                     # holds there, so it is cleared here, before that arm reads it, and the event keeps its banner.
-                    post.url = None
+                    post.url = stored_url = None
                 post.microblog = True
                 if warning := content_warning_from(request_json['object']):
                     new_title = shorten_string(warning, 255)  # a warning hides the body, so the body must not become the title
 
             if episode_audio_url:
                 post.url = episode_audio_url  # not the episode page link the microblog branch above took from the content
+
+            # An edit is held to the phrases a new post is (new_post), before any of it is stored
+            texts = [new_title] + [audio_title_from(attachment) for attachment in attachments_of(request_json['object'])]
+            if request_json['object'].get('content') is not None:
+                texts.append(post.body)
+            for variant in (language_variants_from(request_json['object'], post.quote_ap_id)[1] or {}).values():
+                texts += [variant['title'], html_to_text(variant['body_html'])]
+            if holds_blocked_phrase(texts):
+                db.session.expire(post)     # drops what was set on it above
+                return False
 
             if old_title != new_title:
                 post.title = new_title
@@ -5633,8 +5672,8 @@ def update_post_from_activity(post: Post, request_json: dict):
                     elif attachment.get('type') == 'Audio':  # WordPress podcast
                         new_url = attachment['url']
                         mark_audio_attachment(post, attachment)
-                        if 'name' in attachment:
-                            post.title = attachment['name']
+                        if audio_title := audio_title_from(attachment):
+                            post.title = audio_title
                         if new_url:
                             chosen_attachment = attachment
                             break
@@ -5681,6 +5720,7 @@ def update_post_from_activity(post: Post, request_json: dict):
                 # parses, .hostname is None). new_url is peer-supplied.
                 new_domain = domain_from_url(new_url)
                 if new_domain and domain_refused(new_domain):
+                    post.url = stored_url
                     db.session.commit()
                     return  # reject change to url if new domain is banned
             if old_url != new_url:

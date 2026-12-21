@@ -2776,6 +2776,12 @@ is described in 2.3 to 2.5:
 
 **What another server says of its own post.** `stickied` pinned an incoming post whoever sent it; it now counts only from a moderator of the community or an account on the community's own server (a community's pins still arrive by its featured collection and by Add). The name of an `Audio` attachment replaced the title after the blocked phrases were looked for; it is now held to them and cut to 255 characters. An edit that changes a post's link is held to `block_pages_dev`, as a new post is.
 
+**Edits from other servers are held to what a new post is.** An edit of a post or a reply that holds a blocked phrase
+is ignored whole: it is logged as refused, the post stays as it was, and it is not relayed to the community's followers.
+An edit whose link is on a refused domain keeps the link the post had, also when the link is in the text's heading; until
+now that one was stored before the check. An admin's "fix up from remote" puts the link and image back when the remote
+copy is refused.
+
 **Soft-deleted posts are deleted a batch to a commit.** `delete_old_soft_deleted_content` loaded, deleted and committed each post on its own, and queued one CDN purge per post. Now 100 posts go to a commit (`POST_BATCH`) and the CDN is asked once a batch (D1350). Each post has its own savepoint, because its files leave the disk before the commit: one that fails rolls back alone and is logged, the rest of its batch is kept, the replies still run, and the step then fails naming it. A post whose image another post uses is left out by the select, instead of being loaded every night only to be skipped.
 
 **Daily maintenance step timings.** `flask daily-maintenance` logs each step's start and how long it took (`daily-maintenance: <step> started`, `... took <s>s`, at INFO), and its numbered checkpoints are flushed as they are printed. Before, the checkpoints sat in the pipe's buffer until the command ended, so a long run showed nothing of where it was, and a run that was stopped left no record of its steps.

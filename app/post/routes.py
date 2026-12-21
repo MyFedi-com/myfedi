@@ -3064,18 +3064,16 @@ def post_fixup_from_remote(post_id: int):
         remote_post_json = remote_post_request.json()
         remote_post_request.close()
         if 'type' in remote_post_json and remote_post_json['type'] == 'Page':
-            post.domain_id = None
-            file_entry_to_delete = None
-            if post.image_id:
-                file_entry_to_delete = post.image_id
-            post.image_id = None
-            post.url = None
+            before = (post.domain_id, post.image_id, post.url)
+            post.domain_id = post.image_id = post.url = None
             db.session.commit()
-            if file_entry_to_delete:
-                File.query.filter_by(id=file_entry_to_delete).delete()
-                db.session.commit()
             update_json = {'type': 'Update', 'object': remote_post_json}
-            update_post_from_activity(post, update_json)
+            if update_post_from_activity(post, update_json) is False:   # refused, so the post stays as it was
+                post.domain_id, post.image_id, post.url = before
+                db.session.commit()
+            elif before[1]:
+                File.query.filter_by(id=before[1]).delete()
+                db.session.commit()
 
     return redirect(post.slug if post.slug else url_for('activitypub.post_ap', post_id=post.id))
 
