@@ -116,11 +116,12 @@ def open_registrations(storefront: DomainInfo, site=None) -> bool:
 
 def nodeinfo_open_registrations(storefront: DomainInfo) -> bool:
     """NodeInfo's `openRegistrations`, what server directories show: whether anyone may sign up on `storefront` on the
-    web, paying where its members pay. False when its registration mode is closed or by referral code, which is closed
-    to the public. A paid domain is open here where `open_registrations` (the Mastodon API's, which a client acts on)
-    calls it closed: a client cannot take the first fee, but a visitor to `/register` can pay it (owner ruling
-    2026-12-21)."""
-    return registration_mode_of(storefront) not in (REFERRAL_MODE, 'Closed')
+    web, paying where its members pay. False when its registration mode is closed, or by referral code on a domain that
+    is free to join, where only a code admits; on a paid one a visitor without a code pays instead (paid membership
+    plan M4). A paid domain is open here where `open_registrations` (the Mastodon API's, which a client acts on) calls
+    it closed: a client cannot take the first fee, but a visitor to `/register` can pay it (owner ruling 2026-12-21)."""
+    mode = registration_mode_of(storefront)
+    return mode != 'Closed' and (mode != REFERRAL_MODE or paid_registration(storefront))
 
 
 _NOT_IN_AUTHORITY = frozenset('@/\\?#')

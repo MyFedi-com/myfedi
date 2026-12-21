@@ -659,8 +659,8 @@ posts included, name itself whatever the page said. The onion still names itself
 A sitemap lists only canonical URLs, so only the default domain's (and the onion's) lists those pages; another
 domain's lists its own communities, posts and profiles. Help pages carry when they were last edited and communities
 when they were last active.
-NodeInfo's `openRegistrations`, which server directories show, is true on a paid domain open to anyone who pays
-(`storefront.nodeinfo_open_registrations`): it read as closed, so directories listed such a domain as taking no
+NodeInfo's `openRegistrations`, which server directories show, is true on a paid domain open to anyone who pays, in
+referral-code mode too, where a visitor without a code pays (`storefront.nodeinfo_open_registrations`): it read as closed, so directories listed such a domain as taking no
 members. The Mastodon API's `registrations`, on which a client offers sign-up in the app, still says closed, since no
 client can take the first fee.
 A video's poster, wherever it plays (post page, Tube player, feeds, both UIs

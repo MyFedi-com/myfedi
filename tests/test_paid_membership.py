@@ -221,12 +221,15 @@ class TestOtherWaysInAreClosed:
         assert registration_mode_on(primary_domain(), env.site) == 'Closed'
         assert not open_registrations(primary_domain(), env.site)
 
-    def test_but_directories_are_told_anyone_may_join_who_pays(self, env):
+    @pytest.mark.parametrize('mode', ['Open', 'ReferralCode'])   # by referral code, a visitor without one pays (M4)
+    def test_but_directories_are_told_anyone_may_join_who_pays(self, env, mode):
         """NodeInfo is what server directories show: a paid domain open to anyone who pays read as closed there, so
         directories listed it as taking no members (owner ruling 2026-12-21). The Mastodon API, which a client acts on
         by signing up in the app, still says closed: no client can take the first fee."""
         import json
         from app import cache
+        env.site.registration_mode = mode
+        db.session.commit()
         cache.clear()
         for path in ('/nodeinfo/2.0', '/nodeinfo/2.1'):
             assert json.loads(env.client.get(path, base_url=env.base).data)['openRegistrations'] is True

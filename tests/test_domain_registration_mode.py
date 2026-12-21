@@ -62,7 +62,7 @@ def test_a_sisters_blank_mode_is_the_default_domains_and_its_own_is_its_own(sist
     ('Closed', False, False, 'Closed', False, False),
     ('Open', True, False, 'Closed', False, True),                       # paid: only /register, which leads to paying
     ('RequireApplication', True, False, 'Closed', False, True),
-    ('ReferralCode', True, False, 'RequireApplication', False, False),   # M4: a paid domain still takes a code
+    ('ReferralCode', True, False, 'RequireApplication', False, True),    # M4: a paid domain takes a code or the fee
     ('Closed', True, False, 'Closed', False, False),
 ])
 def test_what_a_domain_offers(sister, mode, paid, public, advertised, open_, listed_open):
