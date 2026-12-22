@@ -2480,6 +2480,11 @@ choice, the owner ruled.
   never resent. It also drops idle connections to the app after 15 s, before gunicorn's 20 s keepalive does, so it
   never sends a request on a connection the app is closing. Measured with gunicorn 27.0.1 and Caddy 2.11.9, one of two
   app copies stopped under keep-alive POST load: 13-15 502s for inbox POSTs before, none after.
+- **The event streams wait for their service while it restarts.** `/notifications/stream`, `/live/stream` and
+  `/api/v1/streaming` had no retries in the `Caddyfile`, so a browser reconnecting while the notifications or
+  streaming service restarted got an instant 502 (and the proxy's error page, if it has one). Their dials are now
+  retried for 30 s, as for the app. Measured with Caddy 2.11.9 under GET load while the upstream restarted: 1386 502s
+  without, none with.
 - **Fediverse servers get a link preview on a members-only domain.** A signed-out GET for a community page
   (`/c/<name>`) or a profile (`/u/<name>`) from fediverse software (`usage_stats.agent_family`), with a browser's
   Accept header, on a domain that requires login to browse and federates, is answered 200 with a page of Open Graph

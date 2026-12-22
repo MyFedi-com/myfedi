@@ -127,6 +127,39 @@ def test_requests_wait_for_the_app_while_it_restarts():
     assert caddy_seconds(options['lb_try_interval']) <= 1
 
 
+def proxy_blocks(upstream):
+    """The top-level directives of every `reverse_proxy <upstream> { ... }` block, comments ignored."""
+    lines = [line.split('#', 1)[0].strip() for line in caddyfile_lines()]
+    blocks = []
+    for start, line in enumerate(lines):
+        if line != f'reverse_proxy {upstream} {{':
+            continue
+        top_level, depth = [], 1
+        for inner in lines[start + 1:]:
+            depth += inner.endswith('{') - (inner == '}')
+            if depth == 0:
+                break
+            if depth == 1 and inner:
+                top_level.append(inner)
+        blocks.append(top_level)
+    return blocks
+
+
+def test_event_streams_wait_for_their_service_while_it_restarts():
+    """A deploy restarts the notifications service (and streaming) with web. Their routes had no retries, so a
+    browser reconnecting its event stream in those seconds got an instant 502, which the maintenance log counted as
+    a page. A refused dial is now retried as for web; nothing reached the service yet, so retrying is safe."""
+    web = dict(line.split(None, 1) for line in web_proxy_block() if line)
+    blocks = proxy_blocks('piefednotifs:8000') + proxy_blocks('streaming:4000')
+    assert len(blocks) == 3, 'expected /notifications/stream, /live/stream and /api/v1/streaming'
+    for block in blocks:
+        options = dict(line.split(None, 1) for line in block)
+        assert options['lb_try_duration'] == web['lb_try_duration']
+        assert options['lb_try_interval'] == web['lb_try_interval']
+        assert options['flush_interval'] == '-1'          # still unbuffered
+        assert 'lb_retry_match' not in options             # only refused dials (and Caddy's default GET retry)
+
+
 def web_proxy_subblocks(name):
     """The directives of each `<name> {` block directly inside the web proxy block, in order, comments ignored."""
     lines = [line.split('#', 1)[0].strip() for line in caddyfile_lines()]

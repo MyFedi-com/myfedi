@@ -30,6 +30,9 @@
 		max_size 510MiB
 	}
 
+	# The event streams below wait for their service while it restarts, as web does (see the web block): a browser
+	# reconnecting in those seconds got an instant 502. A refused dial is retried; nothing reached the service yet.
+	#
 	# The browser opens this as an EventSource, so it has to be same-origin over TLS.
 	# FastAPI already serves the route at /notifications/stream (fastapi_server.py:46),
 	# so no path rewriting is needed. flush_interval -1 disables response buffering,
@@ -39,6 +42,8 @@
 	handle /notifications/stream {
 		reverse_proxy piefednotifs:8000 {
 			flush_interval -1
+			lb_try_duration 30s
+			lb_try_interval 250ms
 		}
 	}
 
@@ -46,6 +51,8 @@
 	handle /live/stream {
 		reverse_proxy piefednotifs:8000 {
 			flush_interval -1
+			lb_try_duration 30s
+			lb_try_interval 250ms
 		}
 	}
 
@@ -55,6 +62,8 @@
 	handle /api/v1/streaming* {
 		reverse_proxy streaming:4000 {
 			flush_interval -1
+			lb_try_duration 30s
+			lb_try_interval 250ms
 		}
 	}
 
