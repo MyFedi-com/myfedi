@@ -1240,7 +1240,9 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
 - **C2S reads name only this server's pictures, authors inline, and unread counts.** In what an owner reads with a
   token (the inbox, the timelines and Tube, notifications, community lists, comments, conversations), a picture is
   this server's copy on the owner's domain or is left out: a post's `image`, an image post's, a gallery's and a
-  message's pictures (alt text and size kept), avatars and community icons. A post's or comment's `attributedTo`, and
+  message's pictures (alt text and size kept), avatars, community icons and an episode's cover art. It fails closed:
+  an attachment other than a `Link` is a file whatever its type says, and one that does not pair with the post's
+  files is kept only when it is plainly our own media. A post's or comment's `attributedTo`, and
   a boost's `actor`, are an embedded `Person` (or `Service`) with `id`, `preferredUsername`, `name` when set and only
   our copy of the avatar; a deleted author stays an address. A video or audio upload stored here also carries a
   `Document` with its file, size and `duration`. The notifications and conversations collections' first documents

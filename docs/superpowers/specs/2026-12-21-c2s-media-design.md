@@ -63,7 +63,11 @@ shows).
   owner's domain (as T7's `preview` is), or the picture is left out: a post's `image` loses the key; an `Image` or
   `Document` attachment (an image post, a gallery, a microblog Note, a message) is dropped from the list, the rest
   kept in order; `width`, `height` and `name` (the alt text) stay with a kept one. Link attachments are unchanged. T7's
-  `preview` is unchanged.
+  `preview` is unchanged. The rule fails closed (2026-12-21, after a security review): every attachment that is not
+  a `Link` names a file, whatever its `type` or `mediaType` says (an address without an extension is guessed
+  `application/octet-stream`); when they do not pair with the post's files, one is kept only when it is plainly our
+  own media, and an entry that is no object is dropped. An object's `icon`, and the `icon`, `image` and `preview` of
+  a kept attachment (an episode's cover art), become our copy of the post's picture or are removed.
 - **M3, authors inline.** A post's or comment's `attributedTo`, and an `Announce`'s `actor`, become an embedded object:
   `type`, `id` (the address they were), `name` when set, `preferredUsername`, and `icon` under M2's rule (an `Image`
   with this server's copy of the avatar, else no `icon`). A deleted or unknown author stays an address.

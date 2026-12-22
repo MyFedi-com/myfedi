@@ -4,14 +4,14 @@ only our copies (M4); our own videos and episodes with their files (M5). Loading
 tell that server the reader's address, and a client cannot tell a copy from an original by its address."""
 from urllib.parse import urlsplit
 
-from app.constants import POST_TYPE_IMAGE
+from app.constants import POST_TYPE_GALLERY, POST_TYPE_IMAGE
 from app.federation_urls import owner_domain
 from app.model_helpers import guess_mime_type
 from app.models import File, is_hosted_url, media_of
 from app.storefront import domain_base_url
 
-# What a read's attachment holds a picture as (the image post's Image, a gallery's or a message's Documents)
-_PICTURE_TYPES = ('Image', 'Document')
+# Where an attachment, or a post's object, names a picture of its own (a podcast episode's cover art is an `icon`)
+_NESTED_PICTURES = ('icon', 'image', 'preview')
 # PeerTube keeps a MOV as mp4 (app.activitypub.serializers.peertube.LINK_MIME); a client asks the same of a Document
 _FILE_MIME = {'video/quicktime': 'video/mp4'}
 
@@ -40,35 +40,56 @@ def reader_image(file: File | None, base: str) -> dict | None:
     return {'type': 'Image', 'url': url} if url else None
 
 
-def _is_picture(attachment) -> bool:
-    if not isinstance(attachment, dict) or attachment.get('type') not in _PICTURE_TYPES:
-        return False
-    return attachment['type'] == 'Image' or str(attachment.get('mediaType', '')).startswith('image/')
+def _names_a_file(attachment: dict) -> bool:
+    """Whether an attachment names a file by its `url`: anything but a `Link`, whatever its type or `mediaType` says
+    (a picture whose address has no extension is guessed `application/octet-stream`)."""
+    return attachment.get('type') != 'Link'
 
 
-def reader_attachments(attachments, files: list, base: str) -> list:
-    """`attachments` with each picture, the n-th of them `files[n]`, named as our copy or dropped; the rest kept in
-    order (M2). When the pictures and `files` do not pair up, every picture is dropped: one could be another
-    server's."""
-    pictures = [attachment for attachment in attachments if _is_picture(attachment)]
-    paired = len(pictures) == len(files)
+def _ours_on(url, base: str) -> str | None:
+    """`url` named under `base` when it is plainly a file of our media (`_our_file`), else None."""
+    return f'{base}{urlsplit(url).path}' if _our_file(url) else None
+
+
+def reader_attachments(attachments, files: list, base: str, picture: dict | None = None) -> list:
+    """`attachments` as M2 lets a reader have them, failing closed. A `Link` is kept. Every other entry names a file:
+    when they pair up with `files` (the n-th with `files[n]`), each becomes our copy of its file or is dropped; when
+    they do not, one is kept only when it is plainly a file of our own media, else dropped, since it could be
+    another server's; so is an entry that is no object. A kept entry's own `icon`, `image` or `preview` becomes `picture` (our copy of the post's
+    picture) or is removed."""
+    attachments = [attachment for attachment in attachments if isinstance(attachment, dict)]   # a bare address: whose?
+    named = [attachment for attachment in attachments if _names_a_file(attachment)]
+    paired = bool(files) and len(named) == len(files)
     kept, n = [], 0
     for attachment in attachments:
-        if not _is_picture(attachment):
-            kept.append(attachment)
-            continue
-        file, n = (files[n] if paired else None), n + 1
-        url = copy_url(file, base)
-        if url is None:
-            continue
-        copy = {**attachment, 'url': url}
-        mime = guess_mime_type(urlsplit(url).path)
-        if mime.startswith('image/'):
-            copy['mediaType'] = mime
+        if not _names_a_file(attachment):
+            entry = dict(attachment)
         else:
-            copy.pop('mediaType', None)
-        kept.append(copy)
+            if paired:
+                url, n = copy_url(files[n], base), n + 1
+            else:
+                url = _ours_on(attachment.get('url'), base)
+            if url is None:
+                continue
+            entry = {**attachment, 'url': url}
+            if paired:
+                mime = guess_mime_type(urlsplit(url).path)
+                if mime.startswith('image/'):
+                    entry['mediaType'] = mime
+                else:
+                    entry.pop('mediaType', None)
+        _nested(entry, picture)
+        kept.append(entry)
     return kept
+
+
+def _nested(entry: dict, picture: dict | None) -> None:
+    for key in _NESTED_PICTURES:
+        if key in entry:
+            if picture is None:
+                del entry[key]
+            else:
+                entry[key] = dict(picture)
 
 
 def person_inline(person, base: str):
@@ -116,10 +137,12 @@ def media_document(post, base: str) -> dict | None:
 
 def _attached_files(post) -> list:
     """The files a post's pictures were rendered from, in their order: an image post's one image (`post_to_page`
-    names it whatever its source), else the album's that have an address (`gallery_documents`, `note_attachments`)."""
+    names it whatever its source), a gallery's that have an address (`gallery_documents`, `note_attachments`)."""
     if post.type == POST_TYPE_IMAGE:
         return [post.image] if post.image is not None else []
-    return [file for file in post.album_images() if file.source_url]
+    if post.type == POST_TYPE_GALLERY:
+        return [file for file in post.album_images() if file.source_url]
+    return []   # no other kind renders its pictures as attachments
 
 
 def for_reader(activity: dict, obj, owner) -> dict:
@@ -129,15 +152,20 @@ def for_reader(activity: dict, obj, owner) -> dict:
     document = activity['object']
     post = getattr(obj, 'post', None) or obj   # a comment's post is never its pictures' source
     is_post = post is obj
+    picture = reader_image(post.image if is_post and post.image_id is not None else None, base)
+    if 'icon' in document:   # never another server's (T7's `preview` is ours already, and stays)
+        if picture is None:
+            del document['icon']
+        else:
+            document['icon'] = dict(picture)
     if 'image' in document:
-        image = reader_image(post.image if is_post and post.image_id is not None else None, base)
-        if image is None:
+        if picture is None:
             del document['image']
         else:
-            document['image'] = image
+            document['image'] = dict(picture)
     if isinstance(document.get('attachment'), list):
         files = _attached_files(post) if is_post else []
-        kept = reader_attachments(document['attachment'], files, base)
+        kept = reader_attachments(document['attachment'], files, base, picture)
         if kept or not document['attachment']:
             document['attachment'] = kept
         else:   # every one was a picture held elsewhere

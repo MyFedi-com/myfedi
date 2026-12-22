@@ -124,6 +124,52 @@ def test_pictures_that_do_not_pair_with_the_files_are_all_dropped():
     assert reader_media.reader_attachments(attachments, [], HERE) == [attachments[1]]
 
 
+def test_a_picture_whose_address_has_no_extension_is_still_left_out(world, monkeypatch):
+    post = _post(world, type=POST_TYPE_GALLERY)
+    pictures = [_theirs('photo')]   # guessed application/octet-stream: still another server's picture
+    monkeypatch.setattr(type(post), 'album_images', lambda self: pictures)
+    assert _only_object(world)['attachment'] == [{'href': post.public_url(), 'type': 'Link'}]
+
+
+def test_unpaired_our_own_file_is_named_on_the_owners_domain(world, monkeypatch):
+    monkeypatch.setattr(reader_media, 'is_hosted_url', lambda url: url.startswith('https://sister.example/'))
+    ours = {'type': 'Document', 'mediaType': 'audio/mpeg', 'url': 'https://sister.example/static/media/audio/e.mp3'}
+    theirs = {'type': 'Document', 'mediaType': 'audio/mpeg', 'url': 'https://elsewhere.example/static/media/e.mp3'}
+    assert reader_media.reader_attachments([ours, theirs], [], HERE) == [
+        {**ours, 'url': f'{HERE}/static/media/audio/e.mp3'}]
+
+
+def test_an_attachment_that_is_a_bare_address_is_left_out():
+    link = {'type': 'Link', 'href': 'https://news.example/'}
+    assert reader_media.reader_attachments(['https://elsewhere.example/spy.gif', link], [], HERE) == [link]
+
+
+def test_an_attachments_own_pictures_are_ours_or_gone(world):
+    cover = {'type': 'Image', 'url': 'https://elsewhere.example/cover.jpg'}
+    entry = {'type': 'Document', 'mediaType': 'audio/mpeg', 'url': f'{HERE}/static/media/audio/e.mp3', 'icon': cover,
+             'image': cover}
+    link = {'type': 'Link', 'href': 'https://news.example/', 'preview': cover}
+    ours = {'type': 'Image', 'url': _url('c.webp')}
+    assert reader_media.reader_attachments([entry, link], [], HERE) == [
+        {'type': 'Document', 'mediaType': 'audio/mpeg', 'url': f'{HERE}/static/media/audio/e.mp3'},
+        {'type': 'Link', 'href': 'https://news.example/'}]
+    kept = reader_media.reader_attachments([entry], [], HERE, ours)
+    assert kept[0]['icon'] == ours and kept[0]['image'] == ours
+
+
+def test_an_objects_icon_is_our_copy_of_its_picture_or_gone(world):
+    post = _post(world, type=POST_TYPE_LINK, url='https://news.example/story')
+    activity = {'object': {'icon': {'type': 'Image', 'url': 'https://elsewhere.example/i.png'},
+                           'preview': {'type': 'Image', 'url': _url('t.webp')}}}
+    reader_media.for_reader(activity, post, world['me'])
+    assert 'icon' not in activity['object'] and activity['object']['preview'] == {'type': 'Image', 'url': _url('t.webp')}
+    post.image_id = _ours('cover.png').id
+    db.session.commit()
+    activity = {'object': {'icon': {'type': 'Image', 'url': 'https://elsewhere.example/i.png'}}}
+    reader_media.for_reader(activity, post, world['me'])
+    assert activity['object']['icon'] == {'type': 'Image', 'url': _url('cover.png')}
+
+
 def test_a_copy_without_a_picture_type_names_none(world):
     copy = _ours('clip.bin')
     attachment, = reader_media.reader_attachments([{'type': 'Image', 'mediaType': 'image/png', 'url': 'x'}], [copy],
