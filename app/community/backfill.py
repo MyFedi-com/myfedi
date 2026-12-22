@@ -133,9 +133,15 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                     if (mods_data and isinstance(mods_data, dict) and mods_data.get('type') == 'OrderedCollection'
                             and isinstance(mods_data.get('orderedItems'), list)):
                         for actor in mods_data['orderedItems']:
+                            # PERM-5 for each entry too: the collection is the community's, but it can name anyone
+                            if not isinstance(actor, str) or host_of(actor) != host_of(community.ap_profile_id):
+                                current_app.logger.warning(f'Not making {actor} a moderator of '
+                                                           f'{community.ap_profile_id}: another host')
+                                continue
                             sleep(0.5)
-                            mod = find_actor_or_create(actor, retry=True)
-                            if mod:
+                            found = find_actor_or_create(actor, retry=True)
+                            if found:
+                                mod = found
                                 existing_membership = session.query(CommunityMember).filter_by(community_id=community.id, user_id=mod.id).first()
                                 if existing_membership:
                                     existing_membership.is_moderator = True
@@ -173,8 +179,9 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                                 current_app.logger.warning(f'Not making {actor} a moderator of '
                                                            f'{community.ap_profile_id}: another host')
                                 continue
-                            mod = find_actor_or_create(actor, retry=True)
-                            if mod:
+                            found = find_actor_or_create(actor, retry=True)
+                            if found:
+                                mod = found
                                 existing_membership = session.query(CommunityMember).filter_by(community_id=community.id, user_id=mod.id).first()
                                 if existing_membership:
                                     existing_membership.is_moderator = True
@@ -242,12 +249,14 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                             served_by = announce['object'] if is_peertube or is_guppe else community.ap_outbox_url
                             activity = _as_its_origin_serves_it(activity, served_by)
                             # A PeerTube video names its channel and account in a list; its channel's moderator,
-                            # found above, is the author, so only the copy is checked
-                            if activity is None or (not (is_peertube and mod) and not _attributed_to_its_host(activity)):
+                            # found above on the channel's own server, is the author of the videos on that server
+                            credit_mod = is_peertube and mod is not None and activity is not None and \
+                                host_of(activity.get('id')) == host_of(mod.ap_profile_id)
+                            if activity is None or (not credit_mod and not _attributed_to_its_host(activity)):
                                 current_app.logger.warning(f'Backfill of {community.ap_profile_id} skipped an entry '
                                                            f'its author\'s server does not vouch for')
                                 continue
-                            if is_peertube and mod:
+                            if credit_mod:
                                 user = mod
                             elif 'attributedTo' in activity and isinstance(activity['attributedTo'], str):
                                 user = find_actor_or_create(activity['attributedTo'], retry=True)

@@ -651,6 +651,69 @@ class TestTheModerators:
             community_id=env.community.id).count() == 0
 
 
+CHANNEL = 'https://remote.test/video-channels/faraway'
+ELSEWHERE = 'https://elsewhere.test/u/stranger'
+
+
+def a_stranger(env):
+    """A user on a server that is not the community's."""
+    from tests.factories import make_instance
+    stranger = make_user(make_instance('elsewhere.test'), 'stranger')
+    stranger.ap_id = 'stranger@elsewhere.test'
+    stranger.ap_domain = 'elsewhere.test'
+    stranger.ap_profile_id = ELSEWHERE
+    stranger.ap_public_url = ELSEWHERE
+    db.session.commit()
+    return stranger
+
+
+class TestModeratorsFromAnotherServer:
+    """PERM-5: only the community's own server says who moderates it, and that holds for each entry of its
+    moderators collection, not only for where the collection is served from."""
+
+    def test_a_collection_entry_on_another_server_is_not_made_a_moderator(self, env):
+        stranger = a_stranger(env)
+        backfill(env.community,
+                 {MODS: {'type': 'OrderedCollection', 'orderedItems': [ELSEWHERE, AUTHOR]},
+                  OUTBOX: None})
+        moderators = {m.user_id for m in CommunityMember.query.filter_by(community_id=env.community.id,
+                                                                         is_moderator=True)}
+        assert moderators == {env.author.id}
+        assert stranger.id not in moderators
+
+    def test_a_channel_cannot_credit_its_videos_to_a_user_on_another_server(self, env):
+        stranger = a_stranger(env)
+        env.community.ap_profile_id = CHANNEL
+        db.session.commit()
+        video = 'https://remote.test/videos/watch/1'
+        backfill(env.community,
+                 {MODS: {'type': 'OrderedCollection', 'orderedItems': [ELSEWHERE]},
+                  OUTBOX: outbox({'id': 'a', 'type': 'Announce', 'object': video}),
+                  video: a_post(video, name='a video', attributedTo=[CHANNEL, ELSEWHERE])})
+        assert Post.query.filter_by(user_id=stranger.id).count() == 0
+
+    def test_a_video_from_another_server_is_not_credited_to_the_channels_moderator(self, env):
+        env.community.ap_profile_id = CHANNEL
+        db.session.commit()
+        video = 'https://elsewhere.test/videos/watch/9'
+        backfill(env.community,
+                 {MODS: {'type': 'OrderedCollection', 'orderedItems': [AUTHOR]},
+                  OUTBOX: outbox({'id': 'a', 'type': 'Announce', 'object': video}),
+                  video: a_post(video, name='not theirs', attributedTo=[CHANNEL])})
+        assert 'not theirs' not in titles(env.community)
+
+    def test_the_channels_own_moderator_is_still_credited_with_its_own_video(self, env):
+        a_stranger(env)
+        env.community.ap_profile_id = CHANNEL
+        db.session.commit()
+        video = 'https://remote.test/videos/watch/2'
+        backfill(env.community,
+                 {MODS: {'type': 'OrderedCollection', 'orderedItems': [AUTHOR, ELSEWHERE]},
+                  OUTBOX: outbox({'id': 'a', 'type': 'Announce', 'object': video}),
+                  video: a_post(video, name='theirs', attributedTo=[CHANNEL])})
+        assert Post.query.filter_by(title='theirs').one().user_id == env.author.id
+
+
 class TestCommunitiesThisInstanceWillNotFill:
     def test_an_nsfw_one_when_the_site_does_not_allow_them(self, env):
         env.community.nsfw = True
