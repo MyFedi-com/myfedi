@@ -5,7 +5,7 @@ from flask import current_app, g, jsonify, render_template, request
 
 import app.utils as utils
 from app.extensions import db, get_locale, limiter
-from app.usage_stats import mark_error_page
+from app.usage_stats import mark_cms_page, mark_error_page
 from app.errors import bp
 from app.cms import members_only_refusal
 from app.models import CmsPage
@@ -72,6 +72,7 @@ def not_found_error(error):
         return render_template('errors/404.html'), 404
     cms_page = CmsPage.query.filter(CmsPage.url == request.path).first()
     if cms_page:
+        mark_cms_page()
         return (members_only_refusal(cms_page)
                 or page('cms_page.html', page=cms_page, **cms_page_head(cms_page)))   # 200: a visit
     mark_error_page()

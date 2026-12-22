@@ -2520,6 +2520,8 @@ choice, the owner ruled.
   check a browser's headers against each other (Sec-Fetch-Site/Dest, Sec-CH-UA-Platform/Mobile, Accept,
   Accept-Encoding), whether robots.txt disallows the requested path for the client's user agent, and tells it when
   robots.txt is served to a signed-out client. The admin home also counts anonymous page views by kind of page.
+  A CMS page, which matches no route and so has no endpoint, counts as `cms_page` (and so does a members-only
+  one's redirect to the login page), not as `(none)`.
   The honeypot link `/honey` tells the classifier too, on the first visit rather than the honeypot's third (crawler
   fleets fetch it once per address), and sends the client to the tarpit; its requests are counted on a line of their
   own, not as anonymous visitors and pages, which they had come to dominate.

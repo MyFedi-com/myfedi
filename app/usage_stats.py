@@ -46,6 +46,9 @@ client inventing user agents cannot grow the keyspace. Each family's page views 
 (`AGENT_PAGES_KEY`), under the same two caps (families, and PAGES_PER_HOUR kinds), so the families table can say which
 pages a family fetched: one page per address on the sign-in page reads differently from one on the home page.
 
+A kind of page is its Flask endpoint. A CMS page has none: it matches no route, and the 404 handler serves it
+(`mark_cms_page`), so it counts as CMS_PAGE. A page with no endpoint otherwise counts as NO_AGENT.
+
 Privacy: no address is stored. Each is reduced to a keyed hash (HMAC-SHA256 with the app's SECRET_KEY, truncated to
 128 bits, in hex), an IPv6 address to its /64 first, since one client may hold a whole /64, and only that hash goes
 into a HyperLogLog, which keeps no element at all. Everything expires an hour after it leaves the window. An onion
@@ -97,6 +100,7 @@ HONEYPOT_ENDPOINT = 'main.honey_pot'
 # Per request, not on `g`: an app context, and so `g`, can outlive one request (a test client's requests share it)
 ERROR_PAGE = 'pyfedi.usage.error_page'   # mark_error_page: this request's page is an error page
 BEACON_SHOWN = 'pyfedi.usage.beacon_shown'   # usage_beacon: this request's page frame loaded the beacon
+CMS_PAGE_SERVED = 'pyfedi.usage.cms_page'   # mark_cms_page: the 404 handler is serving a CMS page for this path
 NOT_PAGES = ('main.health', 'main.health2')   # answered with an empty or one-word text/html body for uptime monitors
 TRAP_KEY = 'usage:hll:trap:{hour}'   # addresses that followed the honeypot link
 TRAP_HITS_KEY = 'usage:trap-hits:{hour}'   # a counter: honeypot requests that hour
@@ -115,6 +119,7 @@ DIGEST_BYTES = 16
 AGENTS_PER_HOUR = 50
 OTHER = 'Other'
 NO_AGENT = '(none)'
+CMS_PAGE = 'cms_page'   # the kind of page for a CMS page: it matches no route, so its request has no endpoint
 AGENTS_SHOWN = 20
 PAGES_PER_HOUR = 50
 PAGES_SHOWN = 15
@@ -221,6 +226,19 @@ def mark_error_page() -> None:
     request.environ[ERROR_PAGE] = True
 
 
+def mark_cms_page() -> None:
+    """The 404 handler is answering with a CMS page (or a members-only CMS page's way to the login page): the request
+    matched no route, so `page_kind` names it CMS_PAGE in place of an endpoint."""
+    request.environ[CMS_PAGE_SERVED] = True
+
+
+def page_kind() -> str | None:
+    """The kind of page this request asked for: its Flask endpoint, CMS_PAGE for a CMS page, or None."""
+    if request.endpoint is None and request.environ.get(CMS_PAGE_SERVED):
+        return CMS_PAGE
+    return request.endpoint
+
+
 def is_visit() -> bool:
     """Whether this request, answered with a page, counts as an anonymous visit: a signed-out GET for a page (not the
     bot challenge, the honeypot, an uptime check or an error page) from a client with an address that does not say
@@ -285,7 +303,7 @@ def record_visit(response):
         agent = agent_family(request.user_agent.string)
         if agent.endswith(FEDIVERSE_SUFFIX):
             try:
-                record_login_redirect(redis, hour_bucket(utcnow()), agent, request.endpoint)
+                record_login_redirect(redis, hour_bucket(utcnow()), agent, page_kind())
             except RedisError as e:
                 current_app.logger.warning(f'usage stats: could not record a redirect to the login page: {e}')
         return response
@@ -309,7 +327,7 @@ def record_visit(response):
             pipe.expire(CHALLENGED_KEY.format(hour=hour), TTL_SECONDS)
             pipe.execute()
         else:
-            record_page_view(redis, hour, digest, agent_family(request.user_agent.string), request.endpoint)
+            record_page_view(redis, hour, digest, agent_family(request.user_agent.string), page_kind())
         keep_window_warm(redis, now)
     except RedisError as e:
         current_app.logger.warning(f'usage stats: could not record a visit: {e}')

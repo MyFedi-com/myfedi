@@ -19,8 +19,8 @@ from app import db
 from app.clock import utcnow
 from app.models import CmsPage, Site, SiteDomain
 from app.maintenance_log import MaintenanceUsage
-from app.usage_stats import AGENT_KEY, ANON_KEY, CHALLENGED_KEY, NO_AGENT, OTHER, SCRIPT_AGENT_KEY, SCRIPT_KEY, \
-    SIGNED_IN_KEY, TTL_SECONDS, VIEWS_KEY, AgentUsage, AnonymousUsage, address_digest, agent_family, \
+from app.usage_stats import AGENT_KEY, ANON_KEY, CHALLENGED_KEY, CMS_PAGE, NO_AGENT, OTHER, SCRIPT_AGENT_KEY, SCRIPT_KEY, \
+    REDIRECT_STATUSES, SIGNED_IN_KEY, TTL_SECONDS, VIEWS_KEY, AgentUsage, AnonymousUsage, address_digest, agent_family, \
     anonymous_usage_24h, hour_bucket, keep_window_warm, record_script_run, record_visit, users_seen_24h, window_buckets
 from tests.conftest import forget_login
 from tests.factories import grant_permission, limit_role, make_instance, make_user, staff_role
@@ -648,6 +648,26 @@ def test_a_cms_page_the_404_handler_serves_is_a_visit_and_loads_the_beacon(app, 
     assert response.status_code == 200 and 'be kind' in response.get_data(as_text=True)
     assert 'id="usage-beacon"' in response.get_data(as_text=True)
     assert anonymous_usage_24h(utcnow()).visitors == 1
+
+
+def test_a_cms_page_counts_as_the_cms_page_kind_not_none(app, redis, local):
+    """A CMS page matches no route, so its request has no endpoint; the 404 handler that serves it names its kind."""
+    db.session.add(CmsPage(url='/our-rules', title='Our rules', body='be kind', body_html='<p>be kind</p>'))
+    db.session.commit()
+    forget_login()
+    client = app.test_client()
+    assert client.get('/our-rules', headers={'User-Agent': FIREFOX}).status_code == 200
+    assert client.get('/no/such/page', headers={'User-Agent': FIREFOX}).status_code == 404   # not a page view
+    assert dict(anonymous_usage_24h(utcnow()).pages) == {CMS_PAGE: 1}
+
+
+def test_a_members_only_cms_page_sends_fediverse_software_to_login_as_the_cms_page_kind(app, redis, local):
+    db.session.add(CmsPage(url='/members', title='Members', body='hi', body_html='<p>hi</p>', members_only=True))
+    db.session.commit()
+    forget_login()
+    response = app.test_client().get('/members', headers={'User-Agent': MASTODON, 'Accept': 'text/html'})
+    assert response.status_code in REDIRECT_STATUSES
+    assert anonymous_usage_24h(utcnow()).login_redirects == [('Mastodon (fediverse)', CMS_PAGE, 1)]
 
 
 # --- users_seen_24h ---------------------------------------------------------------------------------------------------
