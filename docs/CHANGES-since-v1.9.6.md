@@ -538,6 +538,12 @@ the API counts are unchanged.
 
 **The Newsletter page is now Messaging, and the expiring-subscription email is daily.** `/admin/newsletter` redirects to `/admin/messaging`, which lists every email the site sends, with when and to whom. A message is stored, can be scheduled, and is sent by a background task from `send-queue` instead of inside the request. Its body is one Markdown text where the old form had a text and an HTML body, and its test send goes to the admin writing it. A member whose prepaid subscription has ten days or less left now gets the reminder once a day until it runs out or is renewed, where before they got one, seven days before. (spec `2026-11-24-admin-messaging-design.md`)
 
+**Built-in emails name the site, not PieFed.** The default password reset, verification, unread notifications and
+welcome emails put the member's home domain's display name where they said PieFed: `[Site name] Reset Your
+Password`, "welcome to Site name", "The Site name Team", and "Unsubscribe from the Site name newsletter". A domain
+with no display name, its own or Site's, still says PieFed. These subjects are new strings, so their translations
+fall back to English until the catalogues are updated. Emails an admin has reworded in Messaging are unchanged.
+
 **State-changing links became POST forms.** Actions that changed state on a
 GET (and so could be triggered by any page a signed-in user visited) are now
 POST-only with a CSRF token. The buttons look the same; each is now a small

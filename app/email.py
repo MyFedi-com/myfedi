@@ -36,6 +36,12 @@ def mail_name(user=None) -> str:
     return branding_for(user.home_domain() if user is not None else primary_domain()).name
 
 
+def brand_name(user=None) -> str:
+    """The name mail to `user` calls the service by, in its subject and sign-off: `mail_name`, else PieFed's own when
+    the domain names itself nowhere."""
+    return mail_name(user) or _('PieFed')
+
+
 def send_password_reset_email(user):
     token = user.get_reset_password_token()
     with home_storefront(user):   # the link lands on the domain the account logs in on (spec §3.2)
@@ -47,7 +53,7 @@ def send_password_reset_email(user):
             'reset_url': Value(url_for('auth.reset_password', token=token, _external=True))})
         text_body = custom.text_body if custom else render_template('email/reset_password.txt', user=user, token=token)
         html_body = custom.html_body if custom else render_template('email/reset_password.html', user=user, token=token)
-    send_email(custom.subject if custom else _('[PieFed] Reset Your Password'),
+    send_email(custom.subject if custom else _('[%(name)s] Reset Your Password', name=brand_name(user)),
                sender=from_header(mail_name(user), current_app.config["MAIL_FROM"]),
                recipients=[user.email],
                text_body=text_body,
@@ -61,7 +67,7 @@ def send_verification_email(user):
             'verify_url': Value(url_for('auth.verify_email', token=user.verification_token, _external=True))})
         text_body = custom.text_body if custom else render_template('email/verification.txt', user=user)
         html_body = custom.html_body if custom else render_template('email/verification.html', user=user)
-    send_email(custom.subject if custom else _('[PieFed] Please verify your email address'),
+    send_email(custom.subject if custom else _('[%(name)s] Please verify your email address', name=brand_name(user)),
                sender=from_header(mail_name(user), current_app.config["MAIL_FROM"]),
                recipients=[user.email],
                text_body=text_body,
@@ -125,7 +131,7 @@ def send_organizer_reward_email(user, event: str, plan: str, until, threshold: i
 
 
 def send_registration_approved_email(user):
-    subject = _('Your application has been approved - welcome to PieFed')
+    subject = _('Your application has been approved - welcome to %(name)s', name=brand_name(user))
     body = get_setting('registration_approved_email', '')
     with home_storefront(user):
         # no token, no link: as welcome.html does

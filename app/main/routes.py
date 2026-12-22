@@ -32,7 +32,7 @@ from app.api.alpha.utils.misc import get_resolve_object
 from app.community.util import hashtags_recent
 from app.constants import COMMUNITY_KIND_MICROBLOGS, MICROBLOGS_COMMUNITY_NAME, SUBSCRIPTION_PENDING, SUBSCRIPTION_MEMBER, SUBSCRIPTION_OWNER, SUBSCRIPTION_MODERATOR, \
     POST_STATUS_REVIEWING, VERSION, POST_FORM_TYPES, POST_TYPE_ARTICLE, SRC_WEB
-from app.email import send_email, send_registration_approved_email, mail_name, from_header
+from app.email import send_email, send_registration_approved_email, mail_name, brand_name, from_header
 from app.inoculation import inoculation
 from app.community import server_view_list
 from app import timeline_live
@@ -1279,8 +1279,8 @@ And if you want to add your score to the database to help your fellow Bookworms 
             posts = posts.limit(20).all()
 
             # Send email!
-            send_email(_('[PieFed] You have unread notifications'),
-                       sender=from_header(g.site.name, current_app.config["MAIL_FROM"]),
+            send_email(_('[%(name)s] You have unread notifications', name=brand_name(user)),
+                       sender=from_header(mail_name(user), current_app.config["MAIL_FROM"]),
                        recipients=[user.email],
                        text_body=flask.render_template('email/unread_notifications.txt', user=user,
                                                        notifications=notifications),

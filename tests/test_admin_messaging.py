@@ -337,9 +337,40 @@ class TestBuiltInsUseTheAdminsText:
             send_verification_email(user)
             send_registration_approved_email(user)
         assert [mail['subject'] for mail in sent] == [
-            '[PieFed] Reset Your Password', '[PieFed] Please verify your email address',
-            'Your application has been approved - welcome to PieFed']
+            '[Test Site] Reset Your Password', '[Test Site] Please verify your email address',
+            'Your application has been approved - welcome to Test Site']
         assert sent[2]['list_unsubscribe'] is None   # the default welcome is as it was
+        assert 'The Test Site Team' in sent[0]['text_body'] and 'The Test Site Team' in sent[0]['html_body']
+        assert 'The Test Site Team' in sent[1]['text_body'] and 'The Test Site Team' in sent[1]['html_body']
+        assert 'PieFed' not in ''.join(mail['text_body'] + mail['html_body'] for mail in sent[:2])
+
+    def test_the_defaults_name_the_members_home_domain(self, env):
+        configure(env.other, name='Other Site')
+        db.session.commit()
+        clear_domain_cache()
+        cache.clear()
+        user = member(env, 'elsewhere', site_domain_id=env.other.id)
+        sent = Sent()
+        with patch('app.email.send_email', sent):
+            send_password_reset_email(user)
+            send_verification_email(user)
+            send_registration_approved_email(user)
+        assert [mail['subject'] for mail in sent] == [
+            '[Other Site] Reset Your Password', '[Other Site] Please verify your email address',
+            'Your application has been approved - welcome to Other Site']
+        assert 'The Other Site Team' in sent[0]['text_body'] and 'The Other Site Team' in sent[1]['html_body']
+
+    def test_the_defaults_fall_back_to_piefed_with_no_name(self, env):
+        env.site.name = ''
+        db.session.commit()
+        clear_domain_cache()
+        cache.clear()
+        user = member(env, 'nameless')
+        sent = Sent()
+        with patch('app.email.send_email', sent):
+            send_password_reset_email(user)
+        assert sent[0]['subject'] == '[PieFed] Reset Your Password'
+        assert 'The PieFed Team' in sent[0]['text_body'] and '[] ' not in sent[0]['subject']
 
     def test_welcome_comes_before_the_older_setting(self, env):
         user = member(env, 'joiner')
@@ -438,7 +469,7 @@ class TestTheUnreadNotificationsEmail:
     def test_by_default(self, env):
         user = self.setup_unread(env)
         sent = self.run().to(user.email)
-        assert sent[0]['subject'] == '[PieFed] You have unread notifications'
+        assert sent[0]['subject'] == '[Test Site] You have unread notifications'
 
     def test_the_lists_values(self, env):
         user = member(env, 'reader')

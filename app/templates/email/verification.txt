@@ -6,4 +6,4 @@ To verify your email address, please open this link:
 
 Thanks,
 
-The PieFed Team
+The {{ branding.name or _('PieFed') }} Team

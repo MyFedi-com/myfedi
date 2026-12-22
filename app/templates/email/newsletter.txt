@@ -4,5 +4,5 @@ Hello {{ recipient.display_name() }},</p>
 
 
 {% if recipient.verification_token %}
-Unsubscribe from PieFed newsletter at {{ url_for('user.user_newsletter_unsubscribe', user_id=recipient.id, token=recipient.verification_token, _external=True) }}.
+Unsubscribe from the {{ branding.name or _('PieFed') }} newsletter at {{ url_for('user.user_newsletter_unsubscribe', user_id=recipient.id, token=recipient.verification_token, _external=True) }}.
 {% endif %}
