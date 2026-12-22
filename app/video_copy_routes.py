@@ -2,11 +2,12 @@
 (spec 2026-12-22-c2s-video-copies-design V3).
 
 Only at an address this server gave the reader (app.video_copy.address), before it expires, so it is not an open proxy
-and is of no use to anyone the reader does not give it to; the reader must still exist, be unbanned and be allowed to
-read the post. A ready copy answers with an empty body and `X-Accel-Redirect` naming its file, which the web server
-serves itself (Range, ETag), so no web worker streams the video, and counts as a play (its mtime, at most once an
-hour). No copy yet, or one made from another url than the post's now (deleted here): one is queued (one per post) and
-the answer is 503 with `Retry-After`. A copy refused or failed within the hour, or a store that cannot answer: 404.
+and is of no use to anyone the reader does not give it to; the reader must still be one who could sign in (the token
+gate's usable_user) and be allowed to read the post. A ready copy answers with an empty body and `X-Accel-Redirect`
+naming its file, which the web server serves itself (Range, ETag), so no web worker streams the video, and counts as a
+play (its mtime, at most once an hour). No copy yet, or one made from another url than the post's now (deleted here):
+one is queued (one per post) and the answer is 503 with `Retry-After`. A copy refused or failed within the hour, or a
+store that cannot answer: 404.
 The signature is never logged.
 """
 import contextlib
@@ -18,6 +19,7 @@ from flask import Blueprint, Response, abort
 from app.activitypub.c2s import seen_post
 from app.extensions import db
 from app.models import User
+from app.oauth_server.tokens import usable_user
 from app.onion_media_fill import is_banned
 from app.onion_media_routes import RETRY_AV, SANDBOX, TOUCH_AFTER
 from app.video_copy import copy_dir, copy_path, drop, is_copyable, is_current, is_dead, reader_of
@@ -36,7 +38,7 @@ def c2s_video(post_id, sig):
     if reader_id is None:
         abort(404)
     reader = db.session.get(User, reader_id)
-    if reader is None or reader.deleted or reader.banned:
+    if not usable_user(reader):   # one the token gate would refuse: gone, banned, sign-in off, lapsed, not yet joined
         abort(404)
     post = seen_post(reader, post_id)   # what the C2S reads let the reader open (C4: `readable`)
     if not is_copyable(post) or is_banned(post.url):

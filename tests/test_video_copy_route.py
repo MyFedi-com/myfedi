@@ -163,13 +163,17 @@ def test_a_wrong_signature_is_404(app, world, store, queued):  # noqa: F811
     assert queued == []
 
 
-@pytest.mark.parametrize('gone', ['deleted', 'banned', 'purged'])
-def test_a_reader_gone_or_banned_is_404(app, world, store, queued, gone):  # noqa: F811
+@pytest.mark.parametrize('gone', ['deleted', 'banned', 'purged', 'login_disabled', 'unverified', 'lapsed'])
+def test_a_reader_who_could_not_sign_in_is_404(app, world, store, queued, gone, monkeypatch):  # noqa: F811
     post = video(world, FILE)
     ready(store, post)
     path = path_of(post, world.reader)
     if gone == 'purged':
         db.session.delete(world.reader)
+    elif gone == 'unverified':
+        world.reader.verified = False
+    elif gone == 'lapsed':
+        monkeypatch.setattr(type(world.reader), 'access_has_lapsed', lambda self: True)
     else:
         setattr(world.reader, gone, True)
     db.session.commit()

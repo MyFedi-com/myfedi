@@ -75,8 +75,9 @@ an address's expiry is rounded up to the next whole hour, so that the reads of o
   check; the expiry is the Owner's, after the security review): not an open proxy, and of no use to anyone the reader
   does not give it to, nor to anyone after it expires.
 - **V3, playing.** `GET` (and `HEAD`) of the address:
-  - a wrong signature, an expired address, a post that is not V1, or a reader who is gone, banned or may no longer
-    read the post: 404;
+  - a wrong signature, an expired address, a post that is not V1, a reader the token gate would refuse (gone,
+    banned, sign-in turned off, unverified, not yet joined, or a paid domain's access lapsed: `usable_user`), or one
+    who may no longer read the post: 404;
   - the copy is ready (made from the post's url as it is now): an empty answer with `X-Accel-Redirect` naming it, which the web server serves itself (Range,
     ETag), so no web worker streams the video; it counts as a play (V6);
   - no copy yet, or one made from another url (deleted then): the copy is queued (one per post, however many ask),
