@@ -1087,6 +1087,29 @@ def test_a_featured_url_is_fetched_and_restickied(app, db_session, http_mock):
     assert newly_featured.sticky is True
 
 
+def test_a_featured_collection_cannot_pin_another_communitys_post(app, db_session, http_mock):
+    """The collection names posts by their ids, and an id is looked up among every stored post: only one in this
+    community is pinned, so a peer's community cannot pin a post in another community here, a local one included."""
+    community = _remote_community()
+    featured_url = f'https://{PEER}/c/memes/featured'
+    community.ap_featured_url = featured_url
+    db.session.commit()
+    poster = make_user(community.instance, 'poster')
+    db.session.commit()
+    elsewhere = make_post(make_community('ourown'), poster, 'https://test.piefed.local/post/8')
+    own = make_post(community, poster, f'https://{PEER}/p/new')
+    db.session.commit()
+    _serve(http_mock, featured_url, {'type': 'OrderedCollection',
+                                     'orderedItems': [{'id': elsewhere.ap_id}, {'id': own.ap_id}]})
+
+    refresh_community_profile_task(community.id, _group_document())
+
+    db.session.refresh(elsewhere)
+    db.session.refresh(own)
+    assert elsewhere.sticky is False
+    assert own.sticky is True
+
+
 def test_a_malformed_featured_item_is_skipped_and_the_rest_restickied(
         app, db_session, http_mock):
     """D219, fixed (owner ruling): `item['id']` on an entry with no id -- or a

@@ -1,6 +1,8 @@
 """Interop D24 proactive sync: a poll re-walks an outbox newest-first and stops at the first post already here."""
 from types import SimpleNamespace
 
+from urllib.parse import urlparse
+
 import pytest
 
 from app import db
@@ -68,14 +70,17 @@ def test_without_stop_at_known_the_walk_goes_past_stored_videos(channel, monkeyp
     assert 'https://tube.example/videos/watch/1' in fetched
 
 
+def a_post(post_id):
+    """A post whose author is on the server of its id, as a backfilled post must be."""
+    return {'id': post_id, 'attributedTo': f'https://{urlparse(post_id).hostname}/u/zqauthor'}
+
+
 def lemmy_item(post_id, activity_id):
-    return {'type': 'Announce', 'id': activity_id, 'object': {
-        'type': 'Create', 'object': {'id': post_id, 'attributedTo': 'https://l.example/u/zqauthor'}}}
+    return {'type': 'Announce', 'id': activity_id, 'object': {'type': 'Create', 'object': a_post(post_id)}}
 
 
 def castopod_item(post_id, activity_id):
-    return {'type': 'Create', 'id': activity_id, 'object': {
-        'id': post_id, 'attributedTo': 'https://l.example/u/zqauthor'}}
+    return {'type': 'Create', 'id': activity_id, 'object': a_post(post_id)}
 
 
 @pytest.mark.parametrize('shape, known_id, new_id', [
@@ -90,8 +95,10 @@ def test_stop_at_known_reads_lemmy_and_castopod_shapes(channel, monkeypatch, sha
     make_post(channel, author, known_id)
     items = [shape(known_id, 'a1'), shape(new_id, 'a2')]
     created = []
-    monkeypatch.setattr(util, 'remote_object_to_json',
-                        lambda url: {'type': 'OrderedCollection', 'orderedItems': items} if url == OUTBOX else None)
+    # the outbox is on another server than the posts, so each is read again from its own server
+    served = {OUTBOX: {'type': 'OrderedCollection', 'orderedItems': items}, known_id: a_post(known_id),
+              new_id: a_post(new_id)}
+    monkeypatch.setattr(util, 'remote_object_to_json', served.get)
     monkeypatch.setattr(util, 'find_actor_or_create', lambda *a, **k: SimpleNamespace(is_local=lambda: False))
     monkeypatch.setattr(util, 'can_create_post', lambda *a, **k: True)
     monkeypatch.setattr(util, 'create_post', lambda *a, **k: created.append(a) or None)

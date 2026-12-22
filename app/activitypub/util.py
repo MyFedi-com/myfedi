@@ -1968,7 +1968,7 @@ def refresh_community_profile_task(community_id, activity_json=None):
                                     if not isinstance(item, dict) or not isinstance(item.get('id'), str):
                                         continue
                                     post = Post.get_by_ap_id(item['id'])
-                                    if post:
+                                    if post and post.community_id == community.id:   # its own posts only
                                         post.sticky = True
                                         session.commit()
 

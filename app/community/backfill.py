@@ -48,6 +48,26 @@ def _stored_object_id(announce, by_reference: bool):
     return obj.get('id') if isinstance(obj.get('id'), str) else None
 
 
+def _as_its_origin_serves_it(obj, served_by):
+    """`obj` as the server named in its own id serves it, or None. An object read from a collection on the server
+    of its id is that server's word already; one listed by any other server is fetched again from its id, so a
+    community's server cannot put words in another server's objects. A copy that answers with another id is none."""
+    if not isinstance(obj, dict) or not isinstance(obj.get('id'), str) or not host_of(obj['id']):
+        return None
+    if host_of(obj['id']) == host_of(served_by if isinstance(served_by, str) else ''):
+        return obj
+    fetched = remote_object_to_json(obj['id'])
+    if isinstance(fetched, dict) and fetched.get('id') == obj['id']:
+        return fetched
+    return None
+
+
+def _attributed_to_its_host(obj) -> bool:
+    """Whether an object's author is on the server of its id, the only server that may speak for that author."""
+    author = obj.get('attributedTo')
+    return isinstance(author, str) and bool(host_of(author)) and host_of(author) == host_of(obj['id'])
+
+
 def _walk_outbox_pages(first):
     """Fetch outbox pages from `first` along `next` until BACKFILL_ITEMS items or
     BACKFILL_MAX_PAGES pages, and return the first page with every page's items,
@@ -219,6 +239,14 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                             if not activity:
                                 continue    # `return` here threw away every
                                             # entry after a malformed one
+                            served_by = announce['object'] if is_peertube or is_guppe else community.ap_outbox_url
+                            activity = _as_its_origin_serves_it(activity, served_by)
+                            # A PeerTube video names its channel and account in a list; its channel's moderator,
+                            # found above, is the author, so only the copy is checked
+                            if activity is None or (not (is_peertube and mod) and not _attributed_to_its_host(activity)):
+                                current_app.logger.warning(f'Backfill of {community.ap_profile_id} skipped an entry '
+                                                           f'its author\'s server does not vouch for')
+                                continue
                             if is_peertube and mod:
                                 user = mod
                             elif 'attributedTo' in activity and isinstance(activity['attributedTo'], str):
@@ -236,9 +264,9 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                             if is_peertube or is_guppe:
                                 request_json = {'id': f"https://{server}/activities/create/{gibberish(15)}", 'object': activity}
                             elif is_wordpress:
-                                request_json = announce
+                                request_json = dict(announce, object=activity)
                             else:
-                                request_json = announce['object']
+                                request_json = dict(announce['object'], object=activity)
                             try:
                                 post = create_post(True, community, request_json, user, announce['id'], backfill=True)
                             except Exception as e:
@@ -281,6 +309,9 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                                                 # Skip if reply already exists
                                                 if session.query(PostReply).filter_by(ap_id=reply_data['id']).first():
                                                     continue
+                                                reply_data = _as_its_origin_serves_it(reply_data, activity['replies'])
+                                                if reply_data is None or not _attributed_to_its_host(reply_data):
+                                                    continue
 
                                                 # Refuse non-public replies, same policy as create_post_reply.
                                                 # reply_data IS the object here (see the synthesised
@@ -293,8 +324,8 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                                                 if 'attributedTo' not in reply_data:
                                                     continue
                                                 reply_author = find_actor_or_create(reply_data['attributedTo'], retry=True)
-                                                if not reply_author:
-                                                    continue
+                                                if not reply_author or reply_author.is_local():
+                                                    continue    # a reply of ours is a row here already, as a post is
                                                 if not can_create_post_reply(reply_author, community):  # PERM-3
                                                     current_app.logger.warning(f'Backfill of {community.ap_profile_id} skipped '
                                                                                f'{reply_data["id"]}: author may not reply')
@@ -381,7 +412,8 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                         for item in featured_data['orderedItems']:
                             if not isinstance(item, dict) or 'id' not in item:
                                 continue
-                            post = session.query(Post).filter_by(ap_id=item['id']).first()
+                            # only this community's own posts: its server cannot pin another community's
+                            post = session.query(Post).filter_by(ap_id=item['id'], community_id=community.id).first()
                             if post:
                                 post.sticky = True
                                 session.commit()
