@@ -32,7 +32,8 @@ class ActingTask(Task):
     def apply_async(self, args=None, kwargs=None, task_id=None, producer=None, link=None, link_error=None,
                     shadow=None, **options):
         headers = dict(options.pop('headers', None) or {})
-        headers.setdefault(ACTING_HEADER, _queuing_domain_id())
+        if ACTING_HEADER not in headers:   # a caller that names the domain needs no lookup (one queuing at a commit)
+            headers[ACTING_HEADER] = _queuing_domain_id()
         return super().apply_async(args, kwargs, task_id, producer, link, link_error, shadow, headers=headers,
                                    **options)
 

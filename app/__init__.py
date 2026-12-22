@@ -308,6 +308,8 @@ def create_app(config_class=Config):
         'app.admin.util.*': {'queue': 'background'},
         'app.shared.tasks.media.*': {'queue': 'background'},   # A13.9: probe_media and transcodes
         'app.onion_media_fill.fill_task': {'queue': 'onion_media'},   # onion media proxy fills, never behind backfills
+        'app.video_copy_fill.copy_task': {'queue': 'video_copies'},   # C2S video copies: their own worker, never background's slots
+        'app.video_copy.forget_task': {'queue': 'video_copies'},     # where the copies are mounted
     })
 
     # Initialize redis_client
@@ -425,6 +427,7 @@ def create_app(config_class=Config):
     app.register_blueprint(dev_bp)
 
     app.register_blueprint(onion_media_bp)   # imported at the end of this module, below
+    app.register_blueprint(c2s_video_bp)   # the same, for copies of other servers' videos
 
     from app.custom_themes_routes import bp as custom_themes_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(custom_themes_bp)
@@ -509,6 +512,7 @@ from app import models
 from app.storefront import storefront_url
 from app import branding, storefront   # down here, as above: memo_shape reads their classes' fields
 from app.onion_media_routes import bp as onion_media_bp   # down here: it imports db and celery from this package
+from app.video_copy_routes import bp as c2s_video_bp   # down here, as onion_media_bp
 from app.tokens.routes import bp as tokens_bp   # down here, as above: it imports db from this package
 from app.ui_routes import bp as ui_bp   # down here, as above
 from app.shared.tasks import adds, blocks, deletes, flags, follows, groups, likes, locks, media, notes, pages, \

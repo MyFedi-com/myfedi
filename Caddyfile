@@ -100,6 +100,22 @@
 			keepalive 15s
 		}
 
+		# Copies of other servers' videos, played through the C2S API (spec 2026-12-22-c2s-video-copies-design V3): the
+		# app checks the signed address and the reader, and answers a ready copy with an empty 200, X-Accel-Redirect:
+		# /<post id>.mp4 and X-Accel-Store: video_copies, which Caddy serves itself (Range, ETag) from the app's
+		# VIDEO_COPY_DIR, mounted read-only at /srv/video_copies, or at VIDEO_COPY_ROOT when the environment names
+		# another. Before @accel, since the first matching handle_response is used and the onion cache's root is not
+		# this one. The address is the reader's own, so nothing shared may keep the answer.
+		@video_copy header X-Accel-Store video_copies
+		handle_response @video_copy {
+			root * {$VIDEO_COPY_ROOT:/srv/video_copies}
+			rewrite * {rp.header.X-Accel-Redirect}
+			header X-Content-Type-Options nosniff
+			header Content-Security-Policy "default-src 'none'; sandbox"
+			header Cache-Control "private, no-store"
+			file_server
+		}
+
 		@accel header X-Accel-Redirect *
 		handle_response @accel {
 			root * {$MEDIA_PROXY_ROOT:/srv/media_proxy}

@@ -10,6 +10,8 @@ import re
 import pytest
 import yaml
 
+from config import Config
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ENTRYPOINT = ROOT / 'scripts' / 'entrypoint_celery.sh'
 
@@ -63,3 +65,15 @@ def test_the_entrypoint_prefetches_one_task_and_recycles_children():
     assert _default('CELERY_PREFETCH_MULTIPLIER') == '1'
     assert _default('CELERY_MAX_TASKS_PER_CHILD') == '1000'
 
+
+
+@pytest.mark.parametrize('compose_file', ['compose.yaml', 'compose.dev.yaml'])
+def test_video_copies_have_a_worker_of_their_own_with_as_many_slots_as_copies_made_at_once(compose_file):
+    """A copy of another server's video (spec 2026-12-22-c2s-video-copies-design V4) holds a slot for its fetch and
+    its transcode, up to about an hour: on the background worker two of them took every slot it had."""
+    services = yaml.safe_load((ROOT / compose_file).read_text())['services']
+    copying = [name for name, queues in _workers(compose_file).items() if 'video_copies' in queues]
+    assert copying == ['celery_video_copies']
+    environment = services['celery_video_copies']['environment']
+    assert environment['CELERY_QUEUES'] == 'video_copies'
+    assert int(environment['CELERY_CONCURRENCY']) == Config.VIDEO_COPY_AT_ONCE == 2

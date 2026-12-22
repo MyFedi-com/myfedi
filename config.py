@@ -299,6 +299,16 @@ class Config(object):
     MEDIA_PROXY_DISK_RESERVE = int(os.environ['MEDIA_PROXY_DISK_RESERVE']) \
         if os.environ.get('MEDIA_PROXY_DISK_RESERVE') else None
 
+    # Copies of other servers' videos, played through the C2S API (spec 2026-12-22-c2s-video-copies-design §6). Unset
+    # VIDEO_COPY_DIR turns the feature off; the directory is never created by the app, and the web server serves it.
+    VIDEO_COPY_DIR = os.environ.get('VIDEO_COPY_DIR') or None
+    VIDEO_COPY_MAX_SIDE = int(os.environ.get('VIDEO_COPY_MAX_SIDE') or 480)                  # a copy's short side, px
+    VIDEO_COPY_MAX_BYTES = int(os.environ.get('VIDEO_COPY_MAX_BYTES') or 500 * 1000 * 1000)  # a fetch and a copy
+    VIDEO_COPY_KEEP_DAYS = int(os.environ.get('VIDEO_COPY_KEEP_DAYS') or 7)                  # after the last play
+    VIDEO_COPY_CAP_BYTES = int(os.environ.get('VIDEO_COPY_CAP_BYTES') or 20 * 1000 ** 3)     # all copies
+    VIDEO_COPY_AT_ONCE = int(os.environ.get('VIDEO_COPY_AT_ONCE') or 2)                      # copies made at once
+    VIDEO_COPY_ADDRESS_SECONDS = int(os.environ.get('VIDEO_COPY_ADDRESS_SECONDS') or 86400)  # a play address lives
+
     # Image formats
     MEDIA_IMAGE_MAX_DIMENSION = int(os.environ.get('MEDIA_IMAGE_MAX_DIMENSION') or 2000)
 

@@ -35,7 +35,7 @@ from app.utils import is_activitypub_request
 
 OPEN_HERE = OPEN | {'main.anoobis_more'}
 MACHINE_BLUEPRINTS = frozenset({'oauth_server', 'mastodon', 'peertube', 'lemmy', 'lemmy_v4', 'gpodder', 'tokens',
-                                'onion_media'})
+                                'onion_media', 'c2s_video'})
 UNROUTED_OPEN = ('/api/', '/static/', '/.well-known/', '/nodeinfo/')
 
 
@@ -56,7 +56,7 @@ def _exempt() -> bool:
 
 # Not asked about an ancient browser either: files a page loads, which no page was served to it to load (static files
 # are as cheap as the tarpit's redirect), and the challenge's hidden link, which decides for itself.
-NOT_ASKED = frozenset({'static', 'bootstrap.static', 'onion_media.onion_media', 'custom_themes.stylesheet',
+NOT_ASKED = frozenset({'static', 'bootstrap.static', 'onion_media.onion_media', 'c2s_video.c2s_video', 'custom_themes.stylesheet',
                        'custom_themes.script', 'custom_themes.theme_file', 'main.anoobis_more'})
 
 

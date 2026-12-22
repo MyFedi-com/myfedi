@@ -1,6 +1,7 @@
 """What an owner's C2S read names of pictures, people and media (spec 2026-12-21-c2s-media-design §5): a picture only
 as this server's copy, on the owner's domain, else not at all (M2); an author inline (M3); people and communities with
-only our copies (M4); our own videos and episodes with their files (M5). Loading a picture from another server would
+only our copies (M4); our own videos and episodes with their files (M5); another server's video with the address of
+this server's copy of it (spec 2026-12-22-c2s-video-copies-design V2). Loading a picture from another server would
 tell that server the reader's address, and a client cannot tell a copy from an original by its address."""
 from urllib.parse import urlsplit
 
@@ -9,6 +10,7 @@ from app.federation_urls import owner_domain
 from app.model_helpers import guess_mime_type
 from app.models import File, is_hosted_url, media_of
 from app.storefront import domain_base_url
+from app.video_copy import copy_document
 
 # Where an attachment, or a post's object, names a picture of its own (a podcast episode's cover art is an `icon`)
 _NESTED_PICTURES = ('icon', 'image', 'preview')
@@ -172,7 +174,7 @@ def for_reader(activity: dict, obj, owner) -> dict:
             del document['attachment']
     if obj.author is not None and not obj.author.deleted:
         document['attributedTo'] = person_inline(obj.author, base)
-    if is_post and (file := media_document(post, base)) is not None:
+    if is_post and (file := media_document(post, base) or copy_document(post, owner, base, document)) is not None:
         named = {entry.get('url') for entry in document.get('attachment', []) if isinstance(entry, dict)}
         if file['url'] not in named:
             document.setdefault('attachment', []).append(file)

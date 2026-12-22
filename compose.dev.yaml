@@ -64,6 +64,29 @@ services:
     networks:
       - pf_network
 
+  celery_video_copies:
+    # copies of other servers' videos for the C2S API (VIDEO_COPY_DIR), kept off the background worker's slots
+    build:
+      context: .
+      target: builder
+    container_name: piefed_celery_video_copies
+    restart: unless-stopped
+    depends_on:
+      - db
+      - redis
+    env_file:
+     - ./.env.docker
+    environment:
+      CELERY_QUEUES: video_copies
+      CELERY_CONCURRENCY: 2
+    entrypoint: ./scripts/entrypoint_celery.sh
+    volumes:
+     - ./media/:/app/app/static/media/
+     - ./logs/:/app/logs/
+     - ./tmp/:/app/app/static/tmp/
+    networks:
+      - pf_network
+
   web:
     build:
       context: .

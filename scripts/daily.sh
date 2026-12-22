@@ -11,5 +11,6 @@ trap 'status=1' ERR
 flask daily-maintenance
 flask refresh_discovery
 flask sync_discovery
+flask evict_video_copies
 
 exit $status

@@ -46,6 +46,7 @@ from app.messaging.values import digest_values
 from app.federation_urls import activity_id
 from app.error_counts import KEEP_DAYS
 from app.onion_media import DEFAULT_CACHE_BYTES, evict
+from app.video_copy import evict as evict_copies
 from app.payments.btc_price import fix_today
 from app.payments.credentials import generate_key
 from app.payments.registration import remove_unpaid_registrations
@@ -1804,6 +1805,14 @@ def register(app):
         with app.app_context():
             evict(get_setting('onion_media_cache_bytes', DEFAULT_CACHE_BYTES))
             log_cron_task_to_db("evict_onion_media")
+
+    @app.cli.command("evict_video_copies")
+    def evict_video_copies():
+        """ Daily: delete the copies of other servers' videos unplayed for VIDEO_COPY_KEEP_DAYS, and the least recently
+        played while they pass VIDEO_COPY_CAP_BYTES (spec 2026-12-22-c2s-video-copies-design V6) """
+        with app.app_context():
+            evict_copies()
+            log_cron_task_to_db("evict_video_copies")
 
     @app.cli.command("error-counts")
     @click.option('--days', default=KEEP_DAYS, show_default=True, help='How many days back to show')

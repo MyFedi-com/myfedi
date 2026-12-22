@@ -262,3 +262,21 @@ def test_any_other_failure_is_not_tried_again(monkeypatch, tmp_path):
     with pytest.raises(MediaToolError, match='moov atom') as raised:
         extract_frame('/x/y.mp4', 0.5, str(tmp_path / 'f.jpg'))
     assert len(seen) == 1 and type(raised.value) is MediaToolError
+
+
+def test_a_rendition_for_uploads_has_no_size_limit_and_takes_the_first_video_stream(monkeypatch, tmp_path):
+    seen = []
+    monkeypatch.setattr(ffmpeg.subprocess, 'run', _refusing(seen, (0, b'')))
+    transcode('/x/y.mp4', str(tmp_path / 'r.mp4'), 360, False, 60)
+    cmd = seen[0][0]
+    assert '-fs' not in cmd and cmd[cmd.index('-map') + 1] == '0:v:0'
+
+
+def test_a_size_limit_is_one_byte_above_the_most_allowed_and_a_chosen_stream_is_mapped(monkeypatch, tmp_path):
+    """So an output that hit the limit is larger than the most allowed, and its caller can refuse it."""
+    seen = []
+    monkeypatch.setattr(ffmpeg.subprocess, 'run', _refusing(seen, (0, b'')))
+    transcode('/x/y.mp4', str(tmp_path / 'r.mp4'), 360, False, 60, max_bytes=1000, video_stream=2)
+    cmd = seen[0][0]
+    assert cmd[cmd.index('-fs') + 1] == '1001' and cmd.index('-fs') < cmd.index('-y')
+    assert cmd[cmd.index('-map') + 1] == '0:2'

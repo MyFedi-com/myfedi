@@ -95,14 +95,14 @@ def test_daily_sh_fails_when_a_step_fails_but_still_runs_the_rest(tmp_path):
     code, ran = _run_job_script('daily.sh', tmp_path, failing='daily-maintenance')
 
     assert code != 0
-    assert ran == ['daily-maintenance', 'refresh_discovery', 'sync_discovery']
+    assert ran == ['daily-maintenance', 'refresh_discovery', 'sync_discovery', 'evict_video_copies']
 
 
 def test_daily_sh_succeeds_when_every_step_does(tmp_path):
     code, ran = _run_job_script('daily.sh', tmp_path, failing='none')
 
     assert code == 0
-    assert ran == ['daily-maintenance', 'refresh_discovery', 'sync_discovery']
+    assert ran == ['daily-maintenance', 'refresh_discovery', 'sync_discovery', 'evict_video_copies']
 
 
 def test_email_notifs_sh_fails_when_a_step_fails_but_still_runs_the_rest(tmp_path):
