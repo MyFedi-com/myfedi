@@ -66,7 +66,9 @@ def backfill(env, answers, community_json=None):
 
 
 def a_remote_user(name):
-    instance = db.session.query(Community).first().instance
+    """A user on the community's own server, where a moderator must be (PERM-5)."""
+    from app.models import Instance
+    instance = db.session.query(Instance).filter_by(domain=PEER).first() or make_instance(PEER)
     user = make_user(instance, name)
     db.session.commit()
     return user

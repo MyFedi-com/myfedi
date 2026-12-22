@@ -252,8 +252,9 @@ class TestWhenTheBackfillFails:
         from app.community.backfill import retrieve_mods_and_backfill
         from app.utils import get_task_session
 
-        first = make_user(env.baseline.instance_remote, 'attrmod1')
-        second = make_user(env.baseline.instance_remote, 'attrmod2')
+        peer = make_instance('peer.example')   # a moderator is a user on the community's own server
+        first = make_user(peer, 'attrmod1')
+        second = make_user(peer, 'attrmod2')
         db.session.commit()
         # PERM-5: attributedTo moderators must be on the community's own host
         env.community.ap_profile_id = 'https://peer.example/c/x'

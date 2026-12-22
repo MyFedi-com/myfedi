@@ -681,6 +681,36 @@ class TestModeratorsFromAnotherServer:
         assert moderators == {env.author.id}
         assert stranger.id not in moderators
 
+    @pytest.mark.parametrize('branch', ['collection', 'actor document'])
+    def test_an_entry_that_resolves_to_one_of_our_own_users_is_not_made_a_moderator(self, env, branch):
+        """The entry is on the community's server, but the lookup finds a local address anywhere in the string."""
+        ours = make_user(env.baseline.instance_local, 'ouradmin', local=True)
+        db.session.commit()
+        entry = 'https://remote.test/u/x?then=/u/ouradmin'
+        with patch('app.community.backfill.find_actor_or_create', return_value=ours):
+            if branch == 'collection':
+                backfill(env.community, {MODS: {'type': 'OrderedCollection', 'orderedItems': [entry]}, OUTBOX: None})
+            else:
+                env.community.ap_moderators_url = None
+                db.session.commit()
+                backfill(env.community, {OUTBOX: None}, community_json={'attributedTo': [entry]})
+        assert CommunityMember.query.filter_by(community_id=env.community.id, is_moderator=True).count() == 0
+
+    @pytest.mark.parametrize('branch', ['collection', 'actor document'])
+    def test_an_entry_that_resolves_to_a_community_is_not_made_a_moderator(self, env, branch):
+        group = make_community('another', host='remote.test')
+        group.ap_profile_id = 'https://remote.test/c/another'
+        db.session.commit()
+        with patch('app.community.backfill.find_actor_or_create', return_value=group):
+            if branch == 'collection':
+                backfill(env.community, {MODS: {'type': 'OrderedCollection', 'orderedItems': [group.ap_profile_id]},
+                                         OUTBOX: None})
+            else:
+                env.community.ap_moderators_url = None
+                db.session.commit()
+                backfill(env.community, {OUTBOX: None}, community_json={'attributedTo': [group.ap_profile_id]})
+        assert CommunityMember.query.filter_by(community_id=env.community.id, is_moderator=True).count() == 0
+
     def test_a_channel_cannot_credit_its_videos_to_a_user_on_another_server(self, env):
         stranger = a_stranger(env)
         env.community.ap_profile_id = CHANNEL

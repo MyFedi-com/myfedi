@@ -18,7 +18,7 @@ from app.activitypub.util import activitypub_visibility, create_post, find_actor
 from app.domain_config import any_domain
 from app.extensions import celery
 from app.models import _as_dict, _as_url, Community, CommunityMember, language_from_ap, markdown_source, \
-    parse_ap_published, Post, PostReply
+    parse_ap_published, Post, PostReply, User
 from app.shared.new_content import new_reply
 from app.utils import allowlist_html, can_create_post, can_create_post_reply, get_task_session, gibberish, \
     html_to_text, markdown_to_html, patch_db_session
@@ -59,6 +59,15 @@ def _as_its_origin_serves_it(obj, served_by):
     fetched = remote_object_to_json(obj['id'])
     if isinstance(fetched, dict) and fetched.get('id') == obj['id']:
         return fetched
+    return None
+
+
+def _a_moderator_from_its_host(found, community):
+    """`found`, the actor a moderator entry resolved to, when it may moderate `community`: a remote user on the
+    community's own server. The entry's own host is checked before it is resolved, but the lookup can still answer
+    with a local user (it finds a local address anywhere in the string) or with a community or feed."""
+    if isinstance(found, User) and not found.is_local() and host_of(found.ap_profile_id) == host_of(community.ap_profile_id):
+        return found
     return None
 
 
@@ -139,7 +148,7 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                                                            f'{community.ap_profile_id}: another host')
                                 continue
                             sleep(0.5)
-                            found = find_actor_or_create(actor, retry=True)
+                            found = _a_moderator_from_its_host(find_actor_or_create(actor, retry=True), community)
                             if found:
                                 mod = found
                                 existing_membership = session.query(CommunityMember).filter_by(community_id=community.id, user_id=mod.id).first()
@@ -179,7 +188,7 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                                 current_app.logger.warning(f'Not making {actor} a moderator of '
                                                            f'{community.ap_profile_id}: another host')
                                 continue
-                            found = find_actor_or_create(actor, retry=True)
+                            found = _a_moderator_from_its_host(find_actor_or_create(actor, retry=True), community)
                             if found:
                                 mod = found
                                 existing_membership = session.query(CommunityMember).filter_by(community_id=community.id, user_id=mod.id).first()
