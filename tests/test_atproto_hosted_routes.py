@@ -1,4 +1,5 @@
 """ATProto P2: the pages for Bluesky accounts made here: the member's (§8) and the admins' (§9, §10)."""
+import json
 import re
 
 import httpx
@@ -7,6 +8,7 @@ import pytest
 from app import db, storefront
 from app.connections import setting_name
 from app.connections import bluesky_hosted as hosted
+from app.connections.tokens import open_tokens
 from app.connections.apps import domain_switch
 from app.models import SiteDomain, SocialConnection
 from app.utils import get_setting, set_setting
@@ -169,7 +171,10 @@ def test_a_birthdate_is_set_on_bluesky_and_not_kept(hosted_world):
         {'$type': hosted.PERSONAL_DETAILS, 'birthDate': '1990-02-03T00:00:00.000Z'}]
     assert 'Your birthdate is set on Bluesky.' in page(hosted_world)
     db.session.refresh(connection)
-    assert '1990' not in connection.sealed_tokens and '1990' not in str(connection.__dict__)
+    # The date in full: '1990' alone turns up by chance in the ciphertext, a token or a timestamp's microseconds
+    columns = ' '.join(str(getattr(connection, column.key)) for column in SocialConnection.__table__.columns
+                       if column.key != 'sealed_tokens')   # each value's own str: a date column's is 1990-02-03
+    assert '1990-02-03' not in json.dumps(open_tokens(connection)) and '1990-02-03' not in columns
 
 
 @pytest.mark.parametrize('birthdate', ['', 'yesterday', '1899-12-31', '2999-01-01', '1990-02-30'])
