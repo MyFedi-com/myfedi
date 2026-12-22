@@ -21,7 +21,7 @@ from tests.factories import make_community, make_instance, make_post, make_post_
 # Dates a page prints as dates. Never for anything whose age matters: a fixed day grows older, and the page changes
 # with it (a member is "New here" for a week, and their website stays hidden).
 FIXED = datetime(2026, 11, 30, 9, 12)
-CUSTOMIZER_TOKEN = 'ui-checks-customizer-token-not-a-secret'   # tests/ui/customizer.spec.mjs's
+CUSTOMIZER_TOKEN = 'ui-checks-customizer-token-not-a-secret'  # noqa: S105 -- a made-up token, customizer.spec.mjs's
 AGE = timedelta(days=3)                   # posts and replies: pages show their age, so it is the same on every run
 SEEN = timedelta(days=2)                  # when Ana last read her timeline: after every post
 ESTABLISHED = timedelta(days=45)          # members long past "New here"; "1 month ago" whatever the month's length
