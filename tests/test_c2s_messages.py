@@ -158,7 +158,7 @@ def test_a_conversation_names_the_other_person_its_latest_message_and_what_is_un
 
 def test_a_bot_with_a_picture_is_a_service_with_an_icon(world):
     _talk(world)
-    icon = File(source_url='https://test.piefed.local/static/a.png')
+    icon = File(source_url='https://test.piefed.local/static/media/a.png')   # ours (media M4)
     db.session.add(icon)
     db.session.flush()
     world['other'].bot, world['other'].avatar_id = True, icon.id
@@ -203,10 +203,10 @@ def test_messages_are_newest_first_with_the_source_of_the_owners_own(world, monk
 
 def test_a_messages_pictures_are_attached(world):
     conversation, message = _talk(world)
-    message.files.append(File(source_url='https://test.piefed.local/static/pie.png', alt_text='A pie'))
+    message.files.append(File(source_url='https://test.piefed.local/static/media/pie.png', alt_text='A pie'))   # ours (media M2)
     db.session.commit()
     attachment, = _items(world, f'{_base(world)}/{conversation.id}')[0]['object']['attachment']
-    assert attachment['url'] == 'https://test.piefed.local/static/pie.png'
+    assert attachment['url'] == 'https://test.piefed.local/static/media/pie.png'
 
 
 def test_a_conversation_whose_only_message_is_to_nobody_names_no_latest(world):

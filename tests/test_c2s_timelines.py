@@ -177,7 +177,7 @@ def test_a_boost_is_the_boosters_announce_holding_the_post(world):
     boosted = _post(world['group'], world['stranger'], 60)
     row = _boost(world['friend'], boosted, 5)
     item, = _all(world, 'timelines/following')
-    assert item['type'] == 'Announce' and item['actor'] == world['friend'].public_url()
+    assert item['type'] == 'Announce' and item['actor']['id'] == world['friend'].public_url()   # inline (media M3)
     assert item['id'] == f"{_base(world)}/timelines/following#boost-{row.id}"
     assert item['published'].startswith(row.created_at.isoformat()[:19])
     assert item['object']['id'] == boosted.public_url() and item['object']['type'] == 'Page'

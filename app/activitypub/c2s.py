@@ -15,6 +15,7 @@ from sqlalchemy import func
 from app.extensions import db
 from app.activitypub import actor_lookup as activitypub_actor
 from app.activitypub.entitlement import bearer_read_refused
+from app.activitypub import reader_media
 from app.activitypub.person import conversation_url, conversations_url, image_object, notification_url
 from app.activitypub.signature import default_context
 from app.activitypub.util import create_activity_of, find_liked_object, find_microblogging_community
@@ -22,7 +23,7 @@ from app.constants import NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST, NOTIF_MENTION, NOT
     POST_TYPE_ARTICLE, POST_TYPE_LINK, SRC_API, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
 from app.local_only import hidden_here, without_hidden_here, without_local_only_actors
 from app.mastodon.chats import DirectRefused, conversation_messages, conversations_after, member_conversation, \
-    unread_messages, visible_person, write_direct_to
+    listed_conversations, unread_messages, visible_person, write_direct_to
 from app.mastodon.direct import mark_read, may_message
 from app.chat import membership
 from app.chat.util import message_attachments, report_conversation, update_message
@@ -1136,6 +1137,14 @@ def notifications_reader_refused(user: User):
     return _owner_reader_refused(user, 'read:notifications', 'notifications')
 
 
+def unread_notifications_count(user: User) -> int:
+    """How many of the owner's unread notifications their pages list (spec 2026-12-21-c2s-media-design M6): the kinds
+    they list, through the same gate."""
+    rows = Notification.query.filter(Notification.user_id == user.id, Notification.notif_type.in_(NOTIFICATION_KINDS),
+                                     Notification.read.is_(False)).all()
+    return len(shown(rows, user.id)) if rows else 0
+
+
 def notifications_page(user: User, size: int) -> tuple[list[tuple], int | None, int | None, bool]:
     """One page of the owner's notifications (N2-N4): (notification, author, subject) for each one they may be told
     of, newest first, from at most `size` rows read; the cursor it continues from (None for the first page); the id
@@ -1167,6 +1176,14 @@ def messages_reader_refused(user: User):
     return refused
 
 
+def unread_conversations_count(user: User) -> int:
+    """How many of the conversations the owner's list holds have a message to them still unread (M6), as each item's
+    `unread` says."""
+    unread = db.session.query(ChatMessage.conversation_id).filter(
+        ChatMessage.recipient_id == user.id, ChatMessage.read.is_(False), ChatMessage.deleted.is_(False))
+    return listed_conversations(user.id).filter(Conversation.id.in_(unread)).count()
+
+
 def conversations_page(user: User, size: int) -> tuple[list[Conversation], int | None, bool]:
     """One page of the owner's conversations (M2), at most `size`; the conversation id it continues after (None for the
     first page); and whether more remain."""
@@ -1192,11 +1209,12 @@ def messages_page(conversation: Conversation, size: int) -> tuple[list[ChatMessa
     return rows[:size], after, len(rows) > size
 
 
-def _participant(person: User) -> dict:
+def _participant(person: User, base: str) -> dict:
     item = {'type': 'Service' if person.bot else 'Person', 'id': person.public_url(),
             'preferredUsername': person.user_name, 'name': person.display_name(), 'url': person.public_url()}
-    if person.avatar_id is not None:
-        item['icon'] = image_object(person.avatar_image(), domain_base_url(owner_domain(person)))
+    # only this server's copy of the avatar (spec 2026-12-21-c2s-media-design M4)
+    if (icon := reader_media.reader_image(person.avatar if person.avatar_id is not None else None, base)) is not None:
+        item['icon'] = icon
     return item
 
 
@@ -1204,7 +1222,8 @@ def conversation_item(user: User, conversation: Conversation) -> dict:
     """A conversation as the owner's list holds it (M3)."""
     address = conversation_url(user, conversation.id)
     item = {'type': 'OrderedCollection', 'id': address, 'first': f'{address}?page=true',
-            'participants': [_participant(person) for person in conversation.members if person.id != user.id]}
+            'participants': [_participant(person, reader_media.reader_base(user))
+                             for person in conversation.members if person.id != user.id]}
     latest = conversation_messages(conversation.id).order_by(ChatMessage.id.desc()).first()
     if latest is not None:
         item['latest'] = message_item(user, latest)
@@ -1232,7 +1251,8 @@ def blocked_page(user: User, size: int) -> tuple[list[dict], int | None, int | N
         query = query.filter(UserBlock.id < after)
     rows = query.order_by(UserBlock.id.desc()).limit(size + 1).all()
     shown = rows[:size]
-    return [_participant(person) for person, _id in shown], after, shown[-1][1] if shown else None, len(rows) > size
+    base = reader_media.reader_base(user)
+    return [_participant(person, base) for person, _id in shown], after, shown[-1][1] if shown else None, len(rows) > size
 
 
 def message_item(user: User, message: ChatMessage) -> dict:
@@ -1243,7 +1263,9 @@ def message_item(user: User, message: ChatMessage) -> dict:
             'content': message.body_html or ''}
     if message.sender_id == user.id:
         note['source'] = {'content': message.body or '', 'mediaType': 'text/markdown'}
-    if attachments := message_attachments(message):
+    files = [file for file in message.files if file.source_url]   # message_attachments' own, in its order
+    if attachments := reader_media.reader_attachments(message_attachments(message), files,
+                                                      reader_media.reader_base(user)):   # media M2
         note['attachment'] = attachments
     item = {'type': 'Create', 'actor': sender, 'to': to, 'published': published, 'object': note,
             'message': f'{conversation_url(user, message.conversation_id)}#{message.id}'}

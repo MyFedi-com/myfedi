@@ -6,6 +6,7 @@ import pytest
 
 from app import cache, db
 from app.activitypub.entitlement import BEARER_READ_ENDPOINTS, MINIMAL_ACTOR_FIELDS
+from app.activitypub import reader_media
 from app.activitypub.util import create_activity_of
 from app.models import CommunityBan, CommunityBlock, File, Instance, InstanceBlock, Site
 from app.oauth_server import tokens
@@ -251,6 +252,7 @@ def test_a_communitys_posts_newest_first_joined_or_not_without_comments(world, m
     assert [item['object']['id'] for item in items] == [post.ap_id for post in reversed(posts)]
     expected = create_activity_of(posts[2])
     expected['object']['comments'] = f"{_base(world)}/posts/{posts[2].id}/comments"   # stage 7's C1
+    expected['object']['attributedTo'] = reader_media.person_inline(posts[2].author, 'https://test.piefed.local')   # media M3
     assert items[0] == expected
 
 

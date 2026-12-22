@@ -31,10 +31,11 @@ from app.project_links import project_links
 from app.onion_store import onion_store_optional
 from app.activitypub.actor_lookup import find_actor_by_url
 from app.activitypub import featured_collections
+from app.activitypub import reader_media
 from app.activitypub.featured_collections import FEATURED_CONTEXT_TERMS
 from app.activitypub.person import c2s_terms, comments_url, communities_url, community_posts_url, \
     blocked_url, conversation_url, conversations_url, directory_url, \
-    notifications_url, notification_url, person_document, image_object, timeline_url, tube_url
+    notifications_url, notification_url, person_document, timeline_url, tube_url
 from app.activitypub.entitlement import PRIVATE_HEADERS, actor_document, addressees_of, audience_entitles, bearer_read_refused, signed_requester_actor, \
     without_blind_addressing
 from app.activitypub.signature import POST_REQUIRED, HttpSignature, publish_async_posts, signed_at, VerificationError, VerificationFormatError, default_context, LDSignature, \
@@ -3182,8 +3183,10 @@ def user_notifications(actor):
     notifications = notifications_url(user)
     context = default_context() + [c2s_terms(user)]
     if 'page' not in request.args:   # N1
-        document = {"@context": context, "type": "OrderedCollection", "id": notifications,
-                    "first": f"{notifications}?page=true"}
+        document = {"@context": default_context() + [{**c2s_terms(user), **UNREAD_ITEMS_TERM}],
+                    "type": "OrderedCollection", "id": notifications,
+                    "first": f"{notifications}?page=true",
+                    "unreadItems": c2s.unread_notifications_count(user)}   # spec 2026-12-21-c2s-media-design M6
     else:   # N2-N4
         told, cursor, last, more = c2s.notifications_page(user, OUTBOX_PAGE_SIZE)
         this_page = f"{notifications}?page=true" + (f"&max_id={cursor}" if cursor is not None else '')
@@ -3238,8 +3241,9 @@ def community_item(user, community, joined: bool) -> dict:
             "posts": community_posts_url(user, community), "joined": joined}
     if community.description_html:
         item['summary'] = community.description_html
-    if community.icon_id is not None:
-        item['icon'] = image_object(community.icon_image(), domain_base_url(owner_domain(user)))
+    if (icon := reader_media.reader_image(community.icon if community.icon_id is not None else None,
+                                          reader_media.reader_base(user))) is not None:   # media M4
+        item['icon'] = icon
     return item
 
 
@@ -3314,12 +3318,17 @@ def user_community_posts(actor, community_id):
     return _owner_collection(document)
 
 
+# How many of a collection's items are unread (spec 2026-12-21-c2s-media-design M6), in stage 5's namespace (c2s_terms)
+UNREAD_ITEMS_TERM = {'unreadItems': {'@id': 'c2s:unreadItems', '@type': 'xsd:nonNegativeInteger'}}
+
+
 def timeline_item(user, address: str, entry) -> dict:
     """A timeline's entry as an activity (spec 2026-12-21-c2s-timelines-read-design T4): the Create of its post or
     comment, or, for a boost, the booster's Announce of the post, holding the post itself."""
     if entry.kind != 'boost':
         return readers_create(entry.reply or entry.post, user)
-    return {"id": f"{address}#boost-{entry.row_id}", "type": "Announce", "actor": entry.booster.public_url(),
+    return {"id": f"{address}#boost-{entry.row_id}", "type": "Announce",
+            "actor": reader_media.person_inline(entry.booster, reader_media.reader_base(user)),   # media M3
             "published": ap_datetime(entry.at), "object": readers_create(entry.post, user)['object']}
 
 
@@ -3415,8 +3424,10 @@ def user_conversations(actor):
     address = conversations_url(user)
     context = default_context() + [c2s_terms(user)]
     if 'page' not in request.args:
-        return _owner_collection({"@context": context, "type": "OrderedCollection", "id": address,
-                                  "first": f"{address}?page=true"})
+        return _owner_collection({"@context": default_context() + [{**c2s_terms(user), **UNREAD_ITEMS_TERM}],
+                                  "type": "OrderedCollection", "id": address,
+                                  "first": f"{address}?page=true",
+                                  "unreadItems": c2s.unread_conversations_count(user)})   # media M6
     this_page = f"{address}?page=true"
     if 'with' in request.args:
         rows, more = c2s.conversation_with(user, request.args['with']), False
@@ -3634,6 +3645,7 @@ def readers_create(obj, owner=None) -> dict:
     activity = _readers_create(obj)
     if owner is not None:
         activity['object']['comments'] = comments_url(owner, obj if isinstance(obj, Post) else obj.post)
+        reader_media.for_reader(activity, obj, owner)   # spec 2026-12-21-c2s-media-design M2, M3, M5
     return activity
 
 
