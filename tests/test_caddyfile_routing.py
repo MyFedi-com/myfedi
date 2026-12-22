@@ -127,6 +127,69 @@ def test_requests_wait_for_the_app_while_it_restarts():
     assert caddy_seconds(options['lb_try_interval']) <= 1
 
 
+def web_proxy_subblocks(name):
+    """The directives of each `<name> {` block directly inside the web proxy block, in order, comments ignored."""
+    lines = [line.split('#', 1)[0].strip() for line in caddyfile_lines()]
+    start = lines.index('reverse_proxy web:5000 {')
+    blocks, depth, current = [], 1, None
+    for line in lines[start + 1:]:
+        if depth == 1 and line == name + ' {':
+            current = []
+        elif current is not None and line == '}' and depth == 2:
+            blocks.append(current)
+            current = None
+        elif current is not None and line:
+            current.append(line)
+        depth += line.endswith('{') - (line == '}')
+        if depth == 0:
+            return blocks
+
+
+def caddy_path_matches(pattern, path):
+    """Caddy's `path` matcher for the forms the Caddyfile uses: exact, or a suffix after a leading `*`."""
+    return path.endswith(pattern[1:]) if pattern.startswith('*') else path == pattern
+
+
+def retried_post_paths():
+    (post,) = [block for block in web_proxy_subblocks('lb_retry_match') if 'method POST' in block]
+    (paths,) = [line for line in post if line.startswith('path ')]
+    return paths.split()[1:]
+
+
+def test_only_requests_safe_to_send_again_are_retried():
+    """gunicorn resets the requests it has accepted but not begun when it stops, so each restart cost a few POSTs a
+    502 (about 85 a day, 2026-12-21). Caddy resends a request whose round trip failed only when that does no harm:
+    GET and HEAD, and an inbox POST, which the inbox ignores the second time. Its body is buffered so it can be sent
+    again."""
+    assert web_proxy_subblocks('lb_retry_match') == [['method GET HEAD'],
+                                                      ['method POST', 'path /inbox /site_inbox */inbox']]
+    options = dict(line.split(None, 1) for line in web_proxy_block() if line)
+    assert options['request_buffers'] == '1MiB'
+
+
+def test_every_inbox_is_retried_and_no_other_post(app):
+    """The retried paths cover every inbox the app serves, and no other POST route: a form or an API call sent twice
+    could act twice."""
+    patterns = retried_post_paths()
+    posts = [rule for rule in app.url_map.iter_rules() if 'POST' in (rule.methods or ())]
+    sample = {rule.rule: re.sub(r'<[^>]+>', 'someone', rule.rule) for rule in posts}
+    retried = {rule.rule for rule in posts if any(caddy_path_matches(p, sample[rule.rule]) for p in patterns)}
+    inboxes = {rule.rule for rule in posts if rule.endpoint.startswith('activitypub.')
+               and (rule.rule.endswith('/inbox') or rule.rule == '/site_inbox')}
+    assert '/u/<actor>/inbox' in inboxes and '/site_inbox' in inboxes
+    assert retried == inboxes
+
+
+def test_idle_connections_close_before_gunicorn_closes_them():
+    """Caddy drops an idle connection before gunicorn's keepalive does, so it never sends a request on a connection
+    the app is closing."""
+    (transport,) = web_proxy_subblocks('transport http')
+    caddy = caddy_seconds(dict(line.split(None, 1) for line in transport)['keepalive'])
+    conf = (CADDYFILE.parent / 'gunicorn.conf.py').read_text()
+    gunicorn = int(re.search(r'^keepalive = (\d+)$', conf, re.MULTILINE).group(1))
+    assert 0 < caddy < gunicorn
+
+
 def accel_block():
     """The directives of the `handle_response @accel { ... }` block that serves cached onion media, comments ignored."""
     lines = [line.split('#', 1)[0].strip() for line in caddyfile_lines()]

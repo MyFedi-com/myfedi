@@ -2453,7 +2453,17 @@ choice, the owner ruled.
   set to a file the proxy writes one JSON line to per maintenance page (`ts` and `status`, no client data), the usage
   counts add "Maintenance page served" for the last 24 hours, by status (`app/maintenance_log.py`, which also reads
   the files the proxy rolled the log into, and describes a Caddy access log that does this). Unset, nothing is shown;
-  a log directory that cannot be read shows as unavailable.
+  a log directory that cannot be read shows as unavailable. A line may also carry the request's `method` and its
+  `kind` (a short name the proxy gives it, such as `inbox` or `page`); the admin home then lists the pages by method
+  and kind, with those logged without them as "not recorded", so a federation delivery its sender retries is told
+  apart from a person who saw the page.
+- **Fewer 502s while the app restarts.** gunicorn resets the requests it has accepted but not begun when it stops,
+  and Caddy resent only a request whose dial failed, so every restart cost a few POSTs a 502. The `Caddyfile` now lets
+  Caddy resend a request whose round trip failed when that does no harm: GET and HEAD, and a POST to an inbox, which
+  ignores an activity it already has (`request_buffers 1MiB` so the body can be sent again). A form or API POST is
+  never resent. It also drops idle connections to the app after 15 s, before gunicorn's 20 s keepalive does, so it
+  never sends a request on a connection the app is closing. Measured with gunicorn 27.0.1 and Caddy 2.11.9, one of two
+  app copies stopped under keep-alive POST load: 13-15 502s for inbox POSTs before, none after.
 - **Fediverse servers get a link preview on a members-only domain.** A signed-out GET for a community page
   (`/c/<name>`) or a profile (`/u/<name>`) from fediverse software (`usage_stats.agent_family`), with a browser's
   Accept header, on a domain that requires login to browse and federates, is answered 200 with a page of Open Graph

@@ -63,6 +63,14 @@
 	# Hold the request and retry the dial instead. A refused dial is retried for any method,
 	# POST included, because nothing has been sent upstream yet.
 	#
+	# A request sent but not answered is retried only when sending it again does no harm: a GET or HEAD, and an inbox
+	# POST, which the inbox ignores the second time (it dedupes by activity id). gunicorn resets the requests it has
+	# accepted but not begun when it stops, so a restart cost a few deliveries a 502 each. Bodies up to 1 MiB are
+	# buffered so a POST can be sent again; an inbox delivery is far smaller. A form or API POST is never resent.
+	#
+	# Idle connections are dropped before gunicorn drops them (its keepalive is 20 s, gunicorn.conf.py), so Caddy never
+	# sends a request on a connection the app is closing.
+	#
 	# Cached onion media: the app answers a cache hit with an empty 200 and X-Accel-Redirect: /<file>, and Caddy
 	# serves that file itself from the cache dir, mounted read-only at /srv/media_proxy, or at MEDIA_PROXY_ROOT when the
 	# environment names another directory (a deployment that mounts the cache's parent, so Caddy can start while the
@@ -71,6 +79,17 @@
 	reverse_proxy web:5000 {
 		lb_try_duration 30s
 		lb_try_interval 250ms
+		request_buffers 1MiB
+		lb_retry_match {
+			method GET HEAD
+		}
+		lb_retry_match {
+			method POST
+			path /inbox /site_inbox */inbox
+		}
+		transport http {
+			keepalive 15s
+		}
 
 		@accel header X-Accel-Redirect *
 		handle_response @accel {

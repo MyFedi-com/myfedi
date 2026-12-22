@@ -109,3 +109,35 @@ def test_the_files_the_log_was_rolled_into_are_read_too(app, log):
     with app.app_context():
         assert log_files(log) == [rolled, log]
         assert maintenance_page_24h(NOW) == MaintenanceUsage(2, [(502, 2)])
+
+
+def test_pages_are_counted_by_method_and_kind_most_first(app, log):
+    """The proxy names each page's method and kind of request (2026-12-22): a federation delivery the sender retries
+    is told apart from a person who saw the page."""
+    write(log, {'ts': NOW - 1, 'status': 502, 'method': 'POST', 'kind': 'inbox'},
+          {'ts': NOW - 2, 'status': 502, 'method': 'GET', 'kind': 'page'},
+          {'ts': NOW - 3, 'status': 503, 'method': 'POST', 'kind': 'inbox'},
+          {'ts': NOW - 4, 'status': 502, 'method': 'GET', 'kind': 'activitypub'})
+    with app.app_context():
+        assert maintenance_page_24h(NOW) == MaintenanceUsage(
+            4, [(502, 3), (503, 1)], [('POST', 'inbox', 2), ('GET', 'activitypub', 1), ('GET', 'page', 1)])
+
+
+@pytest.mark.parametrize('extra', [
+    {},                                          # logged before the proxy recorded them
+    {'method': 'GET'}, {'kind': 'page'},         # only one of the two
+    {'method': 'get', 'kind': 'page'},           # not a method
+    {'method': 'GET', 'kind': 'Page'}, {'method': 'GET', 'kind': 'x' * 33},
+    {'method': 'GET', 'kind': '<script>'}, {'method': 'GET', 'kind': 7}, {'method': ['GET'], 'kind': 'page'},
+])
+def test_a_page_without_a_plausible_method_and_kind_counts_only_by_status(app, log, extra):
+    write(log, {'ts': NOW - 1, 'status': 502, **extra}, {'ts': NOW - 2, 'status': 502, 'method': 'GET', 'kind': 'page'})
+    with app.app_context():
+        assert maintenance_page_24h(NOW) == MaintenanceUsage(2, [(502, 2)], [('GET', 'page', 1)])
+
+
+def test_an_old_or_other_status_line_counts_by_request_neither(app, log):
+    write(log, {'ts': NOW - WINDOW_SECONDS - 1, 'status': 502, 'method': 'POST', 'kind': 'inbox'},
+          {'ts': NOW - 1, 'status': 308, 'method': 'GET', 'kind': 'page'})
+    with app.app_context():
+        assert maintenance_page_24h(NOW) == MaintenanceUsage(0, [], [])

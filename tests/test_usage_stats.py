@@ -756,6 +756,17 @@ def test_the_admin_home_counts_the_maintenance_pages_by_status(admin_home, app, 
     assert _text(unreadable, 'usage-maintenance') == 'Maintenance page served: unavailable'
 
 
+def test_the_admin_home_shows_the_maintenance_pages_by_request(admin_home, app, monkeypatch):
+    monkeypatch.setitem(app.config, 'MAINTENANCE_LOG', '/logs/maintenance.log')
+    html = home(admin_home, None, maintenance=MaintenanceUsage(9, [(502, 9)], [('POST', 'inbox', 6), ('GET', 'page', 1)]))
+    all_recorded = home(admin_home, None, maintenance=MaintenanceUsage(2, [(502, 2)], [('POST', 'inbox', 2)]))
+    none_recorded = home(admin_home, None, maintenance=MaintenanceUsage(2, [(502, 2)]))
+    prefix = 'By request (method and kind; an inbox POST is a federation delivery, which its sender retries): '
+    assert _text(html, 'usage-maintenance-requests') == prefix + 'POST inbox: 6, GET page: 1, not recorded: 2'
+    assert _text(all_recorded, 'usage-maintenance-requests') == prefix + 'POST inbox: 2'
+    assert _text(none_recorded, 'usage-maintenance-requests') is None
+
+
 def test_the_admin_home_has_no_maintenance_line_without_a_log(admin_home, app, monkeypatch):
     monkeypatch.setitem(app.config, 'MAINTENANCE_LOG', '')
     assert _text(home(admin_home, None), 'usage-maintenance') is None
