@@ -109,7 +109,7 @@ class TestJoinAndLeave:
     def test_an_unknown_server_is_404(self, microblog_live_client, live):
         login(microblog_live_client, live.viewer)
 
-        with patch('app.community.routes.search_for_community', return_value=None):   # no webfinger
+        with patch('app.community.subscribe.search_for_community', return_value=None):   # no webfinger
             assert send(microblog_live_client, '/community/microblogs@nowhere.example/subscribe').status_code == 404
         assert ServerViewMember.query.count() == 0
 

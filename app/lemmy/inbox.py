@@ -5,7 +5,8 @@ from flask import jsonify, request
 from marshmallow import EXCLUDE
 
 from app.extensions import limiter
-from app.api.alpha.routes import MESSAGE_LIMIT, MESSAGE_SCOPE, is_trusted_request
+from app.api.alpha.routes import MESSAGE_LIMIT, MESSAGE_SCOPE
+from app.trusted_request import is_trusted_request
 from app.api.alpha.schema import CreatePrivateMessageRequest, DeletePrivateMessageRequest, \
     EditPrivateMessageRequest, ListPrivateMessagesRequest, MarkCommentAsReadRequest, MarkPrivateMessageAsReadRequest, \
     ReportPrivateMessageRequest, UserMentionsRequest, UserRepliesRequest

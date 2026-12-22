@@ -7,7 +7,8 @@ from flask import current_app, jsonify, redirect, request
 from itsdangerous import BadSignature, URLSafeSerializer
 
 from app.extensions import limiter
-from app.api.alpha.routes import UPLOAD_LIMIT, UPLOAD_SCOPE, is_trusted_request
+from app.api.alpha.routes import UPLOAD_LIMIT, UPLOAD_SCOPE
+from app.trusted_request import is_trusted_request
 from app.api.alpha.utils.upload import post_upload_image
 from app.lemmy import bp
 from app.lemmy.errors import refusal

@@ -7,7 +7,8 @@ from marshmallow import EXCLUDE
 
 from app.extensions import limiter
 from app.admin.community_deletion import restore, schedule_deletion
-from app.api.alpha.routes import COMMUNITY_LIMIT, COMMUNITY_SCOPE, is_trusted_request
+from app.api.alpha.routes import COMMUNITY_LIMIT, COMMUNITY_SCOPE
+from app.trusted_request import is_trusted_request
 from app.api.alpha.schema import CreateCommunityRequest, DeleteCommunityRequest, EditCommunityRequest, \
     ListCommunitiesRequest, ModCommunityRequest
 from app.api.alpha.utils.community import get_community, get_community_list, post_community, post_community_delete, \

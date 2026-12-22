@@ -14,12 +14,12 @@ from datetime import timedelta
 
 from sqlalchemy import and_, asc, desc, exists, or_, select, text
 
+import app.shared.feed as shared_feed
 from app.extensions import db
 from app.constants import COMMUNITY_KIND_MICROBLOGS, POST_STATUS_REVIEWING, POST_TYPE_EVENT, POST_TYPE_POLL
 import app.profile_privacy as profile_privacy
 # The modules, not the names: each reaches this file through app.activitypub before its function is defined (import
 # cycles: feed.routes, topic.routes), as in app/api/alpha/utils/post.py
-import app.feed.routes as feed_routes
 import app.topic.routes as topic_routes
 from app.feed_domains import shown_feed_communities
 from app.local_only import found_here, hidden_here_sql, without_local_only
@@ -329,7 +329,7 @@ def _feed_community_ids(feed_id: int, user_id) -> list[int]:
     # anybody but its owner, and so does this
     if feed is None or not feed_readable_by(feed, user_id):
         raise Exception('feed not found')
-    feed_ids = feed_routes.get_all_child_feed_ids(feed) if feed.show_posts_in_children else [feed.id]
+    feed_ids = shared_feed.get_all_child_feed_ids(feed) if feed.show_posts_in_children else [feed.id]
     community_ids = []
     for fid in feed_ids:
         # filter_by, not `join(Feed, FeedItem.feed_id == fid)`: that join names no predicate between the two tables

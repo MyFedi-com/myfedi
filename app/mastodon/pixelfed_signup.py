@@ -20,7 +20,7 @@ from flask import g, jsonify, request
 from werkzeug.exceptions import HTTPException
 
 from app.extensions import db, limiter
-from app.api.alpha.routes import is_trusted_request
+from app.trusted_request import is_trusted_request
 from app.auth.forms import RegistrationForm
 from app.auth.util import register_user_from_api
 from app.bearer import bearer_credentials

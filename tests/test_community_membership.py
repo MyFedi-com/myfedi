@@ -121,7 +121,7 @@ def test_a_banned_user_cannot_join_even_when_the_cached_list_is_stale(app,
     """
     from werkzeug.exceptions import Unauthorized
 
-    from app.community.routes import do_subscribe
+    from app.community.subscribe import do_subscribe
 
     community, joiner, founder = world
     _ban(community, joiner, founder)
@@ -139,7 +139,7 @@ def test_a_banned_user_is_refused_by_the_cached_list_too(app, world):
     Keeping both rows is what says the two checks are independent."""
     from werkzeug.exceptions import Unauthorized
 
-    from app.community.routes import do_subscribe
+    from app.community.subscribe import do_subscribe
 
     community, joiner, founder = world
     _ban(community, joiner, founder)
@@ -155,7 +155,7 @@ def test_an_admin_preload_reports_the_ban_instead_of_raising(app, world):
     """`admin_preload` is the bulk path used by the admin community importers,
     which must not abort the whole run for one banned pairing -- it returns a
     message instead. Asserted because the fix added a `return` to that arm."""
-    from app.community.routes import do_subscribe
+    from app.community.subscribe import do_subscribe
 
     community, joiner, founder = world
     _ban(community, joiner, founder)
@@ -175,7 +175,7 @@ def test_a_member_banned_since_joining_is_refused_when_the_cached_list_is_stale(
     gate now runs before the membership check."""
     from werkzeug.exceptions import Unauthorized
 
-    from app.community.routes import do_subscribe
+    from app.community.subscribe import do_subscribe
 
     community, joiner, founder = world
     make_community_member(joiner, community)
@@ -191,7 +191,7 @@ def test_a_member_banned_since_joining_is_refused_when_the_cached_list_is_stale(
 def test_an_unbanned_user_joins(app, world):
     """The control. A row asserting only refusals passes against a function
     that refuses everyone."""
-    from app.community.routes import do_subscribe
+    from app.community.subscribe import do_subscribe
 
     community, joiner, founder = world
 
@@ -206,7 +206,7 @@ def test_an_unbanned_user_joins(app, world):
 def test_joining_twice_does_not_add_a_second_membership(app, world):
     """`if not existing_membership:` -- the join link is rendered from a cached
     membership state, so a second click is ordinary."""
-    from app.community.routes import do_subscribe
+    from app.community.subscribe import do_subscribe
 
     community, joiner, founder = world
     make_community_member(joiner, community)
@@ -237,11 +237,11 @@ def test_an_unresolvable_remote_community_is_not_found_rather_than_a_500(
     """
     from werkzeug.exceptions import NotFound
 
-    from app.community.routes import do_subscribe
+    from app.community.subscribe import do_subscribe
 
     community, joiner, founder = world
 
-    with patch('app.community.routes.search_for_community', return_value=None):
+    with patch('app.community.subscribe.search_for_community', return_value=None):
         with pytest.raises(NotFound):
             do_subscribe('nobody@remote.example', joiner.id)
 
@@ -250,11 +250,11 @@ def test_an_unresolvable_remote_community_reports_itself_in_a_preload(app,
                                                                       world):
     """The `admin_preload` arm of the same path, which returns rather than
     aborting."""
-    from app.community.routes import do_subscribe
+    from app.community.subscribe import do_subscribe
 
     community, joiner, founder = world
 
-    with patch('app.community.routes.search_for_community', return_value=None):
+    with patch('app.community.subscribe.search_for_community', return_value=None):
         message = do_subscribe('nobody@remote.example', joiner.id,
                                admin_preload=True)
 
@@ -268,7 +268,7 @@ def test_a_banned_remote_community_is_treated_as_not_found(app, world):
     takes is the not-found one."""
     from werkzeug.exceptions import NotFound
 
-    from app.community.routes import do_subscribe
+    from app.community.subscribe import do_subscribe
 
     community, joiner, founder = world
     remote = make_community('theirs', host='remote.example')
@@ -298,11 +298,11 @@ def test_joining_a_remote_community_sends_a_follow(app, world):
     joiner.private_key = 'a private key'
     db.session.commit()
 
-    from app.community.routes import do_subscribe
+    from app.community.subscribe import do_subscribe
 
-    with patch('app.community.routes.send_post_request') as send:
+    with patch('app.community.subscribe.send_post_request') as send:
         with patch.object(Instance, 'online', return_value=True):
-            with patch('app.community.routes.flash'):
+            with patch('app.community.subscribe.flash'):
                 do_subscribe('theirs@remote.example', joiner.id)
 
     assert _is_member(remote, joiner)
@@ -326,7 +326,7 @@ def test_joining_a_remote_community_on_a_dead_instance_sends_nothing(app,
     joiner.private_key = 'a private key'
     db.session.commit()
 
-    from app.community.routes import do_subscribe
+    from app.community.subscribe import do_subscribe
 
     with patch('app.community.routes.send_post_request') as send:
         with patch.object(Instance, 'online', return_value=False):
@@ -1019,7 +1019,7 @@ def test_a_bulk_preload_reports_each_outcome(app, world):
     """`admin_preload`'s three status strings. The admin community importers
     (D924's `admin_federation_preload`, and the two remote scans) call this in
     a loop and show the messages, so each outcome has to be distinguishable."""
-    from app.community.routes import do_subscribe
+    from app.community.subscribe import do_subscribe
 
     community, joiner, founder = world
 
@@ -1040,7 +1040,7 @@ def test_a_bulk_preload_reports_an_instance_level_ban(app, world):
     not. Found by writing this row: the message was right and the membership
     was there too.
     """
-    from app.community.routes import do_subscribe
+    from app.community.subscribe import do_subscribe
 
     community, joiner, founder = world
 
@@ -1057,7 +1057,7 @@ def test_a_banned_user_joining_themselves_is_told_why(app, world):
     somebody else says nothing to anybody."""
     from werkzeug.exceptions import Unauthorized
 
-    from app.community.routes import do_subscribe
+    from app.community.subscribe import do_subscribe
 
     community, joiner, founder = world
     _ban(community, joiner, founder)
@@ -1068,7 +1068,7 @@ def test_a_banned_user_joining_themselves_is_told_why(app, world):
         from flask_login import login_user
         login_user(joiner)
         with patch('app.community.routes.communities_banned_from', return_value=[]):
-            with patch('app.community.routes.flash') as flashed:
+            with patch('app.community.subscribe.flash') as flashed:
                 with pytest.raises(Unauthorized):
                     do_subscribe(community.name, joiner.id)
 
@@ -1308,7 +1308,7 @@ def test_resubscribing_with_a_flagged_membership_adds_no_second_row(app,
     inner check. Without it the user gets two `CommunityMember` rows for one
     community, and `subscribed()` answers from whichever it finds first.
     """
-    from app.community.routes import do_subscribe
+    from app.community.subscribe import do_subscribe
 
     community, joiner, founder = world
     membership = make_community_member(joiner, community)

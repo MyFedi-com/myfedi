@@ -203,7 +203,7 @@ def test_an_onion_community_in_a_clearnet_feed_is_never_announced(app, world, th
 def subscribed(monkeypatch):
     """The actors a join, an auto-follow or a copy would subscribe to; nothing is subscribed."""
     recorder = MagicMock()
-    monkeypatch.setattr('app.community.routes.do_subscribe', recorder)
+    monkeypatch.setattr('app.community.subscribe.do_subscribe', recorder)
     return lambda: {c.args[0] for c in recorder.call_args_list + recorder.delay.call_args_list}
 
 

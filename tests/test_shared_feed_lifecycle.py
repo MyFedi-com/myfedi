@@ -1189,7 +1189,7 @@ def test_join_feed_subscribes_to_the_feeds_communities_only_when_asked(
 
     subscribe = MagicMock()
     with web_ctx(app, s.member):
-        with patch('app.community.routes.do_subscribe', subscribe), \
+        with patch('app.community.subscribe.do_subscribe', subscribe), \
                 patch('app.shared.feed.current_app', new_callable=MagicMock) as current_app_stub:
             current_app_stub.debug = debug
             join_feed('localjoinfeed', member_id, SRC_API)
@@ -1337,7 +1337,7 @@ def test_join_feed_imports_the_remote_following_collection(app, db_session, auto
     with app.test_request_context('/'):
         with patch('app.shared.feed.send_post_request'), \
                 patch('app.shared.feed.get_request') as get, \
-                patch('app.community.routes.do_subscribe', subscribe), \
+                patch('app.community.subscribe.do_subscribe', subscribe), \
                 patch('app.shared.feed.find_actor_or_create') as resolver:
             get.return_value = SimpleNamespace(json=lambda: {'items': [
                 'https://far.piefed.local/c/fromcollection',

@@ -1,6 +1,6 @@
 from flask_smorest import abort
 
-import app.api.alpha.routes as alpha_routes   # a module import: that module reaches this one (see its login route)
+import app.trusted_request as trusted_request
 from app.extensions import db, cache, limiter
 import app.auth.util as auth_util   # a module import: app.auth.util reaches alpha's API, which reaches this module
 from app.ldap_utils import sync_user_to_ldap
@@ -49,7 +49,7 @@ def second_factor_refusal(user, code) -> str | None:
         return None
     if not isinstance(code, str) or not code.strip():
         return 'missing_totp_token'
-    with limiter.shared_limit(TOTP_LIMIT, scope=TOTP_SCOPE, exempt_when=alpha_routes.is_trusted_request):
+    with limiter.shared_limit(TOTP_LIMIT, scope=TOTP_SCOPE, exempt_when=trusted_request.is_trusted_request):
         if not auth_util.totp_matched(user, code.strip()):
             return 'incorrect_totp_token'
     return None

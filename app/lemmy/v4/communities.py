@@ -10,7 +10,8 @@ from marshmallow import EXCLUDE
 
 from app.extensions import db, limiter
 from app.admin.scope import Scope
-from app.api.alpha.routes import COMMUNITY_LIMIT, COMMUNITY_SCOPE, is_trusted_request
+from app.api.alpha.routes import COMMUNITY_LIMIT, COMMUNITY_SCOPE
+from app.trusted_request import is_trusted_request
 from app.api.alpha.schema import CreateCommunityRequest, DeleteCommunityRequest, EditCommunityRequest, \
     FollowCommunityRequest, ListCommunitiesRequest, ModCommunityRequest
 from app.api.alpha.utils.community import get_community, get_community_list, post_community, post_community_delete, \

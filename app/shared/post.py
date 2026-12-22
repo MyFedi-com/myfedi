@@ -26,7 +26,7 @@ from app.shared.post_notices import notify_about_post
 from app.atproto import identity as atproto_identity
 from app.connections.dispatch import (form_choice, post_edited, post_gone, post_published, post_restored,
                                       record_choices)
-from app.community.util import tags_from_string_old, end_poll_date, flair_from_form, flairs_from_string
+from app.shared.post_fields import end_poll_date, flair_from_form, flairs_from_string, tags_from_string_old
 from app.constants import *
 from app.models import File, Notification, NotificationSubscription, Poll, PollChoice, Post, PostBookmark, PostVote, \
     PostBoost, Report, Site, User, utcnow, Instance, Event, Community, CommunityFlair, votes_cast_today, post_file, \

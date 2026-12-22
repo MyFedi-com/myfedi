@@ -15,7 +15,7 @@ import pytest
 from flask import g, session
 
 from app import cache, db, get_ip_address, limiter, rate_limit_key
-from app.api.alpha.routes import is_trusted_request
+from app.trusted_request import is_trusted_request
 from app.auth.util import get_country, handle_banned_user, update_user_session
 from app.models import Instance, IpBan, Site, SiteDomain, User
 from app.onion import KEEP, ONION_ACCOUNT_IP, audit_field, is_onion_host, is_onion_request

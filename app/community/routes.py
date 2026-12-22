@@ -17,6 +17,8 @@ from sqlalchemy.orm import aliased
 from sqlalchemy.orm.exc import NoResultFound
 from ics import Calendar, Event, DisplayAlarm
 
+import app.shared.community_flair as shared_flair
+from app.community.subscribe import do_subscribe
 from app import plugins, ui
 from app.extensions import db, cache, celery, limiter
 from app.branding import current_branding
@@ -112,7 +114,6 @@ from app.community_look import default_sort
 def _forget_sidebar_new_communities(user_id):
     from app.main.util import sidebar_new_communities  # cycle: importing app.main runs app.main.routes, which reaches app.activitypub.routes, which imports this module
     cache.delete_memoized(sidebar_new_communities, user_id)
-
 
 
 # The sorts show_community orders by. Any other value, which no ordering branch matches, would list the posts in no
@@ -910,7 +911,7 @@ def show_community(community: Community, from_instance=None, merged=None):
                                          etag=current_etag,
                                          related_communities=related_communities,
                                          next_url=next_url, prev_url=prev_url, low_bandwidth=low_bandwidth, un_moderated=un_moderated,
-                                         community_flair=[] if view_actor else shared_community.get_comm_flair_list(community),
+                                         community_flair=[] if view_actor else shared_flair.get_comm_flair_list(community),
                                          recently_upvoted=recently_upvoted, recently_downvoted=recently_downvoted,
                                          community_feeds=community_feeds,
                                          live=live,
@@ -1151,7 +1152,7 @@ def live_posts_fragment(actor):
         can_upvote_here=can_upvote(current_user, community),
         can_downvote_here=can_downvote(current_user, community),
         user_pronouns=user_pronouns(), moderated_community_ids=moderating_communities_ids(current_user.get_id()),
-        community_flair=shared_community.get_comm_flair_list(community)))
+        community_flair=shared_flair.get_comm_flair_list(community)))
     response.headers['X-Live-Cursor'] = str(max(post.id for post in posts))
     return response
 
@@ -1220,105 +1221,6 @@ def server_view_button_response(actor: str, joined: bool, htmx: bool):
                                view_joined=joined,
                                view_wording='follow' if request.form.get('wording') == 'follow' else '')
     return back('/c/' + actor)
-
-
-# this is separated out from the subscribe route so it can be used by the 
-# admin.admin_federation.preload_form and feed subscription process as well
-@celery.task
-def do_subscribe(actor, user_id, admin_preload=False, joined_via_feed=False):
-    actor = actor.strip()
-    local = split_local_name(actor)   # here: the app context below hides the request's storefront, a bare name's domain
-    with current_app.app_context():
-        session = get_task_session()
-        try:
-            with patch_db_session(session):
-                remote = False
-                user = db.session.get(User, user_id)
-                pre_load_message = {}
-                if local is None and '@' in actor:   # a handle on a domain this site does not host
-                    community = Community.query.filter_by(ap_id=actor).first()
-                    if community is None:
-                        community = search_for_community(f'!{actor}' if '!' not in actor else actor)
-                    # `community is not None and`: search_for_community returns
-                    # None for a handle it cannot resolve, and this line used to
-                    # dereference it -- `AttributeError: 'NoneType' object has
-                    # no attribute 'banned'`. The "community not found" path at
-                    # the bottom of this function is where that belongs, and it
-                    # was never reached.
-                    if community is not None and (community.banned or community.is_gone()):   # interop C1 item 10
-                        community = None
-                    remote = True
-                else:
-                    community = None if local is None else \
-                        Community.query.filter(local_named(Community, *local), Community.banned.is_(False)).first()
-
-                if community is not None:
-                    pre_load_message['community'] = community.ap_id
-                    # One gate (D995): a community or instance ban, through the cached
-                    # list, or a fresh CommunityBan row the cached list has not seen yet
-                    # (D991). It RETURNs: both arms used to record the refusal and fall
-                    # through into the join.
-                    if user_banned_from_community(user.id, community.id):
-                        if not admin_preload:
-                            if current_user and current_user.is_authenticated and current_user.id == user_id:
-                                flash(_('You cannot join this community'))
-                            abort(401)
-                        else:
-                            pre_load_message['user_banned'] = True
-                            return pre_load_message
-                    if community_membership(user, community) != SUBSCRIPTION_MEMBER and community_membership(user, community) != SUBSCRIPTION_PENDING:
-                        # for local communities, joining is instant
-                        existing_membership = CommunityMember.query.filter_by(user_id=user.id, community_id=community.id).first()
-                        if not existing_membership:
-                            member = CommunityMember(user_id=user.id, community_id=community.id, joined_via_feed=joined_via_feed)
-                            db.session.add(member)
-                            community.subscriptions_count += 1
-                            db.session.commit()
-                            cache.delete_memoized(community_membership, user, community)
-
-                        if remote:
-                            # send ActivityPub message to remote community, asking to follow. Accept message will be sent to our shared inbox
-                            join_request = CommunityJoinRequest(user_id=user.id, community_id=community.id,
-                                                                joined_via_feed=joined_via_feed)
-
-                            db.session.add(join_request)
-                            db.session.commit()
-                            if community.instance.online():
-                                follow = {
-                                    "actor": user.public_url(),
-                                    "to": [community.public_url()],
-                                    "object": community.public_url(),
-                                    "type": "Follow",
-                                    "id": activity_id('follow', user, join_request.uuid)
-                                }
-                                send_post_request(community.ap_inbox_url, follow, user.private_key, user.public_url() + '#main-key', timeout=10)
-
-                        if not admin_preload:
-                            if current_user and current_user.is_authenticated and current_user.id == user_id:
-                                flash(Markup(_('You joined %(community_name)s',
-                                               community_name=community_link_markup(community))))
-                        else:
-                            pre_load_message['status'] = 'joined'
-                    else:
-                        if admin_preload:
-                            pre_load_message['status'] = 'already subscribed, or subscription pending'
-
-                    cache.delete_memoized(community_membership, user, community)
-                    cache.delete_memoized(joined_communities, user.id)
-                    if admin_preload:
-                        return pre_load_message
-                else:
-                    if not admin_preload:
-                        abort(404)
-                    else:
-                        pre_load_message['community'] = actor
-                        pre_load_message['status'] = 'community not found'
-                        return pre_load_message
-        except Exception:
-            session.rollback()
-            raise
-        finally:
-            session.close()
 
 
 @bp.route('/<actor>/unsubscribe', methods=['POST'])
@@ -3135,7 +3037,7 @@ def community_flair(actor):
 
             low_bandwidth = request.cookies.get('low_bandwidth', '0') == '1'
 
-            flairs = shared_community.get_comm_flair_list(community)
+            flairs = shared_flair.get_comm_flair_list(community)
 
             return render_template('community/community_flair.html', flairs=flairs,
                                    title=_('Flair in %(community)s', community=community.display_name()),

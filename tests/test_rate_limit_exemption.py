@@ -85,7 +85,7 @@ def untrusted(app, monkeypatch):
 
 
 def _asked(app, monkeypatch, configured, remote):
-    from app.api.alpha.routes import is_trusted_request
+    from app.trusted_request import is_trusted_request
     monkeypatch.setitem(app.config, 'SKIP_RATE_LIMIT_IPS', configured)
     with app.test_request_context('/', environ_base={'REMOTE_ADDR': remote}):
         return is_trusted_request()

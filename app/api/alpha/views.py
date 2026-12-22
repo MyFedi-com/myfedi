@@ -9,6 +9,7 @@ from flask import current_app, g
 from sqlalchemy import text, func, or_, inspect, select
 from sqlalchemy.orm.exc import NoResultFound
 
+import app.shared.community_flair as shared_flair
 from app.rfc3339 import utc_z
 from app.extensions import cache, db
 from app.branding import own_value
@@ -28,7 +29,6 @@ from app.utils import blocked_communities, blocked_or_banned_instances, blocked_
     in_sorted_list, captcha_enabled
 # The module, not the names: app.shared.community reaches this file through a blueprint
 # package before they are defined (import cycle: app.shared.community)
-import app.shared.community as shared_community
 # The module, not the names: app.shared.post reaches this file through a blueprint
 # package before they are defined (import cycle: app.shared.post)
 import app.shared.post as shared_post
@@ -766,7 +766,7 @@ def community_view(community: Community | int | str, variant, stub=False, user_i
               'blocked': blocked, 'activity_alert': activity_alert, 'counts': counts,}
         
         comm_flair = []
-        flair_list = shared_community.get_comm_flair_list(community)
+        flair_list = shared_flair.get_comm_flair_list(community)
         for flair in flair_list:
             comm_flair.append(flair_view(flair))
         

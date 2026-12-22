@@ -39,7 +39,7 @@ def test_saving_the_edit_form_unchanged_changes_nothing(app, three_domains, monk
     db.session.commit()
     announce, subscribe = MagicMock(), MagicMock()
     monkeypatch.setattr(shared_feed, 'announce_feed_add_remove_to_subscribers', announce)
-    monkeypatch.setattr('app.community.routes.do_subscribe', subscribe)
+    monkeypatch.setattr('app.community.subscribe.do_subscribe', subscribe)
     owner.feed_auto_follow = True
     db.session.commit()
 
@@ -50,7 +50,7 @@ def test_saving_the_edit_form_unchanged_changes_nothing(app, three_domains, monk
     text = captured['form'].communities.data
     monkeypatch.undo()
     monkeypatch.setattr(shared_feed, 'announce_feed_add_remove_to_subscribers', announce)
-    monkeypatch.setattr('app.community.routes.do_subscribe', subscribe)
+    monkeypatch.setattr('app.community.subscribe.do_subscribe', subscribe)
     assert text == f'cats@{domains[community_on].domain}'
     response = visitor.post(f'/feed/{feed.id}/edit', {'title': feed.title, 'url': feed.name, 'communities': text, 'description': '',
                                                        'public': 'y', 'parent_feed_id': '0'})

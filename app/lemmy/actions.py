@@ -5,7 +5,8 @@ its federation, notifications, limits and checks (plan §3)."""
 from flask import jsonify, request
 
 from app.extensions import limiter
-from app.api.alpha.routes import COMMENT_LIMIT, COMMENT_SCOPE, POST_LIMIT, POST_SCOPE, is_trusted_request
+from app.api.alpha.routes import COMMENT_LIMIT, COMMENT_SCOPE, POST_LIMIT, POST_SCOPE
+from app.trusted_request import is_trusted_request
 from app.api.alpha.schema import BlockCommunityRequest, CreateCommentRequest, CreatePostRequest, \
     DeleteCommentRequest, DeletePostRequest, EditCommentRequest, EditPostRequest, FollowCommunityRequest, \
     LikeCommentRequest, LikePostRequest, MarkPostAsReadRequest, ReportCommentRequest, ReportPostRequest, \

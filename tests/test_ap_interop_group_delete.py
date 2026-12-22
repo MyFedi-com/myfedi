@@ -26,7 +26,7 @@ import app.activitypub.routes as activitypub_routes
 from app.activitypub.routes import process_inbox_request, process_new_content, process_upvote, replay_inbox_request
 from app.activitypub.util import (GROUP_DELETED_MESSAGE, delete_remote_group, mark_community_gone, may_delete_group,
                                   refresh_community_profile_task)
-from app.community.routes import do_subscribe
+from app.community.subscribe import do_subscribe
 from app.constants import POST_TYPE_ARTICLE, SRC_API, SRC_WEB
 from app.models import (ActivityPubLog, Community, CommunityJoinRequest, CommunityMember, InstanceRole, Language,
                         Post, PostReply, PostVote, utcnow)

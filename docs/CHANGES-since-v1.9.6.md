@@ -2824,6 +2824,14 @@ copy is refused.
 
 **A community's own server can no longer speak for others when its posts are copied here.** When a remote community is first found, or polled, its outbox, the comments under each post and its featured collection are read from the community's server, and none of that passed the checks the inbox applies. A post or comment is now taken only when its author is on the server of its id, and one listed by a server other than its own is read again from its id, keeping the copy that server answers with; when it does not answer with that id, the post or comment is skipped. A comment by one of our own members is skipped, as such a post already was, since it is a row here already. A featured collection pins only posts in its own community, in the backfill and in the community refresh. Before, the community's server could store comments here under our members' names, posts under any other server's users' names, and pin posts in any community here.
 
+**Shared code no longer imports route modules.** `app/shared/feed.py`, `app/reads/posts.py`, `app/shared/auth.py`, `app/shared/community.py` and `app/shared/post.py` each imported a route or view module, or `app/community/util.py`, for one or two functions, which put them in import cycles with the routes that import them. Those functions now live where both sides can reach them, unchanged:
+
+- `do_subscribe` is in `app/community/subscribe.py`; the task keeps the name it was queued under.
+- `get_all_child_feed_ids` is in `app/shared/feed.py`, `is_trusted_request` in `app/trusted_request.py`, `get_comm_flair_list` in `app/shared/community_flair.py`.
+- `tags_from_string_old`, `end_poll_date`, `flair_from_form` and `flairs_from_string` are in `app/shared/post_fields.py`.
+
+The cycle of ten modules around the community, feed and timeline routes is gone, and modules in an import cycle go from 110 to 97 (101 to 91 counting only the imports that run at load). Most of what is left is each blueprint's package importing its route modules, which import `bp` back. **When merging upstream, port its changes to any of these functions to the new module.**
+
 **Federation helpers that ask no other server sit below the rest.** `app/activitypub/util.py` was imported by 14 of the 19 modules in the largest import cycle, and imported 9 of them, mostly for small helpers that need nothing in the cycle. Those helpers now live in lower modules. The federation cycle went from 19 modules to 8, plus a pair, `app/community/util.py` and `app/shared/post.py`; the largest is now the 14 admin modules. What moved, unchanged:
 
 - `host_of`, `extract_domain_and_actor`, `normalise_actor_string`, `post_count_collections`, `find_hashtag_or_create`, `record_boost` and `remove_boost` are in `app/activitypub/objects.py`, which fetches nothing.

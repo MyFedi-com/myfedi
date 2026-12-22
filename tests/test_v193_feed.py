@@ -139,7 +139,7 @@ def test_in_debug_the_remote_collections_communities_are_joined_inline(app, db_s
     with app.test_request_context('/'):
         with patch('app.shared.feed.send_post_request'), \
                 patch('app.shared.feed.get_request') as get, \
-                patch('app.community.routes.do_subscribe', subscribe), \
+                patch('app.community.subscribe.do_subscribe', subscribe), \
                 patch('app.shared.feed.find_actor_or_create', return_value=resolved):
             get.return_value = SimpleNamespace(json=lambda: {'items': ['https://far.piefed.local/c/fromcollection']})
             join_feed('remotefeed@remote.piefed.local', member_id, SRC_API)

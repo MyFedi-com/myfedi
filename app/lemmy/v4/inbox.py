@@ -7,7 +7,8 @@ Sending, editing, deleting and reporting a message are v3's, over alpha's handle
 from flask import request
 
 from app.extensions import db, limiter
-from app.api.alpha.routes import MESSAGE_LIMIT, MESSAGE_SCOPE, is_trusted_request
+from app.api.alpha.routes import MESSAGE_LIMIT, MESSAGE_SCOPE
+from app.trusted_request import is_trusted_request
 from app.api.alpha.schema import CreatePrivateMessageRequest, DeletePrivateMessageRequest, \
     EditPrivateMessageRequest, ReportPrivateMessageRequest
 from app.api.alpha.utils.private_message import post_private_message, post_private_message_delete, \

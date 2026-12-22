@@ -20,6 +20,7 @@ from furl import furl
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import and_, desc, exists, not_, or_, text, func, select, union_all, literal_column
 
+import app.community.subscribe as community_subscribe
 from app.extensions import db, cache, celery, limiter
 from app.atproto import actors as atproto_actors
 from app.activitypub import bp
@@ -4339,7 +4340,7 @@ def process_add(core_activity, user, community, feed, announced, id, saved_json,
                 if fm_user.is_local() and fm_user.feed_auto_follow:
                     # user is local so lets auto-subscribe them to the community
                     actor = actor_handle(community_to_add)   # its own domain: a worker has no storefront
-                    community_routes.do_subscribe(actor, fm_user.id, joined_via_feed=True)
+                    community_subscribe.do_subscribe(actor, fm_user.id, joined_via_feed=True)
             log_incoming_ap(id, APLOG_ADD, APLOG_SUCCESS, saved_json)
         else:
             log_incoming_ap(id, APLOG_ADD, APLOG_FAILURE, saved_json, 'Cannot find community to add to feed')

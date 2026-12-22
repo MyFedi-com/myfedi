@@ -312,8 +312,8 @@ from sqlalchemy.exc import NoResultFound
 from app import db
 from app.constants import INVITE_APPLY, INVITE_MODS_ONLY, SRC_API, SRC_WEB
 from app.models import Community, CommunityFlair, CommunityInvitation, Conversation
-from app.shared.community import (comm_flair_ap_format, create_invite_token, get_comm_flair_list,
-                                  invite_with_chat, invite_with_email)
+from app.shared.community import comm_flair_ap_format, create_invite_token, invite_with_chat, invite_with_email
+from app.shared.community_flair import get_comm_flair_list
 from app.utils import markdown_to_html
 from tests.factories import (bearer, make_community, make_community_flair, make_community_member,
                              make_conversation, make_instance, make_user, web_ctx)

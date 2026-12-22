@@ -46,7 +46,7 @@ import app.shared.reply as shared_reply
 import app.shared.feed as shared_feed
 import app.shared.community as shared_community
 import app.shared.topic as shared_topic
-import app.shared.auth as shared_auth   # a module import: app.shared.auth reaches app.api.alpha.routes, which reaches this module
+import app.shared.auth as shared_auth
 from app.utils import authorise_api_user, in_sorted_list, user_in_restricted_country, user_access, user_notes
 from app.utils import captcha_enabled, create_captcha, markdown_to_html, log_login_failure
 from app.utils import moderating_communities_ids, communities_banned_from, joined_or_modding_communities, \

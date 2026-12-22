@@ -6,7 +6,7 @@ banner's removal) is the web's page's code or alpha's."""
 from flask import request
 
 from app.extensions import limiter
-from app.api.alpha.routes import is_trusted_request
+from app.trusted_request import is_trusted_request
 from app.api.alpha.schema import BlockCommunityRequest, BlockInstanceRequest, UserBlockRequest, \
     UserSaveSettingsRequest
 from app.api.alpha.utils.community import post_community_block

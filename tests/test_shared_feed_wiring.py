@@ -111,7 +111,7 @@ def test_feed_add_community_uses_its_user_id_parameter_not_the_request_global(ap
     """
     s = _seed()
     with app.test_request_context('/'):
-        with patch('app.community.routes.do_subscribe') as subscribe:
+        with patch('app.community.subscribe.do_subscribe') as subscribe:
             _feed_add_community(s.community.id, 0, s.feed.id, s.actor.id)
 
     assert subscribe.call_count == 1
@@ -161,7 +161,7 @@ def test_announce_add_remove_honours_feed_auto_follow_for_local_members(app, db_
     make_feed_member(optout, s.feed)
     make_feed_member(optin, s.feed)
 
-    with patch('app.community.routes.do_subscribe') as subscribe:
+    with patch('app.community.subscribe.do_subscribe') as subscribe:
         announce_feed_add_remove_to_subscribers('Add', s.feed.id, s.community.id)
 
     subscribed = {c.args[1] for c in subscribe.call_args_list}
@@ -190,7 +190,7 @@ def test_announce_add_remove_reads_through_its_own_task_session(app, db_session)
 
     task_session.get = spy_get
     with patch('app.shared.feed.get_task_session', return_value=task_session), \
-            patch('app.community.routes.do_subscribe'):
+            patch('app.community.subscribe.do_subscribe'):
         announce_feed_add_remove_to_subscribers('Add', s.feed.id, s.community.id)
 
     assert {Feed, Community, User} <= set(looked_up)
@@ -216,7 +216,7 @@ def test_feed_add_community_route_acts_only_as_the_signed_in_user(app, db_sessio
     # __wrapped__: past login_required's CSRF check, which is not under test here
     with app.test_request_context('/', method='POST', data=form):
         login_user(attacker)
-        with patch('app.community.routes.do_subscribe') as subscribe:
+        with patch('app.community.subscribe.do_subscribe') as subscribe:
             with pytest.raises(NotFound):
                 feed_add_community.__wrapped__()
 
@@ -703,7 +703,7 @@ def test_announce_delete_skips_local_members_without_subscribing_them(app, db_se
     assert local_instance.inbox != remote_instance.inbox
 
     with patch('app.shared.feed.send_post_request') as send:
-        with patch('app.community.routes.do_subscribe') as subscribe:
+        with patch('app.community.subscribe.do_subscribe') as subscribe:
             with patch('app.shared.feed.instance_banned', return_value=False):
                 announce_feed_delete_to_subscribers(s.owner.id, s.feed.ap_public_url,
                                                 remote_subscriber_inboxes(s.feed))
@@ -845,7 +845,7 @@ def test_feed_add_community_moving_from_another_feed_deletes_the_old_item(app, d
     assert s.bystander_feed.id != s.feed.id
     assert s.community.id != s.feed.id
 
-    with patch('app.community.routes.do_subscribe'):
+    with patch('app.community.subscribe.do_subscribe'):
         _feed_add_community(s.community.id, s.bystander_feed.id, s.feed.id, s.actor.id)
 
     assert db.session.get(FeedItem, old_item.id) is None
@@ -886,7 +886,7 @@ def test_feed_add_community_announces_only_for_public_feeds(app, db_session, pub
     db.session.commit()
 
     with patch('app.shared.feed.announce_feed_add_remove_to_subscribers') as announce:
-        with patch('app.community.routes.do_subscribe'):
+        with patch('app.community.subscribe.do_subscribe'):
             with patch.dict(app.config, {'DEBUG': True}):
                 _feed_add_community(s.community.id, s.bystander_feed.id, s.feed.id, s.actor.id)
 
@@ -918,7 +918,7 @@ def test_feed_add_community_dispatches_the_announce_asynchronously_when_not_debu
     db.session.commit()
 
     with patch('app.shared.feed.announce_feed_add_remove_to_subscribers') as announce:
-        with patch('app.community.routes.do_subscribe'):
+        with patch('app.community.subscribe.do_subscribe'):
             with patch.dict(app.config, {'DEBUG': False}):
                 _feed_add_community(s.community.id, s.bystander_feed.id, s.feed.id, s.actor.id)
 
@@ -952,7 +952,7 @@ def test_feed_add_community_subscribe_guard_isolates_both_operands(
     s.actor.feed_auto_follow = auto_follow
     db.session.commit()
 
-    with patch('app.community.routes.do_subscribe') as subscribe:
+    with patch('app.community.subscribe.do_subscribe') as subscribe:
         _feed_add_community(s.community.id, 0, s.feed.id, s.actor.id)
 
     assert subscribe.call_count == expect_subscribe
@@ -972,7 +972,7 @@ def test_feed_add_community_subscribes_via_ap_id_when_the_community_has_one(app,
     s.bystander_community.ap_id = None
     db.session.commit()
 
-    with patch('app.community.routes.do_subscribe') as subscribe:
+    with patch('app.community.subscribe.do_subscribe') as subscribe:
         _feed_add_community(s.community.id, 0, s.feed.id, s.actor.id)
         first = subscribe.call_args.args[0]
         _feed_add_community(s.bystander_community.id, 0, s.feed.id, s.actor.id)
@@ -1394,7 +1394,7 @@ def test_announce_add_remove_does_not_deliver_to_an_opted_out_local_member(app, 
     assert optout.is_local() is True
     assert optout.id != s.feed.user_id
 
-    with patch('app.community.routes.do_subscribe') as subscribe:
+    with patch('app.community.subscribe.do_subscribe') as subscribe:
         with patch('app.shared.feed.send_post_request') as send:
             with patch('app.shared.feed.instance_banned', return_value=False):
                 announce_feed_add_remove_to_subscribers('Add', s.feed.id, s.community.id)
@@ -1489,7 +1489,7 @@ def test_announce_add_remove_subscribes_a_local_member_through_the_right_actor(
     make_feed_member(local_member, s.feed)
     assert s.community.name != 'wiring@far.piefed.local'
 
-    with patch('app.community.routes.do_subscribe') as subscribe:
+    with patch('app.community.subscribe.do_subscribe') as subscribe:
         with patch('app.shared.feed.send_post_request'):
             announce_feed_add_remove_to_subscribers('Add', s.feed.id, s.community.id)
 
@@ -1559,7 +1559,7 @@ def test_feed_add_community_subscribe_probe_is_scoped_to_this_user_and_community
     db.session.commit()
 
     with app.test_request_context('/'):
-        with patch('app.community.routes.do_subscribe') as subscribe:
+        with patch('app.community.subscribe.do_subscribe') as subscribe:
             _feed_add_community(s.community.id, 0, s.feed.id, s.actor.id)
 
     assert subscribe.call_count == 1

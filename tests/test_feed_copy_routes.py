@@ -513,7 +513,7 @@ def test_copying_a_feed_subscribes_to_communities_the_user_is_not_in(
     owner.feed_auto_follow = auto_follow
     db.session.commit()
 
-    subscribe_target = 'app.community.routes.do_subscribe'
+    subscribe_target = 'app.community.subscribe.do_subscribe'
     with app.test_client() as client:
         login(client, owner)
         with patch('app.feed.routes.render_template', return_value='rendered'), \
@@ -526,6 +526,27 @@ def test_copying_a_feed_subscribes_to_communities_the_user_is_not_in(
     if expect_subscribe:
         assert subscribe.delay.call_args.args == ('alpha@remote.example', owner.id)
         assert subscribe.delay.call_args.kwargs == {'joined_via_feed': True}
+
+
+def test_under_debug_copying_a_feed_joins_its_communities_at_once(app, db_session, monkeypatch):
+    """The other arm of D719's dispatch: a development instance, which runs no worker, joins inline."""
+    instance, owner = _seed()
+    source = _feed(owner)
+    community = make_community(name='alpha', host='remote.example')
+    community.ap_id = 'alpha@remote.example'
+    db.session.add(FeedItem(feed_id=source.id, community_id=community.id))
+    owner.feed_auto_follow = True
+    db.session.commit()
+    monkeypatch.setattr(app, 'debug', True)
+
+    with app.test_client() as client:
+        login(client, owner)
+        with patch('app.feed.routes.render_template', return_value='rendered'), \
+                patch('app.community.subscribe.do_subscribe') as subscribe:
+            client.post(f'/feed/{source.id}/copy', data=_copy_payload(app, client))
+
+    assert subscribe.delay.call_count == 0
+    subscribe.assert_called_once_with('alpha@remote.example', owner.id, joined_via_feed=True)
 
 
 def test_copying_a_feed_makes_the_copier_its_owner_and_redirects(app, db_session):

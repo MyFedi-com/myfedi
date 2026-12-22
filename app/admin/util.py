@@ -11,7 +11,7 @@ from sqlalchemy import text
 from app.extensions import db, celery
 from app.payments.core import end_subscriptions_of
 from app.activitypub.signature import default_context, send_post_request
-from app.community.routes import do_subscribe
+from app.community.subscribe import do_subscribe
 from app.community.util import search_for_community
 from app.constants import POST_TYPE_IMAGE
 from app.federation_urls import activity_id

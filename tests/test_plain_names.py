@@ -1035,7 +1035,7 @@ class TestJoinAll:
     @pytest.fixture(autouse=True)
     def no_federation(self, monkeypatch):
         sent = []
-        monkeypatch.setattr('app.community.routes.send_post_request', lambda url, body, *a, **k: sent.append(body))
+        monkeypatch.setattr('app.community.subscribe.send_post_request', lambda url, body, *a, **k: sent.append(body))
         return sent
 
     def test_join_on_a_merged_view_joins_every_member(self, app, client, world, no_federation):

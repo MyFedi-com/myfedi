@@ -12,6 +12,7 @@ from flask_wtf.csrf import generate_csrf
 from slugify import slugify
 from sqlalchemy import desc, or_
 
+import app.community.subscribe as community_subscribe
 from app.extensions import db, cache, celery
 from app.branding import current_branding
 from app.activitypub.signature import RsaKeys, send_post_request
@@ -48,7 +49,6 @@ from app.utils import site_last_active, back, show_ban_message, piefed_markdown_
     community_membership_private, check_anoobis, calculate_rss_cache_timeout, feed_readable_by, refuse_if_private_instance, feed_entry_body, as_rss_reader
 from app.utils import ap_alternate_url, quoted_etag
 from app.rss_extras import RSSFeed
-import app.community.routes as community_routes
 from app.form_choices import select_choices
 
 
@@ -360,9 +360,9 @@ def feed_copy(feed_id: int):
                     and feed_may_join(community, current_user):
                 actor = actor_handle(community)   # its own domain: a worker has no storefront
                 if current_app.debug:  # D719: dispatch, as join_feed does
-                    community_routes.do_subscribe(actor, current_user.id, joined_via_feed=True)
+                    community_subscribe.do_subscribe(actor, current_user.id, joined_via_feed=True)
                 else:
-                    community_routes.do_subscribe.delay(actor, current_user.id, joined_via_feed=True)
+                    community_subscribe.do_subscribe.delay(actor, current_user.id, joined_via_feed=True)
 
         feed.num_communities = len(old_feed_items)
         db.session.add(feed)
@@ -579,7 +579,7 @@ def show_feed(feed):
     if current_feed:
         # get the feed_ids
         if current_feed.show_posts_in_children:  # include posts from child feeds
-            feed_ids = get_all_child_feed_ids(current_feed)
+            feed_ids = shared_feed.get_all_child_feed_ids(current_feed)
         else:
             feed_ids = [current_feed.id]
 
@@ -656,14 +656,6 @@ def show_feed(feed):
             resp.headers.set('Cache-Control', 'private, max-age=15, must-revalidate')
 
         return resp
-
-
-def get_all_child_feed_ids(feed: Feed) -> List[int]:
-    # recurse down the feed tree, gathering all the feed IDs found
-    feed_ids = [feed.id]
-    for child_feed in Feed.query.filter(Feed.parent_feed_id == feed.id):
-        feed_ids.extend(get_all_child_feed_ids(child_feed))
-    return feed_ids
 
 
 @bp.route('/f/<feed_name>/submit', methods=['GET', 'POST'])
@@ -875,7 +867,7 @@ def show_feed_rss(feed_path):
     if feed:
         # Get the feed_ids
         if feed.show_posts_in_children:  # include posts from child feeds
-            feed_ids = get_all_child_feed_ids(feed)
+            feed_ids = shared_feed.get_all_child_feed_ids(feed)
         else:
             feed_ids = [feed.id]
 

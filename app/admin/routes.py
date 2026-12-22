@@ -60,7 +60,7 @@ from app.auth.util import send_email_verification, random_token
 from app.chat.util import send_message
 from app.community.util import save_icon_file, save_banner_file, search_for_community, is_bad_name
 from app.instance.util import bulk_follow
-from app.community.routes import do_subscribe
+from app.community.subscribe import do_subscribe
 from app.constants import REPORT_STATE_NEW, REPORT_STATE_ESCALATED, REPORT_STATE_RESOLVED, REPORT_STATE_DISCARDED, \
     REPORT_STATUS_FILTERS, \
     POST_STATUS_REVIEWING, SRC_WEB

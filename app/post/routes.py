@@ -11,6 +11,7 @@ from flask import redirect, url_for, flash, current_app, abort, request, g, make
 from werkzeug.exceptions import HTTPException
 from flask_babel import _, force_locale, gettext
 from flask_login import current_user
+import app.shared.community_flair as shared_flair
 from app.federation_urls import activity_id, domain_site_name, object_base, owner_base
 from app.onion import apply_audit, stamp_activity
 from app.onion_account import audit_ip
@@ -33,8 +34,8 @@ from app.activitypub.util import update_post_from_activity
 from app.shared.post_notices import notify_about_post
 from app.community.forms import CreateLinkForm, CreateDiscussionForm, CreateVideoForm, CreatePollForm, EditImageForm, \
     CreateEventForm, CreateGalleryForm, gallery_form_pictures
-from app.community.util import send_to_remote_instance, flair_from_form, hashtags_used_in_community, \
-    search_for_community
+from app.community.util import hashtags_used_in_community, search_for_community, send_to_remote_instance
+from app.shared.post_fields import flair_from_form
 from app.constants import MICROBLOGS_COMMUNITY_NAME, NOTIF_REPORT, NOTIF_REPORT_ESCALATION, POST_STATUS_SCHEDULED, POST_STATUS_PUBLISHED, \
     POST_STATUS_REVIEWING, POST_TYPE_EVENT, NOTIF_MENTION, NOTIF_ANSWER, SRC_API, POST_TYPE_GALLERY, AP_FETCH_ACCEPT
 from app.constants import SUBSCRIPTION_OWNER, SUBSCRIPTION_MODERATOR, POST_TYPE_LINK, \
@@ -67,7 +68,6 @@ from app.shared.reply import make_reply, edit_reply, bookmark_reply, remove_book
 from app.shared.site import block_remote_instance
 # The module, not the names: app.shared.community reaches this file through a blueprint
 # package before they are defined (import cycle: app.shared.community)
-import app.shared.community as shared_community
 from app.shared.media import episode_form_wanted, episode_of, media_of
 from app.atproto import identity as atproto_identity
 from app.connections.dispatch import post_published
@@ -464,7 +464,7 @@ def show_post(post_id: int, sort, low_bandwidth, autoplay):
         # anyway and left this site's own pages out (owner ruling 2026-12-20).
         response = render_template('post/post.html', title=page_title, post=post, is_moderator=is_moderator,
                                    is_owner=community.is_owner(), is_dead=is_dead,
-                                   community=post.community, community_flair=shared_community.get_comm_flair_list(community),
+                                   community=post.community, community_flair=shared_flair.get_comm_flair_list(community),
                                    breadcrumbs=breadcrumbs, related_communities=related_communities, mods=mod_list,
                                    has_voted=has_voted, poll_results=poll_results, poll_data=poll_data,
                                    poll_choices=poll_choices, poll_total_votes=poll_total_votes,
@@ -1049,7 +1049,7 @@ def continue_discussion(post_id, comment_id):
                                recently_upvoted_replies=recently_upvoted_replies,
                                recently_downvoted_replies=recently_downvoted_replies,
                                community=post.community, parent_id=parent_id,
-                               community_flair=shared_community.get_comm_flair_list(post.community),
+                               community_flair=shared_flair.get_comm_flair_list(post.community),
                                user_notes=user_notes(current_user.get_id()) if current_user.is_authenticated else {},
                                user_pronouns = user_pronouns_on_post(post), user_flair=user_flair,
                                SUBSCRIPTION_OWNER=SUBSCRIPTION_OWNER, SUBSCRIPTION_MODERATOR=SUBSCRIPTION_MODERATOR,

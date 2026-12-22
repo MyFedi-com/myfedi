@@ -10,7 +10,8 @@ from flask import g, jsonify, request
 from sqlalchemy import desc
 
 from app.extensions import db, limiter
-from app.api.alpha.routes import COMMUNITY_LIMIT, COMMUNITY_SCOPE, UPLOAD_LIMIT, UPLOAD_SCOPE, is_trusted_request
+from app.api.alpha.routes import COMMUNITY_LIMIT, COMMUNITY_SCOPE, UPLOAD_LIMIT, UPLOAD_SCOPE
+from app.trusted_request import is_trusted_request
 from app.api.alpha.utils.community import post_community, put_community
 from app.api.alpha.utils.upload import post_upload_image
 from app.constants import COMMUNITY_KIND_VIDEO_CHANNEL, SRC_API

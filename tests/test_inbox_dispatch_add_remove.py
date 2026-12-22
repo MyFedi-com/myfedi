@@ -153,7 +153,7 @@ from tests.test_inbox_dispatch_follow import record_sends
 from tests.test_inbox_dispatch_lock_delete import record_moderation
 from tests.test_inbox_dispatch_preamble import dispatch
 
-import app.community.routes as community_routes
+import app.community.subscribe as community_subscribe
 
 
 def _seed_feed_with_local_auto_follow_member(host='peer.example'):
@@ -211,7 +211,7 @@ def test_an_add_whose_community_cannot_be_resolved_does_not_touch_feed_members(
 
     do_subscribe_calls = []
     monkeypatch.setattr(
-        community_routes, 'do_subscribe',
+        community_subscribe, 'do_subscribe',
         lambda *args, **kwargs: do_subscribe_calls.append((args, kwargs)))
 
     inner_add = {
@@ -295,7 +295,7 @@ def test_the_feed_branchs_success_path_subscribes_non_owners_and_logs_success(
 
     do_subscribe_calls = []
     monkeypatch.setattr(
-        community_routes, 'do_subscribe',
+        community_subscribe, 'do_subscribe',
         lambda *args, **kwargs: do_subscribe_calls.append((args, kwargs)))
 
     inner_add = {
@@ -352,7 +352,7 @@ def test_the_feed_branch_does_not_subscribe_members_who_are_remote_or_opted_out(
 
     do_subscribe_calls = []
     monkeypatch.setattr(
-        community_routes, 'do_subscribe',
+        community_subscribe, 'do_subscribe',
         lambda *args, **kwargs: do_subscribe_calls.append((args, kwargs)))
 
     inner_add = {

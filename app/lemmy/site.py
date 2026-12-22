@@ -14,7 +14,8 @@ from marshmallow import EXCLUDE
 
 from app.extensions import cache, limiter
 from app.activitypub.util import lemmy_site_data
-from app.api.alpha.routes import enable_api, is_trusted_request
+from app.api.alpha.routes import enable_api
+from app.trusted_request import is_trusted_request
 from app.api.alpha.schema import BlockInstanceRequest, ResolveObjectRequest
 from app.api.alpha.utils.misc import get_resolve_object
 from app.api.alpha.utils.site import post_site_block

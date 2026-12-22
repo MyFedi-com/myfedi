@@ -192,8 +192,8 @@ def _flashes(app, user, call):
 
     with app.test_request_context('/'):
         login_user(user)
-        with patch('app.community.routes.flash') as flash, \
-                patch('app.community.routes.send_post_request'):
+        with patch('app.community.subscribe.flash') as flash, \
+                patch('app.community.subscribe.send_post_request'):
             call()
         return [rendered(c.args[0]) for c in flash.call_args_list]
 
@@ -202,7 +202,7 @@ class TestJoiningACommunity:
     def test_the_remote_join_message_carries_no_tag(self, app, env):
         """The measured path: `do_subscribe`'s remote arm, which is what a peer
         can reach -- it controls the title."""
-        from app.community.routes import do_subscribe
+        from app.community.subscribe import do_subscribe
 
         community = _payload_community()
         alice = make_user(make_instance('local.flash.test'), 'alice', local=True)
@@ -216,7 +216,7 @@ class TestJoiningACommunity:
         assert any('You joined' in m for m in messages), messages
 
     def test_the_local_join_message_carries_no_tag(self, app, env):
-        from app.community.routes import do_subscribe
+        from app.community.subscribe import do_subscribe
 
         _payload_community(local=True)
         alice = make_user(make_instance('local.flash.test'), 'alice2', local=True)
@@ -231,7 +231,7 @@ class TestJoiningACommunity:
     def test_the_escaped_form_is_what_the_user_sees(self, app, env):
         """Not merely "the tag is absent": the title is still shown, as text.
         Without this the fix could be "drop the community name" and pass."""
-        from app.community.routes import do_subscribe
+        from app.community.subscribe import do_subscribe
 
         _payload_community(local=True)
         alice = make_user(make_instance('local.flash.test'), 'alice3', local=True)

@@ -3,7 +3,8 @@ from app.activitypub.signature import default_context, post_request, send_post_r
 from app.models import Community, User, utcnow
 from app.federation_urls import activity_id, owner_base
 from app.utils import ap_datetime, get_task_session, patch_db_session
-from app.shared.community import get_comm_flair_list, comm_flair_ap_format
+from app.shared.community import comm_flair_ap_format
+from app.shared.community_flair import get_comm_flair_list
 
 from flask import current_app
 

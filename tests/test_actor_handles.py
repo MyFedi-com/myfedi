@@ -212,7 +212,7 @@ class TestTheViewHelpersTakenDirectly:
 
     @pytest.mark.parametrize('handle', ['a@b@c', '@', 'a@b@'])
     def test_the_flair_list_refuses_them_too(self, env, handle):
-        from app.shared.community import get_comm_flair_list
+        from app.shared.community_flair import get_comm_flair_list
         with pytest.raises(Exception, match='invalid_request'):
             get_comm_flair_list(handle)
 
@@ -230,7 +230,7 @@ class TestTheViewHelpersTakenDirectly:
         assert view['name'] == 'probeland'
 
     def test_the_flair_list_of_a_community_that_is_here(self, env):
-        from app.shared.community import get_comm_flair_list
+        from app.shared.community_flair import get_comm_flair_list
         server = current_app.config['SERVER_NAME']
         assert get_comm_flair_list(f'probeland@{server}') == []
 

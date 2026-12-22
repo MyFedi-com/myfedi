@@ -10,7 +10,7 @@ from werkzeug.exceptions import NotFound
 from app import cache, db
 from app.activitypub.routes import process_delete_request
 from app.activitypub.util import actor_json_to_model
-from app.community.routes import do_subscribe
+from app.community.subscribe import do_subscribe
 from app.models import Community, CommunityJoinRequest, CommunityMember, Site, User, utcnow
 from app.shared.tasks.maintenance import unban_expired_users
 from tests.factories import make_community, peer_actor_json, peer_instance

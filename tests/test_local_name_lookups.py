@@ -24,7 +24,7 @@ ALLOWED = {
     ('app/api/alpha/utils/post.py', 'get_post_list'): 'scoped by ap_domain: a community named with its instance',
     ('app/api/alpha/utils/post.py', 'get_post_list2'): 'scoped by ap_domain: a community named with its instance',
     ('app/api/alpha/views.py', 'community_view'): 'scoped by ap_domain: a community named with its instance',
-    ('app/shared/community.py', 'get_comm_flair_list'): 'scoped by ap_domain: a community named with its instance',
+    ('app/shared/community_flair.py', 'get_comm_flair_list'): 'scoped by ap_domain: a community named with its instance',
     ('app/api/alpha/utils/user.py', 'get_user'): 'scoped by ap_domain: the remote arm; a local name goes through '
                                                  'local_named',
     ('app/mastodon/routes.py', 'lookup_account'): 'scoped by ap_domain: the remote arm, as get_user; a local name '

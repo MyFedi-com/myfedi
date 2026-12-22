@@ -30,26 +30,14 @@ import pytest
 from flask import current_app, g
 
 from app import db
-from app.community.util import (actor_to_community, community_in_list,
-                                community_theme_list,
-                                delete_post_from_community,
-                                delete_post_from_community_task,
-                                delete_post_reply_from_community,
-                                delete_post_reply_from_community_task,
-                                end_poll_date, find_local_users,
-                                find_potential_moderators, flair_from_form,
-                                flairs_from_string,
-                                get_community_theme_allowed,
-                                hashtags_used_in_communities,
-                                hashtags_recent, hashtags_used_in_community, is_bad_name,
-                                normalize_font_size, remove_old_file,
-                                send_to_remote_instance,
-                                send_to_remote_instance_fast,
-                                send_to_remote_instance_fast_task,
-                                send_to_remote_instance_task,
-                                search_for_community,
-                                set_community_theme_allowed, tags_from_string,
-                                tags_from_string_old)
+from app.community.util import actor_to_community, community_in_list, community_theme_list, \
+    delete_post_from_community, delete_post_from_community_task, delete_post_reply_from_community, \
+    delete_post_reply_from_community_task, find_local_users, find_potential_moderators, \
+    get_community_theme_allowed, hashtags_recent, hashtags_used_in_communities, hashtags_used_in_community, \
+    is_bad_name, normalize_font_size, remove_old_file, search_for_community, send_to_remote_instance, \
+    send_to_remote_instance_fast, send_to_remote_instance_fast_task, send_to_remote_instance_task, \
+    set_community_theme_allowed, tags_from_string
+from app.shared.post_fields import end_poll_date, flair_from_form, flairs_from_string, tags_from_string_old
 from app.models import (Community, File, Instance, Post, PostReply, Site, Tag,
                         User)
 from tests.factories import (make_community, make_community_flair,
@@ -125,7 +113,7 @@ class TestTheOlderTagParser:
 
     def test_a_tag_that_cannot_be_made_is_left_out(self, env):
         """find_hashtag_or_create answering nothing (an unusable name) adds nothing to the list."""
-        with patch('app.community.util.find_hashtag_or_create', return_value=None):
+        with patch('app.shared.post_fields.find_hashtag_or_create', return_value=None):
             assert tags_from_string_old('news,sport') == []
 
     def test_the_same_tag_twice_is_kept_once(self, env):

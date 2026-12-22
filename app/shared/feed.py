@@ -8,6 +8,7 @@ from flask_login import current_user
 from slugify import slugify
 from sqlalchemy import text
 
+import app.community.subscribe as community_subscribe
 from app.extensions import db, cache, celery
 from app.activitypub.signature import send_post_request, default_context, RsaKeys
 from app.activitypub.util import find_actor_or_create
@@ -29,7 +30,6 @@ from app.storefront import acting_domain, acting_for, canonical_link, domain_aut
 from app.utils import authorise_api_user, feed_membership, get_request, menu_subscribed_feeds, joined_communities, \
     community_membership, gibberish, get_task_session, instance_banned, menu_instance_feeds, \
     piefed_markdown_to_lemmy_markdown, markdown_to_html, is_image_url, render_template, feed_readable_by
-import app.community.routes as community_routes
 from app.community.util import search_for_community
 from app.feed.util import actor_to_feed
 
@@ -65,9 +65,9 @@ def join_feed(actor, user_id, src=SRC_WEB):
                             continue
                         actor = actor_handle(community)   # its own domain: a worker has no storefront
                         if current_app.debug:
-                            community_routes.do_subscribe(actor, user.id, joined_via_feed=True)
+                            community_subscribe.do_subscribe(actor, user.id, joined_via_feed=True)
                         else:
-                            community_routes.do_subscribe.delay(actor, user.id, joined_via_feed=True)
+                            community_subscribe.do_subscribe.delay(actor, user.id, joined_via_feed=True)
 
                 # feed is remote
                 if remote:
@@ -104,9 +104,9 @@ def join_feed(actor, user_id, src=SRC_WEB):
                                 actor = actor_handle(community)   # its own domain: a worker has no storefront
                                 if user.feed_auto_follow:
                                     if current_app.debug:
-                                        community_routes.do_subscribe(actor, user.id, joined_via_feed=True)
+                                        community_subscribe.do_subscribe(actor, user.id, joined_via_feed=True)
                                     else:
-                                        community_routes.do_subscribe.delay(actor, user.id, joined_via_feed=True)
+                                        community_subscribe.do_subscribe.delay(actor, user.id, joined_via_feed=True)
                                 # also make a feeditem in the local db
                                 feed_item = FeedItem(feed_id=feed.id, community_id=community.id)
                                 db.session.add(feed_item)
@@ -716,10 +716,9 @@ def _feed_add_community(community_id: int, current_feed_id: int, feed_id: int, u
     current_membership = CommunityMember.query.filter_by(user_id=user_id, community_id=community_id).first()
     acting_user = db.session.get(User, user_id)
     if current_membership is None and acting_user.feed_auto_follow:
-        # import do_subscribe here, otherwise we get import errors from circular import problems
         community = db.session.get(Community, community_id)
         actor = actor_handle(community)   # its own domain: a worker has no storefront
-        community_routes.do_subscribe(actor, user_id, joined_via_feed=True)
+        community_subscribe.do_subscribe(actor, user_id, joined_via_feed=True)
 
 
 def _feed_remove_community(community_id: int, current_feed_id: int):
@@ -848,7 +847,7 @@ def announce_feed_add_remove_to_subscribers(action: str, feed_id: int, community
                     # user is local so lets auto-subscribe them to the community, if they opted in
                     if fm_user.feed_auto_follow and feed_may_join(community, fm_user):
                         actor = actor_handle(community)   # its own domain: a worker has no storefront
-                        community_routes.do_subscribe(actor, fm_user.id, joined_via_feed=True)
+                        community_subscribe.do_subscribe(actor, fm_user.id, joined_via_feed=True)
                     continue
 
                 # if we get here the feedmember is a remote user
@@ -992,3 +991,11 @@ def subscribe_feed(feed_id: int, subscribe, src, auth=None):
         return user_id
     else:
         return render_template("feed/_notification_toggle.html", feed=feed)
+
+
+def get_all_child_feed_ids(feed: Feed) -> List[int]:
+    # recurse down the feed tree, gathering all the feed IDs found
+    feed_ids = [feed.id]
+    for child_feed in Feed.query.filter(Feed.parent_feed_id == feed.id):
+        feed_ids.extend(get_all_child_feed_ids(child_feed))
+    return feed_ids
