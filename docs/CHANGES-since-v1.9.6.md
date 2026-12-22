@@ -417,6 +417,7 @@ New or changed settings in `env.sample`, `env.docker.sample` and `config.py`:
 | `SIG_REQUIRED_HEADERS_ENFORCE` | `0` | When `1`, an inbound HTTP signature that does not cover `(request-target)`, `host`, `date` and (on a POST) `digest` is refused. At `0` the gap is only logged as a warning. Review the warnings before turning it on. It is read in `config.py` but not listed in `env.sample`. (`d3e67c06`) |
 | `CELERY_QUEUES`, `CELERY_CONCURRENCY`, `CELERY_PREFETCH_MULTIPLIER`, `CELERY_MAX_TASKS_PER_CHILD` | `celery,send`, `4`, `1`, `1000` | Read by `entrypoint_celery.sh`. **The default worker no longer consumes the `background` queue.** See 2.2.1. (`0346d103`, `05ec16c6`) |
 | `INSTANCE_CHOOSER_FETCHES` | `4` | New. How many peers `refresh_instance_chooser` asks at once (at least 1). See section 6, "Instance chooser asked in parallel". |
+| `VIDEO_COPY_DIR`, `VIDEO_COPY_MAX_SIDE`, `VIDEO_COPY_MAX_BYTES`, `VIDEO_COPY_KEEP_DAYS`, `VIDEO_COPY_CAP_BYTES`, `VIDEO_COPY_AT_ONCE`, `VIDEO_COPY_ADDRESS_SECONDS` | unset, `480`, `500000000`, `7`, `20000000000`, `2`, `86400` | New. Copies of other servers' videos played through the C2S API (spec `2026-12-22-c2s-video-copies-design.md` §6): where they are kept (unset: the feature is off; the app never creates it), a copy's short side in pixels, the most a fetch and a copy may be, how many days a copy is kept after its last play, the most all copies may take, how many are made at once across every worker, and how long a play address lasts (rounded up to the next whole hour). See 2.2.1. |
 | `LANGUAGES` (`config.py`) | | The interface now also offers Basque, Finnish, Hindi, Italian, Korean, Polish and Russian (`15dc82fc`). |
 | `require_signed_fetch` (admin Federation page) | off | Secure mode. ActivityPub GETs must be signed by an actor this instance already knows. Unsigned fetches of user, community and feed actors get a minimal document (inbox, outbox and key: Lemmy cannot parse an actor without outbox, `97ba5d56`); everything else is refused. A peer server's own actor (Lemmy's site actor, Mastodon's `/actor`) counts as a signer: on a server this instance already federates with, its key is fetched once (rate-limited per server and overall) and kept on the instance row (spec 2026-12-10-secure-mode-instance-signers-design.md). Signed answers are kept out of shared caches. (`89cad496`, `fafdac03`, `7705d2f1`) |
 | `cross_origin_delete_delay` (admin Federation page) | 90 seconds | How long a moderator's Announced Delete of a post from another server waits before it is applied, unless the origin confirms the deletion first (`59a6cbec`). |
@@ -499,7 +500,18 @@ aarch64 wheel, which is why it must stay out of the production install.
   retries the dial for up to 30 s. A restart used to answer inbox deliveries
   with 502, and senders that do not retry lost them (`d7765780`).
 - **`daily.sh`** also runs `flask refresh_discovery` and
-  `flask sync_discovery` (`b693d2ef`, `57e51667`).
+  `flask sync_discovery` (`b693d2ef`, `57e51667`), and `flask evict_video_copies`, which
+  keeps the copies of other servers' videos under their settings.
+- **Copies of other servers' videos (only with `VIDEO_COPY_DIR` set).** They are made on a Celery queue of their
+  own, `video_copies`: **a deployment must run a worker on that queue** (`CELERY_QUEUES=video_copies`), with
+  `CELERY_CONCURRENCY` equal to `VIDEO_COPY_AT_ONCE`. The compose files add one, `celery_video_copies`, with 2. Each
+  copy holds its slot for its fetch and transcode, up to about an hour, so no other queue shares that worker; the
+  deletion of a changed post's copy runs there too. **The deployment provides the directory `VIDEO_COPY_DIR` names**
+  (the app never creates it) **and mounts it read-write into `web` and the `video_copies` worker, and read-only into
+  Caddy at `/srv/video_copies`** (or sets `VIDEO_COPY_ROOT` to where Caddy has it). Without `VIDEO_COPY_DIR` the
+  feature stays off; set but not mounted, `/c2s/video/` answers 404 and the worker logs a warning once. The compose
+  files leave these mounts to the deployment, as they do the onion media cache's. The `Caddyfile` serves a copy when the app answers with
+  `X-Accel-Store: video_copies`.
 - **Images and versions.** Python 3.14, Redis 8.10 (from 6.2) and PostgreSQL
   pinned to 17.11 (`dd1d4231`). Python dependencies were updated to their
   latest compatible releases (`fa6ccbec`), among them celery 5.6, pyld 3,
@@ -1254,6 +1266,19 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   `Document` with its file, size and `duration`. The notifications and conversations collections' first documents
   carry `unreadItems`: the unread notifications their pages list, and the conversations with an unread message. The
   outbox, the actor document, pages and federation are unchanged (spec `2026-12-21-c2s-media-design.md`, M1-M7).
+- **C2S reads offer a copy of another server's video.** With `VIDEO_COPY_DIR` set, a video post whose file is
+  another server's (a video file, or a fediverse `Video` such as PeerTube's; not a video site's page) also carries,
+  in what an owner reads with a token, a `Document` (`video/mp4`) at
+  `/c2s/video/<post id>/<reader id>.<expires>.<signature>` on the owner's domain, an HMAC of the post, the reader and the time it expires: a day
+  after it is given, rounded up to the hour (`VIDEO_COPY_ADDRESS_SECONDS`), 404 after. Playing it answers 503 with
+  `Retry-After` while this server fetches a copy of at most 480p (a file of that size when the other server offers
+  one, else a transcode to H.264 and AAC in MP4), then the file itself; 404 for anyone else, a reader who may no
+  longer read the post, or a copy that failed within the hour. A copy is kept 7 days after its last play and deleted
+  with its post, or when its url or type changes; it is served only while the post's url is the one it was made
+  from. A file is kept as it is only when it has one video stream (H.264 in yuv420p, Baseline to High); a transcode
+  that passes `VIDEO_COPY_MAX_BYTES` is stopped and refused. A fediverse video's own files come before its HLS
+  playlist's, and a playlist file without sound is never kept. Web pages and federation are unchanged (spec
+  `2026-12-22-c2s-video-copies-design.md`, V1-V7).
 - **Private messages past a block, and edits of muted ones.** The alpha API's `POST /private_message` and `PUT
   /private_message` now refuse a message or an edit when either person blocked the other ("You cannot message this
   account."), as the web chat does, and an edit needs what sending needs. An edited message no longer notifies a

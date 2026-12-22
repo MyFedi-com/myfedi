@@ -18,6 +18,7 @@ from app.preview_cookies import ENVIRON
 # reader at all (a provider's webhook, a health check, a signed media URL, an inbox's signed POST).
 OPEN = frozenset({
     'static', 'bootstrap.static', 'onion_media.onion_media',
+    'c2s_video.c2s_video',   # a reader's player, with no session: the signed address is its gate (C2S video copies V3)
     'custom_themes.stylesheet', 'custom_themes.script', 'custom_themes.theme_file',   # the login page's own theme, as static files are
     # a customizer's preview: its signature is its gate (app.tokens.preview), and the page it renders passes this gate
     # as nobody only in its nested request (modern UI P8)

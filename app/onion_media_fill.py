@@ -103,22 +103,25 @@ def _hop_refused(url: str) -> bool:
     return is_invalid_get_request_uri(url) or is_banned(url)
 
 
-def take_slot(key: str, seconds: int) -> str | None:
-    """Take the Redis slot `key` for `seconds` and return its token, or None when another fill holds it or the onion
-    store cannot answer (the caller then queues, or answers 404)."""
+def take_slot(key: str, seconds: int, client=None) -> str | None:
+    """Take the Redis slot `key` for `seconds` and return its token, or None when another fill holds it or the store
+    cannot answer (the caller then queues, or answers 404). `client` is the onion store unless another is given (the
+    video copies keep their slots in the app's own Redis, app/video_copy_fill.py)."""
+    client = app_pkg.onion_redis_client if client is None else client
     token = uuid.uuid4().hex
     try:
-        return token if app_pkg.onion_redis_client.set(key, token, nx=True, ex=seconds) else None
+        return token if client.set(key, token, nx=True, ex=seconds) else None
     except RedisError:
         return None
 
 
-def give_back(key: str, token: str) -> None:
+def give_back(key: str, token: str, client=None) -> None:
     """Free the slot unless it expired and another fill has taken it since. A store that cannot answer frees nothing:
     the slot lapses by its own expiry."""
+    client = app_pkg.onion_redis_client if client is None else client
     with contextlib.suppress(RedisError):
-        if app_pkg.onion_redis_client.get(key) == token:
-            app_pkg.onion_redis_client.delete(key)
+        if client.get(key) == token:
+            client.delete(key)
 
 
 def host_key(remote: str) -> str:
@@ -168,10 +171,7 @@ def _warn_directory_unavailable() -> None:
 def _check_room(directory: pathlib.Path, written: int) -> None:
     """Raise NoRoom when the disk under `directory` has less than the reserve free, or when `written` more bytes take
     the byte counter past OVER_CAP times the cache cap. A counter Redis cannot read refuses nothing."""
-    reserve = current_app.config.get('MEDIA_PROXY_DISK_RESERVE')
-    reserve = DISK_RESERVE if reserve is None else reserve
-    if shutil.disk_usage(directory).free < reserve:
-        raise NoRoom(f'under {reserve} bytes free on the disk')
+    check_disk_reserve(directory)
     try:
         counted = int(app_pkg.onion_redis_client.get(BYTES_KEY) or 0)
     except RedisError:
@@ -179,6 +179,15 @@ def _check_room(directory: pathlib.Path, written: int) -> None:
     cap = get_setting('onion_media_cache_bytes', DEFAULT_CACHE_BYTES)
     if counted + written > cap * OVER_CAP:
         raise NoRoom(f'the cache holds {counted} bytes, past its cap of {cap}')
+
+
+def check_disk_reserve(directory: pathlib.Path) -> None:
+    """Raise NoRoom when the disk under `directory` has less than the reserve free (MEDIA_PROXY_DISK_RESERVE, else
+    DISK_RESERVE)."""
+    reserve = current_app.config.get('MEDIA_PROXY_DISK_RESERVE')
+    reserve = DISK_RESERVE if reserve is None else reserve
+    if shutil.disk_usage(directory).free < reserve:
+        raise NoRoom(f'under {reserve} bytes free on the disk')
 
 
 def _count(remote: str, size: int) -> None:
@@ -191,8 +200,15 @@ def _count(remote: str, size: int) -> None:
 
 def _fetch(remote: str, temporary: pathlib.Path, deadline: float) -> str:
     """Follow at most MAX_REDIRECTS redirects from `remote`, checking each hop before it is sent, and stream the
-    final body to `temporary`. Returns the bare Content-Type. Each request is built here rather than by httpx's own
-    redirect handling, which would send the next hop unchecked, and carries no cookie and no Referer."""
+    final body to `temporary`. Returns the bare Content-Type."""
+    return fetch_guarded(remote, lambda response: _store(response, temporary, deadline, url_kind(remote) == 'image'))
+
+
+def fetch_guarded(remote: str, store):
+    """Follow at most MAX_REDIRECTS redirects from `remote`, checking each hop before it is sent (`_hop_refused`), and
+    return what `store` makes of the final answer (it is given the streamed response, closed after). Each request is
+    built here rather than by httpx's own redirect handling, which would send the next hop unchecked, and carries no
+    cookie and no Referer."""
     url = remote
     # The primary domain's name, never the onion's: the onion is local-only, and its address stays off other servers
     headers = {'User-Agent': user_agent(primary_domain()),
@@ -205,7 +221,7 @@ def _fetch(remote: str, temporary: pathlib.Path, deadline: float) -> str:
         response = app_pkg.httpx_client.send(request, stream=True, follow_redirects=False)
         try:
             if response.status_code not in _REDIRECTS:
-                return _store(response, temporary, deadline, url_kind(remote) == 'image')
+                return store(response)
             location = response.headers.get('Location')
             if not location:
                 raise Refused(f'{url} redirected without a Location')
@@ -219,19 +235,34 @@ def _store(response: httpx.Response, temporary: pathlib.Path, deadline: float, i
     """Stream an allowed, uncompressed 200 body to `temporary` under its type's cap (the image cap for a URL that
     looks like an image, `image_url`, since only that guess chose its deadline), the deadline, the throughput
     floor and the room left (`_check_room`, each CHECK_BYTES)."""
-    if response.status_code != 200:
-        raise Refused(f'{response.url} answered {response.status_code}')
-    content_type = response.headers.get('Content-Type', '').split(';')[0].strip().lower()
+    content_type = answer_type(response, lambda bare: kind(bare) is not None)
     media = kind(content_type)
-    if media is None:
-        raise Refused(f'{response.url} is {content_type!r}')
-    if response.headers.get('Content-Encoding', 'identity').strip().lower() != 'identity':
-        raise Refused(f'{response.url} sent a {response.headers["Content-Encoding"]} body')
     if media == 'image' or image_url:
         cap = get_setting('onion_media_image_max_bytes', 20971520)
     else:
         cap = get_setting('onion_media_av_max_bytes', 524288000)
     cap = min(cap, get_setting('onion_media_cache_bytes', DEFAULT_CACHE_BYTES))   # one file never fills the whole cache
+    stream_body(response, temporary, deadline, cap, lambda written: _check_room(temporary.parent, written))
+    return content_type
+
+
+def answer_type(response: httpx.Response, allowed) -> str:
+    """The bare, lower-case Content-Type of a 200 answer with an uncompressed body whose type `allowed` (a predicate)
+    accepts, else Refused."""
+    if response.status_code != 200:
+        raise Refused(f'{response.url} answered {response.status_code}')
+    content_type = response.headers.get('Content-Type', '').split(';')[0].strip().lower()
+    if not allowed(content_type):
+        raise Refused(f'{response.url} is {content_type!r}')
+    if response.headers.get('Content-Encoding', 'identity').strip().lower() != 'identity':
+        raise Refused(f'{response.url} sent a {response.headers["Content-Encoding"]} body')
+    return content_type
+
+
+def stream_body(response: httpx.Response, temporary: pathlib.Path, deadline: float, cap: int, check_room) -> None:
+    """Stream `response`'s raw body to the new file `temporary`: Refused past `cap` bytes (a declared Content-Length
+    over it is refused before reading), past `deadline` (a monotonic time) or under the throughput floor; and
+    `check_room(written)` each CHECK_BYTES, which raises to stop."""
     started = monotonic()
     declared = response.headers.get('Content-Length')
     if declared is not None and (not declared.strip().isdigit() or int(declared) > cap):
@@ -244,7 +275,7 @@ def _store(response: httpx.Response, temporary: pathlib.Path, deadline: float, i
             if written > cap:
                 raise Refused(f'{response.url} sent more than {cap} bytes')
             if written >= next_check:
-                _check_room(temporary.parent, written)
+                check_room(written)
                 next_check = written + CHECK_BYTES
             now = monotonic()
             if now > deadline:
@@ -257,7 +288,6 @@ def _store(response: httpx.Response, temporary: pathlib.Path, deadline: float, i
                                       'under the throughput floor')
                     window_start, window_bytes = now, 0
             file.write(chunk)
-    return content_type
 
 
 @celery.task

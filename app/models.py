@@ -6933,6 +6933,8 @@ class CronJobLog(db.Model):
             return timedelta(hours=2)  # runs hourly
         elif self.name == 'prune_error_counts':
             return timedelta(hours=25)  # runs daily
+        elif self.name == 'evict_video_copies':
+            return timedelta(hours=25)  # runs daily (scripts/daily.sh)
         elif self.name == 'check_deliveries':
             return timedelta(hours=1)  # runs every 15 minutes
         elif self.name == 'fix_btc_price':

@@ -110,6 +110,36 @@ services:
       retries: 3
       start_period: 20s
 
+  celery_video_copies:
+    # copies of other servers' videos for the C2S API (VIDEO_COPY_DIR): a fetch and a transcode each, up to about an
+    # hour, kept off the background worker so they never hold its slots; as many slots as VIDEO_COPY_AT_ONCE's default
+    build:
+      context: .
+      target: runtime
+    container_name: piefed_celery_video_copies
+    restart: unless-stopped
+    depends_on:
+      - db
+      - redis
+    env_file:
+     - ./.env.docker
+    environment:
+      CELERY_QUEUES: video_copies
+      CELERY_CONCURRENCY: 2
+    entrypoint: ./scripts/entrypoint_celery.sh
+    volumes:
+     - ./media/:/app/app/static/media/:z
+     - ./logs/:/app/logs/:z
+     - ./tmp/:/app/app/static/tmp/:z
+    networks:
+      - pf_network
+    healthcheck:
+      test: ["CMD", "celery", "-A", "celery_worker_docker.celery", "inspect", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
   web:
     build:
       context: .

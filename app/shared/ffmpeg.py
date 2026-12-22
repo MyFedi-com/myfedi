@@ -119,12 +119,17 @@ def transcode_timeout(duration_s: int) -> int:
     return min(TRANSCODE_MAX_S, TRANSCODE_BASE_S + duration_s * TRANSCODE_PER_SECOND)
 
 
-def transcode(path: str, out_path: str, side: int, portrait: bool, timeout_s: int) -> None:
-    """An H.264/AAC MP4 of `path` whose short side is `side` (its width when `portrait`): the first video stream and,
-    if there is one, the first audio stream."""
+def transcode(path: str, out_path: str, side: int, portrait: bool, timeout_s: int, max_bytes: int | None = None,
+              video_stream: int | None = None) -> None:
+    """An H.264/AAC MP4 of `path` whose short side is `side` (its width when `portrait`): the first video stream (or
+    the stream numbered `video_stream`) and, if there is one, the first audio stream. With `max_bytes`, ffmpeg stops
+    writing once the output passes it (`-fs`, set one byte above, so an output that hit the limit is larger than
+    `max_bytes` and its caller can tell). The uploads' renditions pass neither."""
     scale = f'scale={side}:-2' if portrait else f'scale=-2:{side}'
-    _decode([], path, ['-map', '0:v:0', '-map', '0:a:0?', '-vf', scale, *_TRANSCODE_ENCODE, '-y', 'file:' + out_path],
-            (path, out_path), timeout_s)
+    video = '0:v:0' if video_stream is None else f'0:{int(video_stream)}'
+    limit = [] if max_bytes is None else ['-fs', str(int(max_bytes) + 1)]
+    _decode([], path, ['-map', video, '-map', '0:a:0?', '-vf', scale, *_TRANSCODE_ENCODE, *limit, '-y',
+                       'file:' + out_path], (path, out_path), timeout_s)
 
 
 # HLS (owner ruling H4): a variant is an MP4 repackaged, never encoded again: its own H.264 and audio, cut into
