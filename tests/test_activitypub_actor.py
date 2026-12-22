@@ -357,6 +357,50 @@ def test_a_local_user_is_found_by_url_or_by_alt_name(app, db_session):
     assert find_local_user('https://remote.example/u/bob_alt') is None
 
 
+class TestAnAddressIsLocalOnlyByItsHost:
+    """find_actor_by_url took its local branches when this site's name and `/u/`, `/c/`, `/f/` or `/b/` appeared
+    ANYWHERE in the string. An address on another server that only mentions ours was read as ours: find_local_user
+    then matched the last path segment against every local alternate name, and a remote community or feed whose
+    address mentioned ours could not be found at all."""
+
+    def test_another_servers_address_naming_one_of_our_users_is_not_our_user(self, app, db_session):
+        instance = _seed()
+        local = make_user(instance, 'alice', local=True)
+        local.ap_profile_id = 'https://test.piefed.local/u/alice'
+        local.alt_user_name = 'alice'
+        db.session.commit()
+
+        for spoof in ('https://remote.example/r?to=https://test.piefed.local/u/alice',
+                      'https://remote.example/test.piefed.local/u/alice'):
+            with patch('app.activitypub.actor_lookup.find_remote_actor', return_value=None):
+                assert find_actor_by_url(spoof) is None, spoof
+
+    @pytest.mark.parametrize('segment', ['c', 'f', 'b', 'u'])
+    def test_a_remote_actor_whose_address_mentions_ours_is_found(self, app, db_session, segment):
+        _seed()
+        peer = make_instance('remote.example', software='lemmy')
+        url = f'https://remote.example/mirror/test.piefed.local/{segment}/cats'
+        community = Community(name='cats', title='cats', instance_id=peer.id, ap_profile_id=url, ap_public_url=url)
+        db.session.add(community)
+        db.session.commit()
+
+        with patch('app.activitypub.actor_lookup.find_remote_actor', return_value=community) as remote:
+            assert find_actor_by_url(url) is community
+        remote.assert_called_once_with(url)
+
+    def test_our_own_addresses_are_still_found_here(self, app, db_session):
+        instance = _seed()
+        local = make_user(instance, 'alice', local=True)
+        local.ap_profile_id = 'https://test.piefed.local/u/alice'
+        community = make_community('cats', host='test.piefed.local')
+        db.session.commit()
+
+        with patch('app.activitypub.actor_lookup.find_remote_actor') as remote:
+            assert find_actor_by_url('https://test.piefed.local/u/alice').id == local.id
+            assert find_actor_by_url('https://test.piefed.local/c/cats').id == community.id
+        remote.assert_not_called()
+
+
 def test_a_banned_local_user_is_hidden_unless_the_caller_allows_banned(app, db_session):
     instance = _seed()
     local = make_user(instance, 'alice', local=True)

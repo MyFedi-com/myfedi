@@ -190,29 +190,29 @@ def find_actor_by_url(actor_url, community_only=False, feed_only=False, allow_ba
     actor_url = actor_url.strip().lower()
     # Any domain this site hosts is local, not only SERVER_NAME: a URL on the onion is looked up here, never fetched
     hosted = hosted_domain_of(actor_url)
-    netloc = urlsplit(actor_url).netloc if hosted and '://' in actor_url else ''
-    server_name = netloc or current_app.config['SERVER_NAME']
+    # Local only by its host: an address on another server that merely mentions one of ours is that server's
+    path = urlsplit(actor_url).path if hosted and '://' in actor_url else ''
 
     # Check for local actors first
-    if f"{server_name}/c/" in actor_url and "/p/" not in actor_url:
+    if path.startswith('/c/') and '/p/' not in path:
         actor = find_local_community(actor_url)
         if actor and not feed_only:
             return actor
         return None
 
-    if f"{server_name}/f/" in actor_url:
+    if path.startswith('/f/'):
         actor = find_local_feed(actor_url)
         if actor and not community_only:
             return actor
         return None
 
-    if f"{server_name}/b/" in actor_url:
+    if path.startswith('/b/'):
         actor = find_local_blocklist(actor_url)
         if actor and not community_only and not feed_only:
             return actor
         return None
 
-    if f"{server_name}/u/" in actor_url:
+    if path.startswith('/u/'):
         actor = find_local_user(actor_url, allow_banned=allow_banned)
         if actor and not community_only and not feed_only:
             return actor

@@ -18,7 +18,7 @@ CANONICAL_USES: dict[str, dict[str, int]] = {
         'create_app': 2,
     },
     'app/activitypub/actor_lookup.py': {
-        'find_actor_by_url': 2,
+        'find_actor_by_url': 1,
     },
     'app/activitypub/routes.py': {
         'rerun_parked_request': 1,
