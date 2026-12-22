@@ -5,7 +5,7 @@ Reporting a vulnerability
 -------------------------
 
 If you think you have found a security issue in MyFedi, please report it privately through GitHub:
-[report a vulnerability](https://github.com/blentz/myfedi/security/advisories/new) (the repository's Security tab,
+[report a vulnerability](https://github.com/MyFedi-com/myfedi/security/advisories/new) (the repository's Security tab,
 "Report a vulnerability"). Only the maintainers can see the report.
 
 Please don't report it in public places such as issues, pull requests, chat rooms or fediverse communities, so that

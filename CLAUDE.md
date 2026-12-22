@@ -14,7 +14,7 @@ This repo is application code only and must stay deployment agnostic:
 
 ## Remotes and branches
 
-- `origin` is upstream PieFed (codeberg.org/rimu/pyfedi); `github` is our fork (github.com/blentz/myfedi; named blentz/pyfedi until 2026-12-17).
+- `origin` is upstream PieFed (codeberg.org/rimu/pyfedi); `github` is our fork (github.com/MyFedi-com/myfedi; blentz/myfedi until 2026-12-22, blentz/pyfedi until 2026-12-17).
 - Day-to-day work is on the deployment branch the workspace CLAUDE.md names (if present); feature branches as
   `feat/...`.
 - Keep upstream mergeable: prefer additive changes over rewriting upstream code.
