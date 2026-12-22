@@ -191,7 +191,7 @@ pytest_plugins = [
 from app import celery
 from app.activitypub.ld_contexts import ld_document_loader
 from config import Config
-from tests import lemmy_v4_client, private_static, static_leak_gate
+from tests import lemmy_v4_client, private_static, static_leak_gate, worker_exit
 from tests.factories import a_keypair
 import app.models as app_models
 from app import usage_stats
@@ -1565,8 +1565,11 @@ def pytest_configure(config):
     the caller named is left alone. `loadgroup` is scheduled by
     WorkerGroupScheduling below, in this process; a worker only runs what it is sent.
 
-    A worker takes its own copy of app/static here, before it has a session, where the run can give it one.
+    A worker takes its own copy of app/static here, before it has a session, where the run can give it one, and
+    collects no garbage once its tests are done (tests/worker_exit.py).
     """
+    if _is_xdist_worker(config):
+        config.pluginmanager.register(worker_exit.QuietExit(), 'worker-exit')
     if _is_xdist_worker(config) and private_static.enabled():
         private_static.mount_private_copy(os.path.join(REPO_ROOT, 'app/static'))
     named = any(argument == '-d' or argument.startswith('--dist')
