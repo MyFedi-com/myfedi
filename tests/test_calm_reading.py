@@ -497,7 +497,10 @@ class TestNotificationBadge:
         self.unread(world['member'], direct=2, subscriptions=3, read_subscriptions=4)
         _response, soup = fetch(app, '/', world['member'])
         badge = badge_of(soup)
-        assert 'm-badge-dot' not in badge['class'] and badge.get_text() == ', 2 unread'
+        assert 'm-badge-dot' not in badge['class']
+        # the number is seen; screen readers hear it in words instead
+        assert badge.find('span', attrs={'aria-hidden': 'true'}).get_text() == '2'
+        assert badge.find('span', class_='m-visually-hidden').get_text() == ', 2 unread'
 
     def test_subscriptions_alone_are_a_dot_with_words(self, app, world):
         self.unread(world['member'], direct=0, subscriptions=3)
