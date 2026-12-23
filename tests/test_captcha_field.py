@@ -316,3 +316,22 @@ class TestTheWidget:
 
         assert issubclass(CaptchaField, StringField)
         assert isinstance(CaptchaField.widget, TextInput)
+
+
+def test_the_audio_captchas_noise_takes_one_read_of_random_bytes(monkeypatch):
+    """A read per sample gave the interpreter away 200,000 times: beside busy threads, registration took minutes."""
+    from captcha import audio
+    from app import utils
+    reads = []
+    real = utils.os.urandom
+    monkeypatch.setattr(utils.os, 'urandom', lambda size: reads.append(size) or real(size))
+    noise = audio.create_noise(50_000, 4)
+    assert reads == [50_000]
+    assert (type(noise), len(noise), set(noise)) == (bytearray, 50_000, {126, 127, 128, 129})
+
+
+def test_the_audio_captcha_uses_that_noise(monkeypatch):
+    from captcha import audio
+    from app import utils
+    assert audio.create_noise is utils.captcha_noise
+    assert bytes(utils.AudioCaptcha().generate('2345')[:4]) == b'RIFF'

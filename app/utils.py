@@ -77,6 +77,7 @@ import re
 from PIL import Image, ImageOps, ImageCms, ImageDraw, ImageFont
 from py_svg_hush import filter_svg
 
+from captcha import audio as captcha_audio
 from captcha.audio import AudioCaptcha
 from captcha.image import ImageCaptcha
 
@@ -6389,6 +6390,20 @@ def referrer(default: str = None) -> str:
     if default:
         return default
     return url_for('main.index')
+
+
+NOISE = bytes(value % 4 + 126 for value in range(256))   # what the library's create_noise makes: 126 to 129
+
+
+def captcha_noise(length: int, level: int = 4) -> bytearray:
+    """The audio captcha's background noise, from one read of the system's random bytes.
+
+    The library's own asks for them a sample at a time, some 200,000 system calls that each hand the interpreter to
+    another thread: 0.15 s alone, but minutes beside a few busy threads, with the registration page waiting for it."""
+    return bytearray(os.urandom(length).translate(NOISE))
+
+
+captcha_audio.create_noise = captcha_noise
 
 
 def create_captcha(length=4):
