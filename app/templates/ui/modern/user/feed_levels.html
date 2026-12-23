@@ -1,0 +1,30 @@
+{#- How much of each joined community the home feed shows (user.user_feed_levels): classic user/feed_levels.html, a
+    button a level, each a plain POST. -#}
+{% extends 'ui/modern/user/_settings_page.html' %}
+{% from 'ui/modern/_components/settings.html' import section, token with context %}
+
+{% block settings %}
+<div class="m-settings-sections">
+  {% call section('levels', _('Your communities')) %}
+  <p class="m-measure">{{ _('Choose what your home feed shows from each community you joined. You stay a member at every level: you can post, comment and get notified as before.') }}</p>
+  <dl class="m-examples">
+    {%- for level in levels %}<div><dt>{{ names[level] }}</dt><dd>{{ meanings[level] }}</dd></div>{% endfor %}
+  </dl>
+  {% if rows -%}
+  <ul class="m-list m-discover">
+    {%- for community, level in rows %}
+    <li id="community-{{ community.id }}"><a href="/c/{{ community.link() }}" id="community-{{ community.id }}-name">{{ community.display_name() }}</a>
+      <form method="post" action="{{ url_for('user.user_feed_levels') }}" class="m-row" role="group" aria-labelledby="community-{{ community.id }}-name">
+        {{ token() }}<input type="hidden" name="community_id" value="{{ community.id }}">
+        {%- for choice in levels %}
+        <button type="submit" name="level" value="{{ choice }}" class="m-button{{ ' m-button-secondary' if choice != level }}" aria-pressed="{{ 'true' if choice == level else 'false' }}">{{ names[choice] }}</button>
+        {%- endfor %}
+      </form></li>
+    {%- endfor %}
+  </ul>
+  {%- else %}
+  <p class="m-empty">{{ _('You have not joined any communities yet.') }} <a href="/communities">{{ _('Find communities') }}</a></p>
+  {%- endif %}
+  {% endcall %}
+</div>
+{% endblock %}

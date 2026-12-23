@@ -1,0 +1,41 @@
+{#- The member's sidebar boxes (user.user_settings_sidebar): classic user/sidebar.html, a form a sidebar, whose
+    buttons each name one change; the route answers with a redirect back to the list. -#}
+{% extends 'ui/modern/user/_settings_page.html' %}
+{% from 'ui/modern/_components/settings.html' import section, token with context %}
+
+{% block settings %}
+<p class="m-measure">{{ _('Choose which boxes your sidebars show, and in what order. A shown box with nothing in it still shows nothing.') }}</p>
+<div class="m-settings-sections">
+  {% for sidebar in sidebars %}
+  {% call section('sidebar-' ~ sidebar.area, _('Home page') if sidebar.area == 'home' else _('Community pages')) %}
+  <form method="post" action="#sidebar-{{ sidebar.area }}" class="m-stack">
+    {{ token() }}
+    {% if sidebar.own -%}
+    <div class="m-row"><p>{{ _('You have your own order.') }}</p> <button type="submit" name="action" value="reset:{{ sidebar.area }}" class="m-button m-button-secondary">{{ _("Use the site's order") }}</button></div>
+    {%- else -%}
+    <p>{{ _("You see the site's order. A change here gives you your own.") }}</p>
+    {%- endif %}
+    <ol class="m-list m-discover" aria-labelledby="sidebar-{{ sidebar.area }}-heading">
+      {%- for name, label, shown in sidebar.boxes %}
+      <li id="box-{{ sidebar.area }}-{{ name }}"><span>{{ label }}{% if not shown %} <span class="m-mark">{{ _('Hidden') }}</span>{% endif %}</span>
+        <span class="m-row">
+          <button type="submit" name="action" value="{{ sidebar.area }}:up:{{ name }}" class="m-button m-button-secondary" aria-label="{{ _('Move %(box)s up', box=label) }}"{% if loop.first %} disabled{% endif %}>&uarr;</button>
+          <button type="submit" name="action" value="{{ sidebar.area }}:down:{{ name }}" class="m-button m-button-secondary" aria-label="{{ _('Move %(box)s down', box=label) }}"{% if loop.last %} disabled{% endif %}>&darr;</button>
+          <button type="submit" name="action" value="{{ sidebar.area }}:toggle:{{ name }}" class="m-button m-button-secondary">{{ _('Hide') if shown else _('Show') }}<span class="m-visually-hidden">: {{ label }}</span></button>
+        </span></li>
+      {%- endfor %}
+    </ol>
+  </form>
+  {% endcall %}
+  {% endfor %}
+  {% call section('live_feed_choice', _('Live feed')) %}
+  <p>{{ _('What the live feed box shows, where you show it.') }}</p>
+  <form method="post" action="#live_feed_choice" class="m-row" role="group" aria-labelledby="live_feed_choice-heading">
+    {{ token() }}
+    {%- for value, words in (('all', _('All posts')), ('subscribed', _('People and communities I follow'))) %}
+    <button type="submit" name="action" value="live:{{ value }}" class="m-button{{ ' m-button-secondary' if live_feed != value }}" aria-pressed="{{ 'true' if live_feed == value else 'false' }}">{{ words }}</button>
+    {%- endfor %}
+  </form>
+  {% endcall %}
+</div>
+{% endblock %}

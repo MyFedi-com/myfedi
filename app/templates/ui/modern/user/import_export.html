@@ -1,0 +1,19 @@
+{#- Import and export (user.user_settings_import_export): classic user/import_export.html's one form, whose two
+    buttons the route tells apart by name; here each half is a form of its own, so Enter in one never sends the other. -#}
+{% extends 'ui/modern/user/_settings_page.html' %}
+{% from 'ui/modern/_components/settings.html' import section, token with context %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+
+{% block settings %}
+{{ errors_summary(form) }}
+<div class="m-settings-sections">
+  {% call section('import', _('Import')) %}
+  <p>{{ _('Import community subscriptions, the people you follow, blocks and saved items from another account. From Mastodon, upload the "Follows" CSV from its Import and export page.') }}</p>
+  <form method="post" enctype="multipart/form-data" class="m-stack">{{ token() }}{{ field(form.import_file) }}{{ field(form.submit) }}</form>
+  {% endcall %}
+  {% call section('export', _('Export')) %}
+  <p>{{ _('Export community subscriptions, the people you follow and user settings') }}</p>
+  <form method="post" class="m-stack">{{ token() }}{{ field(form.export_settings) }}</form>
+  {% endcall %}
+</div>
+{% endblock %}

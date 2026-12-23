@@ -1,0 +1,54 @@
+{#- Security (user.user_passkey_list): classic user/passkeys.html's authenticator apps, trusted devices and passkeys.
+    Only a script can make a passkey: passkey_add.js shows the form, which is drawn hidden, and says in the page what
+    classic says in alerts. -#}
+{% extends 'ui/modern/user/_settings_page.html' %}
+{% from 'ui/modern/_components/settings.html' import section, ask, day with context %}
+
+{% block heading %}{{ _('Security') }}{% endblock %}
+{% block settings %}
+<div class="m-settings-sections">
+  {% call section('two-factor', _('Two-factor authentication')) %}
+  {% if totp_secrets.count() -%}
+  <ul class="m-list m-discover">
+    {%- for totp in totp_secrets %}
+    <li><span>{{ _('Added') }} {{ day(totp.created_at) }}{% if totp.last_used_at %} <span class="m-hint">{{ _('Last used') }} {{ day(totp.last_used_at) }}</span>{% endif %}</span>
+      <a href="{{ url_for('user.user_totp_delete', totp_id=totp.id) }}">{{ _('Delete') }}</a></li>
+    {%- endfor %}
+  </ul>
+  {%- else %}<p>{{ _('Two-factor authentication is not enabled.') }}</p>{% endif %}
+  <div class="m-row"><a class="m-button m-button-secondary" href="{{ url_for('user.user_totp_setup') }}">{{ _('Add two-factor authentication') }}</a></div>
+  {% endcall %}
+  {% call section('devices', _('Trusted devices')) %}
+  {% if trusted_devices.count() -%}
+  <ul class="m-list m-discover">
+    {%- for device in trusted_devices %}
+    <li><span class="m-row"><img src="/static/images/{{ device.device_type() }}-icon.png" title="{{ device.user_agent }}" alt="{{ device.device_type() }}" width="30">
+        <span>{{ _('Added') }} {{ day(device.created_at) }} <span class="m-hint">{% if device.last_used_at %}{{ _('Last used') }} {{ day(device.last_used_at) }} · {% endif %}{{ _('Expires') }} {{ day(device.expires_at) }}</span></span></span>
+      {{ ask(url_for('user.user_trusted_device_delete', device_id=device.id), _('Forget this device'), _('Forget this device? It will be asked for a code at its next login.')) }}</li>
+    {%- endfor %}
+  </ul>
+  {%- else %}<p>{{ _('No trusted devices yet.') }}</p>{% endif %}
+  {% endcall %}
+  {% call section('passkeys', _('Passkeys')) %}
+  {% if passkeys.count() -%}
+  <ul class="m-list m-discover">
+    {%- for passkey in passkeys %}
+    <li><span>{{ passkey.device or _('Passkey') }} <span class="m-hint">{% if passkey.used %}{{ _('Last used') }} {{ day(passkey.used) }} · {% endif %}{{ _('Times used') }}: {{ passkey.counter }}</span></span>
+      {{ ask(url_for('user.user_passkey_delete', passkey_id=passkey.id), _('Delete passkey'), _('Delete this passkey? You will no longer be able to log in with it.'), about=passkey.device) }}</li>
+    {%- endfor %}
+  </ul>
+  {%- else %}<p>{{ _('No passkeys created yet.') }}</p>{% endif %}
+  <form class="m-stack" id="add_passkey" hidden data-options="{{ url_for('user.user_passkey_options') }}" data-verify="{{ url_for('user.user_passkey_verification') }}" data-done="{{ url_for('user.user_passkey_list') }}">
+    <div class="m-field"><label class="m-label" for="passkey_name">{{ _('Name of this device') }}</label>
+      <input type="text" class="m-input" id="passkey_name" name="device" maxlength="50" required autocomplete="off"></div>
+    <button type="submit" class="m-button">{{ _('Add passkey') }}</button>
+    <p class="m-error" role="alert" data-failed="{{ _("Something went wrong, and we couldn't register the passkey.") }}"></p>
+  </form>
+  <noscript><p class="m-hint">{{ _('Adding a passkey needs JavaScript.') }}</p></noscript>
+  {% endcall %}
+</div>
+{% endblock %}
+{% block end_scripts %}
+<script src="{{ url_for('static', filename='js/simplewebauthn14.umd.min.js') }}" nonce="{{ nonce }}"></script>
+<script type="module" src="{{ url_for('static', filename='js/passkey_add.js', changed=getmtime('js/passkey_add.js')) }}" nonce="{{ nonce }}"></script>
+{% endblock %}

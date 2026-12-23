@@ -1,0 +1,18 @@
+{#- Set up two-factor authentication (user.user_totp_setup): classic user/totp_setup.html. -#}
+{% extends 'ui/modern/user/_settings_page.html' %}
+{% from 'ui/modern/_components/settings.html' import section, token with context %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+
+{% block heading %}{{ _('Set up two-factor authentication') }}{% endblock %}
+{% block settings %}
+{{ errors_summary(form) }}
+<form method="post" class="m-settings-sections">
+  {{ token() }}
+  {% call section('totp', _('Two-factor authentication')) %}
+  <p>{{ _('Scan this QR code with your authenticator app (e.g. Aegis, Google Authenticator, 2FAS), then enter the 6-digit code it shows to finish setup.') }}</p>
+  <figure class="m-figure"><img src="data:image/png;base64,{{ qr_base64 }}" alt="{{ _('TOTP QR code') }}"></figure>
+  <p>{{ _('Or enter this secret manually:') }} <code class="m-code-line">{{ secret }}</code></p>
+  {{ field(form.code) }}{{ field(form.submit) }}
+  {% endcall %}
+</form>
+{% endblock %}

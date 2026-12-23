@@ -691,10 +691,19 @@ img.custom-emoji { height: 1.5em; width: auto; max-width: 3em; vertical-align: m
 .checklist_empty, .checklist_status { margin: 0.25rem 0; font-size: 0.875rem; }
 ul[data-checklist-search] { list-style: none; }
 
-/* The settings page uses the whole frame: its sections flow into as many columns as fit, each kept whole, in the
-   order they are read and tabbed through (down the first column, then the next). One column on a phone. */
+/* Every settings page uses the whole frame, so moving between them never changes the width: a page's sections flow into
+   as many columns as fit, never more columns than sections, each kept whole, in the order they are read and tabbed
+   through (down the first column, then the next). One column on a phone. */
 .m-column-full { --m-column: none; }   /* utilities.css reads it: a later layer, so a max-width here would lose */
 .m-settings-sections { columns: 26rem; column-gap: var(--m-space); }
-.m-settings-sections > .m-fieldset { break-inside: avoid; margin-block-end: var(--m-space); }
-.m-settings-sections > .m-fieldset:last-child { margin-block-end: 0; }
+.m-settings-sections:has(> section:only-of-type) { columns: auto; }
+.m-settings-sections:has(> section:nth-of-type(2):last-of-type) { columns: 26rem 2; }
+.m-settings-sections > section { break-inside: avoid; margin-block-end: var(--m-space); }
+.m-settings-sections > section:last-of-type { margin-block-end: 0; }
+.m-settings-sections .m-button[type="submit"], .m-settings-sections .m-field > .m-button { align-self: flex-start; }
+.m-discover > li > .m-confirm > summary { width: auto; min-height: var(--m-target); }
+.m-discover > li > .m-confirm[open] { flex: 1 1 100%; }
+.m-table-text td { text-align: start; }
+.m-code-line { overflow-wrap: anywhere; user-select: all; }
+.referral_qr svg { max-width: 100%; height: auto; }
 @container m-main (min-width: 56rem) { .m-column-full > .m-settings > .m-button[type="submit"] { align-self: flex-start; min-width: 16rem; } }

@@ -1,0 +1,111 @@
+{#- Connected accounts (user.user_connections): classic user/connections.html's accounts with what each can do, a hosted
+    Bluesky account, and the services on offer. -#}
+{% extends 'ui/modern/user/_settings_page.html' %}
+{% from 'ui/modern/_components/settings.html' import section, send, ask, token with context %}
+
+{% macro state(connection, on, is_hosted) -%}
+{% if is_hosted and connection.slot_state == hosted.WAITING %}<span class="m-mark">{{ _('On the waiting list: number %(place)s', place=place) }}</span>
+{%- elif is_hosted and connection.slot_state == hosted.DELETING %}<span class="m-mark m-mark-warn">{{ _('Being deleted') }}</span>
+{%- elif is_hosted and connection.slot_state == hosted.DEACTIVATED %}<span class="m-mark">{{ _('Turned off') }}</span>
+{%- elif is_hosted and connection.slot_state == hosted.SUSPENDED %}<span class="m-mark m-mark-warn">{{ _('Suspended by Bluesky') }}</span>
+{%- elif is_hosted and connection.slot_state == hosted.MOVED %}<span class="m-mark m-mark-warn">{{ _('Moved to another server') }}</span>
+{%- elif connection.state == 'reauth' %}<span class="m-mark m-mark-warn">{{ _('Needs reconnecting') }}</span>
+{%- elif not on %}<span class="m-mark">{{ _('Switched off by the admins') }}</span>
+{%- else %}<span class="m-mark m-mark-verified">{{ _('Working') }}</span>{% endif %}
+{%- endmacro %}
+{% block settings %}
+<p class="m-measure">{{ _('Your public posts can also be published to your accounts on other services. Each gets the posts it can show: pictures go to Instagram, uploaded videos to YouTube, and everything to Bluesky and Facebook Pages. You choose on each post.') }}</p>
+{% if not on_main_domain %}<p class="m-notice m-notice-info">{{ _('Accounts are connected on %(domain)s.', domain=main_domain) }} <a href="https://{{ main_domain }}{{ url_for('user.user_connections') }}">{{ _('Go there') }}</a></p>{% endif %}
+<div class="m-settings-sections">
+  {% if connections %}
+  {% call section('accounts', _('Your accounts')) %}
+  {% for connection, service, on in connections %}
+  {% set is_hosted = connection.variant == hosted.HOSTED %}
+  {% set usable = on_main_domain and on %}
+  <article class="m-card m-stack" aria-labelledby="connection-{{ connection.id }}">
+    <h3 id="connection-{{ connection.id }}">{{ service.variant_label(connection.variant) if service else connection.service }}: {{ connection.remote_name }}</h3>
+    <p>{{ state(connection, on, is_hosted) }}{% if connection.is_identity %} <span class="m-mark">{{ _('Follows and replies') }}</span>{% endif %}</p>
+    {% if connection.state == 'reauth' %}
+    {% if connection.last_error %}<p class="m-hint">{{ connection.last_error }}</p>{% endif %}
+    {% if service and service.forget_after and connection.reauth_at %}<p class="m-hint">{{ _('If you do not reconnect it, it is removed from here after %(days)s days.', days=service.forget_after.days) }}</p>{% endif %}
+    {% if usable %}{{ send(url_for('user.user_connection_connect', service_name=connection.service), _('Reconnect'), {'variant': connection.variant or ''}, style='') }}{% endif %}
+    {% endif %}
+    {% if usable and is_hosted and connection.slot_state == hosted.MOVED %}
+    <div>{{ send(url_for('user.user_connection_connect', service_name='bluesky'), _('Connect it again'), {'identity': '1', 'hint': connection.remote_id}, style='') }}
+      <p class="m-hint">{{ _('Sign in on its new server: it stays your account for follows and replies here.') }}</p></div>
+    {% endif %}
+    {% set microblog = service and service.ticks_microblog %}
+    <div>{{ send(url_for('user.user_connection_default', connection_id=connection.id),
+                 (_('Stop ticking it on posts outside my microblog') if connection.default_on else _('Tick it on posts outside my microblog too')) if microblog
+                 else (_('Stop ticking it on new posts') if connection.default_on else _('Tick it on new posts')),
+                 {'default_on': '0' if connection.default_on else '1'}) }}
+      {% if microblog %}<p class="m-hint">{{ _('Microblog posts are always ticked; a post in another community goes as a link card.') }}</p>{% endif %}</div>
+    {% if connection.service == 'bluesky' and connection.remote_id.startswith('did:') %}
+    <div>{{ send(url_for('user.user_connection_import_own', connection_id=connection.id), _('Stop bringing in posts I write on Bluesky') if connection.import_own else _('Bring in posts I write on Bluesky'), {'import_own': '0' if connection.import_own else '1'}) }}
+      <p class="m-hint">{{ _('Posts you write in Bluesky apps become your microblog posts here.') }}</p></div>
+    {% endif %}
+    {% if usable and not identity and connection.service == 'bluesky' and connection.variant == 'oauth' and connection.state != 'reauth' %}
+    <div>{{ send(url_for('user.user_connection_connect', service_name='bluesky'), _('Use for follows and replies'), {'identity': '1', 'hint': connection.remote_id}) }}
+      <p class="m-hint">{{ _('Your likes, boosts, follows, blocks and replies to Bluesky posts here go out from this account. Bluesky asks you to allow it.') }}</p></div>
+    {% endif %}
+    {% if is_hosted and on_main_domain and connection.slot_state == hosted.ACTIVE %}
+    {{ send(url_for('user.user_bluesky_app_password', connection_id=connection.id), _('Get an app password')) }}
+    <form method="post" class="m-field" action="{{ url_for('user.user_bluesky_birthdate', connection_id=connection.id) }}">
+      {{ token() }}
+      <label class="m-label" for="birthdate_{{ connection.id }}">{{ _('Birthdate') }}</label>
+      <p class="m-hint" id="birthdate_{{ connection.id }}-hint">{{ _('Bluesky apps ask for it, and an app password cannot set it. It goes to Bluesky and is not kept here.') }}</p>
+      <div class="m-row"><input type="date" class="m-input" name="birthdate" id="birthdate_{{ connection.id }}" min="1900-01-01" required aria-describedby="birthdate_{{ connection.id }}-hint">
+        <button type="submit" class="m-button m-button-secondary">{{ _('Set birthdate on Bluesky') }}</button></div>
+    </form>
+    <form method="post" class="m-field" action="{{ url_for('user.user_bluesky_handle', connection_id=connection.id) }}">
+      {{ token() }}
+      <label class="m-label" for="label_{{ connection.id }}">{{ _('New name') }}</label>
+      <p class="m-hint" id="label_{{ connection.id }}-hint">{{ _('Your name, or your name with a number: %(name)s-2', name=hosted.label_of(user.user_name)) }}</p>
+      <div class="m-row"><input type="text" class="m-input" name="label" id="label_{{ connection.id }}" maxlength="18" autocapitalize="none" spellcheck="false" placeholder="{{ connection.remote_name.split('.')[0] }}" aria-describedby="label_{{ connection.id }}-hint">
+        <button type="submit" class="m-button m-button-secondary">{{ _('Change handle') }}</button></div>
+    </form>
+    {{ ask(url_for('user.user_bluesky_turn_off', connection_id=connection.id), _('Turn off'), _('Turn off this Bluesky account?')) }}
+    {% elif is_hosted and on_main_domain and connection.slot_state == hosted.DEACTIVATED %}
+    {{ send(url_for('user.user_bluesky_turn_on', connection_id=connection.id), _('Turn on'), style='') }}
+    {% endif %}
+    {% set leave = url_for('user.user_connection_disconnect', connection_id=connection.id) %}
+    {% if is_hosted and hosted.has_account(connection) %}{{ ask(leave, _('Delete this Bluesky account'), _('Delete this Bluesky account? This cannot be undone.')) }}
+    {% elif is_hosted %}{{ ask(leave, _('Leave the waiting list'), _('Leave the waiting list?')) }}
+    {% else %}{{ ask(leave, _('Disconnect'), _('Disconnect this account?'), about=connection.remote_name) }}{% endif %}
+  </article>
+  {% endfor %}
+  <p class="m-hint">{{ _('Disconnecting leaves the copies already posted where they are. Delete a post first to delete its copies.') }}</p>
+  {% endcall %}
+  {% endif %}
+  {% if on_main_domain and create %}
+  {% call section('own-bluesky', _('A Bluesky account of your own')) %}
+  <p>{{ _('Made here in one click: your microblog posts go out as @%(handle)s, your likes, boosts, follows and replies to Bluesky posts go out from it too, and you can sign in to Bluesky apps with an app password.', handle=create.handle) }}</p>
+  {{ send(url_for('user.user_bluesky_create'), _('Create @%(handle)s', handle=create.handle), {'label': create.label}, style='') }}
+  {% endcall %}
+  {% endif %}
+  {% if on_main_domain and offers %}
+  {% set offered = offers | map(attribute='0.name') | list %}
+  {% call section('connect', _('Connect an account')) %}
+  {% if 'facebook' in offered %}<p class="m-hint">{{ _('Facebook needs a Page you manage: it takes no posts for a personal profile.') }}</p>{% endif %}
+  {% if 'instagram' in offered %}<p class="m-hint">{{ _('Instagram needs a professional (Business or Creator) account; through Facebook, it must also be linked to a Page you manage.') }}</p>{% endif %}
+  {% if help_url %}<p class="m-hint"><a href="{{ help_url }}">{{ _('How to connect an account, and what each service needs') }}</a></p>{% endif %}
+  {% if 'youtube' in offered %}
+  <p class="m-hint">{{ _('YouTube gets the videos you upload here, from this site or from an app, as public videos on your channel: the title (shortened to 100 characters), the text with a link back to the post added, the tags and the picture. Editing or deleting the post changes or deletes the video there. Connecting uses YouTube API Services, under the') }}
+    <a href="https://www.youtube.com/t/terms" rel="noopener" target="_blank">{{ _('YouTube Terms of Service') }}</a>
+    · <a href="https://policies.google.com/privacy" rel="noopener" target="_blank">{{ _('Google Privacy Policy') }}</a>
+    · <a href="https://security.google.com/settings/security/permissions" rel="noopener" target="_blank">{{ _('Remove access at Google') }}</a></p>
+  {% endif %}
+  {% for service, variant in offers %}
+  <form method="post" class="m-field" action="{{ url_for('user.user_connection_connect', service_name=service.name) }}">
+    {{ token() }}<input type="hidden" name="variant" value="{{ variant or '' }}">
+    {% if service.hint_label %}<label class="m-label" for="hint_{{ service.name }}">{{ service.hint_label }}</label>
+    <input type="text" class="m-input" name="hint" id="hint_{{ service.name }}" autocomplete="username" autocapitalize="none" spellcheck="false">{% endif %}
+    <button type="submit" class="m-button m-button-secondary">{{ _('Connect %(service)s', service=service.variant_label(variant)) }}</button>
+  </form>
+  {% endfor %}
+  {% endcall %}
+  {% elif not connections and not create %}
+  {% call section('connect', _('Connect an account')) %}<p>{{ _('No services are available here yet.') }}</p>{% endcall %}
+  {% endif %}
+</div>
+{% endblock %}

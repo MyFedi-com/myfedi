@@ -1,0 +1,23 @@
+{#- Account aliases (user.user_settings_aliases): classic user/aliases.html. -#}
+{% extends 'ui/modern/user/_settings_page.html' %}
+{% from 'ui/modern/_components/settings.html' import section, send, token with context %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+
+{% block settings %}
+{{ errors_summary(form) }}
+<div class="m-settings-sections">
+  {% call section('moving', _('Moving from a different account')) %}
+  <p>{{ _('To move an account from another server (Mastodon, for example) to this one, first add the old account here as an alias. Then start the move on the old server, naming this account (%(handle)s) as the new one. Your followers there will follow this account instead.', handle=user.mention_tag()) }}</p>
+  <form method="post" id="add_alias" class="m-stack">{{ token() }}{{ field(form.handle) }}{{ field(form.submit) }}</form>
+  {% endcall %}
+  {% call section('current', _('Aliases')) %}
+  {% if aliases -%}
+  <ul class="m-list m-discover" id="aliases">
+    {%- for alias in aliases %}
+    <li><a href="{{ alias }}" rel="nofollow noopener">{{ alias }}</a>{{ send(url_for('user.user_settings_alias_remove'), _('Remove'), {'alias': alias}, about=alias) }}</li>
+    {%- endfor %}
+  </ul>
+  {%- else %}<p>{{ _('This account has no aliases.') }}</p>{% endif %}
+  {% endcall %}
+</div>
+{% endblock %}

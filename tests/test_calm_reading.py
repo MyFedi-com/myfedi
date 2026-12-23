@@ -359,7 +359,7 @@ class TestYourCommunitiesPage:
         assert [b['value'] for b in quiet_row.find_all('button')] == ['0', '1', '2']
         assert quiet_row.find('form')['aria-labelledby'] == f"community-{levels['quietone'][0].id}-name"
         assert not soup.find('li', id=f"community-{levels['bannedone'][0].id}")
-        legend = soup.find('dl', class_='feed_level_legend').get_text()
+        legend = soup.find('section', id='levels').dl.get_text()
         assert 'Front page' in legend and 'Quiet' in legend and 'Saved' in legend
 
     def test_both_settings_navs_link_to_it(self, app, world):

@@ -1,0 +1,13 @@
+{#- The four "block by name" pages' one form: what to enter, its box and its button. Import `with context`. -#}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% from 'ui/modern/_components/settings.html' import section, token with context %}
+{% macro block_form(form, box, title, intro, hint) -%}
+{{ errors_summary(form) }}
+<form method="post" class="m-settings-sections">
+  {{ token() }}
+  {% call section('block', title) %}
+  <p>{{ intro }}</p>
+  {{ field(box, hint=hint) }}{{ field(form.submit) }}
+  {% endcall %}
+</form>
+{%- endmacro %}

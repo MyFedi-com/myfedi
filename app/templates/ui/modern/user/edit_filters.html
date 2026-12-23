@@ -1,0 +1,22 @@
+{#- Add or edit a keyword filter (user.user_settings_filters_add and _edit): classic user/edit_filters.html's fields. -#}
+{% extends 'ui/modern/user/_settings_page.html' %}
+{% from 'ui/modern/_components/settings.html' import section, radios, token with context %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+
+{% block heading %}{{ _('Filter %(name)s', name=content_filter.title) if content_filter else _('Add filter') }}{% endblock %}
+{% block settings %}
+{{ errors_summary(form) }}
+<form method="post" class="m-settings-sections">
+  {{ token() }}
+  {% call section('filter', _('Edit filter') if content_filter else _('Add filter')) %}
+  {{ field(form.title) }}
+  <fieldset class="m-fieldset m-radios"><legend>{{ _('Filter in these places') }}</legend>
+    {{ field(form.filter_home) }}{{ field(form.filter_posts) }}{{ field(form.filter_replies) }}
+  </fieldset>
+  {{ radios(form.hide_type) }}
+  {{ field(form.keywords, hint=_('One per line. Case does not matter.')) }}
+  {{ field(form.expire_after, hint=_('Stop applying this filter after this date. Optional.')) }}
+  {{ field(form.submit) }}
+  {% endcall %}
+</form>
+{% endblock %}

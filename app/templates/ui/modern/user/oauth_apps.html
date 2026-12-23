@@ -1,0 +1,37 @@
+{#- Authorised apps and app passwords (oauth_server.authorised_apps, and new_app_password, whose answer alone shows the
+    new password): classic user/oauth_apps.html. -#}
+{% extends 'ui/modern/user/_settings_page.html' %}
+{% from 'ui/modern/_components/settings.html' import section, ask, token, day with context %}
+
+{% block settings %}
+{% if new_password %}
+<div class="m-notice m-notice-success m-stack" role="status">
+  <p>{{ _('The password for %(name)s. Copy it now: it is not shown again.', name=new_password_name) }}</p>
+  <p><code class="m-code-line">{{ new_password }}</code></p>
+  <p class="m-hint">{{ _('In the app, choose gpodder.net sync with a custom server: the server is %(server)s, the user name %(user)s.', server=server, user=user.user_name) }}</p>
+</div>
+{% endif %}
+<div class="m-settings-sections">
+  {% call section('apps', _('Authorised apps')) %}
+  {% if apps -%}
+  <ul class="m-list m-discover">
+    {%- for entry in apps %}
+    <li><div><strong>{{ entry.app.name }}</strong>{% if entry.app.website %} <a href="{{ entry.app.website }}" rel="nofollow noopener noreferrer" target="_blank">{{ entry.app.website }}</a>{% endif %}
+        <p class="m-hint">{{ _('May') }}: {% for name in entry.scopes | sort %}<span title="{{ scope_labels.get(name, name) }}"><code>{{ name }}</code></span>{{ ' ' if not loop.last }}{% endfor %}</p>
+        <p class="m-hint">{{ _('Allowed') }} {{ day(entry.since) }}{% if entry.last_used %} · {{ _('Last used') }} {{ day(entry.last_used) }}{% endif %}</p></div>
+      {{ ask(url_for('oauth_server.revoke_app', app_id=entry.app.id), _('Revoke'), _("Revoke %(app)s's access to your account?", app=entry.app.name), about=entry.app.name) }}</li>
+    {%- endfor %}
+  </ul>
+  {%- else %}<p>{{ _('No apps can use your account.') }}</p>{% endif %}
+  {% endcall %}
+  {% call section('app-passwords', _('App passwords')) %}
+  <p>{{ _('A podcast app (AntennaPod, Kasts, gPodder) can keep your subscriptions and listening in step across your devices through this site, as a gpodder.net sync server. Give each app a password of its own: it can do nothing else with your account, and you can revoke it above at any time.') }}</p>
+  <form method="post" action="{{ url_for('oauth_server.new_app_password') }}" class="m-stack">
+    {{ token() }}
+    <div class="m-field"><label class="m-label" for="app_password_name">{{ _('Name') }}</label>
+      <input type="text" class="m-input" id="app_password_name" name="name" maxlength="50" required placeholder="{{ _('e.g. AntennaPod on my phone') }}"></div>
+    <button type="submit" class="m-button">{{ _('New app password') }}</button>
+  </form>
+  {% endcall %}
+</div>
+{% endblock %}
