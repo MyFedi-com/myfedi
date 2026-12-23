@@ -16,7 +16,8 @@ from app.extensions import db
 from app.activitypub import actor_lookup as activitypub_actor
 from app.activitypub.entitlement import bearer_read_refused
 from app.activitypub import reader_media
-from app.activitypub.person import conversation_url, conversations_url, image_object, notification_url
+from app.activitypub.person import conversation_url, conversations_url, image_object, notification_url, \
+    person_comments_url, person_posts_url
 from app.activitypub.signature import default_context
 from app.activitypub.util import create_activity_of, find_liked_object, find_microblogging_community
 from app.constants import NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST, NOTIF_MENTION, NOTIF_POST, NOTIF_REPLY, \
@@ -32,7 +33,7 @@ from app.mastodon.errors import failure
 from app.mastodon.instance import MAX_CHARACTERS
 from app.mastodon import timelines
 from app.mastodon.ids import bound, kind_of, posted
-from app.mastodon.paging import Window, page
+from app.mastodon.paging import Source, Window, page
 from app.mastodon.readable import readable
 from app.bearer import bearer_credentials
 from app.models import ActivityPubLog, ChatMessage, Community, CommunityMember, Conversation, Language, Notification, \
@@ -42,7 +43,8 @@ from app.clock import utcnow
 from app.federation_urls import object_base, owner_domain
 from app.rfc3339 import utc_z
 from app.reads import timeline, tube
-from app.reads.replies import WHOLE_THREAD, reply_tree, thread_replies
+from app.reads.posts import KEYSET_PAGES, Listing, post_listing
+from app.reads.replies import WHOLE_THREAD, CommentListing, comment_listing, reply_tree, thread_replies
 from app.reads.viewer import Restrictions
 from app.visibility import can_view
 from app.oauth_server.protect import bearer_token, insufficient_scope, record_use
@@ -51,6 +53,8 @@ from app.shared import post as shared_post
 from app.shared import reply as shared_reply
 from app.shared import user as shared_user
 from app.shared.tasks import task_selector
+from app.shared.tasks.people import federate_profile
+from app.user.profile_text import set_profile_text
 from app.storefront import canonicalise_text, current_storefront, domain_base_url
 from app.utils import Authorised, blocked_communities, blocked_or_banned_instances, communities_banned_from, \
     ap_datetime, gibberish, html_to_text, is_local_microblogs, markdown_to_html, microblog_content_to_title, site_language_id
@@ -62,6 +66,9 @@ OBJECT_TYPES = frozenset(('Note', 'Article', 'Page'))
 _ADDRESS_FIELDS = ('to', 'cc', 'bto', 'bcc', 'audience')
 _SERVED_ADDRESS_FIELDS = ('to', 'cc', 'audience')
 TITLE_MAX = 255
+PERSON_TYPES = frozenset(('Person', 'Service'))
+PROFILE_NAME_MAX = 255   # the website's and the Mastodon API's limit (spec 2026-12-23-c2s-profiles-design §4)
+PROFILE_ABOUT_MAX = 1000   # the website's profile form (the Owner, 2026-12-23)
 _BLOCKS = ('p', 'div', 'li', 'blockquote', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol')
 
 # The Mastodon scope that covers each activity (spec §4); an Undo takes the scope of what it undoes. A Read takes the
@@ -633,6 +640,8 @@ def _update(activity: dict, owner: User, auth: Authorised) -> dict:
     """The owner edits a post, comment or direct message of theirs (spec 2026-12-20-c2s-edit-design E1-E5): the
     fields the object names replace the stored ones, through the shared actions, which federate the edit."""
     obj = activity.get('object')
+    if isinstance(obj, dict) and obj.get('type') in PERSON_TYPES:
+        return _updated_person(activity, obj, owner)
     if not isinstance(obj, dict) or obj.get('type') not in OBJECT_TYPES:
         raise Refused('an Update needs a Note, Article or Page')
     _refuse_other_actor(obj, 'attributedTo', owner)
@@ -682,6 +691,43 @@ def _update(activity: dict, owner: User, auth: Authorised) -> dict:
     return _logged(served)
 
 
+def _profile_text(obj: dict, key: str, limit: int, what: str) -> str | None:
+    """`obj[key]` as text, trimmed, when present; None when absent. A null is refused: a partial update removes no
+    property (spec 2026-12-23-c2s-profiles-design P6, w3c/activitypub#477)."""
+    if key not in obj:
+        return None
+    value = obj[key]
+    if not isinstance(value, str):
+        raise Refused(f"Validation failed: {what} must be text", 400)
+    value = value.strip()
+    if len(value) > limit:
+        raise Refused(f"Validation failed: {what} is longer than {limit} characters", 400)
+    return value
+
+
+def _updated_person(activity: dict, obj: dict, owner: User) -> dict:
+    """The owner's own display name and about text (P6), as `update_credentials` saves and federates them: what the
+    object names replaces the stored, the rest stays."""
+    if _url(obj.get('id')) != owner.public_url():
+        raise Refused('This action is not allowed', 403)
+    name = _profile_text(obj, 'name', PROFILE_NAME_MAX, 'Display name')
+    source = obj.get('source')
+    if 'source' in obj and not isinstance(source, dict):
+        raise Refused('Validation failed: source must be an object', 400)
+    if isinstance(source, dict) and source.get('mediaType') == 'text/markdown':
+        about = _profile_text(source, 'content', PROFILE_ABOUT_MAX, 'About text')
+    elif 'summary' in obj:
+        if not isinstance(obj['summary'], str):
+            raise Refused('Validation failed: About text must be text', 400)
+        about = _profile_text({'summary': html_text(obj['summary'])}, 'summary', PROFILE_ABOUT_MAX, 'About text')
+    else:
+        about = None
+    set_profile_text(owner, name, about)
+    federate_profile(owner)   # out to their followers' servers, as the website's and the Mastodon API's edits
+    return _logged({'type': 'Update', 'actor': activity['actor'], 'object': person_item(owner, owner),
+                    'to': [PUBLIC], 'cc': [owner.followers_url()]})
+
+
 def _edited_message(activity: dict, obj: dict, message: ChatMessage, owner: User) -> dict:
     """A direct message's new text, as the alpha API's put_private_message writes and federates it (E2, E4)."""
     text = _edited_text(obj, message.body or '')
@@ -712,6 +758,8 @@ def _scope_of(activity: dict, owner: User) -> tuple[str, dict | None]:
         return SCOPES[undone['type']], undone
     if kind not in _HANDLERS:
         raise Refused('unsupported activity')
+    if kind == 'Update' and isinstance(activity.get('object'), dict) and activity['object'].get('type') in PERSON_TYPES:
+        return 'write:accounts', None   # the owner's profile (P6), as update_credentials
     return SCOPES[kind], None
 
 
@@ -1018,6 +1066,65 @@ def community_posts_page(user: User, community: Community, size: int) -> tuple[l
     continues from (None for the first page); and whether older posts remain. The inbox's paging over the Mastodon
     API's list source for the community."""
     return _posts_page(user, timelines.community_sources(community.id), size)
+
+
+# ------------------------------------------------------------- reading a person (spec 2026-12-23-c2s-profiles-design)
+
+
+def person_reader_refused(user: User):
+    """None when this GET of one of `user`'s person reads is its owner's, with a Bearer token covering `read:statuses`
+    (P5, as stage 6's K6), else the refusal."""
+    if bearer_credentials(request.headers.get('Authorization')) is None:
+        return _invalid_token()
+    refused = _owner_reader_refused(user, 'read:statuses', 'person')
+    if refused is None:
+        g.oauth_user = user   # the post and comment listings read the viewer from here
+    return refused
+
+
+def seen_person(url) -> User | None:
+    """The person the `id` argument names (P2), as this server knows them, or None: unknown here, deleted, banned, a
+    community, or hidden on this storefront from a signed-in person. Never fetched."""
+    found = known_actor(url) if isinstance(url, str) and url else None
+    if not isinstance(found, User) or found.deleted or found.banned or hidden_here(found, True):
+        return None
+    return found
+
+
+def person_item(owner: User, person: User) -> dict:
+    """`person` as the owner reads them (P2): their names, about text, this server's copies of their picture and cover
+    (M2), their page on the owner's domain, and the addresses of their posts and comments; for the owner's own person,
+    the about text's Markdown too."""
+    base = reader_media.reader_base(owner)
+    item = {'type': 'Service' if person.bot else 'Person', 'id': person.public_url(),
+            'preferredUsername': person.user_name, 'url': f'{base}/u/{person.link()}',
+            'posts': person_posts_url(owner, person), 'comments': person_comments_url(owner, person)}
+    if person.title:
+        item['name'] = person.title
+    if person.about_html and not (person.is_local() and person.ban_posts):   # as the actor document (silenced)
+        item['summary'] = person.about_html
+    for key, file in (('icon', person.avatar if person.avatar_id is not None else None),
+                      ('image', person.cover if person.cover_id is not None else None)):
+        if (image := reader_media.reader_image(file, base)) is not None:
+            item[key] = image
+    if person.id == owner.id:
+        item['source'] = {'content': person.about or '', 'mediaType': 'text/markdown'}
+    return item
+
+
+def person_posts_page(user: User, person: User, size: int) -> tuple[list, str | None, bool]:
+    """One page of `person`'s posts as the owner is shown them (P3), newest first: the shared listing of a person's
+    posts, their profile privacy binding the owner, as the website's profile shows them to a member."""
+    listing = Listing(sort='', person_id=person.id, ignore_sticky=True, profile_privacy=True)
+    return _posts_page(user, [Source(post_listing(user, Restrictions(user.id), listing, KEYSET_PAGES).posts, Post)],
+                       size)
+
+
+def person_comments_page(user: User, person: User, size: int) -> tuple[list, str | None, bool]:
+    """One page of `person`'s comments as the owner is shown them (P4), newest first."""
+    listing = CommentListing(person_id=person.id, profile_privacy=True)
+    replies = comment_listing(user.id, Restrictions(user.id), listing).replies.filter(PostReply.deleted == False)  # noqa: E712
+    return _posts_page(user, [Source(replies, PostReply)], size)   # a deleted one is no placeholder here, as the profile
 
 
 def _posts_page(user: User, sources: list, size: int) -> tuple[list, str | None, bool]:

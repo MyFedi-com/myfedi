@@ -70,13 +70,14 @@ scope for the edit is `write:accounts`, which `update_credentials` already uses,
   that does not exist. Scope `read:statuses`.
 - **P3, their posts.** `person/posts?id=<actor id>` is a collection of the person's posts as this server shows them to
   the owner, newest first: stage 6's collection and page shape (K3), items each the `Create` of a post rendered as the
-  owner's other reads render it (I4, with M2 and M3). It holds what the website's profile lists for a signed-in
-  person who is not an admin (`_get_user_posts`'s last branch): visible to the owner, not local-only beyond what the
-  owner may see, not deleted, reviewed, outside private communities the owner does not belong to, and only what the
-  person's profile privacy shows. No role exempts the owner (D19). `next` is `?id=…&page=true&max_id=<post id>`. P2's
-  404s apply. Scope `read:statuses`.
+  owner's other reads render it (I4, with M2 and M3). It holds what the shared listing of a person's posts holds
+  (`Listing(person_id=…, profile_privacy=True)`, which the API reads use): not deleted, readable by the owner (its
+  audience; no role exempts anyone from that, D19), local-only and private-community posts only as the owner may see
+  them, and only what the person's profile privacy shows, from which, as on the website's profile, the person
+  themselves and those whose role lets them view user details are exempt. `next` is `?id=…&page=true&max_id=<post id>`.
+  P2's 404s apply. Scope `read:statuses`.
 - **P4, their comments.** `person/comments?id=<actor id>`, as P3 for the person's comments
-  (`_get_user_post_replies`'s last branch), each rendered as the comments read renders a comment (stage 7), newest
+  (`CommentListing(person_id=…, profile_privacy=True)`), each rendered as the comments read renders a comment (stage 7), newest
   first.
 - **P5, who may read.** As stage 6's K6: no Bearer token or an unusable one, 401 `invalid_token`; without the scope,
   403 `insufficient_scope`; another person's token or an app's alone, 403. Secure mode lets a Bearer through to the

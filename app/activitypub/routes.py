@@ -34,6 +34,7 @@ from app.activitypub import featured_collections
 from app.activitypub import reader_media
 from app.activitypub.featured_collections import FEATURED_CONTEXT_TERMS
 from app.activitypub.person import c2s_terms, comments_url, communities_url, community_posts_url, \
+    person_comments_url, person_posts_url, \
     blocked_url, conversation_url, conversations_url, directory_url, \
     notifications_url, notification_url, person_document, timeline_url, tube_url
 from app.activitypub.entitlement import PRIVATE_HEADERS, actor_document, addressees_of, audience_entitles, bearer_read_refused, signed_requester_actor, \
@@ -3316,6 +3317,65 @@ def user_community_posts(actor, community_id):
     if more:
         document['next'] = f"{address}?page=true&max_id={status_id(rows[-1])}"
     return _owner_collection(document)
+
+
+def _person_read(actor):
+    """The owner and the person the `id` argument names, for P2-P4; a redirect or refusal response in place of the
+    owner when the request is not their C2S read, and 404 for a person they may not see."""
+    actor = actor.strip()
+    if not is_activitypub_request():   # D177, as the outbox
+        return redirect(url_for('activitypub.user_profile', actor=actor)), None
+    user = local_actor_user(actor)
+    if (refused := c2s.person_reader_refused(user)) is not None:   # P5
+        return refused, None
+    person = c2s.seen_person(request.args.get('id'))
+    if person is None:
+        abort(404)
+    return user, person
+
+
+@bp.route('/u/<actor>/person', methods=['GET'])
+def user_person(actor):
+    """A person as the owner is shown them (C2S stage 19, spec 2026-12-23-c2s-profiles-design P2)."""
+    user, person = _person_read(actor)
+    if person is None:
+        return user
+    return _owner_collection({"@context": default_context() + [c2s_terms(user)], **c2s.person_item(user, person)})
+
+
+def _person_collection(user, address: str, page_of):
+    """P3 and P4's collection, or its page: `page_of` gives the rows, the cursor and whether more remain."""
+    context = default_context() + [c2s_terms(user)]
+    if 'page' not in request.args:
+        return _owner_collection({"@context": context, "type": "OrderedCollection", "id": address,
+                                  "first": f"{address}&page=true"})
+    rows, cursor, more = page_of()
+    document = {"@context": context, "type": "OrderedCollectionPage",
+                "id": f"{address}&page=true" + (f"&max_id={cursor}" if cursor is not None else ''),
+                "partOf": address, "orderedItems": [readers_create(row, user) for row in rows]}
+    if more:
+        document['next'] = f"{address}&page=true&max_id={status_id(rows[-1])}"
+    return _owner_collection(document)
+
+
+@bp.route('/u/<actor>/person/posts', methods=['GET'])
+def user_person_posts(actor):
+    """A person's posts as the owner is shown them (P3), newest first."""
+    user, person = _person_read(actor)
+    if person is None:
+        return user
+    return _person_collection(user, person_posts_url(user, person),
+                              lambda: c2s.person_posts_page(user, person, OUTBOX_PAGE_SIZE))
+
+
+@bp.route('/u/<actor>/person/comments', methods=['GET'])
+def user_person_comments(actor):
+    """A person's comments as the owner is shown them (P4), newest first."""
+    user, person = _person_read(actor)
+    if person is None:
+        return user
+    return _person_collection(user, person_comments_url(user, person),
+                              lambda: c2s.person_comments_page(user, person, OUTBOX_PAGE_SIZE))
 
 
 # How many of a collection's items are unread (spec 2026-12-21-c2s-media-design M6), in stage 5's namespace (c2s_terms)
