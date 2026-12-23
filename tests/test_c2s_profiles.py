@@ -414,3 +414,14 @@ def test_a_post_update_still_needs_write_statuses(world):
     body = {'type': 'Update', 'object': {'type': 'Note', 'id': f'{BASE}/post/nothing', 'content': 'x'}}
     response = _send(world, body, world['accounts'])
     assert response.status_code == 403 and 'write:statuses' in response.headers['WWW-Authenticate']
+
+
+def test_a_silenced_owners_update_publishes_neither_their_about_text_nor_its_markdown(world):
+    """The logged Update is served to anyone (it is public): it shows what the actor document shows, no more."""
+    world['me'].ban_posts = True
+    db.session.commit()
+    answer = _profile(world, source={'content': 'Buy my *pills*', 'mediaType': 'text/markdown'}).get_json()
+    assert 'source' not in answer['object'] and 'summary' not in answer['object']
+    served = _get(world, answer['id'].replace(BASE, '')).get_data(as_text=True)
+    assert 'pills' not in served
+    assert _read(world, world['me']).get_json()['source']['content'] == 'Buy my *pills*'   # their own read keeps it

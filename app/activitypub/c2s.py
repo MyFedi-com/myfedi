@@ -724,7 +724,10 @@ def _updated_person(activity: dict, obj: dict, owner: User) -> dict:
         about = None
     set_profile_text(owner, name, about)
     federate_profile(owner)   # out to their followers' servers, as the website's and the Mastodon API's edits
-    return _logged({'type': 'Update', 'actor': activity['actor'], 'object': person_item(owner, owner),
+    person = person_item(owner, owner)
+    if owner.ban_posts:   # the log serves it publicly: a silenced person's about text stays unpublished, as their actor's
+        person.pop('source')
+    return _logged({'type': 'Update', 'actor': activity['actor'], 'object': person,
                     'to': [PUBLIC], 'cc': [owner.followers_url()]})
 
 
