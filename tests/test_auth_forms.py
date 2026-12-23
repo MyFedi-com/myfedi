@@ -23,6 +23,7 @@ from wtforms.validators import ValidationError
 
 from app import db
 from app.auth.forms import LoginForm, RegistrationForm
+from app.utils import set_setting
 from app.models import Blocklist, Community, Feed, Site, User
 from tests.factories import make_community, make_instance, make_local_feed, make_user
 
@@ -338,6 +339,7 @@ def test_an_unused_user_name_raises_nothing(app, db_session):
 
 
 def test_an_email_already_registered_is_refused(app, db_session):
+    set_setting('email_verification', False)   # with the check, the form says nothing (test_signup_taken_address.py)
     instance, burn = _seed()
     taken = make_user(instance, 'taken', local=True)
     taken.email = 'taken@example.com'
@@ -350,6 +352,7 @@ def test_an_email_is_matched_without_regard_to_case_or_padding(app, db_session):
     """`func.lower(...) == func.lower(email.data.strip())` -- both halves in one
     row, since either alone would let a duplicate through.
     """
+    set_setting('email_verification', False)   # with the check, the form says nothing (test_signup_taken_address.py)
     instance, burn = _seed()
     taken = make_user(instance, 'taken', local=True)
     taken.email = 'taken@example.com'
@@ -437,6 +440,7 @@ def test_a_registered_email_is_matched_whatever_case_it_was_stored_in(app, db_se
     row here seeds a lowercase address, which the comparison finds with or
     without it; an address stored with capitals is what makes it load-bearing.
     """
+    set_setting('email_verification', False)   # with the check, the form says nothing (test_signup_taken_address.py)
     instance, burn = _seed()
     taken = make_user(instance, 'taken', local=True)
     taken.email = 'Taken@Example.COM'

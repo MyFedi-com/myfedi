@@ -21,9 +21,9 @@ from wtforms.validators import Length, Optional
 from app import plugins
 from app.extensions import cache, db
 from app.activitypub.util import users_total
-from app.auth.forms import LoginForm, RegistrationForm
+from app.auth.forms import LoginForm, RegistrationForm, account_with_address
 from app.constants import NOTIF_REGISTRATION
-from app.email import send_password_reset_email, send_verification_email
+from app.email import send_address_taken_email, send_password_reset_email, send_verification_email
 from app.ldap_utils import sync_user_to_ldap, login_with_ldap
 from app.local_names import local_named
 from app.storefront import (DomainInfo, paid_registration, current_storefront, primary_domain, domain_base_url, domain_for_host, home_storefront,
@@ -414,9 +414,10 @@ def register_new_user(form, ip, country, referrer=None, paid=False, tier=None, g
         return registration_checkout(user)
 
     if requires_email_verification(user):
-        send_email_verification(user)
+        mail_new_account(user, form.real_email.data)
 
-    sync_user_with_ldap(user, form.password.data)
+    if user.email is not None:   # one that can never be used is not written to the directory
+        sync_user_with_ldap(user, form.password.data)
 
     if requires_approval(user):
         return handle_user_application(user, form)
@@ -442,11 +443,16 @@ def normalize_username(form):
 
 
 def create_new_user(form, ip, country, verification_token, referrer=None, pending=False, gift=None):
+    """The account `form` asks for. Where its address already has an account (and the form did not say so:
+    forms.tells_taken_address), it is made without an address. It can then never be verified, so never used, but its
+    name is taken and its password answers "check your email", as any unverified account's: whoever signed up can't
+    tell from either that the address was taken."""
     storefront = current_storefront()
+    address_taken = account_with_address(form.real_email.data) is not None
     user = User(
         user_name=form.user_name.data,
         title=form.user_name.data,
-        email=form.real_email.data,
+        email=None if address_taken else form.real_email.data,
         verification_token=verification_token,
         verified=not pending and not get_setting("email_verification", True),
         registration_pending_since=utcnow() if pending else None,
@@ -524,6 +530,15 @@ def get_font_preference():
 
 def requires_email_verification(user):
     return get_setting("email_verification", True) and not user.verified
+
+
+def mail_new_account(user, address: str) -> None:
+    """The email a sign-up sends to `address`: the check of the new account, or, for one made without its address
+    (create_new_user), word to the account that has it."""
+    if user.email is None:
+        send_address_taken_email(account_with_address(address))
+    else:
+        send_email_verification(user)
 
 
 def send_email_verification(user):
@@ -612,6 +627,9 @@ def register_user_from_api(data: dict, address_checked: bool = False, captcha_ch
     if captcha_enabled() and not captcha_checked and \
             not decode_captcha(data.get('captcha_uuid'), data.get('captcha_answer')):
         raise Exception('captcha_incorrect')
+    if address_checked and account_with_address(form.real_email.data) is not None:
+        # whoever signs up has shown the address is theirs, so telling them gives nothing away
+        raise Exception(f"real_email: {_('An account with this email address already exists.')}")
 
     form.user_name.data = normalize_utf(form.user_name.data.strip())
     refusal = email_or_username_refusal(form, RESERVED_USER_NAMES)
@@ -638,8 +656,9 @@ def register_user_from_api(data: dict, address_checked: bool = False, captcha_ch
         db.session.commit()
     verify_email_sent = bool(requires_email_verification(user))
     if verify_email_sent:
-        send_email_verification(user)
-    sync_user_with_ldap(user, form.password.data)
+        mail_new_account(user, form.real_email.data)
+    if user.email is not None:   # as on the web
+        sync_user_with_ldap(user, form.password.data)
     application = None
     if requires_approval(user):
         application = create_registration_application(user, form.question.data)
@@ -1009,17 +1028,15 @@ def reset_address_allowed(email: str) -> bool:
     return not email.strip().lower().startswith(('postmaster@', 'abuse@', 'noc@'))
 
 
-def password_reset_requested(email: str) -> bool:
-    """Send the reset link to the local account `email` names, if one does and the address is allowed. Whether one
-    was sent: the web says so, an API does not, so as not to tell which addresses hold accounts."""
+def password_reset_requested(email: str) -> None:
+    """Send the reset link to the local account `email` names, if one does and the address is allowed. Answers nothing,
+    so that no caller can tell which addresses have accounts."""
     if not reset_address_allowed(email):
-        return False
+        return
     user = User.query.filter(func.lower(User.email) == func.lower(email.strip())).filter_by(ap_id=None, deleted=False)\
         .first()
-    if user is None:
-        return False
-    send_password_reset_email(user)
-    return True
+    if user is not None:
+        send_password_reset_email(user)
 
 
 def confirm_email(user: User) -> None:

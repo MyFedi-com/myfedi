@@ -58,6 +58,9 @@ def check_user_application(application_id, send_async=True):
 
                     sleep(random.randint(1, 30))
 
+                if not application.user.email:   # signed up with an address another account has: nothing to ask
+                    continue
+
                 # Generate fake email addresses
                 fake_emails = []
                 domains = ["gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "aol.com", "icloud.com", "protonmail.com", "mail.com", "zoho.com", "yandex.com", "msn.com", "live.com", "me.com"]

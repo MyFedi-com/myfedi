@@ -18,7 +18,7 @@ answering `/u/<actor>`, so a caller who can get past its refusals chooses a host
 server then connects to. Two of the three refusals had no row.
 """
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from werkzeug.exceptions import NotFound
 
@@ -27,7 +27,7 @@ from flask import g
 from flask_login import login_user
 
 from app import db
-from app.models import Site
+from app.models import Site, User
 from tests.factories import make_community, make_user
 
 
@@ -297,11 +297,32 @@ class TestABodyTheInboxCannotRead:
 class TestTheRedisProbe:
     """A liveness probe an operator curls. Both arms exist so that a failure is reported as
     text rather than as a traceback, which means both need a row -- the failing one cannot
-    be reached by breaking redis, so it is driven through the connection helper.
+    be reached by breaking redis, so it is driven through the connection helper. Only an admin gets an answer: it
+    says how the server is doing, and writes to Redis.
     """
 
+    @staticmethod
+    def _admin(env):
+        return signed_in_client(env.app, db.session.get(User, 1))
+
+    def test_a_signed_out_visitor_is_sent_to_the_login_page(self, env):
+        with patch('app.activitypub.routes.get_redis_connection') as redis:
+            response = env.client.get('/testredis')
+
+        assert response.status_code == 302 and '/auth/login' in response.headers['Location']
+        redis.assert_not_called()
+
+    def test_a_member_who_is_no_admin_is_refused(self, env):
+        member = make_user(env.baseline.instance_local, 'plainmember', local=True)
+        db.session.commit()
+        with patch('app.activitypub.routes.get_redis_connection') as redis:
+            response = signed_in_client(env.app, member).get('/testredis')
+
+        assert response.status_code == 302 and '/auth/permission_denied' in response.headers['Location']
+        redis.assert_not_called()
+
     def test_it_reports_ok_when_redis_answers(self, env):
-        response = env.client.get('/testredis')
+        response = self._admin(env).get('/testredis')
 
         assert response.status_code == 200
         assert response.get_data(as_text=True) == 'Redis: OK'
@@ -318,9 +339,21 @@ class TestTheRedisProbe:
 
         with patch('app.activitypub.routes.get_redis_connection',
                    return_value=Forgetful()):
-            response = env.client.get('/testredis')
+            response = self._admin(env).get('/testredis')
 
         assert response.get_data(as_text=True) == 'Redis: FAIL'
+
+    def test_over_the_onion_it_asks_the_onions_own_store(self, env):
+        """Nothing an onion request does is written to the main Redis."""
+        store = MagicMock()
+        with patch('app.activitypub.routes.is_onion_request', return_value=True), \
+                patch('app.extensions.onion_redis_client', store), \
+                patch('app.activitypub.routes.get_redis_connection') as main:
+            response = self._admin(env).get('/testredis')
+
+        assert response.get_data(as_text=True) == 'Redis: OK'
+        store.set.assert_called_once_with('cowbell', '1', ex=600)
+        main.assert_not_called()
 
 
 class TestWebfingerIdentifiesItsCaller:

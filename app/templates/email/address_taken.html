@@ -1,0 +1,11 @@
+<p style="margin-bottom: 0;"><a href="{{ site_url }}/"><img src="{{ site_url }}{{ branding.logo if branding.logo else '/static/images/piefed_logo_icon_t_75.png' }}" style="max-width: 100%; margin-bottom: 20px;" width="50" height="50" alt="{{ branding.name or _('PieFed') }}" /></a></p>
+<p>Hi {{ user.display_name() }},</p>
+{% if user.deleted -%}
+<p>Someone tried to create an account with this email address, but it belonged to an account here that has been deleted, so it cannot be used for a new one. If it was you, please sign up with another address or contact the admins.</p>
+{% else -%}
+<p>Someone tried to create an account with this email address, but it already belongs to your account, <strong>{{ user.user_name }}</strong>. Nothing has changed, and no other account can use your address.</p>
+<p>If it was you, <a href="{{ url_for('auth.login', _external=True) }}">log in</a> instead. If you have forgotten your password, you can <a href="{{ url_for('auth.reset_password_request', _external=True) }}">set a new one</a>.</p>
+{% endif -%}
+<p>If it was not you, you can ignore this message.</p>
+<p>Sincerely,</p>
+<p>The {{ branding.name or _('PieFed') }} Team</p>

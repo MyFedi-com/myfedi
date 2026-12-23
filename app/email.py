@@ -60,7 +60,21 @@ def send_password_reset_email(user):
                html_body=html_body)
 
 
+def send_address_taken_email(user):
+    """Somebody signed up with `user`'s address: said to its holder alone, never on the sign-up page."""
+    with home_storefront(user):
+        text_body = render_template('email/address_taken.txt', user=user)
+        html_body = render_template('email/address_taken.html', user=user)
+    send_email(_('[%(name)s] You already have an account', name=brand_name(user)),
+               sender=from_header(mail_name(user), current_app.config["MAIL_FROM"]),
+               recipients=[user.email],
+               text_body=text_body,
+               html_body=html_body)
+
+
 def send_verification_email(user):
+    if not user.email:   # signed up with an address another account has (app.auth.util.create_new_user)
+        return
     with home_storefront(user):
         custom = overridden('verify_email', {
             'name': Value(user.display_name()), 'site_name': Value(mail_name(user)),

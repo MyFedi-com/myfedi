@@ -216,11 +216,10 @@ def reset_password_request():
         if not reset_address_allowed(form.email.data):
             flash(_('Sorry, you cannot use that email address.'), 'error')
         else:
-            if password_reset_requested(form.email.data):   # Lemmy's password_reset asks the same (app.lemmy)
-                flash(_('If an account exists, a link has been sent.'))
-                return redirect(url_for('auth.login'))
-            else:
-                flash(_('If an account exists, a link has been sent'), 'warning')
+            password_reset_requested(form.email.data)   # Lemmy's password_reset asks the same (app.lemmy)
+            # one answer, whether or not an account has the address: the message, its colour and the page it is on
+            flash(_('If an account exists, a link has been sent.'))
+            return redirect(url_for('auth.login'))
     return render_template('auth/reset_password_request.html', title=_('Reset Password'), form=form)
 
 

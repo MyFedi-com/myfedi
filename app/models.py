@@ -2861,8 +2861,7 @@ class User(UserMixin, db.Model):
             return self.instance.domain
 
     def email_domain(self):
-        email_parts = self.email.split('@')
-        return email_parts[1]
+        return (self.email or '').partition('@')[2]   # '' for an account without an address
 
     def reset_password_fingerprint(self):
         """A short digest of the credential a reset token is issued against.

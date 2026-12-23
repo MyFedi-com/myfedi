@@ -211,7 +211,7 @@ def test_onion_crawl_writes_nothing_to_the_main_redis(limited_app, world, main_r
     del main_writes[:]
     client = limited_app.test_client()
     post = world['post']
-    for path in pages(post) + ('/auth/register', '/testredis'):
+    for path in pages(post) + ('/auth/register',):
         assert onion_page(client, path) is not None
     page = challenge(onion_page(client, '/auth/login'))
     assert not logged_in(onion_post(client, '/auth/login', data=proven(page, password='wrong password')))
@@ -292,7 +292,7 @@ def test_onion_browsing_works_when_the_onion_store_is_down(limited_app, world, l
     monkeypatch.setattr(limits_on, 'onion', DownStorage())
     client = limited_app.test_client()
     post = world['post']
-    for path in pages(post) + ('/auth/login', '/testredis'):
+    for path in pages(post) + ('/auth/login',):
         assert onion_page(client, path) is not None
     with client.session_transaction(base_url=ONION_URL) as stored:
         stored['_user_id'] = str(world['alice'].id)

@@ -2022,6 +2022,18 @@ A passive web scan of a test instance found:
 
 ---
 
+### 3.5 From a review of what a signed-out visitor can learn
+
+- **The password reset page told which addresses have accounts.** Its message was the same either way, but a known
+  address went on to the login page and an unknown one stayed on the form. Both go to the login page now.
+- **Signing up told which addresses have accounts**, on the web and in every API. Where the site checks email
+  addresses, a sign-up with a taken address now answers as any other does, and the account that has the address is
+  told by email. The new account is made without an address, so it can never be verified or used; admins see it as an
+  unverified account with no address. The form still says that the address is taken where addresses are not checked, on
+  a domain with a paid membership (the fee comes first), and in Pixelfed's sign-up by code (which has shown that the
+  address is theirs).
+- **`/testredis` answered anyone.** It is for admins now, so an uptime monitor that asks it must use `/health`.
+
 ## 4. Other fixes by area
 
 The 1,103 `fix` commits are summarised here by theme. The counts below are

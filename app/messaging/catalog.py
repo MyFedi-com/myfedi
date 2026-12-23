@@ -119,6 +119,10 @@ CATALOGUE = (
             _l("When someone signing up in Pixelfed's app asks for a code to their address (not editable: it carries "
                'the code).'),
             _l('The address signing up'), ('signup_code',)),
+    BuiltIn('address_taken', _l('Address already has an account'),
+            _l('When someone signs up with the address of an existing account, and the site checks email addresses. '
+               'The sign-up page does not say so.'),
+            _l('The account that has the address'), ('address_taken',)),
     BuiltIn('test_email', _l('Test email'),
             _l('When an admin opens the test email page, in debug mode only.'),
             _l('The admin, or the address given'), ()),

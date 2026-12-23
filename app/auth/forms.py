@@ -7,9 +7,23 @@ from wtforms.validators import ValidationError, DataRequired, Email, EqualTo, Le
 
 from app.local_names import local_named
 from app.models import User, Community, Feed, Blocklist
-from app.storefront import current_storefront
-from app.utils import MultiCheckboxField, CaptchaField, captcha_enabled, captcha_kind, validate_user_name_charset
+from app.storefront import current_storefront, paid_registration
+from app.utils import MultiCheckboxField, CaptchaField, captcha_enabled, captcha_kind, get_setting, \
+    validate_user_name_charset
 from app.form_choices import select_choices
+
+
+def account_with_address(email: str) -> User | None:
+    """The account that has this email address, in any case, one still in use before a deleted one."""
+    return User.query.filter(func.lower(User.email) == func.lower(email.strip())).order_by(User.deleted, User.id).first()
+
+
+def tells_taken_address() -> bool:
+    """Whether signing up here says that an address already has an account. Not where the address is checked by email:
+    there the sign-up looks like any other, and the address's holder is told by email (app.auth.util.create_new_user),
+    so nobody learns which addresses have accounts. Without that check a new account is usable at once, and on a paid
+    domain it is paid for first, so there the form has to say so."""
+    return not get_setting('email_verification', True) or paid_registration(current_storefront())
 
 
 class LoginForm(FlaskForm):
@@ -65,8 +79,7 @@ class RegistrationForm(FlaskForm):
             delattr(self, 'captcha')
 
     def validate_real_email(self, email):
-        user = User.query.filter(func.lower(User.email) == func.lower(email.data.strip())).first()
-        if user is not None:
+        if tells_taken_address() and account_with_address(email.data) is not None:
             raise ValidationError(_l('An account with this email address already exists.'))
 
     def validate_user_name(self, user_name):

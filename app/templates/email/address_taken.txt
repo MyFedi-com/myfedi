@@ -1,0 +1,22 @@
+Hello {{ user.display_name() }},
+
+{% if user.deleted -%}
+Someone tried to create an account with this email address, but it belonged to an account here that has been deleted, so it cannot be used for a new one. If it was you, please sign up with another address or contact the admins.
+
+{% else -%}
+Someone tried to create an account with this email address, but it already belongs to your account, {{ user.user_name }}. Nothing has changed, and no other account can use your address.
+
+If it was you, log in instead:
+
+{{ url_for('auth.login', _external=True) }}
+
+If you have forgotten your password, you can set a new one:
+
+{{ url_for('auth.reset_password_request', _external=True) }}
+
+{% endif -%}
+If it was not you, you can ignore this message.
+
+Sincerely,
+
+The {{ branding.name or _('PieFed') }} Team

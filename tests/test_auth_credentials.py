@@ -536,6 +536,21 @@ def test_the_reset_request_says_the_same_thing_either_way(app, env, email):
     assert 'If an account exists' in messages
 
 
+def test_the_reset_request_answers_byte_for_byte_the_same(app, env):
+    """The words were alike, but a known address went to the login page and an unknown one stayed on the form, with a
+    warning's colour: the pair told which addresses have accounts."""
+    answers = []
+    for email in ('person@example.com', 'nobody@example.com'):
+        client = app.test_client()
+        with patch('app.auth.util.send_password_reset_email'):
+            response = request_reset(client, email)
+        with client.session_transaction() as session:
+            answers.append((response.status_code, response.headers.get('Location'), response.data,
+                            session.get('_flashes')))
+    assert answers[0] == answers[1]
+    assert answers[0][:2] == (302, '/auth/login')
+
+
 def test_an_unknown_address_is_sent_no_reset_link(app, env):
     anon, person = env
 

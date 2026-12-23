@@ -130,7 +130,7 @@ from app.utils import FETCH_MAX_BYTES, banned_ip_addresses, user_banned_from_com
     blocked_phrases, orjson_response, moderating_communities, joined_communities, moderating_communities_ids, \
     moderating_communities_ids_all_users, publish_sse_event, blocked_users, block_honey_pot, instance_allowed, \
     requestor_domain, accepted_media_ranges, url_host, markdown_to_html, allowlist_html, blocklist_membership, \
-    activity_is_type
+    activity_is_type, admin_required, login_required
 from app.permissions import user_access
 import urllib.parse
 import app.extensions as app_pkg
@@ -189,6 +189,8 @@ def ap_miss_is_not_cached(response):
 
 
 @bp.route('/testredis')
+@login_required
+@admin_required
 def testredis_get():
     # over the onion, the store the onion's state goes to (app/onion_store.py): nothing is written to the main Redis
     redis_client = app_pkg.onion_redis_client if is_onion_request() else get_redis_connection()
