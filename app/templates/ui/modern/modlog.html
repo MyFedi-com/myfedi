@@ -1,0 +1,50 @@
+{#- What moderators did (main.modlog). The filters are a plain form; the two names' suggestions are htmx's. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/layout.html' import pager with context %}
+{% from 'ui/modern/_components/people.html' import username with context %}
+{% macro person(name, text, value, hints) -%}
+<div class="m-field"><label class="m-label" for="modlog-{{ hints }}">{{ text }}</label>
+  <input class="m-input" id="modlog-{{ hints }}" type="search" name="{{ name }}" value="{{ value }}" placeholder="{{ _('user@instance') }}" list="{{ hints }}" hx-post="/modlog/search_suggestions" hx-trigger="keyup changed delay:300ms" hx-target="#{{ hints }}" hx-swap="innerHTML settle:0ms" autocomplete="off">
+  <datalist id="{{ hints }}"></datalist></div>
+{%- endmacro %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column m-column-full">
+    <h1>{{ _('Moderation log') }}</h1>
+    <form method="get" class="m-directory-form">
+      <div class="m-directory-fields">
+        <div class="m-field"><label class="m-label" for="mod_action">{{ _('Type of action') }}</label>
+          <select class="m-input" name="mod_action" id="mod_action"><option value="">{{ _('Any') }}</option>
+            {%- for value, text in [('ban_user', _('Ban user')), ('delete_user', _('Delete user')), ('add_mod', _('Add moderator')), ('remove_mod', _('Remove moderator')), ('delete_post', _('Delete post')), ('delete_post_reply', _('Delete comment')), ('edit_post_labels', _('Change post labels'))] %}<option value="{{ value }}"{% if mod_action == value %} selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
+        {{ person('suspect_user_name', _('Person'), suspect_user_name, 'suspect_suggestions') }}
+        <div class="m-field"><label class="m-label" for="communities">{{ _('Community') }}</label>
+          <select class="m-input" name="communities" id="communities"><option value="">{{ _('All communities') }}</option>{% for value, label in communities.items() %}<option value="{{ value }}"{% if value == community_id %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+        {% if domain_choices|length > 1 %}<div class="m-field"><label class="m-label" for="modlog-domain">{{ _('Domain') }}</label>
+          <select class="m-input" name="domain" id="modlog-domain"><option value="0">{{ _('All domains') }}</option>{% for domain_id, domain in domain_choices %}<option value="{{ domain_id }}"{% if domain_id == picked_domain %} selected{% endif %}>{{ domain }}</option>{% endfor %}</select></div>{% endif %}
+        {% if is_admin %}{{ person('user_name', _('Moderator'), user_name, 'mod_suggestions') }}{% endif %}
+        <button type="submit" class="m-button" name="submit" value="{{ _('Search') }}">{{ _('Search') }}</button>
+      </div>
+    </form>
+    {% if modlog_entries.items -%}
+    <div class="m-table-scroll" role="region" aria-label="{{ _('Moderation log') }}" tabindex="0">
+      <table class="m-table m-table-text">
+        <thead><tr><th scope="col">{{ _('When') }}</th><th scope="col">{{ _('Moderator') }}</th><th scope="col">{{ _('Action') }}</th></tr></thead>
+        <tbody>
+          {% for entry in modlog_entries.items -%}
+          <tr>
+            <td>{{ localize_datetime(entry.created_at, locale) }}</td>
+            <td>{% if can_see_names or entry.id in named_ids %}{{ username(entry.author) if entry.author else '' }}{% elif entry.community_id %}{{ instances.get(entry.community.instance_id, '') }} mod{% else %}{{ instances.get(entry.author.instance_id, '') if entry.author else '' }} admin{% endif %}</td>
+            <td>{{ entry.action_to_str() }}
+              {% if entry.link and entry.link_text %}<a href="/{{ entry.get_correct_link() }}">{{ entry.link.replace('u/', '') if entry.action in ('ban_user', 'delete_user') else entry.link_text }}</a>{% elif entry.link_text %}{{ entry.link_text }}{% endif %}
+              {% if entry.community_id %}<a href="/c/{{ community_href(entry.community) }}">{{ _(' in %(community_name)s', community_name='' + entry.community.display_name()) }}</a>{% endif %}
+              {% if entry.reason and (entry.id in reason_ids or entry.community_id in community_trusted) %}<br>{{ _('Reason:') }} {{ entry.reason }}{% endif %}</td>
+          </tr>
+          {% endfor -%}
+        </tbody>
+      </table>
+    </div>
+    {%- else %}<p class="m-empty">{{ _('There are no moderation actions to show.') }}</p>{% endif %}
+    {{ pager(prev_url, next_url) }}
+  </div>
+</div>
+{% endblock %}

@@ -23,6 +23,7 @@ from app.constants import SUBSCRIPTION_OWNER, SUBSCRIPTION_MODERATOR, POST_TYPE_
 from app.federation_urls import activity_id, domain_site_name
 from app.feed import bp
 from app.feed.forms import AddCopyFeedForm, EditFeedForm, SearchRemoteFeed
+from app.ui_actions import fragment_or_back, to_feed
 from app.feed.util import feeds_for_form, refuse_bad_parent, search_for_feed, actor_to_feed, feed_communities_for_edit, \
     feed_to_leave
 from app.feed_domains import community_shown_here, feed_may_join, feeds_shown_here_clause, shown_feed_communities
@@ -400,6 +401,7 @@ def feed_copy(feed_id: int):
 
 
 @bp.route('/feed/<int:feed_id>/notification', methods=['POST'])  # POST only: CSRF (D709)
+@fragment_or_back(to_feed)   # modern UI: a plain form POST goes back to the page
 @login_required
 def feed_notification(feed_id: int):
     # Toggle whether the current user is subscribed to notifications about this feed's posts or not

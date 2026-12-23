@@ -1,0 +1,18 @@
+{#- Test content for development (dev.tools). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/settings.html' import section with context %}
+{% from 'ui/modern/_components/whole_form.html' import whole_form with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column m-column-full">
+    <h1>{{ _('Dev Tools') }}</h1>
+    <p>{{ _('Use these buttons to quickly generate some testing topics and communities to use during development.') }}</p>
+    <div class="m-settings-sections">
+      {% call section('dev_communities', _('Add Dev Communities')) %}{{ whole_form(communities_form) }}{% endcall %}
+      {% call section('dev_topics', _('Add Dev Topics')) %}{{ whole_form(topics_form) }}{% endcall %}
+      {% call section('dev_no_communities', _('Delete Dev Communities')) %}{{ whole_form(delete_communities_form) }}{% endcall %}
+      {% call section('dev_no_topics', _('Delete Dev Topics')) %}{{ whole_form(delete_topics_form) }}{% endcall %}
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -98,6 +98,12 @@
     {%- endif %}
     {%- if post.status == 0 and (is_mod or user_access('administer all communities', current_user.get_id(), on=post)) %}
     <span class="m-chip m-chip-warn">{{ _('Awaiting approval') }}</span>
+    {%- if not post.deleted and user_access('moderate all communities', current_user.get_id(), on=post) %}   {#- as the route asks #}
+    <form method="post" action="/post/{{ post.id }}/approve" hx-post="/post/{{ post.id }}/approve" hx-target="this" hx-swap="outerHTML" class="m-inline-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="1">
+      <button type="submit" class="m-action">{{ _('Approve') }}{% if title %}<span class="m-visually-hidden">: {{ title }}</span>{% endif %}</button>
+    </form>
+    {%- endif %}
     {%- endif %}
     <details class="m-menu" data-menu-url="/post/{{ post.id }}/options_menu">
       <summary class="m-action" aria-label="{{ _('More actions: %(what)s', what=title) if title else _('More actions') }}"><svg class="m-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg></summary>

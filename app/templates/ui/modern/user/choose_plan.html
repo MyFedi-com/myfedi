@@ -1,0 +1,55 @@
+{#- Donating (payments.donations): what the visitor already gives, what is offered, and the software's own appeal. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/settings.html' import send, token with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column m-column-full">
+    <h1>{{ _('Donate to %(instance_name)s', instance_name=branding.name) }}</h1>
+    {% if complimentary -%}
+    <p>{{ _('Your membership is complimentary: there is nothing to pay.') }}</p>
+    {%- elif not subscriptions -%}
+    <p>{{ _("By supporting %(instance_name)s financially you will be helping to build a better internet for everyone.", instance_name=branding.name) }}</p>
+    <p>{{ _("Please choose from one of the plans below.") }}</p>
+    {%- endif %}
+    {% if subscriptions or plans -%}
+    <ul class="m-people">
+      {% for subscription in subscriptions -%}
+      <li class="m-card m-person">
+        <h2>{{ _('Manage existing donation plan') }}</h2>
+        <p>{{ titles.get(subscription.offer_id) or _('Regular donation') }}</p>
+        {% if subscription.ends_at -%}
+        <p>{{ _('Cancelled. It runs until %(date)s.', date=subscription.ends_at.strftime('%Y-%m-%d')) }}</p>
+        {%- else -%}
+        {% if subscription.current_period_end %}<p>{{ _('Paid until %(date)s. It does not renew by itself: pay again below before then.', date=subscription.current_period_end.strftime('%Y-%m-%d')) }}</p>{% endif %}
+        {% if member %}{{ send(url_for('payments.cancel', subscription_id=subscription.id), _('Cancel regular donation')) }}{% endif %}
+        {%- endif %}
+        {% if member and current_user.stripe_customer_id -%}
+        <p class="m-hint">{{ _('When your credit card expires you will need to add a new one to continue your donations.') }}</p>
+        {{ send(url_for('payments.billing'), _('Update credit card details')) }}
+        {%- endif %}
+      </li>
+      {% endfor -%}
+      {% for offer in plans -%}
+      <li class="m-card m-person">
+        <h2>{{ offer.title }}</h2>
+        {% if offer.kind == 'link' -%}
+        <a class="m-button" href="{{ offer.url }}" rel="noopener noreferrer nofollow">{{ _('Go to this page') }}<span class="m-visually-hidden">: {{ offer.title }}</span></a>
+        {%- else -%}
+        {% if offer.amount_minor is not none %}<p>{{ money(offer.amount_minor, offer.currency) }}{% if offer.interval %} / {{ offer.interval }}{% endif %}</p>{% endif %}
+        {% if current_user.is_anonymous and offer.kind == 'subscription' -%}
+        <a class="m-button" href="{{ url_for('auth.login', next=url_for('payments.donations')) }}">{{ _('Log in to donate regularly') }}</a>
+        {%- else -%}
+        <form method="post" action="{{ url_for('payments.checkout', offer_id=offer.id) }}">{% if current_user.is_authenticated %}{{ token() }}{% endif %}<button type="submit" class="m-button">{{ _('Pay for one %(period)s', period=offer.interval) if offer.id in prepaid and offer.kind == 'subscription' else _('Donate regularly') if offer.kind == 'subscription' else _('Donate once') }}<span class="m-visually-hidden">: {{ offer.title }}</span></button></form>
+        {%- endif %}
+        {%- endif %}
+      </li>
+      {% endfor -%}
+    </ul>
+    {%- endif %}
+    {% if currency_name %}<p class="m-hint">{{ _('Prices are in %(currency)s.', currency=currency_name) }}</p>{% endif %}
+    <h2 class="m-section-title">{{ _('Support PieFed development') }}</h2>
+    <p>{{ _('PieFed is free and open-source software while operating without any advertising, monetization, or reliance on venture capital. Your donations are vital in supporting the PieFed development effort, allowing us to expand and enhance PieFed with new features.') }}</p>
+    <p class="m-row"><a class="m-button m-button-secondary" href="https://www.patreon.com/PieFed">{{ _('Donate using Patreon') }}</a> <a class="m-button m-button-secondary" href="https://liberapay.com/PieFed/">{{ _('Donate using Liberapay') }}</a></p>
+  </div>
+</div>
+{% endblock %}

@@ -52,3 +52,17 @@ test('it follows the rows ticked by hand', () => {
 test('a page with no bulk actions is left alone', () => {
     assert.equal(setupBulkSelect({ querySelectorAll: () => [] }), 0);
 });
+
+test('the boxes may have another name', () => {
+    const box = input();
+    const toggle = input({ checked: true, dataset: { bulkAll: 'purge', bulkName: 'post_ids' } });
+    setupBulkSelect({
+        querySelectorAll(selector) {
+            if (selector === 'input[data-bulk-all]') return [toggle];
+            assert.equal(selector, 'input[name="post_ids"][form="purge"]');
+            return [box];
+        },
+    });
+    toggle.listeners.change();
+    assert.equal(box.checked, true);
+});

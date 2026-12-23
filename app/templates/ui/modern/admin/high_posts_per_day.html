@@ -1,0 +1,12 @@
+{#- A list of accounts or communities to look into (admin.admin_votes). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_votes' %}
+{% block heading %}{{ _('Creates many posts') }}{% endblock %}
+{% block body %}
+<p>{{ _('These accounts have unusually high stamina, like a bot.') }}</p>
+{% if rows -%}
+{% call table(_('Results'), [_('Account'), _('Average number of posts created per day')]) %}{% for row in rows %}{% set link = row.ap_id if row.ap_id else row.user_name %}
+<tr><td><a href="/u/{{ link }}">{{ link }}</a>{% if row.reposter or row.reposter_override %} <span class="m-mark">{{ _('Reposter') }}</span>{% endif %}</td><td>{{ row.avg_posts_per_day }}</td></tr>{% endfor %}{% endcall %}
+{%- else %}<p class="m-empty">{{ _('Nothing found.') }}</p>{% endif %}
+<p><a href="{{ url_for('admin.admin_votes') }}">{{ _('Back to votes') }}</a></p>
+{% endblock %}

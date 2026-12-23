@@ -1,0 +1,14 @@
+{#- A theme's own version of a template (admin.admin_domain_theme_template). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_themes' %}
+{% set picker_action = url_for('admin.admin_themes') %}
+{% block heading %}{{ _('Theme: %(name)s', name=custom_theme.name) }}{% endblock %}
+{% block body %}
+<p><a href="{{ url_for('admin.admin_domain_theme_edit', domain_id=row.id, theme_id=custom_theme.id) }}">{{ _('Back to the theme') }}</a></p>
+<p>{{ _('An override replaces the site\'s template of the same name wherever a page in this theme uses it. It runs on the server with everything the site can reach: only put code here that you trust.') }}</p>
+<form method="post" action="{{ url_for('admin.admin_domain_theme_template_save', domain_id=row.id, theme_id=custom_theme.id) }}" class="m-stack">{{ token() }}
+  <div class="m-field"><label class="m-label" for="name">{{ _('Template') }}</label><input type="text" class="m-input" id="name" name="name" value="{{ name }}" list="template_names" required><datalist id="template_names">{% for known in names %}<option value="{{ known }}">{% endfor %}</datalist></div>
+  <div class="m-field"><label class="m-label" for="source">{{ _('Source') }}</label><textarea class="m-input m-textarea" id="source" name="source" rows="30" spellcheck="false">{{ source }}</textarea></div>
+  <p><button type="submit" class="m-button">{{ _('Save') }}</button></p>
+</form>
+{% endblock %}

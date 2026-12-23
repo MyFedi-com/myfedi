@@ -11,9 +11,10 @@
                                  region; nothing when there are none.
 -#}
 {% macro field(f, hint='', wrap='', label='') -%}
+{% set own = kwargs.get('id', f.id) -%}
 {% set described = [] -%}
-{% if hint or f.description %}{% set appended = described.append(f.id ~ '-hint') %}{% endif -%}
-{% if f.errors %}{% set appended = described.append(f.id ~ '-errors') %}{% endif -%}
+{% if hint or f.description %}{% set appended = described.append(own ~ '-hint') %}{% endif -%}
+{% if f.errors %}{% set appended = described.append(own ~ '-errors') %}{% endif -%}
 {% set extra = kwargs %}
 {% if described %}{% set extra = dict(extra, **{'aria-describedby': described|join(' ')}) %}{% endif -%}
 {% if f.errors %}{% set extra = dict(extra, **{'aria-invalid': 'true'}) %}{% endif -%}
@@ -21,19 +22,19 @@
 {% if f.type in ('HiddenField', 'CSRFTokenField') -%}
   {{ f(**extra) }}
 {%- elif f.type == 'SubmitField' -%}
-  <button type="submit" class="m-button {{ wrap }}" id="{{ f.id }}" name="{{ f.name }}" value="{{ f.label.text }}">{{ f.label.text }}</button>
+  <button type="submit" class="m-button {{ wrap }}" id="{{ own }}" name="{{ f.name }}" value="{{ f.label.text }}">{{ f.label.text }}</button>
 {%- elif f.type == 'BooleanField' -%}
   <div class="m-field m-field-check {{ wrap }}">
     <label class="m-check">{{ f(class='m-checkbox', **extra) }} <span>{{ f.label.text }}</span></label>
-    {% if hint or f.description %}<p class="m-hint" id="{{ f.id }}-hint">{{ hint or f.description }}</p>{% endif %}
-    {% if f.errors %}<ul class="m-error" id="{{ f.id }}-errors">{% for error in f.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
+    {% if hint or f.description %}<p class="m-hint" id="{{ own }}-hint">{{ hint or f.description }}</p>{% endif %}
+    {% if f.errors %}<ul class="m-error" id="{{ own }}-errors">{% for error in f.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
   </div>
 {%- else -%}
   <div class="m-field {{ wrap }}">
-    {{ f.label(text=label, class='m-label') if label else f.label(class='m-label') }}{% if f.flags.required %} <span class="m-required" aria-hidden="true">*</span>{% endif %}
-    {% if hint or f.description %}<p class="m-hint" id="{{ f.id }}-hint">{{ hint or f.description }}</p>{% endif %}
+    <label class="m-label" for="{{ own }}">{{ label or f.label.text }}{% if f.flags.required %} <span class="m-required" aria-hidden="true">*</span>{% endif %}</label>
+    {% if hint or f.description %}<p class="m-hint" id="{{ own }}-hint">{{ hint or f.description }}</p>{% endif %}
     {{ f(class='m-input' ~ (' m-textarea' if f.type == 'TextAreaField' else ''), **extra) }}
-    {% if f.errors %}<ul class="m-error" id="{{ f.id }}-errors">{% for error in f.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
+    {% if f.errors %}<ul class="m-error" id="{{ own }}-errors">{% for error in f.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
   </div>
 {%- endif %}
 {%- endmacro %}

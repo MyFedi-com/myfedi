@@ -1,0 +1,35 @@
+{#- What a domain allows, how people join it, and the rest (admin.admin_misc). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_misc' %}
+{% block heading %}{{ _('Misc settings') if tenant.is_default else _('Misc settings: %(domain)s', domain=tenant.domain.domain) }}{% endblock %}
+{% block body %}
+{{ errors_summary(form) }}
+<form method="post" class="m-stack">{{ form.csrf_token() if form.csrf_token }}<input type="hidden" name="domain" value="{{ tenant.id }}">{# a save writes this domain, whatever is picked since #}
+  {% call section('misc_content', _('Content settings')) %}
+  {{ tenant_field(form.additional_js, hint=_('JavaScript in this field will be added to every page. Do not include &lt;script&gt; tags.')) }}{{ tenant_field(form.default_filter, hint=_('This is for anonymous users. Logged-in users always default to Subscribed')) }}{{ tenant_field(form.local_feed_all_domains, hint=_('Off: the Local feeds on this domain (posts, comments, microblogs, videos, their RSS and the apps\' Local) list only this domain\'s own communities and people. On: they list those of every domain this server hosts. A local-only domain\'s content is still shown only on that domain.')) }}{{ tenant_field(form.oauth_admin_role) }}{{ tenant_field(form.enable_downvotes) }}{{ tenant_field(form.enable_gif_reply_rep_decrease) }}{{ tenant_field(form.enable_chan_image_filter) }}{{ tenant_field(form.enable_this_comment_filter) }}{{ tenant_field(form.meme_comms_low_quality) }}{{ tenant_field(form.allow_local_image_posts) }}{{ tenant_field(form.max_album_images) }}{{ tenant_field(form.allow_video_file_uploads) }}{{ tenant_field(form.max_video_upload_mb) }}
+  <p><a href="{{ url_for('admin.admin_video_hls') }}">{{ _('Offer videos as HLS streams too') }}</a></p>
+  {{ tenant_field(form.allow_audio_file_uploads) }}{{ tenant_field(form.max_audio_upload_mb) }}{{ tenant_field(form.redirect_policy, hint=_('Controls which servers a "go back" link, a Referer header or a ?next= parameter may send someone to. "Any server at all" is DANGEROUS: it lets anyone craft a link that starts on this site and silently lands the visitor on a phishing page, which is exactly what the safe options prevent. Leave it on "This server only" unless you have a specific reason not to.')) }}{{ tenant_field(form.enable_nsfw) }}{{ tenant_field(form.enable_nsfl) }}{{ tenant_field(form.nsfw_country_restriction, hint=_('Use 2-letter country codes, one per line, e.g. GB. Probably not necessary if NSFW communities is off.')) }}{{ tenant_field(form.community_creation_admin_only) }}{{ tenant_field(form.allow_default_user_add_remote_community) }}{{ tenant_field(form.reports_email_admins) }}{{ tenant_field(form.language_id) }}
+  {% endcall %}
+  {% call section('misc_registration', _('Registration')) %}
+  {{ tenant_field(form.registration_mode, more={'data_referral_prompt': _('Enter your referral code')}) }}
+  {% if form.paid_membership %}{# a sister domain's own: whether and how its members pay, never the default domain's #}
+  <p>{{ _("Whether this domain's members pay, and what for, are this domain's own: never the default domain's.") }}</p>
+  {{ tenant_field(form.paid_membership) }}{{ tenant_field(form.referral_codes) }}{{ tenant_field(form.registration_offer_id) }}{{ tenant_field(form.lapse_grace_days) }}{% endif %}
+  {{ tenant_field(form.application_question, hint=_('You can use markdown here.')) }}{{ tenant_field(form.referral_generators) }}{{ tenant_field(form.referral_max_per_code) }}{{ tenant_field(form.referral_max_per_user, hint=_('Used when the registration mode is "Referral code". Admins are exempt from both limits.')) }}{{ tenant_field(form.email_verification) }}{{ tenant_field(form.captcha_enabled) }}{{ tenant_field(form.captcha_kind, hint=_('The image fails people who can neither read nor hear it. The proof-of-work asks nothing of them, though a bot that waits gets past it too. Apps registering through the API are always given the image.')) }}{{ tenant_field(form.choose_topics) }}{{ tenant_field(form.filter_selection) }}{{ tenant_field(form.auto_decline_countries, hint=_('Use 2-letter country codes, one per line. Requires IPinfo API or a Country information header set.')) }}{{ tenant_field(form.auto_decline_referrers) }}{{ tenant_field(form.ban_check_servers, hint=_('PieFed instances only. One per line, no https:// on the front.')) }}{{ tenant_field(form.registration_approved_email, hint=_('This will be sent after their application is approved. Use markdown.')) }}{{ tenant_field(form.ban_posts) }}
+  {% endcall %}
+  {% call section('misc_other', _('Other random stuff')) %}
+  {{ tenant_field(form.cache_remote_images_locally, hint=_('Turn this off to save storage and reduce server load. Increases load on clients.')) }}{{ tenant_field(form.enable_report_em_dash_replies) }}{{ tenant_field(form.limit_one_em_report_per_user) }}{{ tenant_field(form.read_posts_cutoff) }}{{ tenant_field(form.onion_pow_difficulty) }}{{ tenant_field(form.remote_image_cache_days) }}{{ tenant_field(form.remote_community_themes) }}{{ tenant_field(form.onion_media_cache_mb) }}{{ tenant_field(form.onion_media_image_max_mb) }}{{ tenant_field(form.onion_media_av_max_mb) }}{{ tenant_field(form.log_activitypub_json) }}{{ tenant_field(form.public_modlog) }}{{ tenant_field(form.private_instance) }}{{ tenant_field(form.honeypot) }}{{ tenant_field(form.show_inoculation_block) }}
+  {% endcall %}
+  <p>{{ field(form.submit) }}</p>
+</form>
+{% if current_user.id == 1 and tenant.is_default -%}
+<details class="m-more-options" id="close-instance"><summary>{{ _('Danger Zone! - Instance Deletion') }}</summary>
+  <p>{{ _('You are about to close the instance "<strong>%(domain)s</strong>."', domain=instance_domain) }}</p>
+  <p>{{ _('Once you hit close all other instances will stop sending content to here, new user registration will be closed and an announcement added to the home page.') }}</p>
+  <p>{{ _('This action should be taken a few days before going offline and only after plenty of earlier warning, so communities have time to move, etc.') }}</p>
+  <p>{{ _("Remember, once you do this, there's no going back. Are you sure you want to continue?") }}</p>
+  {{ whole_form(close_form) }}
+</details>
+{%- endif %}
+{% endblock %}
+{% block page_scripts %}<script type="module" src="{{ url_for('static', filename='js/admin_misc_referral.js', changed=getmtime('js/admin_misc_referral.js')) }}" nonce="{{ nonce }}"></script>{% endblock %}

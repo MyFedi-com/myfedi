@@ -39,6 +39,7 @@
   {% endif -%}
   {% if not post.deleted %}{{ link(url_for('post.post_share_mastodon', post_id=post.id), _('Share')) }}{% endif %}
   {% if signed_in %}{{ link(url_for('post.post_reminder', post_id=post.id), _('Remind me about this')) }}{% endif %}
+  {% if signed_in and not post.deleted %}{{ act(url_for('post.post_thread_mute', post_id=post.id), _('Unmute thread') if post.thread_muted_by(current_user.id) else _('Mute thread')) }}{% endif %}
   {% if mine and (pinned or can_pin) -%}   {#- P4: pin to one's profile #}
   {% if pinned %}{{ act(url_for('ui.unpin_post', post_id=post.id), _('Unpin from my profile'), hx=true) }}{% else %}{{ act(url_for('ui.pin_post', post_id=post.id), _('Pin to my profile'), hx=true) }}{% endif %}
   {% endif -%}

@@ -1,0 +1,7 @@
+{#- admin.admin_topics_import -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_topics' %}
+{% block heading %}{{ _('Import topics') }}{% endblock %}
+{% block body %}
+{{ whole_form(form) }}
+{% endblock %}

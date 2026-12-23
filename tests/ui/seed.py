@@ -58,6 +58,7 @@ def seed() -> None:
     post.reply_count = 2
     # The signed-in checks (plan P1 task 14) sign in as Ana through the login form, with a password used nowhere else.
     ana.set_password(UI_PASSWORD)
+    founder.set_password(UI_PASSWORD)   # user 1, who may see every admin page
     ana.unread_notifications = 1
     db.session.add_all([
         Notification(title='Ben Okafor replied to your post', user_id=ana.id, author_id=ben.id, notif_type=NOTIF_POST,

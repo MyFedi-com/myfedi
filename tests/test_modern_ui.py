@@ -185,7 +185,7 @@ class TestEveryPageIsModern:
         assert not is_modern(page(client_for(app), '/subscribe'))
         configure(default_ui='modern')
         soup = page(client_for(app), '/subscribe')
-        assert is_modern(soup) and 'm-compat' in soup.find('main', id='m-main')['class']
+        assert is_modern(soup) and 'm-compat' not in (soup.find('main', id='m-main').get('class') or [])
         assert soup.find(string=re.compile('be kind'))
 
     def test_a_members_only_cms_page_still_sends_a_visitor_to_log_in(self, app, people):
@@ -265,7 +265,8 @@ class TestEveryPageIsModern:
 
 
 class TestRendering:
-    def test_a_classic_page_renders_in_the_shell(self, app, people):
+    def test_a_classic_page_renders_in_the_shell(self, app, people, monkeypatch):
+        monkeypatch.setattr(ui, 'has_modern', lambda name: False)   # a page nobody has ported, as a plugin's is
         configure(default_ui='modern')
         soup = page(client_for(app, people['member']))
         main = soup.find('main', id='m-main')
@@ -323,7 +324,8 @@ class TestRendering:
         executable = [s for s in soup.find_all('script') if s.get('type') not in ('speculationrules',)]
         assert executable and all(s.get('nonce') == nonce for s in executable)
 
-    def test_the_shell_keeps_what_classic_pages_rely_on(self, app, people):
+    def test_the_shell_keeps_what_classic_pages_rely_on(self, app, people, monkeypatch):
+        monkeypatch.setattr(ui, 'has_modern', lambda name: False)
         configure(default_ui='modern')
         soup = page(client_for(app, people['member']))
         assert soup.find('meta', attrs={'name': 'csrf-token'})['content']
@@ -390,9 +392,11 @@ class TestRendering:
         forget_login()
         assert 'X-PF-UI' not in client_for(app).get('/tokens/schema/v1.json').vary
 
-    def test_modern_pages_send_the_header_and_the_shell_does_not(self, app, people):
+    def test_modern_pages_send_the_header_and_the_shell_does_not(self, app, people, monkeypatch):
         configure(default_ui='modern')
-        shell = page(client_for(app, people['member']))
+        with monkeypatch.context() as unported:
+            unported.setattr(ui, 'has_modern', lambda name: False)
+            shell = page(client_for(app, people['member']))
         assert '"x-pf-ui"' not in shell.body['hx-headers'] and not shell.find('meta', attrs={'name': 'pf-ui'})
         forget_login()
         soup = BeautifulSoup(client_for(app).get('/ui/styleguide').get_data(as_text=True), 'html.parser')
@@ -402,7 +406,7 @@ class TestRendering:
         assert set(json.loads(headers)) == {'x-csrftoken', 'x-pf-ui'}   # still valid JSON
 
     def test_has_modern_looks_in_the_modern_tree(self):
-        assert ui.has_modern('compat_base.html') and not ui.has_modern('keyboard_shortcuts.html')
+        assert ui.has_modern('compat_base.html') and not ui.has_modern('errors/500.html')
 
     def test_modern_names_resolve(self):
         assert ui.modern_name('base.html', 'index.html') == ui.SHELL

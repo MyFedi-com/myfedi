@@ -1,0 +1,42 @@
+{#- Posting a link from elsewhere (main.share). A link to a community, feed or person this site knows leads with it
+    (calm reading §6). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/whole_form.html' import whole_form with context %}
+{% from 'ui/modern/_components/settings.html' import token with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Share %(title)s', title=title) }}</h1>
+    {% if shared -%}
+    {%- set kind, target = shared %}
+    <section class="m-card m-stack shared_actor" aria-labelledby="shared_actor_title">
+      {% if kind == 'community' -%}
+      <h2 id="shared_actor_title">{{ _('This link is the community %(name)s', name=target.display_name()) }}</h2>
+      {% if current_user.is_authenticated -%}
+      {%- set status = community_membership(current_user, target) %}
+      {% if status in (SUBSCRIPTION_MEMBER, SUBSCRIPTION_MODERATOR, SUBSCRIPTION_OWNER) %}<p>{{ _('You are a member.') }}</p>
+      {%- elif status == SUBSCRIPTION_PENDING %}<p>{{ _('Your request to join is waiting for an answer.') }}</p>
+      {%- else %}<form method="post" action="/community/{{ target.link() }}/subscribe">{{ token() }}<button type="submit" class="m-button">{{ _('Join') }}<span class="m-visually-hidden"> {{ target.display_name() }}</span></button></form>{% endif %}
+      {%- else %}<p><a class="m-button" href="{{ url_for('auth.login', next='/c/' ~ target.link()) }}">{{ _('Log in to join') }}</a></p>{% endif %}
+      <p><a href="/c/{{ target.link() }}">{{ _('Open the community') }}</a></p>
+      {%- elif kind == 'feed' -%}
+      <h2 id="shared_actor_title">{{ _('This link is the feed %(name)s', name=target.display_name()) }}</h2>
+      <p><a href="/f/{{ target.link() }}">{{ _('Open the feed') }}</a></p>
+      {%- elif kind == 'person' -%}
+      <h2 id="shared_actor_title">{{ _("This link is %(name)s's profile", name=target.display_name()) }}</h2>
+      <p><a href="/u/{{ target.link() }}">{{ _('Open the profile') }}</a></p>
+      {%- else -%}
+      <h2 id="shared_actor_title">{{ _('This link looks like a community on another server') }}</h2>
+      <p><a href="{{ url_for('community.add_remote', address=target) }}">{{ _('Find it and join') }}</a></p>
+      {%- endif %}
+      <p class="m-hint">{{ _('Or post the link to a community below.') }}</p>
+    </section>
+    {%- endif %}
+    {% if communities -%}
+    <p>{{ _('This link has already been shared in these communities:') }}</p>
+    <ul class="m-list">{% for community in communities %}<li><a href="{{ posts_keyed_by_community[community.id].slug }}">{{ community.display_name() }}</a></li>{% endfor %}</ul>
+    {%- endif %}
+    {{ whole_form(form) }}
+  </div>
+</div>
+{% endblock %}

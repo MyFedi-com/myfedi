@@ -1,0 +1,33 @@
+{#- One blocklist and the accounts on it (blocklist.show_blocklist). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/layout.html' import side_card, pager with context %}
+{% from 'ui/modern/_components/people.html' import username with context %}
+{% from 'ui/modern/_components/directory.html' import crumbs with context %}
+{% block app_content %}
+<div class="m-page m-page-with-side">
+  <div class="m-column">
+    {{ crumbs([('/', _('Home')), (url_for('blocklist.blocklists'), _('Blocklists'))], blocklist.title) }}
+    <h1>{{ blocklist.title }}</h1>
+    <p class="m-hint">{{ blocklist.lemmy_link() }}</p>
+    {% if blocklist.description_html %}<div class="m-prose">{{ blocklist.description_html | safe }}</div>{% endif %}
+    <h2 class="m-section-title">{{ _('Blocked accounts') }} ({{ blocklist.num_blocked or 0 }})</h2>
+    {% if blocked_accounts.items -%}
+    <ul class="m-list">{% for user in blocked_accounts.items %}<li>{{ username(user) }}</li>{% endfor %}</ul>
+    {{ pager(prev_url, next_url) }}
+    {%- else %}<p class="m-empty">{{ _('This blocklist is empty.') }}</p>{% endif %}
+  </div>
+  <aside class="m-side" aria-label="{{ _('About this blocklist') }}">
+    {% call side_card(_('About this blocklist'), 'about_blocklist') %}
+    {% if owner %}<p>{{ _('Created by') }} {{ username(owner) }}</p>{% endif %}
+    <p>{{ _('Subscribers') }}: {{ blocklist.subscriptions_count or 0 }}</p>
+    {% if current_user.is_authenticated -%}
+    {% if membership == SUBSCRIPTION_OWNER -%}
+    {% if blocklist.is_local() %}<p><a class="m-button" href="{{ url_for('blocklist.blocklist_edit', blocklist_id=blocklist.id) }}">{{ _('Edit') }}</a></p>{% endif %}
+    {%- elif membership in (SUBSCRIPTION_MEMBER, SUBSCRIPTION_PENDING) %}{% include 'ui/modern/blocklist/_unsubscribe_button.html' %}
+    {%- else %}{% include 'ui/modern/blocklist/_subscribe_button.html' %}<p class="m-hint">{{ _('Subscribing will block everyone on this list, including people added to it later.') }}</p>{% endif %}
+    <p><a class="m-button m-button-secondary" href="{{ url_for('blocklist.blocklist_copy', blocklist_id=blocklist.id) }}">{{ _('Copy') }}</a></p>
+    {%- endif %}
+    {% endcall %}
+  </aside>
+</div>
+{% endblock %}

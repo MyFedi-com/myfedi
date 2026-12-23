@@ -1,0 +1,23 @@
+{#- Every site posts link to (domain.domains). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/layout.html' import pager, tabs with context %}
+{% from 'ui/modern/_components/directory.html' import find with context %}
+{% from 'ui/modern/_components/settings.html' import send, ask with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Domains containing "%(search)s"', search=search) if search else _('Domains') }}</h1>
+    {% if current_user.is_authenticated and current_user.trustworthy() -%}
+    {{ tabs(_('Domain lists'), [('/domains', _('Domains'), true), ('/domains/banned', _('Banned domains'), false)]) }}
+    {{ find(_('Find a domain'), search) }}
+    {%- endif %}
+    {% if domains.items -%}
+    <table class="m-table m-tag-table">
+      <thead><tr><th scope="col">{{ _('Domain') }}</th><th scope="col" title="{{ _('How many times has something on this domain been posted') }}">{{ _('Posts') }}</th></tr></thead>
+      <tbody>{% for domain in domains %}<tr><td><a href="{{ url_for('domain.show_domain', domain_id=domain.id) }}">{{ domain.name }}</a></td><td>{{ domain.post_count }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {%- else %}<p class="m-empty">{{ _('No results to show.') }}</p>{% endif %}
+    {{ pager(prev_url, next_url) }}
+  </div>
+</div>
+{% endblock %}

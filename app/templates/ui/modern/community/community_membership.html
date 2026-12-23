@@ -1,0 +1,17 @@
+{#- A member's own settings for a community (community.community_membership). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/whole_form.html' import whole_form with context %}
+{% from 'ui/modern/_components/settings.html' import ask, send with context %}
+{% set context_tokens = ('community', community.id) %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Membership of %(community)s', community=community.display_name()) }}</h1>
+    <p><a href="/c/{{ community_href(community) }}">{{ _('Back to the community') }}</a></p>
+    {{ whole_form(form) }}
+    {% set status = community_membership(current_user, community) -%}
+    {% if status in (SUBSCRIPTION_MEMBER, SUBSCRIPTION_MODERATOR, SUBSCRIPTION_OWNER) %}{{ ask('/community/' ~ community.link() ~ '/unsubscribe', _('Leave'), _('Leave %(name)s?', name=community.display_name())) }}
+    {%- elif status == SUBSCRIPTION_PENDING %}<p>{{ _('Your request to join is waiting for an answer.') }}</p>{{ send('/community/' ~ community.link() ~ '/unsubscribe', _('Take back the request')) }}{% endif %}
+  </div>
+</div>
+{% endblock %}

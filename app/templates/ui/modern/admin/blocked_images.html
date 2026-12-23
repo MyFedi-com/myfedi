@@ -1,0 +1,10 @@
+{#- Images nobody may post (admin.admin_blocked_images). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% block body %}
+<p><a href="{{ url_for('admin.admin_blocked_image_add') }}" class="m-button">{{ _('Add blocked image') }}</a></p>
+{% if blocked_images -%}
+{% call table(title, [_('Hash'), _('File'), _('Note'), _('Actions')]) %}{% for blocked_image in blocked_images %}{% set name = blocked_image.file_name or blocked_image.hash %}
+<tr><td title="{{ blocked_image.hash }}"><code>{{ blocked_image.hash | shorten(100) }}</code></td><td>{{ blocked_image.file_name }}</td><td>{{ blocked_image.note }}</td>
+  <td><div class="m-row"><a href="{{ url_for('admin.admin_blocked_image_edit', image_id=blocked_image.id) }}">{{ _('Edit') }}<span class="m-visually-hidden">: {{ name }}</span></a>{{ ask(url_for('admin.admin_blocked_image_delete', image_id=blocked_image.id), _('Delete'), _('Remove %(name)s from the blocked images? It could be posted again.', name=name), about=name) }}</div></td></tr>{% endfor %}{% endcall %}
+{%- else %}<p class="m-empty">{{ _('No blocked images.') }}</p>{% endif %}
+{% endblock %}

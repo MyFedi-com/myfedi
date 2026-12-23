@@ -1,0 +1,22 @@
+{#- Following someone from an account on another server (user.fediverse_redirect). Classic sends a returning visitor on
+    after five seconds, by script; here the server they used last is a link, so nobody is moved while they read. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Follow on remote instance') }}</h1>
+    <p>{{ _('We are about to send you to your instance where you will then need to click the "Follow" button.') }}</p>
+    {% if send_to -%}
+    <p class="m-notice m-notice-info">{{ _('Last time you used %(server)s.', server=send_to) }} <a href="https://{{ send_to }}/@{{ user.link() }}@{{ current_app.config['SERVER_NAME'] }}" rel="nofollow noreferrer">{{ _('Go there again') }}</a></p>
+    {%- endif %}
+    {{ errors_summary(form) }}
+    <form method="post" class="m-stack">
+      {{ form.csrf_token() if form.csrf_token }}
+      {{ field(form.instance_url) }}
+      {{ field(form.instance_type) }}
+      <p>{{ field(form.submit) }}</p>
+    </form>
+  </div>
+</div>
+{% endblock %}

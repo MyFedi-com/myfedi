@@ -1,0 +1,10 @@
+{#- A community found on another server, and joining or leaving it. Takes `new_community`, `subscribed`. -#}
+{% from 'ui/modern/_components/settings.html' import section, send with context %}
+{% from 'ui/modern/_components/people.html' import community_link with context %}
+{% if new_community and not new_community.banned -%}
+{% call section('found_community', _('Found a community:')) %}
+<p>{{ community_link(new_community) }}</p>
+{% if subscribed %}{{ send('/community/' ~ new_community.link() ~ '/unsubscribe', _('Leave'), about=new_community.title) }}
+{% elif not new_community.instance.gone_forever %}{{ send('/community/' ~ new_community.link() ~ '/subscribe', _('Join'), style='', about=new_community.title) }}{% endif %}
+{% endcall %}
+{%- endif %}

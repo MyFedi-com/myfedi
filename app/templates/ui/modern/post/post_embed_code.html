@@ -1,0 +1,20 @@
+{#- The HTML that shows a post on another site (post.post_embed_code). Copying needs a script; the box can be copied by
+    hand without one. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/directory.html' import crumbs with context %}
+{% set context_tokens = ('community', post.community.id) %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    {% set way = [] %}{% for crumb in breadcrumbs %}{% set appended = way.append((crumb.url, crumb.text)) %}{% endfor %}
+    {{ crumbs(way, _('Embed code')) }}
+    <h1>{{ _('Embed code for %(post_title)s', post_title=post.title) }}</h1>
+    <div class="m-field">
+      <label class="m-label" for="embedCode">{{ _('Embed code') }}</label>
+      <textarea id="embedCode" class="m-input m-textarea" rows="5" readonly spellcheck="false"><p><iframe src="{{ url_for('post.post_embed', post_id=post.id, _external=True) }}" class="piefed-embed" style="max-width: 100%; border: 0" width="400" allowfullscreen="allowfullscreen"></iframe></p><script src="{{ site_url }}/static/js/embed.js" async="async"></script></textarea>
+    </div>
+    <p class="m-row"><button type="button" class="m-button m-needs-script" data-copy="embedCode">{{ _('Copy to clipboard') }}</button> <span role="status" data-done="{{ _('Copied.') }}" data-failed="{{ _('Could not copy. Select the text and copy it yourself.') }}"></span></p>
+  </div>
+</div>
+{% endblock %}
+{% block end_scripts %}<script type="module" src="{{ url_for('static', filename='js/copy_text.js', changed=getmtime('js/copy_text.js')) }}" nonce="{{ nonce }}"></script>{% endblock %}

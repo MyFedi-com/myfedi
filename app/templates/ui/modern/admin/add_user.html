@@ -1,0 +1,18 @@
+{#- admin.admin_users_add -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_users' %}
+{% set picked = false %}
+{% block heading %}{{ _('Add new user') }}{% endblock %}
+{% block body %}
+{{ errors_summary(form) }}
+<form method="post" enctype="multipart/form-data" id="add_local_user_form" class="m-stack">
+  {{ form.hidden_tag() }}
+  {% for name in ['user_name', 'email', 'password', 'password2', 'about', 'matrix_user_id'] %}{{ field(form[name]) }}{% endfor %}
+  {{ field(form.profile_file, hint=_('Provide a square image that looks good when small.')) }}
+  {{ field(form.banner_file, hint=_('Provide a wide image - letterbox orientation.')) }}
+  {% for name in ['bot', 'verified', 'banned', 'newsletter', 'hide_nsfw', 'hide_nsfl'] %}{{ field(form[name]) }}{% endfor %}
+  {% if current_user.is_admin() %}{{ radios(form.grants) if form.grants.type in ('RadioField', 'MultiCheckboxField') else field(form.grants) }}{% endif %}
+  {{ field(form.site_domain) }}
+  <p>{{ field(form.submit) }}</p>
+</form>
+{% endblock %}

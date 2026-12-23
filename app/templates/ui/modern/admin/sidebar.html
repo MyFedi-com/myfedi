@@ -1,0 +1,20 @@
+{#- The order of the sidebar boxes (admin.admin_sidebar). Each press is a plain form. -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_site' %}
+{% block heading %}{{ _('Sidebar boxes: %(domain)s', domain=row.domain) if row else _('Sidebar boxes') }}{% endblock %}
+{% block body %}
+<p>{{ _('The order the sidebar boxes show in, and which are hidden. A shown box with nothing in it still shows nothing.') }}</p>
+{% for sidebar in sidebars -%}
+{% set place = _('Home page') if sidebar.area == 'home' else _('Community pages') %}
+<h2 id="sidebar-{{ sidebar.area }}">{{ place }}</h2>
+<form method="post" action="#sidebar-{{ sidebar.area }}">{{ token() }}<input type="hidden" name="domain" value="{{ tenant.id }}">{# a press changes this domain, whatever is picked since #}
+  {% if row %}<p>{% if sidebar.own %}{{ _('This domain has its own order.') }} <button type="submit" name="action" value="reset:{{ sidebar.area }}" class="m-button m-button-secondary">{{ _("Use the site's order") }}</button>{% else %}{{ _("This domain shows the site's order. A change here gives it its own.") }}{% endif %}</p>{% endif %}
+  {% call table(place, [_('Box'), _('Shown'), _('Change')]) %}{% for name, label, shown in sidebar.boxes %}
+  <tr id="box-{{ sidebar.area }}-{{ name }}"><td>{{ label }}</td><td>{{ _('Yes') if shown else _('Hidden') }}</td><td><div class="m-row">
+    <button type="submit" name="action" value="{{ sidebar.area }}:up:{{ name }}" class="m-button m-button-secondary" title="{{ _('Move up') }}" aria-label="{{ _('Move %(box)s up', box=label) }}"{{ ' disabled' if loop.first }}>&uarr;</button>
+    <button type="submit" name="action" value="{{ sidebar.area }}:down:{{ name }}" class="m-button m-button-secondary" title="{{ _('Move down') }}" aria-label="{{ _('Move %(box)s down', box=label) }}"{{ ' disabled' if loop.last }}>&darr;</button>
+    <button type="submit" name="action" value="{{ sidebar.area }}:toggle:{{ name }}" class="m-button m-button-secondary">{{ _('Hide') if shown else _('Show') }}<span class="m-visually-hidden">: {{ label }}</span></button></div></td></tr>{% endfor %}{% endcall %}
+</form>
+{% endfor -%}
+<p><a href="{{ url_for('admin.admin_site', domain=tenant.id) }}">{{ _('Back to site profile') }}</a></p>
+{% endblock %}

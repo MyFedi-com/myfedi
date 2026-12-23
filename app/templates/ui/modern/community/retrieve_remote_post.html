@@ -1,0 +1,17 @@
+{#- Fetch one post from another server (search.retrieve_remote_post). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/whole_form.html' import whole_form with context %}
+{% from 'ui/modern/_components/settings.html' import section with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Retrieve Remote Post') }}</h1>
+    <p>{{ _('Enter the full URL of the post submitted to %(community_name)s', community_name=community.ap_id) if community else _('Enter the full URL of the post') }}</p>
+    <p>{{ _("Note: URL needs to match the one from the post author's instance (which may be different from the community's instance)") }}</p>
+    {{ whole_form(form) }}
+    {% if new_post -%}
+    {% call section('found_post', _('Found a post:')) %}<p><a href="{{ new_post.slug or '/post/' ~ new_post.id }}">{{ new_post.title }}</a></p>{% endcall %}
+    {%- endif %}
+  </div>
+</div>
+{% endblock %}

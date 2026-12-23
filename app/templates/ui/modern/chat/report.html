@@ -1,0 +1,3 @@
+{#- chat.chat_report -#}
+{% extends 'ui/modern/_report_page.html' %}
+{% block heading %}{{ _('Report conversation with "%(member_names)s"', member_names=conversation.member_names(current_user.id)) }}{% endblock %}

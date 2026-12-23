@@ -1,0 +1,17 @@
+{#- admin.admin_video_hls -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_misc' %}
+{% block heading %}{{ _('Video streaming (HLS)') }}{% endblock %}
+{% block body %}
+<p>{{ _('Offer uploaded videos as HLS streams too, beside the MP4 files every app can already play. Some apps play HLS only (P2Play, for one), and HLS lets a player change size as the connection changes.') }}</p>
+<p class="m-notice m-notice-warning">{{ _('Storage: each video gains a second copy of every size it is offered in (the upload, when it is H.264, and its 480p and 360p copies), so its storage roughly doubles. The copies are made by repackaging, not by encoding again, so they cost little CPU.') }}</p>
+<form method="post" class="m-stack">{{ token() }}
+  <label class="m-check"><input class="m-checkbox" type="checkbox" name="enabled" id="hls_enabled"{{ ' checked' if enabled }} aria-describedby="hls_hint"> <span>{{ _('Offer videos as HLS streams') }}</span></label>
+  <p class="m-hint" id="hls_hint">{{ _('Turning this on makes HLS copies of videos uploaded from then on. Turning it off stops offering them at once and keeps their files, so turning it on again needs no rebuilding.') }}</p>
+  <p><button type="submit" name="action" value="save" class="m-button">{{ _('Save') }}</button></p>
+</form>
+<p id="hls_usage">{{ ngettext('%(num)d video has HLS copies, taking %(size)s.', '%(num)d videos have HLS copies, taking %(size)s.', videos, size=size|filesizeformat) }}</p>
+<div class="m-row"><form method="post">{{ token() }}<button type="submit" name="action" value="backfill" class="m-button m-button-secondary"{{ ' disabled' if not enabled }}>{{ _('Make HLS copies of earlier videos') }}</button></form>
+  {{ ask(request.path, _('Delete every HLS copy'), _('Delete the HLS copies of every video?'), fields={'action': 'delete'}) }}</div>
+<p class="m-hint">{{ _('Both run in the background. Deleting frees the storage; while HLS is on, new uploads still get copies, and making them again for earlier videos is the button beside it.') }}</p>
+{% endblock %}

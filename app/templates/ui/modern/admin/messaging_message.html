@@ -1,0 +1,28 @@
+{#- Write, schedule or read a message to members (admin.messaging_new, messaging_edit). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_messaging' %}
+{% block heading %}{{ message.subject if message else _('New message') }}{% endblock %}
+{% block body %}
+<p><a href="{{ url_for('admin.messaging') }}">{{ _('Back to messaging') }}</a></p>
+{% if message %}<p id="message_status">{% if message.status == 'draft' %}{{ _('Draft: not sent.') }}{% elif message.status == 'scheduled' %}{{ _('Scheduled for %(when)s UTC.', when=message.scheduled_for.strftime('%Y-%m-%d %H:%M')) }}{% elif message.status == 'sending' %}{{ _('Sending: %(num)d so far.', num=message.sent_count) }}{% else %}{{ _('Sent %(when)s UTC to %(num)d members.', when=message.sent_at.strftime('%Y-%m-%d %H:%M'), num=message.sent_count) }}{% if message.failed_count %} {{ _('%(num)d could not be sent.', num=message.failed_count) }}{% endif %}{% endif %}{% if count is not none and message.status in ('draft', 'scheduled') %}<br>{{ ngettext('It would reach %(num)d member now.', 'It would reach %(num)d members now.', count) }}{% endif %}</p>{% endif %}
+{% if problems %}<div class="m-notice m-notice-error" role="alert" id="message_problems"><ul>{% for problem in problems %}<li>{{ problem }}</li>{% endfor %}</ul></div>{% endif %}
+{% if read_only -%}
+<dl class="m-facts"><dt>{{ _('Subject') }}</dt><dd>{{ message.subject }}</dd><dt>{{ _('Sent from') }}</dt><dd id="message_from_domain">{{ from_domain }}</dd></dl>
+<h2>{{ _('Text') }}</h2>
+<pre class="m-pre-wrap">{{ message.body }}</pre>
+{%- else -%}
+<form method="post" id="message_form" class="m-stack">{{ form.csrf_token }}
+  {{ field(form.subject) }}{{ field(form.body) }}
+  <p class="m-hint">{{ _('You can use:') }} {% for p in placeholders %}<code>{{ '{' + p.name + '}' }}</code> {{ p.description }}{% if not loop.last %}, {% endif %}{% endfor %}. {{ _('Write {{ or }} for a brace.') }}</p>
+  {{ field(form.from_domain, hint=_("The domain whose name the message goes by, and whose address its links and {site_url} use. With each member's home domain, every member gets it from the domain their account is on.")) }}
+  {{ radios(form.audience) if form.audience.type == 'RadioField' else field(form.audience) }}
+  <fieldset class="m-fieldset" id="audience_filters"><legend>{{ _('Filters (all that you set must match)') }}</legend>{% for f in [form.domains, form.roles, form.subscription, form.offers] %}{{ radios(f) if f.type in ('RadioField', 'MultiCheckboxField') else field(f) }}{% endfor %}</fieldset>
+  {{ field(form.picked) }}
+  {{ field(form.service_notice, hint=_('Without it, members who turned the newsletter off do not get the message, and each copy has a link to turn it off. Use it only for news every member needs, such as changes to the terms or the service.')) }}
+  {{ field(form.scheduled_for) }}
+  <div class="m-row">{{ field(form.save, wrap='m-button-secondary') }} {{ field(form.send_test, wrap='m-button-secondary') }} {{ field(form.schedule) }} {{ field(form.send_now, wrap='m-button-danger') }}</div>
+</form>
+{%- endif %}
+{% if message %}<div class="m-row">{% if message.status == 'scheduled' %}{{ send(url_for('admin.messaging_unschedule', message_id=message.id), _('Unschedule')) }}{% endif %}{% if message.status == 'draft' %}{{ ask(url_for('admin.messaging_delete', message_id=message.id), _('Delete draft'), _('Delete this draft?')) }}{% endif %}{{ send(url_for('admin.messaging_duplicate', message_id=message.id), _('Copy into a new draft')) }}</div>{% endif %}
+{% if preview %}{% call section('preview', _('Preview, with sample values')) %}<p><strong>{{ preview.subject }}</strong></p><iframe sandbox="" class="m-mail-preview" srcdoc="{{ preview.html_body }}" title="{{ _('Preview') }}"></iframe>{% endcall %}{% endif %}
+{% endblock %}

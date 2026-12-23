@@ -1,0 +1,24 @@
+{#- Topics and feeds to look through (main.explore): classic's two tabs, one after the other. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/directory.html' import tree with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column m-column-full">
+    <h1>{{ _('Explore') }}</h1>
+    <section id="topics_tab" aria-labelledby="topics_title">
+      <h2 class="m-section-title" id="topics_title">{{ _('Topics') }}</h2>
+      {% if topics %}<div class="m-tree-columns">{{ tree(topics) }}</div>{% else %}<p class="m-empty">{{ _('There are no communities yet.') }}</p>{% endif %}
+    </section>
+    <section id="feeds_tab" aria-labelledby="feeds_title">
+      <h2 class="m-section-title" id="feeds_title">{{ _('Feeds') }}</h2>
+      <ul class="m-list">
+        {%- for item in menu_instance_feeds or [] %}<li><a href="/f/{{ item.link() }}">{{ item.title }}</a></li>{% endfor %}
+        {%- if current_user.is_authenticated %}<li><a href="/u/{{ current_user.link() }}/myfeeds">{{ _('My Feeds') }}</a></li>{% endif %}
+        {%- for item in (menu_my_feeds or []) | list + (menu_subscribed_feeds or []) | list %}<li><a href="/f/{{ item.link() }}">{{ item.title }}</a></li>{% endfor %}
+        <li><a href="/feeds">{{ _('Public Feeds') }}</a></li>
+      </ul>
+    </section>
+    <p><a class="m-button m-button-secondary" href="/communities">{{ _('More communities') }}</a></p>
+  </div>
+</div>
+{% endblock %}

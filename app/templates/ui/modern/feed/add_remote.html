@@ -1,0 +1,19 @@
+{#- Find a feed on another server (feed.feed_add_remote). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Add remote Feed') }}</h1>
+    {{ errors_summary(form) }}
+    <form method="post" class="m-stack">
+      {{ form.csrf_token() if form.csrf_token }}
+      <div><p class="m-hint">{{ _('Accepted address formats') }}:</p>
+        <ul class="m-hint"><li>~feedname@server.name</li><li>https://server.name/f/feedname (piefed)</li></ul></div>
+      {{ field(form.address) }}
+      <p>{{ field(form.submit) }}</p>
+    </form>
+    {% if new_feed %}{% include 'ui/modern/feed/_found.html' %}{% endif %}
+  </div>
+</div>
+{% endblock %}

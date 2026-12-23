@@ -1,0 +1,39 @@
+{#- The servers this one knows (instance.list_instances). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/layout.html' import pager with context %}
+{% from 'ui/modern/_components/directory.html' import find with context %}
+{% macro pick(label, items) -%}
+<nav class="m-sorts" aria-label="{{ label }}">
+  {%- for key, text, shown in items if shown and (key in ('allowed', 'blocked') or not allowed_or_blocked) %}<a class="m-sort" href="{{ url_for('instance.list_instances', filters=filters + [key], search=search, page=page) }}"{% if key in filters %} aria-current="true"{% endif %} rel="nofollow noindex">{{ text }}</a>{% endfor -%}
+</nav>
+{%- endmacro %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column m-column-full">
+    <div class="m-toolbar"><h1>{{ title }}</h1><a href="/statistics">{{ _('Statistics') }}</a></div>
+    {{ find(_('Find a server'), search, {'page': page, 'filters': filters}, url_for('instance.list_instances')) }}
+    <div class="m-toolbar">
+      {{ pick(_('Online Status'), [('online', _('Online'), true), ('dormant', _('Dormant'), true), ('gone_forever', _('Gone Forever'), true)]) }}
+      {{ pick(_('Federation Status'), [('allowed', _('Allowed'), allowed), ('blocked', _('Blocked'), blocked), ('federated', _('Federated'), true), ('trusted', _('Trusted'), trusted), ('silenced', _('Silenced'), silenced)]) }}
+    </div>
+    {% if instances -%}
+    <div class="m-table-scroll" role="region" aria-label="{{ title }}" tabindex="0">
+      <table class="m-table m-table-text">
+        <thead><tr><th scope="col">{{ _('Instance') }}</th><th scope="col">{{ _('More details') }}</th><th scope="col">{{ _('Software') }}</th><th scope="col">{{ _('Version') }}</th><th scope="col">{{ _('Heard from') }}</th><th scope="col">{{ _('Status') }}</th></tr></thead>
+        <tbody>
+          {%- for instance in instances %}
+          <tr><td><a href="{{ url_for('instance.instance_overview', instance_domain=instance.domain) }}">{{ instance.domain }}</a></td>
+            <td><a href="{{ url_for('instance.instance_people', instance_domain=instance.domain) }}">{{ _('People') }}</a> · <a href="{{ url_for('instance.instance_posts', instance_domain=instance.domain) }}">{{ _('Posts') }}</a></td>
+            <td>{{ instance.software or '' }}</td><td>{{ instance.version or '' }}</td><td>{{ localize_datetime(instance.last_seen, locale) if instance.last_seen }}</td>
+            <td>{{ _('Gone') if instance.dormant and instance.gone_forever else _('Dormant') if instance.dormant else _('Online') }}</td></tr>
+          {%- endfor %}
+        </tbody>
+      </table>
+    </div>
+    {{ pager(prev_url, next_url) }}
+    {% else -%}
+    <p class="m-empty">{{ _('No results to show.') }}</p>
+    {% endif -%}
+  </div>
+</div>
+{% endblock %}

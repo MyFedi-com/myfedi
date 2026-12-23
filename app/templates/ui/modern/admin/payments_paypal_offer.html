@@ -1,0 +1,10 @@
+{#- An offer sold through PayPal. -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_payments' %}
+{% block body %}
+<p><a href="{{ url_for('admin.admin_payments') }}">{{ _('Back to payments') }}</a></p>
+{{ errors_summary(form) }}
+{% set hints = {'offer_group': _('A subscription replaces any other subscription in its group. Different groups can run together.')} %}
+<form method="post" class="m-stack">{{ form.hidden_tag() }}{% for name in ['title', 'plan_id', 'amount', 'currency', 'offer_group', 'grants_donor', 'donor_days', 'position', 'domains', 'active'] %}{{ radios(form[name]) if form[name].type in ('RadioField', 'MultiCheckboxField') else field(form[name], hint=hints.get(name, '')) }}{% endfor %}<p>{{ field(form.save) }}</p></form>
+{% if offer %}{{ ask(url_for('admin.admin_payments_offer_delete', offer_id=offer.id), _('Delete'), _('Delete the offer %(title)s?', title=offer.title)) }}{% endif %}
+{% endblock %}

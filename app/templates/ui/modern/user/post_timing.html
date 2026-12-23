@@ -1,0 +1,14 @@
+{#- When a person's posts were made, those close together marked (user.post_timing). -#}
+{% extends 'ui/modern/user/_person_page.html' %}
+{% block heading %}{{ _('Post timings of %(user_name)s', user_name=user.user_name) }}{% endblock %}
+{% block about %}
+<p>{{ _('Posts created very quickly are a possible sign of bot activity.') }}</p>
+{% if posts -%}
+<ul class="m-list">
+  {% for post in posts -%}
+  {% set when = post.posted_at.strftime('%Y-%m-%d %H:%M:%S') -%}
+  <li>{% if post.id in close_together %}<strong>{{ when }}</strong> <span class="m-mark m-mark-warn">{{ _('Close together') }}</span>{% else %}{{ when }}{% endif %}</li>
+  {% endfor -%}
+</ul>
+{%- else %}<p class="m-empty">{{ _('No posts yet.') }}</p>{% endif %}
+{% endblock %}

@@ -1,0 +1,19 @@
+{#- The last question before an account goes (user.delete_account). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Delete %(username)s', username=user.link()) }}</h1>
+    <p class="m-notice m-notice-warning">{{ _('You are about to permanently delete the account with the username "<strong>%(username)s</strong>." This means your profile will disappear, pictures will be deleted. Text-based posts will stay but look like they are from someone named "deleted".', username=user.user_name) }}</p>
+    <p>{{ _('Once you hit delete, nobody can use "%(username)s" as a username again. We are doing this so nobody pretends to be you.', username=user.user_name) }}</p>
+    <p>{{ _("We will tell other websites (fediverse instances) that your account is gone. But it's up to them to decide what to do with any copies they have of your stuff. Some websites work differently than ours.") }}</p>
+    <p>{{ _("Remember, once you do this, there's no going back. Are you sure you want to continue?") }}</p>
+    {{ errors_summary(form) }}
+    <form method="post">
+      {{ form.csrf_token() if form.csrf_token }}
+      <p class="m-row">{{ field(form.submit, wrap='m-button-danger') }} <a class="m-button m-button-secondary" href="{{ url_for('user.user_settings') }}">{{ _('Cancel') }}</a></p>
+    </form>
+  </div>
+</div>
+{% endblock %}

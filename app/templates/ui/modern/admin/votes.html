@@ -1,0 +1,26 @@
+{#- Signs of vote manipulation (admin.admin_votes). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_votes' %}
+{% block heading %}{{ _('Votes') }}{% endblock %}
+{% block body %}
+<p>{{ _('All these statistics are for activity in the last %(days)d days.', days=findings.targeting_days) }}</p>
+<p><a class="m-button m-button-secondary" href="?refresh=1" rel="nofollow">{{ _('Recheck now') }}</a></p>
+{% set stopped = _('This check took too long to run and was stopped. Try Recheck now.') %}
+{% call section('targeting', _('Accounts that only ever vote on one person')) %}
+{% if findings.targeting_failed %}<p>{{ stopped }}</p>
+{% elif findings.targeting %}<ul class="m-list">{% for f in findings.targeting %}
+  <li><a href="/u/{{ f.voter }}">{{ f.voter }}</a> {{ _('cast %(votes)d votes against', votes=f.votes) if f.against else _('cast %(votes)d votes for', votes=f.votes) }} <a href="/u/{{ f.target }}">{{ f.target }}</a>
+    {% if f.too_fast %}<strong>{{ _('in %(span)s', span=f.span) }}</strong>,{% endif %} {{ _('across %(n)d different communities,', n=f.communities) }} {{ _('That is %(pct)d%% of their votes.', pct=f.share_pct) }} <a href="/u/{{ f.voter }}/voting_patterns">{{ _('voting patterns') }}<span class="m-visually-hidden">: {{ f.voter }}</span></a></li>{% endfor %}</ul>
+{% else %}<p class="m-empty">{{ _('Nothing found.') }}</p>{% endif %}
+{% endcall %}
+{% call section('namesakes', _('The same username on several servers, voting for itself')) %}
+{% if findings.namesake_failed %}<p>{{ stopped }}</p>
+{% elif findings.namesakes %}<ul class="m-list">{% for g in findings.namesakes %}
+  <li>{{ ngettext('%(num)d account called', '%(num)d accounts called', g.accounts|length) }} <strong>{{ g.username }}</strong> {{ ngettext('on another server', 'on other servers', g.accounts|length) }} {{ _('cast %(votes)d downvotes against', votes=g.downs) if g.downs else _('cast %(votes)d upvotes for', votes=g.ups) }} <a href="/u/{{ g.target }}">{{ g.target }}</a>.
+    <br>{% for a in g.accounts %}<a href="/u/{{ a.label }}">{{ a.label }}</a> ({{ a.votes }}){% if not loop.last %}, {% endif %}{% endfor %}</li>{% endfor %}</ul>
+{% else %}<p class="m-empty">{{ _('Nothing found.') }}</p>{% endif %}
+{% endcall %}
+{% call section('vote_reports', _('Other reports')) %}
+<ul class="m-list">{% for endpoint, text in [('admin.admin_votes_for_noone', _('Accounts that never vote')), ('admin.admin_votes_serial_downvoters', _('Serial downvoters')), ('admin.admin_votes_without_posting', _('Votes without posting')), ('admin.admin_high_posts_per_day', _('Creates many posts')), ('admin.admin_no_link_diversity', _('Always links to the same place')), ('admin.admin_old_silent_voters', _('Communities full of bots')), ('admin.admin_old_silent_voters_weekly', _('Communities full of bots - recent'))] %}<li><a href="{{ url_for(endpoint) }}">{{ text }}</a></li>{% endfor %}</ul>
+{% endcall %}
+{% endblock %}

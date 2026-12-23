@@ -1,0 +1,53 @@
+{#- A community's settings (community.community_edit): the form, then its pictures and the end of it, which are forms of
+    their own. -#}
+{% extends 'ui/modern/community/_moderation.html' %}
+{% from 'ui/modern/_components/settings.html' import radios with context %}
+{% set here = _('Settings') %}
+{% block heading %}{{ _('Edit %(community)s', community=community.display_name()) }}{% endblock %}
+{% block body %}
+<p>{{ _('Edit and configure this community') }}</p>
+{{ errors_summary(form) }}
+<form method="post" enctype="multipart/form-data" id="add_local_community_form" class="m-stack m-settings">
+  {{ form.csrf_token() if form.csrf_token }}
+  <div class="m-settings-sections">
+    {% call section('community_about', _('About')) %}
+    {{ field(form.title) }}
+    {{ field(form.description, hint=_('Markdown is allowed.')) }}
+    {{ field(form.posting_warning, hint=_('This is shown above the field where people compose their content. Only use this if really necessary.')) }}
+    {{ field(form.topic) }}
+    {{ radios(form.languages) if form.languages.type == 'MultiCheckboxField' else field(form.languages) }}
+    {% endcall %}
+    {% call section('community_look', _('Pictures and layout')) %}
+    {{ field(form.icon_file, hint=_('Provide a square image that looks good when small.')) }}
+    {{ field(form.banner_file, hint=_('Provide a wide image - letterbox orientation.')) }}
+    {{ field(form.default_layout) }}
+    {% endcall %}
+    {% call section('community_content', _('Content')) %}
+    {{ field(form.nsfw) }}{{ field(form.nsfl) }}{{ field(form.ai_generated) }}{{ field(form.question_answer) }}
+    {{ field(form.default_hashtag) }}{{ field(form.default_post_type) }}
+    {{ field(form.post_url_type, hint=_('Some languages, e.g. Japanese, do not work well with friendly urls.')) }}
+    {% endcall %}
+    {% call section('community_people', _('People')) %}
+    {{ field(form.restricted_to_mods) }}{{ field(form.new_mods_wanted) }}{{ field(form.downvote_accept_mode) }}
+    {% include 'ui/modern/community/_access.html' %}
+    {% endcall %}
+  </div>
+  {{ field(form.submit) }}
+</form>
+{% if community.icon_id or community.image_id -%}
+{% call section('community_pictures', _('Current pictures')) %}
+{% if community.icon_id -%}
+<figure class="m-figure"><img src="{{ community.icon_image() }}" alt="{{ _('The icon of %(name)s', name=community.title) }}" class="m-thumb" loading="lazy"><figcaption class="m-hint">{{ _('Icon') }}</figcaption></figure>
+{{ ask(url_for('community.remove_icon', community_id=community.id), _('Delete image'), _('Delete the icon?'), fields={'back': 1}, about=_('Icon')) }}
+{%- endif %}
+{% if community.image_id -%}
+<figure class="m-figure"><img src="{{ community.header_image() }}" alt="{{ _('The banner of %(name)s', name=community.title) }}" loading="lazy"><figcaption class="m-hint">{{ _('Banner') }}</figcaption></figure>
+{{ ask(url_for('community.remove_header', community_id=community.id), _('Delete image'), _('Delete the banner?'), fields={'back': 1}, about=_('Banner')) }}
+{%- endif %}
+{% endcall %}
+{%- endif %}
+{% if community.is_local() and (community.is_owner() or user_access('administer all communities', current_user.get_id(), on=community)) -%}
+{{ ask(url_for('community.community_delete', community_id=community.id), _('Delete community'), _('Delete the community %(name)s?', name=community.title)) }}
+{%- endif %}
+{% endblock %}
+{% block end_scripts %}<script type="module" src="{{ url_for('static', filename='js/community_form.js', changed=getmtime('js/community_form.js')) }}" nonce="{{ nonce }}"></script>{% endblock %}

@@ -1,0 +1,14 @@
+{#- admin.admin_role_delete -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_permissions' %}
+{% block heading %}{{ _('Delete the role %(name)s?', name=role.name) }}{% endblock %}
+{% block body %}
+{% if tiers %}<p id="tiers">{{ _('Deleting it also takes it off: %(tiers)s.', tiers=tiers|join(', ')) }}</p>{% endif %}
+{% if grants %}<p>{{ ngettext('It has %(num)d grant, which deleting it revokes:', 'It has %(num)d grants, which deleting it revokes:', grants|length) }}</p>
+<ul id="grants">{% for row in grants %}<li>{{ row.user.user_name if row.user else '' }}{% if row.grant.expires_at %}, {{ _('until %(when)s', when=row.grant.expires_at.strftime('%Y-%m-%d')) }}{% endif %}</li>{% endfor %}</ul>
+{% else %}<p>{{ _('Nobody holds it.') }}</p>{% endif %}
+<form method="post" class="m-stack">{{ form.hidden_tag() }}
+  {% if grants %}<label class="m-check"><input class="m-checkbox" type="checkbox" name="revoke_all" value="1" id="revoke_all"> <span>{{ ngettext('Revoke %(num)d grant', 'Revoke all %(num)d grants', grants|length) }}</span></label>{% endif %}
+  <div class="m-row"><button type="submit" class="m-button m-button-danger">{{ _('Delete role') }}</button> <a class="m-button m-button-secondary" href="{{ url_for('admin.admin_role', role_id=role.id) }}">{{ _('Cancel') }}</a></div>
+</form>
+{% endblock %}

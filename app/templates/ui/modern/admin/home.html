@@ -1,0 +1,192 @@
+{#- The admin front page (admin.admin_home): what waits, every page, and how the server is doing. -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% block heading %}{{ _('Admin') }}{% endblock %}
+{% block body %}
+{% if work_cards -%}
+<section aria-labelledby="waiting-heading"><h2 id="waiting-heading">{{ _('Waiting for you') }}</h2>
+<ul class="m-cards">{% for card in work_cards %}<li class="m-fieldset admin_work_card" id="work-{{ card.key }}"><p>{{ card.label }}</p><p class="m-work-count">{{ card.count }}</p><a href="{{ card.url }}">{{ card.link_text }}</a></li>{% endfor %}</ul></section>
+{%- endif %}
+<section aria-labelledby="pages-heading"><h2 id="pages-heading">{{ _('Admin pages') }}</h2>
+<div class="m-cards">{% for part in sections %}<div><h3>{{ part.label }}</h3><ul class="m-list">{% for page in part.pages %}<li><a href="{{ page.url }}">{{ page.label }}</a></li>{% endfor %}</ul></div>{% endfor %}</div></section>
+<h2>{{ _('Resource usage') }}</h2>
+<p>{{ _('Load average: ') }} {% for load in [load1, load5, load15] %}{% if load > num_cores %}<strong class="m-mark m-mark-warn">{{ '%.2f' % load }}</strong>{% else %}{{ '%.2f' % load }}{% endif %} {% endfor %}</p>
+<p>{{ disk_usage | safe }}</p>
+{% if usage -%}
+        <h2>{{ _('Usage in the last 24 hours') }}</h2>
+        <p id="usage-users-seen">{{ _('Signed-in users seen: %(count)d', count=usage.users_seen) }}</p>
+        {% if usage.maintenance_configured -%}
+        {% if usage.maintenance is none -%}
+        <p id="usage-maintenance">{{ _('Maintenance page served: unavailable') }}</p>
+        {% else -%}
+        <p id="usage-maintenance">{{ _('Maintenance page served (the site was down, restarting or in planned maintenance): %(count)d', count=usage.maintenance.total) }}
+        {%- if usage.maintenance.by_status %} ({% for status, pages in usage.maintenance.by_status %}{{ _('%(status)d: %(pages)d', status=status, pages=pages) }}{{ ', ' if not loop.last }}{% endfor %}){% endif %}</p>
+        {% if usage.maintenance.by_request -%}
+        {% set unrecorded = usage.maintenance.total - usage.maintenance.by_request | sum(attribute=2) -%}
+        <p id="usage-maintenance-requests">{{ _('By request (method and kind; an inbox POST is a federation delivery, which its sender retries):') }}
+        {%- for method, kind, pages in usage.maintenance.by_request %} {{ _('%(method)s %(kind)s: %(pages)d', method=method, kind=kind, pages=pages) }}{{ ',' if not loop.last }}{% endfor %}
+        {%- if unrecorded > 0 %}{{ _(', not recorded: %(pages)d', pages=unrecorded) }}{% endif %}</p>
+        {% endif -%}
+        {% endif -%}
+        {% endif -%}
+        {% set anonymous = usage.anonymous -%}
+        {% if anonymous is none -%}
+        <p id="usage-anonymous">{{ _('Anonymous visitors (unique IP addresses): unavailable') }}</p>
+        {% else -%}
+        <p id="usage-anonymous">{{ _('Anonymous visitors (unique IP addresses, approximate): %(count)d', count=anonymous.visitors) }}</p>
+        <p id="usage-ran-script">{{ _("Of these, ran the page's script (real browsers: people, or crawlers that drive one): %(count)d", count=anonymous.ran_script) }}</p>
+        <p id="usage-page-views">{{ _('Pages served to them: %(count)d', count=anonymous.page_views) }}</p>
+        {% if anonymous.turned_away -%}
+        <p id="usage-turned-away">{{ _('Addresses sent to the bot challenge that never got a page (approximate): %(count)d', count=anonymous.turned_away) }}</p>
+        {% endif -%}
+        {% if anonymous.trap_hits -%}
+        <p id="usage-trap">{{ _('Followed the hidden honeypot link (crawlers, not counted above): %(hits)d requests from %(addresses)d addresses. Those also sent to the tarpit are the honeypot signal in the table below.', hits=anonymous.trap_hits, addresses=anonymous.trap_addresses) }}</p>
+        {% endif -%}
+        {% if anonymous.verdicts -%}
+        <div>
+            <div class="m-table-scroll" role="region" aria-labelledby="usage-verdicts-caption" tabindex="0"><table class="m-table m-table-text" id="usage-verdicts"><caption id="usage-verdicts-caption">{{ _('Bot challenge classifier: requests by class, each followed by the signals behind it. One request can carry several signals, so they can add up to more than their class.') }}</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">{{ _('Class or signal') }}</th>
+                        <th scope="col">{{ _('Requests') }}</th>
+                        <th scope="col">{{ _('Unique addresses') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {#- the classifier's class names say what the challenge does with a request, not what is known:
+                        likely-human is everyone not identified; solving the challenge proves a real browser, not a person (a
+                        headless crawler fleet solves it too) -#}
+                    {% set verdict_labels = {
+                        'likely-human': _('Not identified: sent to the challenge'),
+                        'likely-legitimate-bot': _('Identified bot: served the page'),
+                        'likely-malicious': _('Likely malicious: sent to the tarpit'),
+                        'passed': _('Solved the challenge (real browsers: people, or crawlers that drive one)'),
+                    } -%}
+                    {#- signals pyfedi adds itself, for a crawler it sent to the tarpit on its own -#}
+                    {% set signal_labels = {
+                        'honeypot': _('followed the honeypot link'),
+                        'trap': _("followed the challenge page's hidden link"),
+                    } -%}
+                    {#- signals counted before they carried their class ("signal:<name>") come last: under a heading of
+                        their own, or they read as the last class's -#}
+                    {% set classless = namespace(shown=false) -%}
+                    {% for field, count in anonymous.verdicts.items() -%}
+                    {% set kind, _sep, name = field.partition(':') -%}
+                    {% if kind == 'signal' and ':' in name %}{% set name = name.partition(':')[2] %}
+                    {%- elif kind == 'signal' and not classless.shown %}{% set classless.shown = true -%}
+                    <tr>
+                        <td><strong>{{ _('Signals recorded before they were kept under their class, of any class') }}</strong></td>
+                        <td></td>
+                        <td></td>
+                    </tr>
+                    {% endif -%}
+                    <tr>
+                        <td>{% if kind in ('class', 'event') %}<strong>{{ verdict_labels.get(name, name) }}</strong>{% if name in verdict_labels %} <code>{{ name }}</code>{% endif %}{% else %}<span class="m-indent">{% if name in signal_labels %}{{ signal_labels[name] }} <code>{{ name }}</code>{% else %}{{ name }}{% endif %}</span>{% endif %}</td>
+                        <td>{{ count }}</td>
+                        <td>{% if kind in ('class', 'event') %}{{ anonymous.verdict_addresses.get(name, 0) }}{% endif %}</td>
+                    </tr>
+                    {% endfor -%}
+                </tbody>
+            </table></div>
+        </div>
+        {% endif -%}
+        {% if anonymous.pages -%}
+        <div>
+            <div class="m-table-scroll" role="region" aria-labelledby="usage-pages-caption" tabindex="0"><table class="m-table m-table-text" id="usage-pages"><caption id="usage-pages-caption">{{ _('Pages served to anonymous visitors, by kind of page (the %(count)d with the most)', count=anonymous.pages | length) }}</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">{{ _('Kind of page') }}</th>
+                        <th scope="col">{{ _('Pages') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for page, count in anonymous.pages -%}
+                    <tr>
+                        <td><code>{{ page }}</code></td>
+                        <td>{{ count }}</td>
+                    </tr>
+                    {% endfor -%}
+                </tbody>
+            </table></div>
+        </div>
+        {% endif -%}
+        {% if anonymous.login_redirects -%}
+        <div>
+            <div class="m-table-scroll" role="region" aria-labelledby="usage-login-redirects-caption" tabindex="0"><table class="m-table m-table-text" id="usage-login-redirects"><caption id="usage-login-redirects-caption">{{ _('Fediverse servers sent to the login page, by what they asked for (the %(count)d with the most). A link preview or profile check that ends there shows the login page in place of the page linked.', count=anonymous.login_redirects | length) }}</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">{{ _('Software') }}</th>
+                        <th scope="col">{{ _('Kind of page asked for') }}</th>
+                        <th scope="col">{{ _('Requests') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for agent, endpoint, count in anonymous.login_redirects -%}
+                    <tr>
+                        <td>{{ agent }}</td>
+                        <td><code>{{ endpoint }}</code></td>
+                        <td>{{ count }}</td>
+                    </tr>
+                    {% endfor -%}
+                </tbody>
+            </table></div>
+        </div>
+        {% endif -%}
+        {% if anonymous.hours < 24 -%}
+        <p id="usage-hours" class="m-hint">{{ _('Recorded for %(hours)d of the last 24 hours.', hours=anonymous.hours) }}</p>
+        {% endif -%}
+        {% if anonymous.agents -%}
+        <div>
+            <div class="m-table-scroll" role="region" aria-labelledby="usage-agents-caption" tabindex="0"><table class="m-table m-table-text" id="usage-agents"><caption id="usage-agents-caption">{{ _('Anonymous visitors by browser or app (the %(count)d with the most pages)', count=anonymous.agents | length) }}</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">{{ _('Browser or app') }}</th>
+                        <th scope="col">{{ _('Unique addresses') }}</th>
+                        <th scope="col">{{ _('Ran the script') }}</th>
+                        <th scope="col">{{ _('Pages') }}</th>
+                        <th scope="col">{{ _('Pages per address') }}</th>
+                        <th scope="col">{{ _('Kinds of page') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in anonymous.agents -%}
+                    <tr>
+                        <td>{{ row.agent }}</td>
+                        <td>{{ row.addresses }}</td>
+                        <td>{{ row.ran_script }}</td>
+                        <td>{{ row.page_views }}</td>
+                        <td>{{ '%.1f' % (row.page_views / row.addresses) if row.addresses else '-' }}</td>
+                        {#- which pages the family fetched, the most first: none for hours recorded before they were kept -#}
+                        <td>
+                            {%- if row.pages | length > 1 -%}
+                            <details><summary><code>{{ row.pages[0][0] }}</code> {{ row.pages[0][1] }} {{ _('and %(count)d more', count=row.pages | length - 1) }}</summary>
+                                <ul class="m-list">
+                                    {%- for kind, count in row.pages %}
+                                    <li><code>{{ kind }}</code> {{ count }}</li>
+                                    {%- endfor %}
+                                </ul>
+                            </details>
+                            {%- elif row.pages -%}
+                            <code>{{ row.pages[0][0] }}</code> {{ row.pages[0][1] }}
+                            {%- else -%}
+                            -
+                            {%- endif -%}
+                        </td>
+                    </tr>
+                    {% endfor -%}
+                </tbody>
+            </table></div>
+        </div>
+        {% endif -%}
+        {% endif -%}
+        {% endif -%}
+        
+{% if translation_languages %}<h2>{{ _('Post translation available:') }}</h2><ul>{% for language_info in translation_languages %}<li>{{ language_info['name'] }} to {{ ','.join(language_info['targets']) }}</li>{% endfor %}</ul>{% endif %}
+<h2>{{ _('Installed Plugins') }}</h2>
+{% if plugins %}{% call table(_('Installed Plugins'), [_('Plugin Name'), _('Version'), _('Description'), _('Source'), _('Hooks')]) %}{% for plugin_name, plugin_data in plugins.items() %}
+<tr><td><strong>{{ plugin_data.info.get('name', plugin_name) }}</strong></td><td>{{ plugin_data.info.get('version', 'Unknown') }}</td><td>{{ plugin_data.info.get('description', 'No description') }}</td><td>{% if plugin_data.info.get('source_url') %}<a href="{{ plugin_data.info.get('source_url') }}" rel="noopener noreferrer">{{ _('Source Code') }}<span class="m-visually-hidden">: {{ plugin_name }}</span></a>{% else %}{{ _('No source URL') }}{% endif %}</td>
+  <td>{% if plugin_hooks.get(plugin_name) %}<ul class="m-list">{% for hook_name, handlers in plugin_hooks[plugin_name].items() %}<li><code>{{ hook_name }}</code> ({{ handlers|join(', ') }})</li>{% endfor %}</ul>{% else %}{{ _('No hooks') }}{% endif %}</td></tr>{% endfor %}{% endcall %}
+{% else %}<p>{{ _('No plugins installed.') }}</p>{% endif %}
+<h2 class="m-needs-script">{{ _('CPU speed test') }}</h2>
+<p class="m-needs-script"><button type="button" class="m-button m-button-secondary" hx-post="{{ url_for('admin.perf_test') }}" hx-target="#perf_test_result">{{ _('Run test') }}</button></p>
+<div id="perf_test_result" aria-live="polite"></div>
+{% endblock %}

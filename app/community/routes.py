@@ -1765,6 +1765,7 @@ def community_edit(community_id: int):
 
 
 @bp.route('/community/<int:community_id>/remove_icon', methods=['POST'])
+@fragment_or_back('/')   # modern UI: a plain form POST goes back to the page
 @login_required
 def remove_icon(community_id):
     community = db.session.get(Community, community_id) or abort(404)
@@ -1791,6 +1792,7 @@ def remove_icon(community_id):
 
 
 @bp.route('/community/<int:community_id>/remove_header', methods=['POST'])
+@fragment_or_back('/')
 @login_required
 def remove_header(community_id):
     community = db.session.get(Community, community_id) or abort(404)
@@ -3331,7 +3333,7 @@ def check_url_already_posted():
                                   Post.microblog == False, Post.from_bot == False, Post.from_reposter == False,
                                   visible_to_clause(Post, current_user.id)).all()
         title, description, image = retrieve_metadata_of_url(url)
-        return flask.render_template('community/check_url_posted.html', posts=posts,
+        return render_template('community/check_url_posted.html', posts=posts,
                                      title=title, description=description, image=image)
     else:
         abort(404)

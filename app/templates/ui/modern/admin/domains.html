@@ -1,0 +1,24 @@
+{#- The domains this site answers on (admin.admin_domains). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_domains' %}
+{% block heading %}{{ _('Domains') }}{% endblock %}
+{% block body %}
+<p>{{ _('These are the domains this site answers on. Adding a domain here does not set up DNS, TLS or a Tor onion service: those are configured on the server.') }}</p>
+{% call table(_('Domains'), [_('Domain'), _('Default'), _('Primary'), _('Scheme'), _('Federates'), _('Who may register'), _('Actions')]) %}
+{% if implicit_primary %}<tr><td>{{ implicit_primary.domain }}</td><td><span class="m-mark">{{ _('Default') }}</span></td><td><span class="m-mark">{{ _('Primary') }}</span></td><td>{{ implicit_primary.scheme }}</td><td>{{ _('Yes') }}</td><td>{{ registration_modes[None] }}</td><td></td></tr>{% endif %}
+{% for row in rows -%}
+{% set is_default = row.id == default_id %}{% set about %}<span class="m-visually-hidden">: {{ row.domain }}</span>{% endset %}
+<tr><td>{{ row.domain }}{% if row.is_onion %} <span class="m-mark">onion</span>{% endif %}</td>
+  <td>{% if is_default %}<span class="m-mark">{{ _('Default') }}</span>{% elif may_choose_default and not row.is_onion %}<a href="{{ url_for('admin.admin_domains_default', domain_id=row.id) }}">{{ _('Make default') }}{{ about }}</a>{% endif %}</td>
+  <td>{% if row.is_primary %}<span class="m-mark">{{ _('Primary') }}</span>{% endif %}</td><td>{{ row.scheme }}</td><td>{{ _('Yes') if row.federates else _('No') }}</td><td>{{ registration_modes[row.id] }}{% if row.paid_membership %} ({{ _('members pay') }}){% endif %}</td>
+  <td><div class="m-row">{# the default domain's own pages are the Site, Sidebar and Misc pages with no domain picked #}
+    {% if row.id in theme_rows %}<a href="{{ url_for('admin.admin_domain_themes', domain_id=row.id) }}">{{ _('Themes') }}{{ about }}</a>{% endif %}
+    {% if not is_default %}<a href="{{ url_for('admin.admin_site', domain=row.id) }}">{{ _('Branding') }}{{ about }}</a> <a href="{{ url_for('admin.admin_sidebar', domain=row.id) }}">{{ _('Sidebar') }}{{ about }}</a>{% endif %}
+    {% if not row.is_primary %}<a href="{{ url_for('admin.admin_domain_connections', domain_id=row.id) }}">{{ _('Connected accounts') }}{{ about }}</a>{% endif %}
+    {% if can_manage and not is_default %}<a href="{{ url_for('admin.admin_misc', domain=row.id) }}">{{ _('Settings') }}{{ about }}</a>{% if not row.is_primary %}{{ ask(url_for('admin.admin_domains_delete', domain_id=row.id), _('Delete'), _('Delete the domain %(domain)s? This cannot be undone.', domain=row.domain), about=row.domain) }}{% endif %}{% endif %}</div></td></tr>
+{% endfor -%}
+{% endcall %}
+<p class="m-hint">{{ _("The default domain's settings are every other domain's, wherever that domain leaves a setting blank. Its settings are on the Site, Sidebar and Misc pages with no domain picked.") }}</p>
+<p class="m-hint">{{ _('The primary domain is the one this site federates as. Changing the primary domain is not supported yet.') }}</p>
+{% if can_manage %}{% call section('add_domain', _('Add a domain')) %}{{ whole_form(form) }}{% endcall %}{% endif %}
+{% endblock %}

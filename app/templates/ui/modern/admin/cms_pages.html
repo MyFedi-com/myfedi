@@ -1,0 +1,12 @@
+{#- The pages admins wrote (admin.admin_cms_pages). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_cms_pages' %}
+{% block heading %}{{ _('Pages') }}{% endblock %}
+{% block body %}
+<p><a href="{{ url_for('admin.admin_cms_page_add') }}" class="m-button">{{ _('Add new page') }}</a></p>
+{% if pages -%}
+{% call table(_('Pages'), [_('Title'), _('URL'), _('Linked from'), _('Last Edited By'), _('Last Edited'), _('Actions')]) %}{% for cms in pages %}
+<tr><td><strong>{{ cms.title }}</strong></td><td><code>{{ cms.url }}</code></td><td>{{ [_('Header')]|join if cms.in_header }}{% if cms.in_header and cms.in_footer %}, {% endif %}{% if cms.in_footer %}{{ _('Footer') }}{% endif %}{% if cms.members_only %} <span class="m-mark">{{ _('Members only') }}</span>{% endif %}</td><td>{{ cms.last_edited_by }}</td><td>{{ localize_datetime(cms.edited_at, locale) }}</td>
+  <td><div class="m-row"><a href="{{ url_for('admin.admin_cms_page_edit', page_id=cms.id) }}">{{ _('Edit') }}<span class="m-visually-hidden">: {{ cms.title }}</span></a>{{ ask(url_for('admin.admin_cms_page_delete', page_id=cms.id), _('Delete'), _('Delete the page %(title)s? This cannot be undone.', title=cms.title), about=cms.title) }}</div></td></tr>{% endfor %}{% endcall %}
+{%- else %}<p class="m-empty">{{ _('No pages have been created yet.') }}</p>{% endif %}
+{% endblock %}

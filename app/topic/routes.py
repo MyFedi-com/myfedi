@@ -21,6 +21,7 @@ from app.page_meta import page_description, topic_context
 from app.storefront import current_storefront, site_page_base, storefront_link, storefront_query_cache_key, storefront_url
 from app.topic import bp
 from app.topic.forms import SuggestTopicsForm
+from app.ui_actions import fragment_or_back, to_topic
 from app.local_only import found_here, local_only_visible_rss, without_local_only, without_local_only_actors
 from app.utils import quoted_etag, site_last_active, render_template, user_filters_posts, validation_required, login_required, \
     gibberish, get_deduped_post_ids, paginate_post_ids, post_ids_to_models, blocked_communities, \
@@ -298,6 +299,7 @@ def topic_create_post(topic_name):
 
 
 @bp.route('/topic/<int:topic_id>/notification', methods=['GET', 'POST'])
+@fragment_or_back(to_topic)   # modern UI: a plain form POST goes back to the page
 @login_required
 def topic_notification(topic_id: int):
     # Toggle whether the current user is subscribed to notifications about this community's posts or not

@@ -23,6 +23,7 @@
         {% if not post and can_upload_media(current_user, community) %}{{ field(form.image_file, hint=_('Either provide an url OR upload a file but not both. MP3, M4A (AAC) and Ogg (Opus or Vorbis) are accepted.')) }}{% endif %}
       {% elif post_type == POST_TYPE_LINK -%}
         {{ maybe('link_url') }}
+        <div id="urlUsed" aria-live="polite"></div>
         {{ maybe('image_alt_text') }}
       {% endif -%}
       {% if 'episode_number' in form -%}
@@ -137,6 +138,7 @@
 {% block scripts -%}
 {% if not low_bandwidth -%}
 {% if markdown_editor %}<script src="{{ url_for('static', filename='js/markdown/downarea.js', changed=getmtime('js/markdown/downarea.js')) }}" nonce="{{ nonce }}"></script>{% endif %}
+<script type="module" src="{{ url_for('static', filename='js/link_details.js', changed=getmtime('js/link_details.js')) }}" nonce="{{ nonce }}"></script>
 <script type="module" src="{{ url_for('static', filename='js/media_picker.js', changed=getmtime('js/media_picker.js')) }}" nonce="{{ nonce }}"></script>
 {%- endif %}
 {%- endblock %}

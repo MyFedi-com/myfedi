@@ -1,0 +1,3 @@
+{#- Leave a blocklist. Takes `blocklist`. -#}
+{% from 'ui/modern/_components/settings.html' import send with context %}
+{{ send(url_for('blocklist.blocklist_unsubscribe', actor=blocklist.link()), _('Unsubscribe'), about=blocklist.display_name()) }}

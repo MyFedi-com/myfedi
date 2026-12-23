@@ -1,0 +1,10 @@
+{#- A page that says one thing and offers a way on: `heading`, then `said`. -#}
+{% extends 'ui/modern/base.html' %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{% block heading %}{% endblock %}</h1>
+    {% block said %}{% endblock %}
+  </div>
+</div>
+{% endblock %}

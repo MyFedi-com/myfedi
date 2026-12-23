@@ -1,0 +1,47 @@
+{#- A feed (feed.show_feed): posts from the communities its owner chose. -#}
+{% extends 'ui/modern/_stream.html' %}
+{% block front %}
+<header class="m-front">
+  {% if feed.header_image() and not low_bandwidth %}<img class="m-front-banner" src="{{ feed.header_image() }}" alt="">{% endif %}
+  {%- set way = [('/', _('Home')), ('/feeds', _('Feeds'))] %}
+  {%- for crumb in breadcrumbs if crumb.url %}{% set appended = way.append((crumb.url, crumb.text)) %}{% endfor %}
+  {{ crumbs(way, feed.title) }}
+  <div class="m-front-id">
+    {% if feed.icon_id and not low_bandwidth %}<span class="m-avatar" aria-hidden="true"><img src="{{ feed.icon_image() }}" alt=""></span>{% endif %}
+    <div class="m-front-name"><h1>{{ feed.title }}</h1><p class="m-hint">{{ feed.lemmy_link() }}</p></div>
+    <div class="m-front-actions">
+      {% if current_user.is_authenticated and current_user.id == feed.user_id -%}
+      <a class="m-button m-button-secondary" href="{{ url_for('feed.feed_edit', feed_id=feed.id, next='/f/' + feed.link()) }}" rel="nofollow">{{ _('Edit Feed') }}</a>
+      {%- else -%}
+      {% set state = feed.subscribed(current_user.id) if current_user.is_authenticated else 0 -%}
+      {% with row=feed, joined=state == 1, waiting=current_user.is_authenticated and feed_membership(current_user, feed) == SUBSCRIPTION_PENDING %}{% include 'ui/modern/feed/_subscribe_button.html' %}{% endwith %}
+      <a class="m-button m-button-secondary" href="{{ url_for('feed.feed_copy', feed_id=feed.id) }}" rel="nofollow">{{ _('Copy Feed') }}</a>
+      {%- endif %}
+      {% if current_user.is_authenticated %}{% include 'ui/modern/feed/_notification_toggle.html' %}{% endif %}
+    </div>
+  </div>
+  {% if sub_feeds -%}
+  <nav aria-labelledby="sub-feeds"><h2 class="m-side-title" id="sub-feeds">{{ _('Sub-feeds') }}</h2>
+    <ul class="m-tag-cloud">{% for sub_feed in sub_feeds %}<li><a href="/f/{{ sub_feed.link() }}">{{ sub_feed.title }}</a></li>{% endfor %}</ul></nav>
+  {%- endif %}
+</header>
+{% endblock %}
+{% block write %}<a class="m-button" href="{{ url_for('feed.feed_create_post', feed_name=feed.link()) }}" rel="nofollow">{{ _('Create post') }}</a>{% endblock %}
+{% block stream %}{{ post_feed(posts, _('No posts in this feed yet.'), post_layout in ('masonry', 'masonry_wide')) }}{% endblock %}
+{% block about %}{{ _('About this feed') }}{% endblock %}
+{% block side %}
+{% if feed.description_html -%}
+{% call side_card(feed.title, 'about_feed') %}<div class="m-prose">{{ feed.description_html|community_links|feed_links|safe }}</div>{% endcall %}
+{%- endif %}
+{% if tags -%}
+{% call side_card(_('Recent tags'), 'feed_tags') %}
+  <ul class="m-tag-cloud">{% for tag in tags %}<li><a href="{{ url_for('activitypub.feed_profile', actor=feed.link(), tag=tag.name) }}">#{{ tag.display_as }}</a></li>{% endfor %}</ul>
+  {% if len(tags) > 1 %}<p><a href="{{ url_for('tag.tag_cloud', type='feed', category_id=feed.id) }}">{{ _('Explore Tag Cloud') }}</a></p>{% endif %}
+{% endcall %}
+{%- endif %}
+{% call side_card(_('Feed communities'), 'feed_communities') %}
+  <p>{{ _('Curated by ') }}{{ username(owner) }}</p>
+  <ul class="m-list">{% for community in feed_communities %}<li>{{ community_link(community) }} <span class="m-hint" title="{{ _('Number of subscribers') }}">{{ community.humanize_subscribers() }}</span></li>{% endfor %}</ul>
+  <p><a href="/communities">{{ _('More communities') }}</a> · <a href="{{ rss_feed }}" rel="nofollow">{{ _('RSS feed') }}</a></p>
+{% endcall %}
+{% endblock %}

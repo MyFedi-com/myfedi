@@ -1,0 +1,20 @@
+{#- People waiting to join (admin.admin_approve_registrations). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_approve_registrations' %}
+{% block heading %}{{ _('Registrations') }}{% endblock %}
+{% block body %}
+{% if registrations -%}
+<p>{{ _('When registering, people are asked "%(question)s".', question=site.application_question) }}</p>
+<form method="get" class="m-tag-search" role="search"><label for="registration_search">{{ _('Search') }}</label><input class="m-input" type="search" name="search" id="registration_search" value="{{ search }}"><button type="submit" class="m-button m-button-secondary">{{ _('Search') }}</button></form>
+{{ bulk_bar('bulk-registrations', url_for('admin.admin_approve_registrations_bulk'), [('approve', _('Approve')), ('deny', _('Deny and delete the account'))]) }}
+{% call table(_('Registrations'), [_('Select'), _('Name'), _('Email'), _('Email verified'), _('Answer'), _('Applied'), _('IP and country code'), _('Source'), _('Similar usernames'), _('Actions')]) %}{% for registration in registrations %}{% set who = registration.user %}
+<tr><td>{{ bulk_box('bulk-registrations', who.id, _('Select %(name)s', name=who.user_name)) }}</td><td><a href="/u/{{ who.link() }}">{{ who.display_name() }}</a></td><td><a href="mailto:{{ who.email }}">{{ who.email }}</a>{% if who.email_domain() in disposable_domains %}<br><strong>{{ _('Throwaway email account, the kind spammers and trolls use.') }}</strong>{% endif %}{% if registration.warning %}<br><strong>{{ registration.warning }}</strong>{% endif %}</td><td>{{ _('Yes') if who.verified else _('No') }}</td><td>{{ registration.answer }}</td><td>{{ localize_datetime(registration.created_at, locale) }}</td><td>{{ who.ip_address or '' }}<br>{{ who.ip_address_country or '' }}</td><td>{{ who.referrer or '' }}</td>
+  <td>{% for similar_user in registration.search_similar_names() %}{{ username(similar_user) }}{% if similar_user.banned %} <span class="m-mark m-mark-warn">{{ _('Banned') }}</span>{% endif %}<br>{% endfor %}</td>
+  <td><div class="m-row">{{ send(url_for('admin.admin_approve_registrations_approve', user_id=who.id), _('Approve'), style='', about=who.user_name) }}{{ ask(url_for('admin.admin_approve_registrations_denied', user_id=who.id), _('Deny'), _("Deny %(name)s's sign-up? Their account is deleted.", name=who.user_name), about=who.user_name) }}</div></td></tr>{% endfor %}{% endcall %}
+{%- else %}<p class="m-empty">{{ _('No one is waiting to be approved.') }}</p>{% endif %}
+<h2>{{ _('Recently approved') }}</h2>
+{% if recently_approved -%}
+{% call table(_('Recently approved'), [_('Name'), _('Email'), _('Email verified'), _('Answer'), _('Applied'), _('IP and country code'), _('Source')]) %}{% for registration in recently_approved %}{% set who = registration.user %}
+<tr><td><a href="/u/{{ who.link() }}">{{ who.display_name() }}</a></td><td><a href="mailto:{{ who.email }}">{{ who.email }}</a></td><td>{{ _('Yes') if who.verified else _('No') }}</td><td>{{ registration.answer }}</td><td>{{ localize_datetime(registration.created_at, locale) }}</td><td>{{ who.ip_address or '' }}<br>{{ who.ip_address_country or '' }}</td><td>{{ who.referrer or '' }}</td></tr>{% endfor %}{% endcall %}
+{%- else %}<p class="m-empty">{{ _('Nobody was approved recently.') }}</p>{% endif %}
+{% endblock %}

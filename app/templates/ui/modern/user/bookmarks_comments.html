@@ -1,0 +1,11 @@
+{#- Bookmarked comments (user.user_bookmarks_comments). -#}
+{% extends 'ui/modern/user/_post_list_page.html' %}
+{% block heading %}{{ _('Bookmarks of comments') }}{% endblock %}
+{% block above %}{{ tabs(_('Bookmarks'), [('/bookmarks', _('Posts'), false), ('/bookmarks/comments', _('Comments'), true)]) }}{% endblock %}
+{% block list %}
+{% if post_replies.items -%}
+<ol class="m-comments">
+  {% for post_reply in post_replies.items %}{% with teaser=True, children=[] %}{% include 'ui/modern/post/_post_reply_teaser.html' %}{% endwith %}{% endfor %}
+</ol>
+{%- else %}<p class="m-empty">{{ _('No comments have been bookmarked. Use the three dots on each comment to find the bookmark function.') }}</p>{% endif %}
+{% endblock %}

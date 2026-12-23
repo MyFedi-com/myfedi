@@ -1,0 +1,24 @@
+{#- An admin page: the admin menu, the domain picker, then what the page fills in: `heading`, `body`. A page sets
+    `active_child`, the menu page it belongs to, and `picked=false` where classic shows no picker. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% from 'ui/modern/_components/settings.html' import section, send, ask, token, radios, day with context %}
+{% from 'ui/modern/_components/layout.html' import pager, tabs with context %}
+{% from 'ui/modern/_components/people.html' import username, community_link with context %}
+{% from 'ui/modern/_components/whole_form.html' import whole_form with context %}
+{% from 'ui/modern/_components/admin.html' import admin_menu, domain_picker, table, sorted, bulk_bar, bulk_box, choose, tenant_field with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column m-column-full m-admin">
+    {{ admin_menu(active_child) }}
+    {% if picked is not defined or picked %}{{ domain_picker(picker_action or '') }}{% endif %}
+    <h1>{% block heading %}{{ title }}{% endblock %}</h1>
+    {% block body %}{% endblock %}
+  </div>
+</div>
+{% endblock %}
+{% block end_scripts %}
+<script type="module" src="{{ url_for('static', filename='js/admin_domain_picker.js', changed=getmtime('js/admin_domain_picker.js')) }}" nonce="{{ nonce }}"></script>
+<script type="module" src="{{ url_for('static', filename='js/admin_bulk.js', changed=getmtime('js/admin_bulk.js')) }}" nonce="{{ nonce }}"></script>
+{% block page_scripts %}{% endblock %}
+{% endblock %}

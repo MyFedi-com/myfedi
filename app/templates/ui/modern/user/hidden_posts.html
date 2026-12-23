@@ -1,0 +1,3 @@
+{#- Posts the member hid (user.user_hidden_posts). -#}
+{% extends 'ui/modern/user/_post_list_page.html' %}
+{% block list %}{{ post_feed(posts.items, _('No posts are marked as hidden.')) }}{% endblock %}

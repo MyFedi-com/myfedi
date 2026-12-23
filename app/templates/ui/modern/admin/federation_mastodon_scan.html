@@ -1,0 +1,13 @@
+{#- admin.admin_federation_mastodon_scan -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_federation' %}
+{% block heading %}{{ _('Federation - Mastodon directory scan') }}{% endblock %}
+{% block body %}
+<p>{{ _('Use this to follow accounts from a Mastodon server\'s public profile directory, ranked by recent activity. Their posts then arrive in the microblogs community, and boosts from them become visible to anyone following them.') }}</p>
+<p>{{ _('The directory is opt-in twice over: the server enables it, and each account chooses to appear in it. Accounts that did not opt in are not listed and will not be followed.') }}</p>
+<p>{{ _('The two community scans on this page cannot reach Mastodon, because Mastodon has no communities. This is the equivalent for people.') }}</p>
+<p>{{ _('Input should be in the form of <strong>https://server-name.tld</strong>') }}</p>
+<p>{{ _('Tick <strong>Dry Run</strong> first to see how many accounts match your filters without following anyone.') }}</p>
+{% if current_app_debug %}<p class="m-notice m-notice-warning">{{ _('This instance is in development mode. This function could cause timeouts depending on how your networking is setup.') }}</p>{% endif %}
+{{ whole_form(mastodon_scan_form) }}
+{% endblock %}

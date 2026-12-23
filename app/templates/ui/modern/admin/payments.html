@@ -1,0 +1,47 @@
+{#- How the site takes payments, and what for (admin.admin_payments). A stored credential is never shown. -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_payments' %}
+{% block body %}
+<div class="m-row"><a href="{{ url_for('admin.admin_payments_ledger') }}">{{ _('Payment ledger') }}</a> <a href="{{ url_for('admin.admin_payments_codes') }}">{{ _('Gift and referral codes') }}</a></div>
+{% if not key_set %}<div class="m-notice m-notice-warning" role="alert">{{ _('PAYMENT_SECRETS_KEY is not set, or is not valid, so credentials cannot be stored and stored ones cannot be used. Run "flask generate-payment-key", put the result in the environment, restart, and back the key up apart from the database.') }}</div>{% endif %}
+{% call section('payments-stripe', _('Stripe')) %}
+<p>{% if source == 'stored' %}{{ _('Stripe credentials are stored, encrypted. They cannot be shown. Blank fields keep what is stored.') }}{% elif source == 'environment' %}{{ _('Stripe is using credentials from the environment. Import them here so they can be managed on this page.') }}{% else %}{{ _('Stripe is not connected.') }}{% endif %}</p>
+{% if source == 'environment' %}{{ send(url_for('admin.admin_payments_stripe_import'), _('Import from the environment'), style='') }}{% endif %}
+<form method="post" action="{{ url_for('admin.admin_payments_stripe') }}" class="m-stack" autocomplete="off">{{ token() }}{% for name in ['secret_key', 'webhook_secret', 'enabled', 'save_stripe'] %}{{ radios(stripe_form[name]) if stripe_form[name].type in ('RadioField', 'MultiCheckboxField') else field(stripe_form[name]) }}{% endfor %}</form>
+<p>{{ _('In the Stripe dashboard, send a webhook to:') }} <code>{{ webhook_url }}</code></p>
+<p>{{ _('Send these events. Until all of them are sent, renewals and refunds will not appear in the ledger:') }}</p>
+<ul>{% for event in required_events %}<li><code>{{ event }}</code></li>{% endfor %}</ul>
+{% endcall %}
+{% call section('payments-btcpay', _('BTCPay Server')) %}
+<p>{{ _('Your own server takes crypto payments. The API key and webhook secret are stored encrypted and cannot be shown. Blank fields keep what is stored.') if btcpay_connected else _('BTCPay Server is not connected.') }}</p>
+<form method="post" action="{{ url_for('admin.admin_payments_btcpay') }}" class="m-stack" autocomplete="off">{{ token() }}{% for name in ['url', 'onion_url', 'store_id', 'api_key', 'webhook_secret', 'blocked_countries', 'enabled', 'save_btcpay'] %}{{ radios(btcpay_form[name]) if btcpay_form[name].type in ('RadioField', 'MultiCheckboxField') else field(btcpay_form[name], id='btcpay-' ~ name) }}{% endfor %}</form>
+<p>{{ _('The API key needs these permissions:') }} {% for permission in btcpay_permissions %}<code>{{ permission }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+<p>{{ _('In BTCPay Server, send a webhook to:') }} <code>{{ btcpay_webhook_url }}</code></p>
+<p>{{ _('Send these events:') }} {% for event in btcpay_events %}<code>{{ event }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+{% endcall %}
+{% call section('payments-paypal', _('PayPal')) %}
+<p>{{ _('PayPal credentials are stored, encrypted. They cannot be shown. Blank fields keep what is stored.') if paypal_connected else _('PayPal is not connected.') }}</p>
+<form method="post" action="{{ url_for('admin.admin_payments_paypal') }}" class="m-stack" autocomplete="off">{{ token() }}{% for name in ['client_id', 'client_secret', 'webhook_id', 'sandbox', 'enabled', 'save_paypal'] %}{{ radios(paypal_form[name]) if paypal_form[name].type in ('RadioField', 'MultiCheckboxField') else field(paypal_form[name], id='paypal-' ~ name) }}{% endfor %}</form>
+<p>{{ _('In your PayPal app, send a webhook to:') }} <code>{{ paypal_webhook_url }}</code></p>
+<p>{{ _('Send these events:') }}</p>
+<ul>{% for event in paypal_events %}<li><code>{{ event }}</code></li>{% endfor %}</ul>
+{% endcall %}
+{% call section('payments-offers', _('Offers')) %}
+<div class="m-row"><a href="{{ url_for('admin.admin_payments_link_add') }}" class="m-button m-button-secondary">{{ _('Add link') }}</a> <a href="{{ url_for('admin.admin_payments_offer_add') }}" class="m-button m-button-secondary">{{ _('Add Stripe offer') }}</a> <a href="{{ url_for('admin.admin_payments_btcpay_offer_add') }}" class="m-button m-button-secondary">{{ _('Add BTCPay offer') }}</a> <a href="{{ url_for('admin.admin_payments_paypal_offer_add') }}" class="m-button m-button-secondary">{{ _('Add PayPal offer') }}</a></div>
+{% if currency %}<p class="m-hint">{{ _('This site takes payments in %(currency)s.', currency=currency.upper()) }}</p>{% endif %}
+{% if offers -%}
+{% call table(_('Offers'), [_('Title'), _('Group'), _('Amount or address'), _('Offered'), _('Domains'), _('Shortcode'), _('Actions')]) %}{% for offer in offers %}
+<tr><td>{{ offer.title }}</td><td>{{ offer.offer_group }}</td><td>{% if offer.kind == 'link' %}<a href="{{ offer.url }}" rel="noopener noreferrer nofollow">{{ offer.url }}</a>{% elif offer.amount_minor is not none %}{{ money(offer.amount_minor, offer.currency) }}{% if offer.interval %} / {{ offer.interval }}{% endif %}{% else %}{{ _('Not read from Stripe yet') }}{% endif %}</td><td>{{ _('Yes') if offer.active else _('No') }}</td><td>{{ offer_domains[offer.id] if offer.id in offer_domains else _('All') }}</td><td><code>[checkout {{ offer.id }}]</code></td>
+  <td><div class="m-row"><a href="{{ url_for('admin.admin_payments_offer_edit', offer_id=offer.id) }}">{{ _('Edit') }}<span class="m-visually-hidden">: {{ offer.title }}</span></a>{% if offer.kind == 'subscription' %} <a href="{{ url_for('admin.admin_payments_offer_roles', offer_id=offer.id) }}">{{ _('Roles') }}<span class="m-visually-hidden">: {{ offer.title }}</span></a>{% endif %}</div></td></tr>{% endfor %}{% endcall %}
+{%- elif offers_picked %}<p id="no-offers-here" class="m-empty">{{ _('No offer is on the domain picked. Pick All to see every offer.') }}</p>{% endif %}
+{% if complimentary_offer %}<p><a href="{{ url_for('admin.admin_payments_offer_roles', offer_id=complimentary_offer.id) }}">{{ _('Roles complimentary membership gives') }}</a></p>{% endif %}
+{% endcall %}
+{% call section('payments-membership', _('Membership')) %}
+{% if home %}<p>{{ _('Whether joining %(domain)s needs a subscription. With referral codes on, a code still admits for free.', domain=home.domain) }}</p>
+<form method="post" action="{{ url_for('admin.admin_payments_membership') }}" class="m-stack">{{ token() }}{% for name in ['membership', 'membership_offer_id', 'membership_grace_days', 'save_membership'] %}{{ radios(membership_form[name]) if membership_form[name].type in ('RadioField', 'MultiCheckboxField') else field(membership_form[name]) }}{% endfor %}</form>
+{% else %}<p>{{ _('This site has no domain settings yet: add its domain on the domains page first.') }}</p>{% endif %}
+{% endcall %}
+{% call section('payments-ledger', _('Ledger settings')) %}
+<form method="post" action="{{ url_for('admin.admin_payments_settings') }}" class="m-stack">{{ token() }}{{ field(settings_form.retention_days, hint=_('Blank keeps the link to the account. Check what records you must keep where you operate.')) }}<p>{{ field(settings_form.save_settings) }}</p></form>
+{% endcall %}
+{% endblock %}

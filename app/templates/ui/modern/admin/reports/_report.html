@@ -1,0 +1,40 @@
+{#- One report in the queue: what was reported, by whom, why, and what can be done with it. Takes `report`. -#}
+{% set about = report.targets or {} -%}
+{% set kind = report.type_text()|string|lower -%}
+{% set named = {'post': _('Post Reported'), 'comment': _('Comment Reported'), 'community': _('Community Reported'), 'user': _('User Reported'), 'conversation': _('Conversation Reported')} -%}
+{% set is_open = report.status in open_states -%}
+{% set number = '#' ~ report.id -%}
+<article class="m-fieldset" id="report_{{ report.id }}" aria-labelledby="report_{{ report.id }}-heading">
+  <div class="m-row">{% if is_open and status in ('open', 'escalated') %}{{ bulk_box('bulk-reports', report.id, _('Select report %(id)d', id=report.id)) }}{% endif %}<h2 class="m-section-title" id="report_{{ report.id }}-heading">{{ named[kind] }}</h2>
+    <span class="m-hint">{{ _('Local') if report.is_local(hosted) else _('Remote') }} · {{ localize_datetime(report.created_at, locale) }}</span></div>
+  <dl class="m-facts">
+    {% if kind == 'post' -%}
+    <dt>{{ _('Original Post Title') }}</dt><dd>{{ content_link(about, 'suspect_post_id', about.orig_post_title) }}</dd>
+    <dt>{{ _('Original Post Body') }}</dt><dd>{{ hidden_note() if content_hidden(about, 'suspect_post_id') else about.orig_post_body }}</dd>
+    {%- elif kind == 'comment' -%}
+    <dt>{{ _('Original Comment Body') }}</dt><dd>{{ content_link(about, 'suspect_comment_id', about.orig_comment_body) }}</dd>
+    {%- elif kind == 'community' -%}
+    <dt>{{ _('Suspect Community') }}</dt><dd>{% if about.suspect_community_name %}{{ target_link(about, 'suspect_community_name') }}{% else %}{{ _('Community') }} {{ report.suspect_community_id }}{% endif %}</dd>
+    {%- elif kind == 'conversation' -%}
+    <dt>{{ _('Conversation') }}</dt><dd><a href="/chat/{{ about.suspect_conversation_id }}">{{ _('Reported Conversation') }}</a></dd>
+    {%- endif %}
+    {% if kind in ('post', 'comment', 'user') %}<dt>{{ _('Suspect User') }}</dt><dd>{{ target_link(about, 'suspect_user_user_name') }}</dd>{% endif %}
+    {% if kind != 'conversation' and about.source_instance_domain %}<dt>{{ {'post': _('Source Instance'), 'community': _('Suspect Community Instance')}.get(kind, _('Suspect User Instance')) }}</dt><dd>{{ instance_link(about.source_instance_domain) }}</dd>{% endif %}
+    {% if kind != 'conversation' and (kind != 'community' or about.reporter_user_name) %}<dt>{{ _('Reported By') }}</dt><dd>{{ reporter_link(about) }}</dd>{% endif %}
+    <dt>{{ _('Reasons') }}</dt><dd>{{ report.reasons }}</dd>
+    <dt>{{ _('Description') }}</dt><dd>{{ report.description }}</dd>
+  </dl>
+  <div class="m-row">
+    {% if is_open -%}
+    {{ send(url_for('admin.admin_report_resolve', report_id=report.id), _('Resolve'), fields={'also_resolve_others': 1}, style='', about=number) }}
+    {{ ask(url_for('admin.admin_report_ignore', report_id=report.id), _('Ignore'), _('Ignore this report? New reports about the same thing will be ignored too.'), about=number) }}
+    {%- endif %}
+    {% if not report.deleted_at -%}
+    {% if report.assigned_account_id %}<span>{{ _('Taken on by %(name)s', name=(report_assignees.get(report.assigned_account_id) or '')) }}</span>{% endif %}
+    {% if report.assigned_account_id == current_user.id %}{{ send(url_for('admin.admin_report_assign', report_id=report.id, change='unassign'), _('Give up'), about=number) }}
+    {%- else %}{{ send(url_for('admin.admin_report_assign', report_id=report.id, change='assign'), _('Take on'), about=number) }}{% endif %}
+    {% if not is_open %}{{ send(url_for('admin.admin_report_reopen', report_id=report.id), _('Reopen'), about=number) }}{% endif %}
+    {% if deleted_shown %}{{ ask(url_for('admin.admin_report_delete', report_id=report.id), _('Delete'), _('Take this report out of the queue? It is kept, and found under Deleted.'), about=number) }}{% endif %}
+    {%- endif %}
+  </div>
+</article>

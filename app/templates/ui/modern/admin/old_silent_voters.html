@@ -1,0 +1,12 @@
+{#- A list of accounts or communities to look into (admin.admin_votes). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_votes' %}
+{% block body %}
+<p>{{ _('Accounts that have been around for a long time without saying anything, yet they vote. They tend to be bots.') }}</p>
+<p>{{ _("NSFW and anime communities naturally have a higher percentage of accounts that don't say anything.") }}</p>
+{% if rows -%}
+{% call table(_('Results'), [_('Community'), _('Percent old')]) %}{% for row in rows %}{% set link = row.ap_id if row.ap_id else row.name %}
+<tr><td><a href="/c/{{ link }}">{{ link }}</a></td><td>{{ row.pct_blocked }}%</td></tr>{% endfor %}{% endcall %}
+{%- else %}<p class="m-empty">{{ _('Nothing found.') }}</p>{% endif %}
+<p><a href="{{ url_for('admin.admin_votes') }}">{{ _('Back to votes') }}</a></p>
+{% endblock %}

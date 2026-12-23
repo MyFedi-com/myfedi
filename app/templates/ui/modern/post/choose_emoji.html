@@ -1,0 +1,17 @@
+{#- React to a comment with an emoji, where scripts are off (post.comment_emoji_reaction). Each emoji is a button. -#}
+{% extends 'ui/modern/base.html' %}
+{% set context_tokens = ('community', post.community.id) %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ title }}</h1>
+    <p><a href="{{ post.slug or '/post/' ~ post.id }}">{{ _('Back to the post') }}</a></p>
+    <form method="post">
+      {{ form.csrf_token() if form.csrf_token }}
+      <div class="m-emoji-grid" role="group" aria-label="{{ title }}">
+        {%- for emoji in emojis %}<button type="submit" name="emoji" value="{{ emoji.token }}" title="{{ emoji.token if emoji.url.startswith('https://') else emoji.aliases }}">{% if emoji.url.startswith('https://') %}<img src="{{ emoji.url }}" width="24" height="24" alt="{{ emoji.token }}" loading="lazy" referrerpolicy="no-referrer">{% else %}{{ emoji.token }}{% endif %}</button>{% endfor -%}
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

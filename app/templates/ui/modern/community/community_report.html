@@ -1,0 +1,11 @@
+{#- community.community_report -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/whole_form.html' import whole_form with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Report "%(community_name)s"', community_name=community.display_name()) }}</h1>
+    {{ whole_form(form) }}
+  </div>
+</div>
+{% endblock %}

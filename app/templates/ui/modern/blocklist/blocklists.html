@@ -1,0 +1,46 @@
+{#- Blocklists: the member's own, those they subscribe to, and all known (blocklist.blocklists). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/directory.html' import find with context %}
+{% from 'ui/modern/_components/settings.html' import section with context %}
+{% macro table(rows, about) -%}
+<div class="m-table-scroll" role="region" aria-labelledby="{{ about }}-heading" tabindex="0">
+  <table class="m-table m-table-text">
+    <thead><tr><th scope="col">{{ _('Name') }}</th><th scope="col"><span class="m-visually-hidden">{{ _('Membership') }}</span></th><th scope="col">{{ _('Blocked') }}</th><th scope="col">{{ _('Subscribers') }}</th><th scope="col">{{ _('Creator') }}</th></tr></thead>
+    <tbody>
+      {% for blocklist in rows -%}
+      <tr>
+        <th scope="row"><a href="{{ url_for('activitypub.blocklist_profile', actor=blocklist.link()) }}">{{ blocklist.display_name() }}</a></th>
+        <td>
+          {%- if current_user.is_anonymous %}<a class="m-button" href="{{ url_for('auth.login', next=request.path) }}" rel="nofollow">{{ _('Subscribe') }}<span class="m-visually-hidden">: {{ blocklist.display_name() }}</span></a>
+          {%- elif blocklist.user_id == current_user.id %}<span class="m-hint">{{ _('Yours') }}</span>
+          {%- elif blocklist.id in subscribed_ids %}{% include 'ui/modern/blocklist/_unsubscribe_button.html' %}
+          {%- elif not (blocklist.instance and blocklist.instance.gone_forever) %}{% include 'ui/modern/blocklist/_subscribe_button.html' %}{% endif -%}
+        </td>
+        <td>{{ blocklist.num_blocked or 0 }}</td>
+        <td>{{ blocklist.subscriptions_count or 0 }}</td>
+        <td>{{ blocklist.creator() }}</td>
+      </tr>
+      {% endfor -%}
+    </tbody>
+  </table>
+</div>
+{%- endmacro %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column m-column-full">
+    <div class="m-toolbar">
+      <h1>{{ _('Blocklists') }}</h1>
+      <div class="m-row"><a class="m-button" href="{{ url_for('blocklist.blocklist_new') }}">{{ _('New blocklist') }}</a> <a class="m-button m-button-secondary" href="{{ url_for('blocklist.blocklist_add_remote') }}">{{ _('Find a remote blocklist') }}</a></div>
+    </div>
+    <p>{{ _('A blocklist is a list of accounts maintained by someone. Subscribe to a blocklist to block everyone on it, including people added to it later.') }}</p>
+    {% if current_user.is_authenticated -%}
+    {% call section('my_blocklists', _('My blocklists')) %}{% if my_blocklists %}{{ table(my_blocklists, 'my_blocklists') }}{% else %}<p>{{ _('You have not made any blocklists.') }}</p>{% endif %}{% endcall %}
+    {% call section('subscribed_blocklists', _('Subscribed')) %}{% if subscribed_blocklists %}{{ table(subscribed_blocklists, 'subscribed_blocklists') }}{% else %}<p>{{ _('You are not subscribed to any blocklists.') }}</p>{% endif %}{% endcall %}
+    {%- endif %}
+    {% call section('all_blocklists', _('All known blocklists')) %}
+    {{ find(_('Find a blocklist'), search, clear='/blocklists' if search else '') }}
+    {% if other_blocklists %}{{ table(other_blocklists, 'all_blocklists') }}{% else %}<p>{{ _('No blocklists found.') }}</p>{% endif %}
+    {% endcall %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,3 @@
+{#- The code to copy, and a new one on request (captcha_refresh.js). Takes `form`. -#}
+<div id="registration_captcha" class="m-captcha">{{ field(form.captcha) }}</div>
+<script type="module" src="{{ url_for('static', filename='js/captcha_refresh.js', changed=getmtime('js/captcha_refresh.js')) }}" nonce="{{ nonce }}"></script>

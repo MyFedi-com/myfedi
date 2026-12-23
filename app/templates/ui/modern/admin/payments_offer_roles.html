@@ -1,0 +1,12 @@
+{#- The roles a subscription gives (admin.admin_payments_offer_roles). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_payments' %}
+{% block heading %}{{ title }}: {{ _('Complimentary membership') if complimentary else offer.title }}{% endblock %}
+{% block body %}
+<p>{% if complimentary %}{{ _('Everybody holding complimentary membership holds these roles.') }}{% else %}{{ _('Members hold these roles while they have access: through a cancelled period they have paid for, and the days of grace after it ends. A gift of this subscription gives them too.') }}{% endif %} {{ _('A role with permissions makes its holders privileged: domain administrators can no longer act on them.') }}</p>
+{% if rows %}<form method="post" class="m-stack">{{ form.hidden_tag() }}{% for row in rows %}
+  <label class="m-check"><input class="m-checkbox" type="checkbox" name="role" value="{{ row.role.id }}" id="role-{{ row.role.id }}"{{ ' checked' if row.carried }}{{ ' disabled' if not row.changeable }}> <span>{{ row.role.name }}<br><span class="m-hint">{{ row.scopes or _('No permissions: a badge only') }}{% if not row.changeable %} {{ _('Only somebody holding all of its permissions can change this one.') }}{% endif %}</span></span></label>{% endfor %}
+  <p><button type="submit" class="m-button">{{ _('Save') }}</button></p></form>
+{% else %}<p>{{ _('There are no roles yet. An admin makes them under Roles.') }}</p>{% endif %}
+<p><a href="{{ url_for('admin.admin_payments') }}">{{ _('Back to payments') }}</a></p>
+{% endblock %}

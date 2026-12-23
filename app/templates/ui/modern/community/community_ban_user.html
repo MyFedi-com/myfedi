@@ -1,0 +1,11 @@
+{#- community.community_ban_user -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/whole_form.html' import whole_form with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Ban "%(user_name)s" from %(community_name)s', user_name=user.display_name(), community_name=community.title) }}</h1>
+    {{ whole_form(form) }}
+  </div>
+</div>
+{% endblock %}

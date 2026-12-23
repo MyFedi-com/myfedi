@@ -1,0 +1,13 @@
+{#- Who brought whom (admin.admin_referrals). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_referrals' %}
+{% block heading %}{{ _('Referrals') }}{% endblock %}
+{% block body %}
+<form method="get" class="m-tag-search" role="search"><label for="by">{{ _('Referrer') }}</label><input type="search" name="by" id="by" class="m-input" value="{{ by }}"><button type="submit" class="m-button m-button-secondary">{{ _('Filter') }}</button>{% if by %} <a href="{{ url_for('admin.admin_referrals') }}">{{ _('All') }}</a>{% endif %}</form>
+{% if referrals.items -%}
+{% call table(_('Referrals'), [_('Referrer'), _('Referred'), _('When'), _('Code')] + ([_('Paying referrals'), _('Free until')] if paying is not none else [])) %}{% for row in referrals.items %}
+<tr><td>{% if row.referrer %}<a href="{{ url_for('admin.admin_referrals', by=row.referrer.user_name) }}">{{ row.referrer.user_name }}</a>{% else %}{{ _('(deleted)') }}{% endif %}</td><td><a href="/u/{{ row.referred.link() }}">{{ row.referred.user_name }}</a></td><td>{{ row.created_at.strftime('%Y-%m-%d %H:%M') }}</td><td><code>{{ row.code }}</code></td>
+  {% if paying is not none %}<td>{{ paying.get(row.referrer_id, '') }}</td><td>{{ free[row.referrer_id].strftime('%Y-%m-%d') if row.referrer_id in free }}</td>{% endif %}</tr>{% endfor %}{% endcall %}
+{%- else %}<p class="m-empty">{{ _('No referrals yet.') }}</p>{% endif %}
+{{ pager(prev_url, next_url) }}
+{% endblock %}

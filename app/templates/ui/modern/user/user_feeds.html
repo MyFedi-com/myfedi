@@ -1,0 +1,12 @@
+{#- The member's own feeds and those they subscribe to (user.user_myfeeds). -#}
+{% extends 'ui/modern/base.html' %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column m-column-full">
+    <div class="m-toolbar"><h1>{{ _('My Feeds') }}</h1><a class="m-button" href="{{ url_for('feed.feed_new') }}">{{ _('New Feed') }}</a></div>
+    {% if user_has_feeds or user_has_feed_subscriptions -%}
+    {% with rows=(user_feeds_list|list) + (subbed_feeds|list), own_page=true %}{% include 'ui/modern/feed/_mine_table.html' %}{% endwith %}
+    {%- else %}<p class="m-empty">{{ _('You do not have any Feeds yet..') }}</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

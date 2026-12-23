@@ -1,0 +1,12 @@
+{#- The custom emoji (admin.admin_emoji). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_emoji' %}
+{% block heading %}{{ _('Emoji') }}{% endblock %}
+{% block body %}
+<div class="m-row"><a href="{{ url_for('admin.admin_emoji_add') }}" class="m-button">{{ _('Add new emoji') }}</a> <a href="{{ url_for('admin.admin_emoji_filter') }}">{{ _('Filter emoji') }}</a></div>
+{% if emojis -%}
+{% call table(_('Emoji'), [_('Token'), _('URL'), _('Category'), _('Keywords'), _('Instance'), _('Actions')]) %}{% for emoji in emojis %}
+<tr><td><strong>{{ emoji.token }}</strong></td><td>{% if emoji.url.startswith('https://') %}<img src="{{ emoji.url }}" width="30" alt="" loading="lazy"> {% endif %}<span class="m-code-line">{{ emoji.url }}</span></td><td>{{ emoji.category }}</td><td>{{ emoji.aliases }}</td><td>{{ emoji.instance_id }}</td>
+  <td><div class="m-row"><a href="{{ url_for('admin.admin_emoji_edit', emoji_id=emoji.id) }}">{{ _('Edit') }}<span class="m-visually-hidden">: {{ emoji.token }}</span></a>{{ ask(url_for('admin.admin_emoji_delete', emoji_id=emoji.id), _('Delete'), _('Delete the emoji %(token)s? This cannot be undone.', token=emoji.token), about=emoji.token) }}</div></td></tr>{% endfor %}{% endcall %}
+{%- else %}<p class="m-empty">{{ _('No emoji have been created yet.') }}</p>{% endif %}
+{% endblock %}

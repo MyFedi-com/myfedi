@@ -205,16 +205,18 @@ class TestTheFragment:
         ('/home/live_posts/subscribed?after=0&timeline=local', PAGE, 'modern'),
         ('/home/live_posts/all?after=0&timeline=following', PAGE, 'modern')])              # not the Subscribed tab
     def test_otherwise_the_fragment_is_unchanged(self, app, world, url, headers, ui):
-        """The classic fragment, whatever `timeline` says, unless a modern page asks for one of the route's own tabs."""
+        """The Live view's own cards, never timeline entries, whatever `timeline` says, unless a modern page asks for one of
+        the route's own tabs."""
         theirs = world['note'](world['friend'], 1)
         configure(default_ui=ui)
         response = self.get(app, world['member'], url, headers=headers)
         html = response.get_data(as_text=True)
         assert 'm-timeline-entry' not in html
+        shown = f'post_{theirs.id}' in html or f'id="note-p{theirs.id}"' in html   # a classic teaser, or a modern note card
         if url.startswith('/home/live_posts/all'):   # All leaves microblogs out
-            assert response.status_code in (200, 204) and f'post_{theirs.id}' not in html
+            assert response.status_code in (200, 204) and not shown
         else:
-            assert response.status_code == 200 and f'post_{theirs.id}' in html   # a teaser, as Live renders it there
+            assert response.status_code == 200 and shown
 
 
 class TestTheAnnouncer:

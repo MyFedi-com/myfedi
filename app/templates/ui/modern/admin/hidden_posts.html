@@ -1,0 +1,12 @@
+{#- Posts hidden from the whole site (admin.admin_hidden_posts). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_hidden_posts' %}
+{% block body %}
+<p>{{ _('A hidden post is not deleted: nobody can see it or its comments anywhere on this site, its author included, until it is shown again here.') }}</p>
+{% if posts.items -%}
+{% call table(title, [_('Post'), _('Community'), _('Hidden by'), _('Reason'), _('Since'), _('Actions')]) %}{% for hidden in posts.items %}
+<tr id="hidden-post-{{ hidden.id }}"><td>{{ hidden.title }}</td><td>{{ hidden.community.display_name() }}</td><td>{{ hiders[hidden.site_hidden_by].user_name if hidden.site_hidden_by in hiders else '' }}</td><td>{{ hidden.site_hidden_reason or '' }}</td><td>{{ localize_datetime(hidden.site_hidden_at, locale) }}</td>
+  <td>{{ send(url_for('admin.admin_hidden_post_show', hidden_post_id=hidden.id), _('Show again'), about=hidden.title) }}</td></tr>{% endfor %}{% endcall %}
+{%- else %}<p class="m-empty">{{ _('No hidden posts.') }}</p>{% endif %}
+{{ pager(prev_url, next_url) }}
+{% endblock %}

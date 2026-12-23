@@ -1,0 +1,21 @@
+{#- What staff may set about any community (admin.admin_community_edit). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_communities' %}
+{% set picked = false %}
+{% block heading %}{{ _('Edit %(community_name)s', community_name=community.display_name()) }}{% endblock %}
+{% block body %}
+{{ errors_summary(form) }}
+<form method="post" enctype="multipart/form-data" id="add_local_community_form" class="m-stack">
+  {{ form.csrf_token() if form.csrf_token }}
+  {{ field(form.title) }}{{ field(form.url, hint=_('The end of its address, after /c/.'), maxlength=255) }}{{ field(form.description) }}{{ field(form.posting_warning) }}
+  {% if community.icon_id %}<img class="m-thumb" src="{{ community.icon_image() }}" alt="{{ _('Icon') }}" loading="lazy">{% endif %}
+  {{ field(form.icon_file, hint=_('Provide a square image that looks good when small.')) }}
+  {% if community.image_id %}<a href="{{ community.header_image() }}"><img class="m-thumb" src="{{ community.header_image() }}" alt="{{ _('Banner') }}" loading="lazy"></a>{% endif %}
+  {{ field(form.banner_file, hint=_('Provide a wide image - letterbox orientation.')) }}
+  {% for name in ['rules', 'nsfw', 'ai_generated', 'restricted_to_mods', 'downvote_accept_mode', 'languages', 'always_translate'] %}{{ radios(form[name]) if form[name].type == 'MultiCheckboxField' else field(form[name]) }}{% endfor %}
+  {% set kept %}{% for name in ['banned', 'local_only', 'new_mods_wanted', 'show_popular', 'show_all', 'low_quality', 'content_retention', 'topic', 'default_layout', 'posting_warning_override', 'ignore_remote_language', 'ignore_remote_gen_ai', 'can_be_archived'] %}{{ field(form[name]) }}{% endfor %}{% endset %}
+  {% if community.is_local() %}{{ kept }}{% else %}<fieldset class="m-fieldset"><legend>{{ _('Will not be overwritten by remote server') }}</legend>{{ kept }}</fieldset>{% endif %}
+  <p>{{ field(form.submit) }}</p>
+</form>
+{% if not community.is_local() %}<p><a href="{{ url_for('admin.admin_community_move', community_id=community.id, new_owner=current_user.id) }}">{{ _('Convert to local community') }}</a></p>{% endif %}
+{% endblock %}

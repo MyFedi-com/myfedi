@@ -1,0 +1,59 @@
+{#- The accounts (admin.admin_users). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_users' %}
+{% block heading %}{{ _('Users') }}{% endblock %}
+{% block body %}
+<div class="m-row">{% if can_add_user %}<a class="m-button" href="{{ url_for('admin.admin_users_add') }}">{{ _('Add local user') }}</a>{% endif %}
+  <a class="m-button m-button-secondary" href="{{ url_for('admin.admin_users_mass_ban') }}">{{ _('Mass ban') }}</a> <a class="m-button m-button-secondary" href="{{ url_for('admin.admin_users_auto_ban') }}">{{ _('Auto ban') }}</a></div>
+<form id="searchUsers" method="get" role="search" class="m-directory-form">
+  <div class="m-directory-fields">
+    <div class="m-field"><label class="m-label" for="user_search">{{ _('Search') }}</label><input class="m-input" type="search" name="search" id="user_search" value="{{ search }}"></div>
+    {{ choose('local_remote', 'local_remote', _('Local/Remote'), [('', _('All')), ('local', _('Local')), ('remote', _('Remote'))], local_remote) }}
+    {{ choose('last_seen', 'last_seen', _('Active'), [(0, _('All')), (7, _('7 days')), (30, _('30 days'))], last_seen) }}
+    {{ choose('verified', 'verified', _('Email verified?'), [('', _('Any')), ('verified', _('Yes')), ('unverified', _('No'))], verified) }}
+    {% if show_subscriptions %}{{ choose('subscription', 'subscription', _('Subscription'), [('', _('Any')), ('active', _('Subscribed now')), ('lapsed', _('Lapsed')), ('never', _('Never'))], subscription) }}{% endif %}
+    <input type="hidden" name="sort_by" value="{{ sort_by }}">
+    <button type="submit" class="m-button" name="submit_search" value="{{ _('Search') }}">{{ _('Search') }}</button>
+  </div>
+</form>
+{{ bulk_bar('bulk-users', url_for('admin.admin_users_bulk'), [('delete', _('Delete')), ('ban', _('Ban')), ('verify', _('Mark email verified'))]) }}
+{% macro by(key, text, first='DESC', about='') %}{{ sorted('searchUsers', 'sort_by_btn', sort_by, key, text, first, about) }}{% endmacro %}
+{% call table(_('Users'), [_('Select'), by('user_name', _('Name'), 'ASC'), by('banned', _('Banned')), by('reports', _('Reports'), about=_('How often a user has been reported.')), by('attitude', _('Attitude'), about=_('Attitude: Percentage of up votes vs. down votes the account made.')), by('reputation', _('Reputation'), about=_('Reputation: The Karma of the account. Total up votes minus down votes they got.')), by('created', _('Created')), by('last_seen', _('Seen'))] + ([_('Subscription')] if show_subscriptions else []) + [_('Actions')]) %}
+{% for user in users.items -%}
+{% set may_act = may_act_on_user(current_user, user, 'administer all users') %}
+<tr>
+  <td>{% if user.id != 1 and may_act %}{{ bulk_box('bulk-users', user.id, _('Select %(name)s', name=user.user_name)) }}{% endif %}</td>
+  <td>{{ username(user, user_notes=user_notes) }}</td>
+  <td>{% if user.banned %}<span class="m-mark m-mark-warn">{{ _('Banned') }}</span>{% endif %}{% if user.ban_posts %} <span class="m-mark m-mark-warn">{{ _('Posts require approval') if user.is_local() else _('Banned posts') }}</span>{% endif %}{% if user.ban_comments %} <span class="m-mark m-mark-warn">{{ _('Banned comments') }}</span>{% endif %}</td>
+  <td>{{ user.reports if user.reports > 0 }}</td>
+  <td>{% if user.attitude %}{{ (user.attitude * 100) | round | int }}%{% endif %}</td>
+  <td>{% if user.reputation %}{{ user.reputation | round | int }}{% endif %}</td>
+  <td title="{{ user.created }}">{{ localize_datetime(user.created, locale) }}</td><td title="{{ user.last_seen }}">{{ localize_datetime(user.last_seen, locale) }}</td>
+  {% if show_subscriptions %}<td>{% set sub = subscriptions.get(user.id) %}{% if sub -%}
+    {%- set on = sub.date.strftime('%Y-%m-%d') if sub.date else '' -%}
+    <span title="{{ _('Since %(date)s', date=sub.since.strftime('%Y-%m-%d')) if sub.since }}">{{ sub.title or _('Subscription') }} ·
+    {% if sub.state == 'paid_until' %}{{ _('paid until %(date)s', date=on) }}
+    {%- elif sub.state == 'reward' %}{{ _('free until %(date)s (referral reward)', date=on) }}
+    {%- elif sub.state == 'renews' and on %}{{ _('renews %(date)s', date=on) }}
+    {%- elif sub.state == 'renews' and sub.last_paid %}{{ _('renews, last paid %(date)s', date=sub.last_paid.strftime('%Y-%m-%d')) }}
+    {%- elif sub.state == 'renews' %}{{ _('renews') }}
+    {%- elif sub.state == 'cancelled' %}{{ _('cancelled, ends %(date)s', date=on) }}
+    {%- elif sub.state == 'complimentary' %}{{ _('no end date') }}
+    {%- elif sub.state == 'mismatch' %}<strong>{{ _('payment does not match its offer') }}</strong>
+    {%- elif on %}{{ _('lapsed %(date)s', date=on) }}
+    {%- else %}{{ _('lapsed') }}{% endif %}</span>{% endif %}</td>{% endif %}
+  <td><div class="m-row">
+    {% if may_act %}<a href="{{ url_for('admin.admin_user_edit', user_id=user.id) }}">{{ _('Edit') }}<span class="m-visually-hidden">: {{ user.user_name }}</span></a>
+    {{ ask(url_for('admin.admin_user_delete', user_id=user.id), _('Delete'), _("Delete %(name)s's account? This cannot be undone.", name=user.user_name), about=user.user_name) }}{% endif %}
+    {% if user.banned -%}
+    {% if may_act_on_user(current_user, user, 'ban users') %}{{ ask(url_for('user.unban_profile', actor=user.link(), redirect='/admin/users'), _('Unban'), _('Unban %(name)s?', name=user.user_name), about=user.user_name) }}{% endif %}
+    {%- elif not user.is_ban_exempt() and may_ban(current_user, user) -%}
+    <a href="{{ url_for('user.ban_profile', actor=user.link()) }}">{{ _('Ban') }}<span class="m-visually-hidden">: {{ user.user_name }}</span></a>
+    {%- endif %}
+    {% if user_access('manage media', current_user.get_id()) %}<a href="{{ url_for('admin.admin_media', user_id=user.id) }}">{{ _('Media') }}<span class="m-visually-hidden">: {{ user.user_name }}</span></a>{% endif %}
+  </div></td>
+</tr>
+{% endfor -%}
+{% endcall %}
+{{ pager(prev_url, next_url) }}
+{% endblock %}

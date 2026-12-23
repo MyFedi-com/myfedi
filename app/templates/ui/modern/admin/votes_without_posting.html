@@ -1,0 +1,13 @@
+{#- A list of accounts or communities to look into (admin.admin_votes). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_votes' %}
+{% block heading %}{{ _('Votes without posting') }}{% endblock %}
+{% block body %}
+<p>{{ _('These accounts have cast at least 20 votes in the last 2 months, but have never posted or replied themselves (post_count = 0 and post_reply_count = 0). That is quite common but also can be a sign of being a bot.') }}</p>
+<p><a class="m-button m-button-secondary" href="{{ url_for('admin.admin_old_silent_voters') }}">{{ _('Group by community') }}</a></p>
+{% if rows -%}
+{% call table(_('Results'), [_('Voter'), _('Last voted'), _('Number of votes'), _('Upvotes'), _('Downvotes'), _('More')]) %}{% for row in rows %}{% set link = row.voter_ap_id if row.voter_ap_id else row.voter %}
+<tr><td><a href="/u/{{ link }}">{{ link }}</a></td><td>{{ localize_datetime(row.last_vote, locale=locale) }}</td><td>{{ row.votes }}</td><td>{{ row.upvotes }}</td><td>{{ row.downvotes }}</td><td><div class="m-row"><a href="/u/{{ link }}/voting_patterns">{{ _('voting') }}<span class="m-visually-hidden">: {{ link }}</span></a><a href="/u/{{ link }}/voting_patterns_down">{{ _('downvotes') }}<span class="m-visually-hidden">: {{ link }}</span></a></div></td></tr>{% endfor %}{% endcall %}
+{%- else %}<p class="m-empty">{{ _('Nothing found.') }}</p>{% endif %}
+<p><a href="{{ url_for('admin.admin_votes') }}">{{ _('Back to votes') }}</a></p>
+{% endblock %}

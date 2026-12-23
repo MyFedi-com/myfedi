@@ -1,0 +1,11 @@
+{#- post.post_reply_report -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/whole_form.html' import whole_form with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Report comment on "%(post_title)s" by %(reply_name)s', post_title=post.title, reply_name=post_reply.author.link()) }}</h1>
+    {{ whole_form(form) }}
+  </div>
+</div>
+{% endblock %}

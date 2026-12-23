@@ -1,0 +1,20 @@
+{#- Banned hashtags (tag.tags_blocked_list). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/layout.html' import pager, tabs with context %}
+{% from 'ui/modern/_components/directory.html' import find with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Banned tags') }}</h1>
+    {{ tabs(_('Hashtag lists'), [('/tags', _('Hashtags'), false), ('/tags/banned', _('Banned tags'), true)]) }}
+    {{ find(_('Find a hashtag'), search) }}
+    {% if tags.items -%}
+    <table class="m-table m-tag-table">
+      <thead><tr><th scope="col">{{ _('Hashtag') }}</th><th scope="col">{{ _('Posts') }}</th></tr></thead>
+      <tbody>{% for tag_row in tags.items %}<tr><td><a href="{{ url_for('tag.show_tag', tag=tag_row.name) }}">#{{ tag_row.display_as or tag_row.name }}</a></td><td>{{ tag_row.post_count or 0 }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {%- else %}<p class="m-empty">{{ _('No hashtags match %(search)s.', search=search) if search else _('No results to show.') }}</p>{% endif %}
+    {{ pager(prev_url, next_url) }}
+  </div>
+</div>
+{% endblock %}

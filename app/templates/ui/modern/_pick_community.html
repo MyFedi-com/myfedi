@@ -1,0 +1,22 @@
+{#- Which community of a topic or feed to post in. Extended by topic/topic_create_post.html and
+    feed/feed_create_post.html, which set `heading`. Each choice is a link to that community's compose page. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/people.html' import avatar with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{% block heading %}{% endblock %}</h1>
+    <ul class="m-list m-discover">
+      {%- for community in communities | list + sub_communities | list if not user_banned_from_community(current_user.id, community.id) %}
+      {%- if not community.restricted_to_mods or community_membership(current_user, community) in [SUBSCRIPTION_MODERATOR, SUBSCRIPTION_OWNER] %}
+      <li><a class="m-directory-name" href="/community/{{ community.link() }}/submit" rel="nofollow">{{ avatar(community, 'small') }} {{ community.display_name() }}</a></li>
+      {%- else %}
+      <li><a class="m-directory-name" href="/c/{{ community_href(community) }}">{{ avatar(community, 'small') }} {{ community.display_name() }}</a> <span class="m-hint">{{ _('Only moderators can post here') }}</span></li>
+      {%- endif %}
+      {%- else %}
+      <li>{{ _('There are no communities yet.') }}</li>
+      {%- endfor %}
+    </ul>
+  </div>
+</div>
+{% endblock %}

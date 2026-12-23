@@ -1,0 +1,15 @@
+{#- The topics, as a tree (admin.admin_topics). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_topics' %}
+{% block heading %}{{ _('Topics') }}{% endblock %}
+{% block body %}
+<div class="m-row"><a href="{{ url_for('admin.admin_topic_add') }}" class="m-button">{{ _('Add topic') }}</a> <a href="{{ url_for('admin.admin_topics_import') }}" class="m-button m-button-secondary">{{ _('Import topics') }}</a> <a href="{{ url_for('admin.admin_topics_export') }}" class="m-button m-button-secondary">{{ _('Export topics') }}</a></div>
+{% macro branch(entry, depth) -%}
+{% set topic = entry['topic'] %}
+<tr><td>{% if depth %}<span aria-hidden="true">{{ '– ' * depth }}</span>{% endif %}<a href="/topic/{{ topic.path() }}">{{ topic.name }}</a></td><td>{{ topic.num_communities }}</td><td>{{ ', '.join(topic.countries) if topic.countries }}</td>
+  <td><div class="m-row"><a href="{{ url_for('admin.admin_topic_edit', topic_id=topic.id) }}">{{ _('Edit') }}<span class="m-visually-hidden">: {{ topic.name }}</span></a>{% if topic.num_communities == 0 %}{{ ask(url_for('admin.admin_topic_delete', topic_id=topic.id), _('Delete'), _('Delete the topic %(name)s?', name=topic.name), about=topic.name) }}{% endif %}</div></td></tr>
+{% for child in entry['children'] or [] %}{{ branch(child, depth + 1) }}{% endfor %}
+{%- endmacro %}
+{% call table(_('Topics'), [_('Name'), _('# Communities'), _('Countries'), _('Actions')]) %}{% for entry in topics %}{{ branch(entry, 0) }}{% endfor %}{% endcall %}
+<p class="m-hint">{{ _('Only a topic with no communities can be deleted.') }}</p>
+{% endblock %}

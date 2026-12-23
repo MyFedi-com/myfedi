@@ -1,0 +1,16 @@
+{#- Posts from one server (instance.instance_posts). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/layout.html' import pager with context %}
+{% from 'ui/modern/_components/directory.html' import crumbs, post_feed with context %}
+{% set card_layout = 'card' %}
+{% block app_content %}
+<div class="m-page m-page-feed">
+  <div class="m-column">
+    {%- set way = [] %}{% for crumb in breadcrumbs %}{% set appended = way.append((crumb.url, crumb.text)) %}{% endfor %}
+    {{ crumbs(way, _('Posts')) }}
+    <h1>{{ _('Posts from %(instance)s', instance=instance.domain) }}</h1>
+    {{ post_feed(posts.items, _('No posts from this instance yet.')) }}
+    {{ pager(prev_url, next_url) }}
+  </div>
+</div>
+{% endblock %}

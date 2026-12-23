@@ -1,0 +1,18 @@
+{#- Looking up a blocklist on another server (blocklist.blocklist_add_remote). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Find a blocklist on another instance') }}</h1>
+    <p>{{ _('Accepted address formats') }}:</p>
+    <ul><li>%blocklistname@server.name</li><li>https://server.name/b/blocklistname</li></ul>
+    {{ errors_summary(form) }}
+    <form method="post" class="m-stack">
+      {{ form.csrf_token() if form.csrf_token }}
+      {{ field(form.address) }}
+      <p>{{ field(form.submit) }}</p>
+    </form>
+  </div>
+</div>
+{% endblock %}

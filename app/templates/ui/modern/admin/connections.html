@@ -1,0 +1,27 @@
+{#- The services members may connect (admin.admin_connections). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_connections' %}
+{% block heading %}{{ _('Connected accounts') }}{% endblock %}
+{% block body %}
+<p>{{ _("Members can connect their accounts on these services, and their public posts are published there too. A service is offered once its app's credentials are set in the environment (env.sample lists them) and it is switched on here.") }}</p>
+{% if not sealing %}<p class="m-notice m-notice-warning">{{ _('Set CONNECTIONS_SECRETS_KEY first: members\' tokens are encrypted under it, and no service is offered without it.') }}</p>{% endif %}
+{% if services -%}
+{% call table(_('Services'), [_('Service'), _('Credentials'), _('Connections'), _('Actions')]) %}{% for row in services %}<tr><td>{{ row.service.label }}</td><td>{{ _('Set') if row.configured else _('Not set') }}</td><td>{{ row.connections }}</td><td>{% if row.configured and sealing %}{{ send(request.path, _('Switch off') if row.switched_on else _('Switch on'), fields={'service': row.service.name, 'on': '0' if row.switched_on else '1'}, about=row.service.label) }}{% endif %}</td></tr>{% endfor %}{% endcall %}
+{%- else %}<p class="m-empty">{{ _('No services are installed.') }}</p>{% endif %}
+{% if hosting -%}
+{% call section('bluesky-hosting', _('Bluesky accounts made here')) %}
+<p>{{ _('Members can create @name.<their domain> on the Bluesky server run beside PieFed. Handles are given under: %(domains)s.', domains=hosting.domains|join(', ') or _('no domain yet')) }}</p>
+{% if sealing %}{{ send(request.path, _('Stop members creating accounts here') if hosting.on else _('Members can create accounts here'), fields={'action': 'hosting', 'on': '0' if hosting.on else '1'}) }}{% endif %}
+<p>{{ _('Active: %(active)s of %(max)s. Accounts on the server: %(accounts)s of %(limit)s. Slots are kept: %(policy)s.', active=hosting.active, max=hosting.max, accounts=hosting.accounts, limit=hosting.limit, policy=hosting.policy) }}</p>
+{% if hosting.waiting %}<h3>{{ _('Waiting list') }}</h3>{% call table(_('Waiting list'), ['#', _('Handle'), _('Followers'), _('Actions')]) %}{% for row in hosting.waiting %}<tr><td>{{ loop.index }}</td><td>@{{ row.remote_name }}</td><td>{{ hosting.followers(row.user_id) }}</td><td>{{ send(request.path, _('Give a place now'), fields={'action': 'grant', 'connection_id': row.id}, about=row.remote_name) }}</td></tr>{% endfor %}{% endcall %}{% endif %}
+{% if hosting.active_rows %}<h3>{{ _('Active accounts') }}</h3>{% call table(_('Active accounts'), [_('Handle'), _('Followers'), _('Actions')]) %}{% for row in hosting.active_rows %}<tr><td>@{{ row.remote_name }}{% if row.slot_pinned %} <span class="m-mark">{{ _('Kept') }}</span>{% endif %}</td><td>{{ hosting.followers(row.user_id) }}</td><td>{{ send(request.path, _('Stop keeping its place') if row.slot_pinned else _('Keep its place'), fields={'action': 'unpin' if row.slot_pinned else 'pin', 'connection_id': row.id}, about=row.remote_name) }}</td></tr>{% endfor %}{% endcall %}{% endif %}
+{% endcall %}
+{%- endif %}
+{% if registrations -%}
+{% call section('redirect-addresses', _('Addresses to register in the instance apps')) %}
+<p>{{ _("Each domain whose members use the instance's apps signs in on its own address. Add these to each app's allowed redirect addresses (Meta: Valid OAuth Redirect URIs, and Instagram business login's redirect URIs; Google: Authorized redirect URIs). A domain with its own app lists its addresses on its own page.") }}</p>
+<p>{{ _("In the Meta app, also add each domain to App Domains (App settings, Basic), without https://. Facebook refuses the sign-in from a domain that is not listed there.") }}</p>
+{% call table(_('Redirect addresses'), [_('Domain'), _('App'), _('Redirect addresses')]) %}{% for domain, label, addresses in registrations %}<tr><td>{{ domain }}</td><td>{{ label }}</td><td>{% for address in addresses %}<code>{{ address }}</code>{% if not loop.last %}<br>{% endif %}{% endfor %}</td></tr>{% endfor %}{% endcall %}
+{% endcall %}
+{%- endif %}
+{% endblock %}

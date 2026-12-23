@@ -1,0 +1,22 @@
+{#- Who holds a role, or which roles a person holds. Takes `grants`, `revoke_form`, `next` (where each change returns to)
+    and `show`, 'user' or 'role': the other column. -#}
+{% if grants -%}
+{% call table(_('Grants'), [_('User') if show == 'user' else _('Role'), _('Granted by'), _('Granted'), _('Expires'), _('Actions')], id='grants') %}
+{% for row in grants -%}
+{% set about = (row.user.user_name if row.user else '') if show == 'user' else (row.role.name if row.role else '') %}
+<tr>
+  <td>{% if show == 'user' %}{% if row.user %}<a href="/u/{{ row.user.link() }}">{{ about }}</a>{% endif %}{% elif row.role %}<a href="{{ url_for('admin.admin_role', role_id=row.role.id) }}">{{ about }}</a>{% endif %}</td>
+  <td>{{ _('Through a subscription') if row.grant.via_tier else (row.granted_by.user_name if row.granted_by else '') }}</td>
+  <td>{{ day(row.grant.granted_at) }}</td>
+  {% if row.grant.via_tier -%}
+  <td>{{ row.grant.expires_at.strftime('%Y-%m-%d %H:%M') if row.grant.expires_at else '' }}</td><td></td>
+  {%- else -%}
+  <td><form method="post" action="{{ url_for('admin.admin_grant_expiry', grant_id=row.grant.id) }}" class="m-row">{{ token() }}<input type="hidden" name="next" value="{{ next }}">
+    {{ row.expiry_form.expires(class_='m-input m-input-inline', id='expires-' ~ row.grant.id, **{'aria-label': _('Expires') ~ ': ' ~ about}) }}
+    <button type="submit" class="m-button m-button-secondary">{{ _('Save') }}<span class="m-visually-hidden">: {{ about }}</span></button></form></td>
+  <td>{{ ask(url_for('admin.admin_grant_revoke', grant_id=row.grant.id), _('Revoke'), _('Revoke this grant?'), fields={'next': next}, about=about) }}</td>
+  {%- endif %}
+</tr>
+{% endfor -%}
+{% endcall %}
+{%- else %}<p class="m-empty" id="grants">{{ _('No grants.') }}</p>{% endif %}

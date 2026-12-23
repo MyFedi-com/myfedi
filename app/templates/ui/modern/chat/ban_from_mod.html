@@ -1,0 +1,28 @@
+{#- A person's bans from a community, for its moderators (chat.ban_from_mod). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/settings.html' import section with context %}
+{% block app_content %}
+{% set history = past_bans.all() %}
+<div class="m-page">
+  <div class="m-column m-column-full">
+    <h1>{{ _('Bans from this community') }}</h1>
+    {% if active_ban -%}
+    {% call section('active_ban', _('Active Ban')) %}
+    <div class="m-table-scroll" role="region" aria-labelledby="active_ban-heading" tabindex="0"><table class="m-table m-table-text">
+      <thead><tr><th scope="col">{{ _('Reason') }}</th><th scope="col">{{ _('From') }}</th><th scope="col">{{ _('Until') }}</th></tr></thead>
+      <tbody><tr><td>{{ active_ban.reason }}</td><td>{{ active_ban.created_at.strftime('%Y-%m-%d') }}</td><td>{{ active_ban.ban_until.strftime('%Y-%m-%d') if active_ban.ban_until else '' }}</td></tr></tbody>
+    </table></div>
+    {% endcall %}
+    {%- endif %}
+    {% if history -%}
+    {% call section('past_bans', _('Ban History')) %}
+    <div class="m-table-scroll" role="region" aria-labelledby="past_bans-heading" tabindex="0"><table class="m-table m-table-text">
+      <thead><tr><th scope="col">{{ _('Reason') }}</th><th scope="col">{{ _('From') }}</th><th scope="col">{{ _('Type') }}</th></tr></thead>
+      <tbody>{% for past_ban in history %}<tr><td>{{ past_ban.reason }}</td><td>{{ past_ban.created_at.strftime('%Y-%m-%d') }}</td><td>{{ past_ban.action }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% endcall %}
+    {%- endif %}
+    {% if not active_ban and not history %}<p class="m-empty">{{ _('No bans.') }}</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

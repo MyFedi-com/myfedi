@@ -1,0 +1,49 @@
+{#- Making an account (auth.register): open, by application, paid with tiers, or closed. -#}
+{% extends 'ui/modern/_entry_page.html' %}
+{% set open = registration_open and site.registration_mode != 'Closed' %}
+{% block entry_id %} id="registration_form"{% endblock %}
+{% block heading %}{{ _('Create new account') if open else _('Register') }}{% endblock %}
+{% block entry %}
+{% if open -%}
+{% if paid_offer and tiers|length > 1 -%}
+<p>{{ _('Choose a tier below. You will pay on the next page, and your account starts once the payment is confirmed.') }}</p>
+{%- elif paid_offer -%}
+<p>{{ _('Joining costs %(price)s, for %(plan)s. You will pay on the next page, and your account starts once the payment is confirmed.', price=paid_price, plan=paid_offer.title) }}</p>
+{%- endif %}
+{% with words=[_('Continue with Google'), _('Continue with Mastodon'), _('Continue with Discord')] %}{% include 'ui/modern/auth/_services.html' %}{% endwith %}
+{% if (google_oauth or mastodon_oauth or discord_oauth) and not paid_offer %}<p>{{ _('or use a username and password:') }}</p>{% endif %}
+{{ errors_summary(form) }}
+<form method="post" class="m-stack">
+  {{ form.csrf_token() if form.csrf_token }}
+  {{ field(form.user_name) }}
+  <div class="m-visually-hidden" aria-hidden="true">{{ form.hp_field() }}</div>
+  {{ field(form.real_email, hint=_('We recommend registering with ProtonMail or another privacy-preserving email service.') if g.storefront and g.storefront.is_onion else '') }}
+  {% include 'ui/modern/auth/_password.html' %}
+  {{ field(form.password2) }}
+  {% if paid_offer and tiers|length > 1 %}{{ radios(form.tier) }}{% endif %}
+  {% if (site.registration_mode != 'Open' or paid_offer) and form.question -%}
+  <div class="m-field">{# the question is rendered Markdown, which a <label> may not hold #}
+    <div class="m-label" id="{{ form.question.id }}_label">{{ form.question.label.text | safe }}</div>
+    {{ form.question(class_='m-input m-textarea', maxlength=512, aria_labelledby=form.question.id ~ '_label', **({'aria-invalid': 'true', 'aria-describedby': form.question.id ~ '-errors'} if form.question.errors else {})) }}
+    {% if form.question.errors %}<ul class="m-error" id="{{ form.question.id }}-errors">{% for error in form.question.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
+  </div>
+  {%- endif %}
+  {% if form.terms -%}
+  <div class="m-field m-field-check">{# the documents open in a new tab, so the form keeps what was typed #}
+    <div class="m-check">{{ form.terms(class_='m-checkbox', **({'aria-invalid': 'true', 'aria-describedby': 'terms-errors'} if form.terms.errors else {})) }}
+      <label for="{{ form.terms.id }}">{{ _('I agree to the <a href="%(tos_url)s" target="_blank" rel="noopener">terms of service</a> and the <a href="%(privacy_url)s" target="_blank" rel="noopener">privacy policy</a>', tos_url=site.tos_url | e, privacy_url=url_for('main.privacy') | e) | safe }}</label></div>
+    {% if form.terms.errors %}<ul class="m-error" id="terms-errors">{% for error in form.terms.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
+  </div>
+  {%- endif %}
+  {% if form.captcha %}{% include 'ui/modern/auth/_captcha.html' %}{% endif %}
+  {{ form.timezone() }}
+  {% include 'auth/_onion_proof.html' %}
+  {{ field(form.submit) }}
+</form>
+{%- else -%}
+<p>{{ _('Registration is closed. Only admins can create accounts.') }}</p>
+<p>{{ _('If you would like to sign up for PieFed, choose one of the other instances in our network:') }}</p>
+<p><a class="m-button" href="{{ '/auth/instance_chooser' if instance_chooser_enabled else 'https://redirect.piefed.social' }}" title="{{ _('List of open PieFed instances') }}">{{ _('Try PieFed') }}</a></p>
+{%- endif %}
+{% endblock %}
+{% block end_scripts %}<script type="module" src="{{ url_for('static', filename='js/sign_in.js', changed=getmtime('js/sign_in.js')) }}" nonce="{{ nonce }}"></script>{% endblock %}

@@ -1,0 +1,34 @@
+{#- Servers by how many people use them (main.statistics). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/layout.html' import pager with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column m-column-full">
+    <h1>{{ title }}</h1>
+    <form class="m-tag-search" method="get">
+      <label for="software">{{ _('Software') }}</label>
+      <select class="m-input" id="software" name="software">
+        <option value="">{{ _('All software') }}</option>
+        {%- for value in ['PieFed', 'Lemmy', 'Mbin', 'Mastodon', 'Pixelfed', 'Peertube', 'NodeBB'] %}<option value="{{ value }}"{{ ' selected' if software == value|lower }}>{{ 'PeerTube' if value == 'Peertube' else value }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="m-button m-button-secondary" name="submit_form" value="{{ _('Search') }}">{{ _('Search') }}</button>
+    </form>
+    {% if instances.items -%}
+    <div class="m-table-scroll" role="region" aria-label="{{ title }}" tabindex="0">
+      <table class="m-table m-table-text">
+        <thead><tr><th scope="col">{{ _('Instance') }}</th><th scope="col">{{ _('Monthly active users') }}</th><th scope="col">{{ _('Last seen') }}</th><th scope="col">{{ _('Software') }}</th><th scope="col">{{ _('Version') }}</th></tr></thead>
+        <tbody>
+          {%- for instance in instances.items %}
+          <tr><td><a href="/instance/{{ instance.domain }}">{{ instance.domain }}</a> · <a href="https://{{ instance.domain }}" rel="noopener nofollow noindex noreferrer">{{ _('Visit') }}<span class="m-visually-hidden"> {{ instance.domain }}</span></a></td>
+            <td>{{ instance.active_1mo | numberformat }}</td><td>{{ localize_datetime(instance.last_seen, locale) }}</td><td>{{ instance.software | lower }}</td><td>{{ instance.version | shorten(15) }}</td></tr>
+          {%- endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else -%}
+    <p class="m-empty">{{ _('There are no instances to show.') }}</p>
+    {% endif -%}
+    {{ pager(prev_url, next_url) }}
+  </div>
+</div>
+{% endblock %}

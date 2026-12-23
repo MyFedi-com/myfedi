@@ -1,0 +1,41 @@
+{#- A topic (topic.show_topic): posts or comments from its communities. -#}
+{% extends 'ui/modern/_stream.html' %}
+{% block front %}
+<header class="m-front">
+  {%- set way = [('/', _('Home')), ('/topics', _('Topics'))] %}
+  {%- for crumb in breadcrumbs if crumb.url %}{% set appended = way.append((crumb.url, crumb.text)) %}{% endfor %}
+  {{ crumbs(way, topic.name) }}
+  <div class="m-front-id">
+    <div class="m-front-name"><h1>{{ topic.name }}</h1></div>
+    {% if current_user.is_authenticated %}<div class="m-front-actions">{% include 'ui/modern/topic/_notification_toggle.html' %}</div>{% endif %}
+  </div>
+  {% if sub_topics -%}
+  <nav aria-labelledby="sub-topics"><h2 class="m-side-title" id="sub-topics">{{ _('Sub-topics') }}</h2>
+    <ul class="m-tag-cloud">{% for sub_topic in sub_topics %}<li><a href="/topic/{{ topic_path }}/{{ sub_topic.machine_name }}">{{ sub_topic.name }}</a></li>{% endfor %}</ul></nav>
+  {%- endif %}
+</header>
+{{ tabs(_('In this topic'), [('?content_type=posts', _('Posts'), content_type == 'posts'), ('?content_type=comments', _('Comments'), content_type == 'comments')]) }}
+{% endblock %}
+{% block write %}<a class="m-button" href="{{ url_for('topic.topic_create_post', topic_name=topic.machine_name) }}" rel="nofollow">{{ _('Create post') }}</a>{% endblock %}
+{% block stream %}
+{% if content_type == 'comments' -%}
+  {% if comments and comments.items -%}
+  <ol class="m-comments m-comment-list">{% for post_reply in comments.items %}{% with teaser=True, children=[] %}{% include 'ui/modern/post/_post_reply_teaser.html' %}{% endwith %}{% endfor %}</ol>
+  {%- else %}<p class="m-empty">{{ _('No comments in this topic yet.') }}</p>{% endif %}
+{% else -%}
+  {{ post_feed(posts, _('No posts in this topic yet.'), post_layout in ('masonry', 'masonry_wide')) }}
+{% endif -%}
+{% endblock %}
+{% block about %}{{ _('About this topic') }}{% endblock %}
+{% block side %}
+{% if tags -%}
+{% call side_card(_('Recent tags'), 'topic_tags') %}
+  <ul class="m-tag-cloud">{% for tag in tags %}<li><a href="{{ url_for('topic.show_topic', topic_path=topic_path, tag=tag.name) }}">#{{ tag.display_as }}</a></li>{% endfor %}</ul>
+  {% if len(tags) > 1 %}<p><a href="{{ url_for('tag.tag_cloud', type='topic', category_id=topic.id) }}">{{ _('Explore Tag Cloud') }}</a></p>{% endif %}
+{% endcall %}
+{%- endif %}
+{% call side_card(_('Topic communities'), 'topic_communities') %}
+  <ul class="m-list">{% for community in topic_communities %}<li>{{ community_link(community) }} <span class="m-hint" title="{{ _('Number of subscribers') }}">{{ community.humanize_subscribers() }}</span></li>{% endfor %}</ul>
+  <p><a href="/communities">{{ _('More communities') }}</a> · <a href="{{ url_for('feed.feed_new', topic_id=topic.id) }}" rel="nofollow">{{ _('Create feed') }}</a> · <a href="{{ rss_feed }}" rel="nofollow">{{ _('RSS feed') }}</a></p>
+{% endcall %}
+{% endblock %}

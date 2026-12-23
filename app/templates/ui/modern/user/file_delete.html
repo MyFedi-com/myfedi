@@ -1,0 +1,17 @@
+{#- Whether to delete one upload (user.user_file_delete). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Delete %(username)s', username=file.filename or _('file')) }}</h1>
+    <p class="m-notice m-notice-warning">{{ _('Are you sure you want to delete this file?') }}</p>
+    <p><img class="m-file-large" src="{{ file.source_url }}" alt="{{ file.alt_text or file.filename or '' }}"></p>
+    {{ errors_summary(form) }}
+    <form method="post" class="m-stack">
+      {{ form.csrf_token() if form.csrf_token }}{{ form.referrer() }}
+      <p class="m-row">{{ field(form.submit, wrap='m-button-danger') }} <a class="m-button m-button-secondary" href="{{ url_for('user.user_files') }}">{{ _('Cancel') }}</a></p>
+    </form>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,8 @@
+{#- admin.admin_instance_contact -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_instances' %}
+{% set picked = false %}
+{% block body %}
+<p>{{ _('Admins are ordered by recent activity, so usually the first one will be the best one to contact.') }}</p>
+{{ whole_form(form) }}
+{% endblock %}

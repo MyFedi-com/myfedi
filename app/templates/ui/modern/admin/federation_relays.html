@@ -1,0 +1,12 @@
+{#- The ActivityPub relays this server listens to (admin.admin_federation_relays). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_relays' %}
+{% block heading %}{{ _('Relays') }}{% endblock %}
+{% block body %}
+{% if allowlist_note %}<p>{{ _("This instance federates only with allowlisted servers. For a LitePub relay (a tag or actor URL), add the relay's host to the allowlist. A Mastodon-style relay forwards posts whose authors' hosts are checked against the allowlist, so most forwarded posts are refused.") }}</p>{% endif %}
+{{ whole_form(add_form) }}
+{% call table(_('Relays'), [_('URL'), _('Style'), _('State'), _('Answered'), _('Last error'), _('Posts in the last 24 hours'), _('Actions')]) %}{% for relay in relays %}
+<tr><td>{{ relay.url }}</td><td>{{ relay.style }}</td><td>{{ relay.state }}</td><td>{{ relay.answered_at.strftime('%Y-%m-%d %H:%M') if relay.answered_at else '' }}</td><td>{{ relay.last_error or '' }}</td><td class="relay_posts">{{ counts.get(relay.id, 0) }}</td>
+  <td><div class="m-row">{{ send(url_for('admin.admin_federation_relays'), _('Retry'), fields={'relay_id': relay.id, 'relay_retry': 1}, about=relay.url) }}{{ ask(url_for('admin.admin_federation_relays'), _('Remove'), _('Stop using the relay %(url)s?', url=relay.url), fields={'relay_id': relay.id, 'relay_remove': 1}, about=relay.url) }}</div></td></tr>{% endfor %}{% endcall %}
+{{ whole_form(settings_form) }}
+{% endblock %}

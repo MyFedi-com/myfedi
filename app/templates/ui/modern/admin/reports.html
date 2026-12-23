@@ -1,0 +1,24 @@
+{#- The reports people sent (admin.admin_reports), as a queue of cards. -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_reports' %}
+{% block heading %}{{ _('Reports') }}{% endblock %}
+{% block body %}
+<form method="get" role="search" class="m-directory-form">
+  <div class="m-directory-fields">
+    <div class="m-field"><label class="m-label" for="report_search">{{ _('Search reasons and descriptions') }}</label><input class="m-input" type="search" name="search" id="report_search" value="{{ search }}"></div>
+    {{ choose('status', 'report_status', _('Status'), [('open', _('Open')), ('escalated', _('Escalated')), ('resolved', _('Resolved')), ('ignored', _('Ignored'))] + ([('deleted', _('Deleted'))] if deleted_shown else []), status) }}
+    {{ choose('sort', 'report_sort', _('Order'), [('newest', _('Newest first')), ('oldest', _('Oldest first'))], sort) }}
+    {{ choose('local_remote', 'report_local_remote', _('Made'), [('', _('Anywhere')), ('local', _('Here')), ('remote', _('On other servers'))], local_remote) }}
+    <div class="m-field"><label class="m-label" for="report_types">{{ _('Report type') }}</label><select class="m-input" name="report_types" id="report_types">{% for value, label in report_types_list %}<option value="{{ value }}"{% if value in report_types %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <button type="submit" class="m-button">{{ _('Search') }}</button>
+  </div>
+</form>
+{% if status in ('open', 'escalated') and reports.items %}{{ bulk_bar('bulk-reports', url_for('admin.admin_reports_bulk'), [('resolve', _('Resolve')), ('ignore', _('Ignore'))]) }}{% endif %}
+{% set hosted = hosted_instance_ids() %}{# read once: each report's Local/Remote reads it #}
+{% for report in reports.items -%}
+{% include 'ui/modern/admin/reports/_report.html' %}
+{% else -%}
+<p class="m-empty">{{ _('No reports match these filters.') if search or local_remote or status != 'open' or -1 not in report_types else _('No open reports.') }}</p>
+{% endfor -%}
+{{ pager(prev_url, next_url) }}
+{% endblock %}

@@ -1,0 +1,13 @@
+{#- What can be done about a conversation: takes `conversation` and `muted`. Every item is a plain form or a link; what
+    cannot be undone asks first. -#}
+{% from 'ui/modern/_components/menu.html' import link, act with context %}
+<ul class="m-menu-list">
+  {% if muted %}{{ act(url_for('chat.chat_unmute', conversation_id=conversation.id), _('Unmute conversation')) }}
+  {% else %}{{ act(url_for('chat.chat_mute', conversation_id=conversation.id), _('Mute conversation')) }}{% endif %}
+  {{ link(url_for('chat.chat_report', conversation_id=conversation.id), _('Report to moderators')) }}
+  {% for member in conversation.members if member.id != current_user.id %}{{ act('/u/' ~ member.link() ~ '/block?redirect=/chat', _('Block @%(author_name)s', author_name=member.display_name()), _('Block %(name)s?', name=member.display_name())) }}{% endfor %}
+  {% for instance in conversation.instances() %}{{ act(url_for('chat.block_instance', instance_id=instance.id), _('Block chats and posts from instance: %(name)s', name=instance.domain), _('Block everyone from %(instance)s?', instance=instance.domain)) }}{% endfor %}
+  {{ act(url_for('chat.chat_leave', conversation_id=conversation.id), _('Leave conversation'), _('Leave this conversation?')) }}
+  {{ act(url_for('chat.chat_delete', conversation_id=conversation.id), _('Delete conversation'), _('Delete this conversation? This cannot be undone.')) }}
+</ul>
+<p class="m-hint">{{ _('If you are reporting abuse then do not delete the conversation - moderators will not be able to read it if you delete it.') }}</p>

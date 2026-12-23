@@ -1,0 +1,42 @@
+{#- What the member asked to be notified about (user.user_alerts), by kind: each row links to the thing and has its
+    own switch, which htmx swaps in place and which works without scripts too. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/layout.html' import pager, tabs, sorts with context %}
+{% set kinds = {
+  'posts': (_('Posts'), _('You will be notified of top-level replies to these posts'), _('You have not subscribed to any posts. Use the bell icon on each post to do so.')),
+  'comments': (_('Comments'), _('You will be notified of replies to these comments'), _('You have not subscribed to any comments. Use the bell icon on each comment to do so.')),
+  'communities': (_('Communities'), _('You will be notified of new posts in these communities'), _('You have not subscribed to an alert for new content in any communities. Use the bell icon in each community to do so.')),
+  'topics': (_('Topics'), _('You will be notified of new posts in communities covered by these topics'), _('You have not subscribed to any topics. Use the bell icon on each topic to do so.')),
+  'feeds': (_('Feeds'), _('You will be notified of new posts in communities covered by these feeds'), _('You have not subscribed to any feeds. Use the bell icon on each feed to do so.')),
+  'users': (_('Users'), _('You will be notified of new posts by these users'), _('You have not subscribed to an alert for new content from any users. Use the bell icon on each person to do so.')),
+} %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ title }}</h1>
+    {%- set pages = [] -%}
+    {%- for kind, (name, _about, _none) in kinds.items() %}{% set appended = pages.append(('/alerts/' ~ kind ~ '/' ~ filter, name, kind == type)) %}{% endfor -%}
+    {{ tabs(_('Alert types'), pages) }}
+    {% if type in ('posts', 'comments', 'communities') -%}
+    {{ sorts(_('Filter'), [('/alerts/' ~ type ~ '/all', _('All'), filter == 'all'), ('/alerts/' ~ type ~ '/mine', _('Mine'), filter == 'mine'), ('/alerts/' ~ type ~ '/others', _('Others'), filter == 'others')]) }}
+    {%- endif %}
+    {% if entities.items -%}
+    <h2 class="m-section-title" id="alerts-heading">{{ kinds[type][1] }}</h2>
+    <ul class="m-discover" aria-labelledby="alerts-heading">
+      {% for item in entities.items -%}
+      <li>
+        {%- if type == 'posts' %}<a href="{{ item.slug if item.slug else url_for('activitypub.post_ap', post_id=item.id) }}">{{ item.title }}</a>{% with post=item %}{% include 'ui/modern/post/_post_notification_toggle.html' %}{% endwith %}
+        {%- elif type == 'comments' %}<a href="{{ url_for('activitypub.post_ap', post_id=item.post_id) }}#comment_{{ item.id }}">{{ item.body|truncate(300) }}</a>{% with comment={'comment': item} %}{% include 'ui/modern/post/_reply_notification_toggle.html' %}{% endwith %}
+        {%- elif type == 'communities' %}<a href="{{ url_for('activitypub.community_profile', actor=community_href(item)) }}">{{ item.title }}</a>{% with community=item %}{% include 'ui/modern/community/_notification_toggle.html' %}{% endwith %}
+        {%- elif type == 'topics' %}<a href="{{ url_for('topic.show_topic', topic_path=item.machine_name) }}">{{ item.name }}</a>{% with topic=item %}{% include 'ui/modern/topic/_notification_toggle.html' %}{% endwith %}
+        {%- elif type == 'feeds' %}<a href="{{ url_for('activitypub.feed_profile', actor=item.link()) }}">{{ item.title }}</a>{% with feed=item %}{% include 'ui/modern/feed/_notification_toggle.html' %}{% endwith %}
+        {%- else %}<a href="{{ url_for('user.show_profile_by_id', user_id=item.id) }}">{{ item.title if item.title else item.user_name }}</a>{% with user=item %}{% include 'ui/modern/user/_notification_toggle.html' %}{% endwith %}
+        {%- endif -%}
+      </li>
+      {% endfor -%}
+    </ul>
+    {%- else %}<p class="m-empty">{{ kinds[type][2] }}</p>{% endif %}
+    {{ pager(prev_url, next_url) }}
+  </div>
+</div>
+{% endblock %}

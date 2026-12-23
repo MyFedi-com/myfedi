@@ -1,0 +1,12 @@
+{#- community.community_moderate_report_escalate -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/whole_form.html' import whole_form with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Escalate report to admins') }}</h1>
+    <p>{{ _('For reports that could potentially involve legal issues or where you are unsure how to respond, you may prefer to let admins handle it.') }}</p>
+    {{ whole_form(form) }}
+  </div>
+</div>
+{% endblock %}

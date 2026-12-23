@@ -1,0 +1,32 @@
+{#- About the site (main.about_page). -#}
+{% extends 'ui/modern/base.html' %}
+{% macro people(rows) -%}{% for person in rows %}<a href="/u/{{ person.link() }}">{{ person.user_name }}</a>{{ ", " if not loop.last }}{% endfor %}{%- endmacro %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('About %(site_name)s', site_name=branding.name) }}</h1>
+    <div class="m-prose m-written">
+      <p>{{ _('This site is a <a href="https://join.piefed.social/">PieFed</a> instance created on %(created_on)s', created_on=instance.created_at.strftime('%d-%m-%Y')) }}.
+        {{ ngettext('It is home to <a href="/people">%(num)d user</a>', 'It is home to <a href="/people">%(num)d users</a>', user_amount) | safe }}
+        {{ ngettext('(of which %(num)d was active in the last month)', '(of which %(num)d were active in the last month)', mau) | safe }}.
+        {{ ngettext('In <a href="/communities?home_select=local">%(num)d community</a> we discussed', 'In <a href="/communities?home_select=local">%(num)d communities</a> we discussed', community_amount) | safe }}
+        {{ ngettext('content from <a href="/domains">%(num)d</a> website', 'content from <a href="/domains">%(num)d</a> websites', domains_amount) | safe }}
+        {{ ngettext('and made %(num)d post', 'and made %(num)d posts', posts_amount) | safe }}.</p>
+      <h2>{{ _('Team') }}</h2>
+      <p>{{ _('This instance is administered by') }} {{ people(admins) }}.</p>
+      {% if staff %}<p>{{ _('It is moderated by') }} {{ people(staff) }}.</p>{% endif %}
+      <h2>{{ _('Contact') }}</h2>
+      <p>{{ g.site.contact_email | safe }}</p>
+      <h2>{{ _('About Us') }}</h2>
+      <div>{{ branding.description | safe }}</div>
+      {% if branding.about_html or branding.sidebar_html %}<div>{{ (branding.about_html or branding.sidebar_html) | safe }}</div>{% endif %}
+      {% if g.site.legal_information_html -%}
+      <h2>{{ _('Legal Information') }}</h2>
+      <div>{{ g.site.legal_information_html | safe }}</div>
+      <p><a href="/privacy">{{ _('Our Privacy Policy') }}</a></p>
+      {%- endif %}
+      {% if cms_page %}{{ checkout_shortcodes(cms_page.body_html or '') }}{% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -63,7 +63,7 @@ class TestProse:
             assert f'{scope}{selector} {{' in sheet, selector
         quote = re.search(r':is\(\.m-prose, \.m-comment-body, \.m-note-body\) blockquote \{([^}]*)\}', sheet).group(1)
         assert 'border-inline-start' in quote, 'a quote is set apart by a rule, not by colour alone'
-        assert '.m-table-scroll { max-width: 100%; overflow-x: auto; }' in sheet
+        assert re.search(r'\.m-table-scroll \{[^}]*max-width: 100%; overflow-x: auto; \}', sheet)
         assert '.m-table-scroll :is(th, td) { overflow-wrap: normal; }' in sheet
         assert '.m-footnote-pop {' in sheet
 

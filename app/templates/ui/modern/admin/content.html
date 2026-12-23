@@ -1,0 +1,25 @@
+{#- Posts and comments to look over (admin.admin_content). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_content' %}
+{% block heading %}{{ _('Content') }}{% endblock %}
+{% block body %}
+<form method="get" class="m-directory-form">
+  <div class="m-directory-fields">
+    {{ choose('show', 'show', _('Show'), [('approval', _('Approval queue')), ('trash', _('Trash')), ('spammy', _('Spammy')), ('deleted', _('Deleted'))], show) }}
+    {{ choose('posts_replies', 'posts_replies', _('Posts and comments'), [('', _('All')), ('posts', _('Posts')), ('replies', _('Comments'))], posts_replies) }}
+    {{ choose('days', 'days', _('Days'), [(1, _('1 day')), (3, _('3 days')), (7, _('7 days')), (14, _('14 days'))], days) }}
+    <button type="submit" class="m-button">{{ _('Show') }}</button>
+  </div>
+</form>
+<h2>{{ title }}</h2>
+{% if posts_replies != 'replies' -%}
+<section aria-labelledby="posts-heading"><h3 id="posts-heading">{{ _('Posts') }}</h3>
+{% for post in posts.items %}{% with disable_voting=True %}{% include 'ui/modern/post/_post_teaser.html' %}{% endwith %}{% else %}<p class="m-empty">{{ _('No posts.') }}</p>{% endfor %}
+{{ pager(prev_url, next_url) }}</section>
+{%- endif %}
+{% if posts_replies != 'posts' -%}
+<section aria-labelledby="comments-heading"><h3 id="comments-heading">{{ _('Comments') }}</h3>
+{% if post_replies and post_replies.items %}<ol class="m-comments" id="comments">{% for post_reply in post_replies.items %}{% with teaser=True, disable_voting=True, no_collapse=True, show_deleted=True, no_content_filter=True, children=[] %}{% include 'ui/modern/post/_post_reply_teaser.html' %}{% endwith %}{% endfor %}</ol>{% else %}<p class="m-empty">{{ _('No comments.') }}</p>{% endif %}
+{{ pager(prev_url_replies, next_url_replies) }}</section>
+{%- endif %}
+{% endblock %}

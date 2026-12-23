@@ -1,0 +1,25 @@
+{#- Find someone to moderate a community (community.community_find_moderator). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/whole_form.html' import whole_form with context %}
+{% from 'ui/modern/_components/settings.html' import section, send with context %}
+{% from 'ui/modern/_components/people.html' import username with context %}
+{% set context_tokens = ('community', community.id) %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Add moderator to %(community)s', community=community.display_name()) }}</h1>
+    <p><a href="{{ url_for('community.community_mod_list', community_id=community.id) }}">{{ _('Back to the moderators') }}</a></p>
+    {{ whole_form(form) }}
+    {% if potential_moderators is not none -%}
+    {% call section('found_people', _('Found some people:') if potential_moderators else _('No people found')) %}
+    <ul class="m-list">
+      {%- for user in potential_moderators %}
+      <li class="m-row">{{ username(user, user_notes=user_notes) }}
+        {% if community_membership(user, community) != SUBSCRIPTION_MODERATOR %}{{ send(url_for('community.community_add_moderator', community_id=community.id, user_id=user.id), _('Add'), style='', about=user.user_name) }}{% else %}<span>{{ _('Already a moderator') }}</span>{% endif %}</li>
+      {%- endfor %}
+    </ul>
+    {% endcall %}
+    {%- endif %}
+  </div>
+</div>
+{% endblock %}

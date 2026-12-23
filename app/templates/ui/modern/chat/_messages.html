@@ -1,0 +1,21 @@
+{#- A conversation's messages (chat.chat_home and chat.chat_conversation, which chat_live.js asks for when one
+    arrives): the items of the list `#conversation`. -#}
+{% for message in messages -%}
+{% set mine = message.sender_id == current_user.id -%}
+<li id="message_{{ message.id }}" class="m-message{{ ' m-message-mine' if mine }}">
+  <p class="m-message-head"><a href="/u/{{ message.sender.link() }}">{{ message.sender.display_name() }}</a> <span class="m-hint">{{ localize_datetime(message.created_at, locale) }}</span></p>
+  {% if message.deleted -%}
+  <p class="m-hint">{{ _('Deleted by author') }}</p>
+  {%- else -%}
+  <div class="m-prose">{{ message.body_html|remove_images|person_links|community_links|feed_links|safe }}</div>
+  {#- its pictures (W1.4b2): ours shown; a peer's linked, so no remote server learns who read the chat #}
+  {% for file in message.files -%}
+  {% if file.stored_here() -%}
+  <a href="{{ file.view_url() }}" target="_blank" rel="noopener"><img class="m-message-picture" src="{{ file.thumbnail_url() or file.view_url() }}" alt="{{ file.alt_text or _('A picture') }}" loading="lazy"></a>
+  {%- elif file.source_url -%}
+  <a href="{{ file.source_url }}" target="_blank" rel="noopener nofollow noreferrer">{{ file.alt_text or _('A picture') }}</a>
+  {%- endif %}
+  {% endfor -%}
+  {%- endif %}
+</li>
+{% endfor -%}

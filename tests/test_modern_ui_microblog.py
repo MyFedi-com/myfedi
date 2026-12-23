@@ -333,7 +333,7 @@ class TestComposer:
         assert response.status_code == 200 and box.find('h2').get_text() == 'Quick post'
         assert box.get_text().count('Quick post') == 1
         textarea = box.find('textarea', attrs={'name': 'body'})
-        assert box.find('label', attrs={'for': textarea['id']}).get_text() == 'What do you want to say?'
+        assert box.find('label', attrs={'for': textarea['id']}).get_text() == 'What do you want to say? *'
 
     def test_a_failure_in_the_shared_path_is_a_message(self, app, world, monkeypatch):
         import app.timeline_routes as routes

@@ -1,0 +1,13 @@
+{#- Every topic, under its parents (main.list_topics). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/directory.html' import tree with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column m-column-full">
+    <h1>{{ _('Choose a topic') }}</h1>
+    {% if topics %}<div class="m-tree-columns">{{ tree(topics) }}</div>{% else %}<p class="m-empty">{{ _('There are no communities yet.') }}</p>{% endif %}
+    <p class="m-row"><a class="m-button m-button-secondary" href="/communities">{{ _('More communities') }}</a>
+      {%- if current_user.is_authenticated and current_user.trustworthy() %} <a class="m-button m-button-secondary" href="/topics/new">{{ _('Suggest a topic') }}</a>{% endif %}</p>
+  </div>
+</div>
+{% endblock %}

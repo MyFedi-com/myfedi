@@ -1,0 +1,39 @@
+{#- A domain's own themes, its modern look and the shipped themes to copy (admin.admin_domain_themes). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_themes' %}
+{% set picker_action = url_for('admin.admin_themes') %}
+{% block heading %}{{ _('Themes: %(domain)s', domain=row.domain) }}{% endblock %}
+{% block body %}
+<p>{{ _('The themes that ship with PieFed cannot be changed, but any of them can be copied. A copy belongs to this domain: rename it, change its CSS and add images and fonts to it, then choose it as the domain\'s default theme. People and communities on this domain can choose it too.') }} {{ _('Each theme has a modern look as well: the colours, type and spacing the modern interface shows for it. A copy starts with the look of the theme it was copied from.') }}</p>
+{% macro copy_button(source, name) %}{{ send(url_for('admin.admin_domain_theme_copy', domain_id=row.id), _('Copy'), fields={'source': source}, about=name) }}{% endmacro %}
+<h2>{{ _('This domain\'s themes') }}</h2>
+{% if custom -%}
+<dl class="m-facts" id="theme-edit-help">
+  <dt>{{ _('Edit') }}</dt><dd>{{ _('The theme\'s stylesheet, images and fonts: what the classic interface shows.') }}</dd>
+  <dt>{{ _('Edit modern look') }}</dt><dd>{{ _('The colours, type and spacing the modern interface shows for this theme.') }}</dd>
+  {% if on_this_domain and customize_link('theme', custom[0][0].id) %}<dt>{{ _('Customize') }}</dt><dd>{{ _('The same modern look, in the theme customizer with a live preview.') }}</dd>{% endif %}
+  <dt>{{ _('More') }}</dt><dd>{{ _('Copy, export, preview, or retire the theme.') }}</dd>
+</dl>
+{% call table(_('This domain\'s themes'), [_('Name'), _('Copied from'), _('In use as'), _('Actions')]) %}{% for own, found in custom %}
+<tr><td><form method="post" action="{{ url_for('admin.admin_domain_theme_rename', domain_id=row.id, theme_id=own.id) }}" class="m-row">{{ token() }}<input type="text" name="name" value="{{ own.name }}" maxlength="100" size="24" class="m-input m-input-inline" aria-label="{{ _('Name') }}: {{ own.name }}"><button type="submit" class="m-button m-button-secondary">{{ _('Rename') }}<span class="m-visually-hidden">: {{ own.name }}</span></button></form>{% if own.retired %} <span class="m-mark">{{ _('retired') }}</span>{% endif %}</td>
+  <td>{{ own.base_theme }}</td><td>{{ describe_uses(found) or _('Not in use') }}</td>
+  <td><div class="m-row"><a href="{{ url_for('admin.admin_domain_theme_edit', domain_id=row.id, theme_id=own.id) }}">{{ _('Edit') }}<span class="m-visually-hidden">: {{ own.name }}</span></a> <a href="{{ url_for('ui.theme_look', theme_id=own.id) }}" class="theme-look-link">{{ _('Edit modern look') }}<span class="m-visually-hidden">: {{ own.name }}</span></a>
+    {% set customize = customize_link('theme', own.id) if on_this_domain else none %}{% if customize %}<a href="{{ customize }}" class="theme-customize-link">{{ _('Customize') }}<span class="m-visually-hidden">: {{ own.name }}</span></a>{% endif %}
+    <details class="m-more-options theme-more"><summary>{{ _('More') }}<span class="m-visually-hidden">: {{ own.name }}</span></summary>{{ copy_button('custom:' ~ own.id, own.name) }}{{ send(url_for('admin.admin_domain_theme_export', domain_id=row.id, theme_id=own.id), _('Export'), about=own.name) }}{% if on_this_domain %}{{ send(url_for('admin.admin_domain_theme_preview', domain_id=row.id, theme_id=own.id), _('Preview'), about=own.name) }}{% endif %}{{ send(url_for('admin.admin_domain_theme_retire', domain_id=row.id, theme_id=own.id, change='unretire' if own.retired else 'retire'), _('Offer again') if own.retired else _('Retire'), about=own.name) }}</details>
+    {{ ask(url_for('admin.admin_domain_theme_delete', domain_id=row.id, theme_id=own.id), _('Delete'), _('Delete the theme %(name)s? This cannot be undone.', name=own.name), about=own.name) }}</div></td></tr>{% endfor %}{% endcall %}
+<p class="m-hint">{{ _('A retired theme is offered to nobody new, but still shows for everyone who already chose it. A theme in use cannot be deleted.') }}</p>
+{% if not on_this_domain %}<p class="m-hint">{{ _('To preview a theme, open this page on %(domain)s.', domain=row.domain) }}</p>{% endif %}
+{%- else %}<p>{{ _('None yet. Copy one of the themes below to start.') }}</p>{% endif %}
+<h3 id="import-theme">{{ _('Import a theme') }}</h3>
+<form method="post" enctype="multipart/form-data" action="{{ url_for('admin.admin_domain_theme_import', domain_id=row.id) }}" class="m-stack" aria-labelledby="import-theme">{{ token() }}<div class="m-field"><label class="m-label" for="archive">{{ _('Import a theme exported from this or another site:') }}</label><input type="file" id="archive" name="archive" class="m-input" accept=".zip,application/zip" required></div><p><button type="submit" class="m-button m-button-secondary">{{ _('Import') }}</button></p></form>
+<h2 id="modern-ui-theme">{{ _('The modern UI\'s theme') }}</h2>
+<p id="modern-ui-theme-help">{{ _('This domain\'s own colours, type and spacing in the modern interface. When it has them, they take the place of the modern look of the domain\'s default theme. A community\'s or a person\'s own theme still applies over them.') }}</p>
+{% if on_this_domain and may_edit_theme('domain', row.instance_id) %}<p><a href="{{ url_for('ui.domain_theme') }}" id="domain-theme-link">{{ _('This domain\'s modern UI theme: colours, type and spacing') }}</a></p>
+{% elif not on_this_domain %}<p class="m-hint">{{ _('To change this domain\'s modern UI theme, open this page on %(domain)s.', domain=row.domain) }}</p>{% endif %}
+<h2>{{ _('Themes that ship with PieFed') }}</h2>
+{% call table(_('Themes that ship with PieFed'), [_('Theme'), _('Actions')], id='shipped-themes') %}{% for name, display_name in shipped %}<tr><td>{{ display_name }}</td><td><div class="m-row"><a href="{{ url_for('admin.admin_domain_shipped_theme', domain_id=row.id, name=name) }}">{{ _('View CSS') }}<span class="m-visually-hidden">: {{ display_name }}</span></a>{{ copy_button(name, display_name) }}</div></td></tr>{% endfor %}{% endcall %}
+{% if customizer_form -%}
+<h2 id="theme-customizer">{{ _('Theme customizer') }}</h2>
+<form method="post" action="{{ url_for('admin.admin_domain_themes_customizer', domain_id=row.id) }}" id="customizer-form" class="m-stack">{{ customizer_form.csrf_token }}{{ field(customizer_form.customizer_url, hint=_('A separate application for editing modern UI themes with a live preview. Previews may be framed by this address only. It applies to every domain. Leave empty for none.')) }}<p>{{ field(customizer_form.customizer_submit) }}</p></form>
+{%- endif %}
+{% endblock %}

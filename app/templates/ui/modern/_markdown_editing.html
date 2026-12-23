@@ -1,0 +1,8 @@
+{#- What a page with a markdown box needs besides the box: the image library's dialog and the scripts. The box itself is
+    written with _markdown_box.html. Included at the end of the page's content. -#}
+{% if not low_bandwidth -%}
+{% include 'ui/modern/_media_dialog.html' %}
+{% if markdown_editor %}<link href="{{ url_for('static', filename='js/markdown/downarea.css', changed=getmtime('js/markdown/downarea.css')) }}" type="text/css" rel="stylesheet">
+<script src="{{ url_for('static', filename='js/markdown/downarea.js', changed=getmtime('js/markdown/downarea.js')) }}" nonce="{{ nonce }}"></script>{% endif %}
+<script type="module" src="{{ url_for('static', filename='js/media_picker.js', changed=getmtime('js/media_picker.js')) }}" nonce="{{ nonce }}"></script>
+{%- endif %}

@@ -1,0 +1,12 @@
+{#- What moderators did about the member's account (user.user_warnings). -#}
+{% extends 'ui/modern/user/_settings_page.html' %}
+{% block settings %}
+{% if warnings -%}
+<ul class="m-list">
+  {% for warning in warnings -%}
+  <li><strong>{{ localize_datetime(warning.created_at, locale) }}</strong> <span class="m-chip">{{ actions.get(warning.action, warning.action) }}</span>
+    {% if warning.text %}<p>{{ warning.text }}</p>{% endif %}</li>
+  {% endfor -%}
+</ul>
+{%- else %}<p class="m-empty">{{ _('No moderator has acted on your account.') }}</p>{% endif %}
+{% endblock %}

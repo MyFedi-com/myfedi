@@ -54,5 +54,13 @@ def to_community(community_id: int, **_ignored) -> str:
     return f'/community/{community_id}'
 
 
+def to_topic(topic_id: int, **_ignored) -> str:
+    return '/topics'
+
+
+def to_feed(feed_id: int, **_ignored) -> str:
+    return '/feeds'
+
+
 def to_user(user_id: int, **_ignored) -> str:
     return f'/user/{user_id}'

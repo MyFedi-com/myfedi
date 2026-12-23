@@ -1,0 +1,27 @@
+{#- Create, edit or copy a feed: the same form (feed.feed_new, feed_edit, feed_copy). A page sets `heading`. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{% block heading %}{% endblock %}</h1>
+    {{ errors_summary(form) }}
+    <form method="post" enctype="multipart/form-data" id="new_feed_form" class="m-stack">
+      {{ form.csrf_token() if form.csrf_token }}
+      {{ field(form.title) }}
+      {{ field(form.url, hint=_('Feed has subscribers, cannot change Url.') if form.url.render_kw else '/f/…') }}
+      {{ field(form.description, rows=4) }}
+      {{ field(form.communities, hint=_('Format example: news@lemmy.world. One per line.')) }}
+      {{ field(form.parent_feed_id) }}
+      {{ field(form.show_child_posts) }}
+      {{ field(form.icon_file, hint=_('Provide a square image that looks good when small. SVG is allowed.')) }}
+      {{ field(form.banner_file, hint=_('Provide a wide image - letterbox orientation.')) }}
+      {{ field(form.nsfw) }}
+      {{ field(form.nsfl) }}
+      {{ field(form.public) }}
+      {%- if user_access('manage instance feeds', current_user.get_id()) %}{{ field(form.is_instance_feed) }}{% endif %}
+      <p>{{ field(form.submit) }}</p>
+    </form>
+  </div>
+</div>
+{% endblock %}

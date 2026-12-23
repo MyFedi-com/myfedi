@@ -1,0 +1,25 @@
+{#- People asking to follow the member (user.user_follow_requests): each answer is a form of its own, and comes back
+    to the list without the person answered. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/people.html' import avatar, username with context %}
+{% from 'ui/modern/_components/settings.html' import send with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ title }}</h1>
+    {% if follow_requests -%}
+    <ul class="m-discover">
+      {% for person in follow_requests -%}
+      <li id="request_{{ person.id }}">
+        <span class="m-directory-name">{{ avatar(person, 'small') }}{{ username(person) }}</span>
+        <div class="m-row">
+          {{ send(url_for('user.user_follow_request_accept', user_id=person.id), _('Accept'), {'back': 1}, style='', about=person.display_name()) }}
+          {{ send(url_for('user.user_follow_request_reject', user_id=person.id), _('Reject'), {'back': 1}, about=person.display_name()) }}
+        </div>
+      </li>
+      {% endfor -%}
+    </ul>
+    {%- else %}<p class="m-empty">{{ _('No follow requests yet.') }}</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

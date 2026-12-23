@@ -1,0 +1,24 @@
+{#- The member's private note on someone (user.edit_user_note). The emoji are for scripts (note_emoji.js): pressing one
+    adds it to the note, or takes it out; without scripts the box is typed in. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Edit private note for "%(user_name)s"', user_name=user.display_name()) }}</h1>
+    {{ errors_summary(form) }}
+    <form method="post" class="m-stack">
+      {{ form.csrf_token() if form.csrf_token }}
+      <fieldset class="m-fieldset m-needs-script" id="note_emoji"><legend>{{ _('Use an emoji for the note') }}</legend>
+        <div class="m-emoji-grid">
+          {%- for emoji in ['👍', '👎', '😄', '🎉', '😕', '❤️', '🚀', '👀', '⭐', '🥇', '☑️', '🔥', '🤖', '👻', '🤡', '💩', '💬', '🗯️', '💯', '🤣', '🤪', '⚠️', '⛔', '🤮'] %}<button type="button" data-emoji="{{ emoji }}">{{ emoji }}</button>{% endfor -%}
+        </div>
+      </fieldset>
+      {{ field(form.note, hint=_('This note appears next to their username. It\'s meant just for you and not displayed to anyone else.')) }}
+      {{ field(form.apply_all) }}
+      <p class="m-row">{{ field(form.submit) }}{% if return_to %} <a class="m-button m-button-secondary" href="{{ return_to }}">{{ _('Back') }}</a>{% endif %}</p>
+    </form>
+  </div>
+</div>
+{% endblock %}
+{% block end_scripts %}<script type="module" src="{{ url_for('static', filename='js/note_emoji.js', changed=getmtime('js/note_emoji.js')) }}" nonce="{{ nonce }}"></script>{% endblock %}

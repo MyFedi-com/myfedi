@@ -1,0 +1,11 @@
+{#- topic.suggestion_denied -#}
+{% extends 'ui/modern/base.html' %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Sorry') }}</h1>
+    <p>{{ _('You have not been using PieFed long enough to be allowed to suggest Topics.') }}</p>
+    <p><a href="/topics">{{ _('Topics') }}</a></p>
+  </div>
+</div>
+{% endblock %}

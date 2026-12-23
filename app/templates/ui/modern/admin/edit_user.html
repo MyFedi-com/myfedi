@@ -1,0 +1,60 @@
+{#- One account (admin.admin_user_edit): what staff may change, then warnings, plans and roles, each a form of its own. -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_users' %}
+{% set picked = false %}
+{% block heading %}{{ _('Edit %(user_name)s (%(display_name)s)', user_name=user.user_name, display_name=user.display_name()) }}{% endblock %}
+{% block body %}
+<div class="m-row"><a href="/u/{{ user.link() }}">{{ _('Open profile') }}</a>
+  {% if user.is_local() %}{{ send(url_for('admin.admin_user_reset_password', user_id=user.id), _('Reset password')) }}{% else %}<a href="{{ user.public_url() }}">{{ _('View on home server') }}</a>{% endif %}</div>
+{% call section('account', _('Account')) %}
+{% if user.avatar_id %}<img src="{{ user.avatar_image() }}" alt="{{ _('Avatar') }}" width="120" height="120" loading="lazy">{% endif %}
+{% if user.cover_id %}<a href="{{ user.cover_image() }}"><img src="{{ user.cover_image() }}" alt="{{ _('Banner') }}" width="300" loading="lazy"></a>{% endif %}
+{% if user.about_html %}<div class="m-prose">{{ user.about_html|safe }}</div>{% endif %}
+<dl class="m-facts">
+  <dt>{{ _('Created') }}</dt><dd>{{ localize_datetime(user.created, locale) }}</dd><dt>{{ _('Last active') }}</dt><dd>{{ localize_datetime(user.last_seen, locale) }}</dd>
+  <dt>{{ _('Email') }}</dt><dd><a href="mailto:{{ user.email }}">{{ user.email }}</a></dd><dt>Matrix</dt><dd>{{ user.matrix_user_id or '' }}</dd>
+  <dt>{{ _('receive newsletter') }}</dt><dd>{{ user.newsletter }}</dd><dt>{{ _('searchable') }}</dt><dd>{{ user.searchable }}</dd><dt>{{ _('indexable') }}</dt><dd>{{ user.indexable }}</dd>
+</dl>
+{% if not user.verified %}<p><button type="button" class="m-button m-button-secondary m-needs-script" hx-post="{{ url_for('admin.admin_user_resend_email', user_id=user.id) }}" hx-target="this" hx-swap="outerHTML">{{ _('Resend verification email') }}</button></p>{% endif %}
+{% endcall %}
+{{ errors_summary(form) }}
+<form method="post" enctype="multipart/form-data" id="add_local_user_form" class="m-stack">
+  {{ form.hidden_tag() }}
+  {% for name in ['bot', 'bot_override', 'reposter', 'reposter_override', 'suppress_crossposts', 'verified'] %}{{ field(form[name]) }}{% endfor %}
+  {{ field(form.banned, disabled=True, hint=_('To unban this account, use Unban on its profile, so the change is logged and other servers are told.') if user.banned else _('To ban this account, use the ban page, which records a reason and tells other servers.')) }}
+  {% if not user.banned %}<p><a href="/u/{{ user.link() }}/ban?redirect={{ request.path | urlencode }}">{{ _('Ban this account') }}</a></p>{% endif %}
+  {% for name in ['ban_posts', 'ban_comments', 'ban_votes', 'login_disabled', 'sensitized', 'can_send_pm', 'hide_nsfw', 'hide_nsfl', 'remove_avatar', 'remove_banner', 'admin_note', 'submit'] %}{{ field(form[name]) }}{% endfor %}
+</form>
+{% call section('warnings', _('Warnings')) %}
+{% if warnings %}<ul class="m-list">{% for warning in warnings %}<li><strong>{{ localize_datetime(warning.created_at, locale) }}</strong> ({{ warning.action }}): {{ warning.text }}</li>{% endfor %}</ul>{% else %}<p>{{ _('None.') }}</p>{% endif %}
+{% if user.is_local() %}<form method="post" action="{{ url_for('admin.admin_user_warn', user_id=user.id) }}" id="warn-user" class="m-stack">{{ token() }}{{ field(warn_form.text) }}{{ field(warn_form.submit, wrap='m-button-secondary', id='warn-submit') }}</form>{% endif %}
+{% endcall %}
+{% if complimentary_form -%}
+{% call section('complimentary', _('Complimentary membership')) %}
+<form method="post" action="{{ url_for('admin.admin_payments_complimentary', user_id=user.id) }}">{{ token() }}
+  {% if complimentary %}<p>{{ _('Held since %(date)s, with no end date. Nothing is charged, and no payment is taken.', date=complimentary.created_at.strftime('%Y-%m-%d')) }}</p>{{ field(complimentary_form.end, wrap='m-button-secondary') }}
+  {% else %}<p>{{ _('Membership with no end date and nothing to pay.') }}</p>{{ field(complimentary_form.grant, wrap='m-button-secondary') }}{% endif %}
+</form>
+{% endcall %}
+{%- endif %}
+{% if paid_plans -%}
+{% call section('paid-plans', _('Paid plans')) %}
+<p>{{ _('End a plan here only after refunding its payment in full where the payment provider does not tell us, as with a bitcoin refund. A card or PayPal refund ends the plan by itself.') }}</p>
+{% for plan, offer in paid_plans -%}
+{% set held_to = plan.ends_at or plan.current_period_end or plan.renews_at -%}
+<form method="post" action="{{ url_for('admin.admin_payments_end_refunded', subscription_id=plan.id) }}" class="m-stack">{{ token() }}
+  <p><strong>{{ offer.title if offer else _('A plan no longer offered') }}</strong>{% if held_to %} · {{ _('until %(date)s', date=held_to.strftime('%Y-%m-%d')) }}{% endif %}</p>
+  <label class="m-check">{{ end_refunded_form.confirm(id='end-refunded-' ~ plan.id, class_='m-checkbox') }} <span>{{ end_refunded_form.confirm.label.text }}</span></label>
+  <p>{{ end_refunded_form.submit(id='end-refunded-submit-' ~ plan.id, class_='m-button m-button-danger') }}</p>
+</form>
+{% endfor -%}
+{% endcall %}
+{%- endif %}
+{% if grants is not none -%}
+{% call section('roles', _('Roles')) %}
+{% with show='role', next=url_for('admin.admin_user_edit', user_id=user.id) %}{% include 'ui/modern/admin/_grants.html' %}
+<form method="post" action="{{ url_for('admin.admin_user_grant', user_id=user.id) }}" id="add-grant" class="m-stack">{{ token() }}<input type="hidden" name="next" value="{{ next }}">
+  {{ field(grant_form.role) }}{{ field(grant_form.expires, id='grant-expires') }}{{ field(grant_form.submit, wrap='m-button-secondary') }}</form>{% endwith %}
+{% endcall %}
+{%- endif %}
+{% endblock %}

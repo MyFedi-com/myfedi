@@ -1,0 +1,10 @@
+{#- The roles staff hold (admin.admin_roles). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_permissions' %}
+{% block heading %}{{ _('Roles') }}{% endblock %}
+{% block body %}
+<p><a class="m-button" href="{{ url_for('admin.admin_role_new') }}">{{ _('New role') }}</a></p>
+{% call table(_('Roles'), [_('Name'), _('Description'), _('Permissions'), _('Limited to some domains'), _('Listed publicly'), _('Named as moderators'), _('Holders'), _('Given by subscriptions'), _('Actions')], id='roles') %}{% for row in rows %}
+<tr><td><a href="{{ url_for('admin.admin_role', role_id=row.role.id) }}">{{ row.role.name }}</a>{% if row.role.built_in %} <span class="m-mark">{{ _('Built-in') }}</span>{% endif %}</td><td>{{ row.role.description or '' }}</td><td>{{ _('All') if row.role.built_in else row.permission_count }}</td><td>{{ _('None') if row.role.built_in else row.limited }}</td><td>{{ _('Yes') if row.role.listed_publicly else _('No') }}</td><td>{{ _('Yes') if row.role.listed_on_about else _('No') }}</td><td>{{ row.holders }}</td><td>{{ row.tiers|join(', ') }}</td>
+  <td>{% if not row.role.built_in %}{% set about %}<span class="m-visually-hidden">: {{ row.role.name }}</span>{% endset %}<div class="m-row"><a href="{{ url_for('admin.admin_role_edit', role_id=row.role.id) }}">{{ _('Edit') }}{{ about }}</a><a href="{{ url_for('admin.admin_role_new', **{'from': row.role.id}) }}">{{ _('Duplicate') }}{{ about }}</a><a href="{{ url_for('admin.admin_role_delete', role_id=row.role.id) }}">{{ _('Delete') }}{{ about }}</a></div>{% endif %}</td></tr>{% endfor %}{% endcall %}
+{% endblock %}

@@ -1,0 +1,31 @@
+{#- Change a comment (post.post_reply_edit): what it answers, folded, then the form. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% set context_tokens = ('community', post.community.id) %}
+{% macro answered(summary, item) -%}
+<details class="m-more-options"><summary>{{ summary }}</summary>
+  {% if item.content_warning %}<details class="m-cw"><summary>{{ item.content_warning }}</summary>{% endif %}
+  <div class="m-prose">{{ item.body_html | safe if item.body_html }}</div>
+  {% if item.content_warning %}</details>{% endif %}
+</details>
+{%- endmacro %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Edit comment') }}</h1>
+    {{ answered(_('Original post') ~ ': ' ~ post.title, post) }}
+    {% if comment %}{{ answered(_('Comment you are replying to'), comment) }}{% endif %}
+    {{ errors_summary(form) }}
+    <form method="post" class="m-stack m-reply-box">
+      {{ form.csrf_token() if form.csrf_token }}
+      {% with preview_url=url_for('post.preview', type='comment_edit', id=post_reply.id) %}{% include 'ui/modern/_markdown_box.html' %}{% endwith %}
+      <details class="m-more-options">
+        <summary>{{ _('More options') }}</summary>
+        {{ field(form.notify_author) }}{{ field(form.distinguished) }}{{ field(form.language_id) }}
+      </details>
+      {{ field(form.submit) }}
+    </form>
+    {% include 'ui/modern/_markdown_editing.html' %}
+  </div>
+</div>
+{% endblock %}

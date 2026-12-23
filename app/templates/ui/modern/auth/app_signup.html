@@ -1,0 +1,21 @@
+{#- Signing up begun in the app (main.app_signup): the address, then the way back with the code. -#}
+{% extends 'ui/modern/_entry_page.html' %}
+{% block heading %}{{ _('Sign up in the app') }}{% endblock %}
+{% block entry %}
+{% if sent_to -%}
+<p>{{ _('We sent a 6-digit code to %(address)s. It works for %(minutes)s minutes.', address=sent_to, minutes=minutes) }}</p>
+<p><a class="m-button" id="app_return" href="{{ app_link }}" rel="nofollow">{{ _('Return to the app and enter it') }}</a></p>
+{%- else -%}
+<p>{{ _('Enter your email address and we will send you a code to finish signing up in the app.') }}</p>
+{% if refused %}<div class="m-notice m-notice-error" role="alert">{{ refused }}</div>{% endif %}
+{{ errors_summary(form) }}
+<form method="post" class="m-stack">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {{ field(form.email) }}
+  <div class="m-visually-hidden" aria-hidden="true">{{ form.hp_field() }}</div>
+  {% if form.question %}{{ field(form.question) }}{% endif %}
+  {% if form.captcha %}{% include 'ui/modern/auth/_captcha.html' %}{% endif %}
+  {{ field(form.submit) }}
+</form>
+{%- endif %}
+{% endblock %}

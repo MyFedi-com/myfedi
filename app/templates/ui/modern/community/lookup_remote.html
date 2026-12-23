@@ -1,0 +1,11 @@
+{#- What a community's address led to (community.lookup). -#}
+{% extends 'ui/modern/base.html' %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ title }}</h1>
+    {% include 'ui/modern/community/_found.html' %}
+    {% if not new_community or new_community.banned %}<p><a href="{{ url_for('community.add_remote') }}">{{ _('Search again') }}</a></p>{% endif %}
+  </div>
+</div>
+{% endblock %}

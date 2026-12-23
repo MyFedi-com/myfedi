@@ -1,0 +1,3 @@
+{#- Subscribe to a blocklist: a plain form, asked first, since everyone on the list is blocked. Takes `blocklist`. -#}
+{% from 'ui/modern/_components/settings.html' import ask with context %}
+{{ ask(url_for('blocklist.blocklist_subscribe', actor=blocklist.link()), _('Subscribe'), _('Subscribe to %(title)s? Everyone on it will be blocked, including people added to it later.', title=blocklist.title), about=blocklist.display_name()) }}

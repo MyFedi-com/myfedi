@@ -1,0 +1,8 @@
+{#- No such page (app/errors/handlers.py). -#}
+{% extends 'ui/modern/_said_page.html' %}
+{% block heading %}{{ _('Page not found') }}{% endblock %}
+{% block said %}
+<p>{{ _('Oops, something is broken!') }} {{ _('The page your browser tried to load could not be found.') }}</p>
+<p>{{ _('Check the address for typing mistakes, or use the search to find what you were looking for.') }}</p>
+<p><a href="{{ url_for('main.index') }}">{{ _('Home page') }}</a> · <a href="{{ url_for('search.run_search') }}">{{ _('Search') }}</a></p>
+{% endblock %}

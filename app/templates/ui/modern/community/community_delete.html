@@ -1,0 +1,13 @@
+{#- community.community_delete -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/whole_form.html' import whole_form with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Delete "%(community_title)s"', community_title=community.title) }}</h1>
+    <p>{{ _('Are you sure you want to delete this community? This is irreversible and will delete all posts and comments associated with it.') }}</p>
+    {{ whole_form(form) }}
+    <p><a class="m-button m-button-secondary" href="/c/{{ community_href(community) }}">{{ _('Go back') }}</a></p>
+  </div>
+</div>
+{% endblock %}

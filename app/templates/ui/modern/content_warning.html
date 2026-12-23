@@ -1,0 +1,9 @@
+{#- What a visitor agrees to before an adult site (main.content_warning). The answer is a cookie, which a script sets. -#}
+{% extends 'ui/modern/_said_page.html' %}
+{% block heading %}{{ title }}{% endblock %}
+{% block said %}
+<p>{{ message }}</p>
+<p><button type="button" class="m-button m-needs-script" id="content_warning_continue" data-next="{{ next_url }}">{{ _('Continue') }}</button></p>
+<noscript><p>{{ _('Turn on scripts for this site to continue.') }}</p></noscript>
+{% endblock %}
+{% block end_scripts %}<script type="module" src="{{ url_for('static', filename='js/content_warning.js', changed=getmtime('js/content_warning.js')) }}" nonce="{{ nonce }}"></script>{% endblock %}

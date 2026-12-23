@@ -1,0 +1,19 @@
+{#- A new member's second question: what they like (auth.choose_topics). Three levels at most, each under its parent. -#}
+{% extends 'ui/modern/_entry_page.html' %}
+{% macro branch(topics) -%}
+<ul class="m-topic-tree">
+  {%- for topic in topics %}
+  {%- set ticked = (topic.id in form.chosen_topics.data) if form.chosen_topics.data else topic.selected %}
+  <li><label class="m-check"><input class="m-checkbox" type="checkbox" name="chosen_topics" value="{{ topic.id }}" id="topic_{{ topic.id }}"{% if ticked %} checked{% endif %}> <span>{{ topic.name }}</span></label>{% if topic.children %}{{ branch(topic.children) }}{% endif %}</li>
+  {%- endfor %}
+</ul>
+{%- endmacro %}
+{% block heading %}{{ _('Please choose at least 3 topics that interest you.') }}{% endblock %}
+{% block entry %}
+<p><a href="{{ url_for('main.list_communities', prompt='true') }}">{{ _('Proceed without choosing any topics') }}</a></p>
+<form method="post" class="m-stack">
+  {{ form.csrf_token() if form.csrf_token }}
+  <fieldset class="m-fieldset"><legend>{{ _('Topics') }}</legend>{{ branch(topic_tree) }}</fieldset>
+  {{ field(form.submit) }}
+</form>
+{% endblock %}

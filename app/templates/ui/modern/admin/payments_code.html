@@ -1,0 +1,12 @@
+{#- One code (admin.admin_payments_code_edit). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_payments' %}
+{% block heading %}{{ title }}: <code>{{ code.code }}</code>{% endblock %}
+{% block body %}
+<p><a href="{{ url_for('admin.admin_payments_codes') }}">{{ _('Back to codes') }}</a></p>
+{% if owner %}<p>{{ _("%(name)s's referral code: joining with it gives this.", name=owner.user_name) }}</p>{% endif %}
+{{ errors_summary(form) }}
+<form method="post" class="m-stack">{{ form.hidden_tag() }}{% for name in ['offer_id', 'periods', 'percent', 'amount', 'max_uses', 'expires_at', 'active', 'user_name', 'save_code'] %}{{ radios(form[name]) if form[name].type in ('RadioField', 'MultiCheckboxField') else field(form[name]) }}{% endfor %}</form>
+{% if deletable %}{{ ask(url_for('admin.admin_payments_code_delete', code_id=code.id), _('Delete this code'), _('Delete the code %(code)s? This cannot be undone.', code=code.code)) }}
+<p class="m-hint">{{ _('It stops working at once. Whoever has used it keeps what it gave them.') }}</p>{% endif %}
+{% endblock %}

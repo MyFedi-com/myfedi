@@ -1,0 +1,25 @@
+{#- What a community's moderators did (community.community_modlog). -#}
+{% extends 'ui/modern/community/_moderation.html' %}
+{% set inside = [(url_for('community.community_edit', community_id=community.id), _('Settings'))] %}
+{% set here = _('Modlog') %}
+{% block heading %}{{ _('Moderation actions in %(community)s', community=community.display_name()) }}{% endblock %}
+{% block body %}
+<p>{{ _('See things moderators have done in this community.') }}</p>
+{% if modlog_entries.items -%}
+<div class="m-table-scroll" role="region" aria-label="{{ _('Mod log') }}" tabindex="0">
+<table class="m-table m-table-text">
+  <thead><tr><th scope="col">{{ _('When') }}</th><th scope="col">{{ _('Moderator') }}</th><th scope="col">{{ _('Action') }}</th></tr></thead>
+  <tbody>
+    {% for entry in modlog_entries.items -%}
+    <tr><td>{{ localize_datetime(entry.created_at, locale) }}</td><td>{{ username(entry.author, user_notes=user_notes) if entry.author else '' }}</td>
+      <td>{{ entry.action_to_str() }} {% if entry.link and entry.link_text %}<a href="/{{ entry.link }}">{{ entry.link_text }}</a>{% elif entry.link_text %}{{ entry.link_text }}{% endif %}
+        {% if entry.reason %}<br>{{ _('Reason:') }} {{ entry.reason }}{% endif %}</td></tr>
+    {% endfor -%}
+  </tbody>
+</table>
+</div>
+{{ pager(prev_url, next_url) }}
+{%- else -%}
+<p class="m-empty">{{ _('This community has had no moderation actions yet.') }}</p>
+{%- endif %}
+{% endblock %}

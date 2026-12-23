@@ -1,0 +1,8 @@
+{#- admin.admin_topic_add, admin_topic_edit -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_topics' %}
+{% set picked = false %}
+{% block heading %}{{ _('Edit %(topic_name)s', topic_name=topic.name) if topic else _('Add topic') }}{% endblock %}
+{% block body %}
+{{ whole_form(form) }}
+{% endblock %}

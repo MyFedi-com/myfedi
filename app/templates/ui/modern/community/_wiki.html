@@ -1,0 +1,19 @@
+{#- A wiki page as readers see it: the way back, then `heading` and `body`, beside the community's description. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/layout.html' import side_card with context %}
+{% from 'ui/modern/_components/directory.html' import crumbs with context %}
+{% set context_tokens = ('community', community.id) %}
+{% block app_content %}
+<div class="m-page m-page-with-side">
+  <div class="m-column">
+    {% set way = [] %}{% for crumb in breadcrumbs %}{% set appended = way.append((crumb.url, crumb.text)) %}{% endfor %}
+    {{ crumbs(way + [('/c/' ~ community_href(page.community), community_label(page.community))], page.title|shorten(15)) }}
+    <h1>{% block heading %}{% endblock %}</h1>
+    <div class="m-prose">{% block body %}{% endblock %}</div>
+    {% block after %}{% endblock %}
+  </div>
+  <aside class="m-side" aria-label="{{ _('About this community') }}">
+    {% call side_card(community.title, 'about_community') %}{% if community.description_html %}<div class="m-prose">{{ community.description_html|community_links|feed_links|safe }}</div>{% endif %}{% endcall %}
+  </aside>
+</div>
+{% endblock %}

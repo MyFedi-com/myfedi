@@ -1,0 +1,69 @@
+{#- Who has joined a community and who is banned from it (community.community_moderate_subscribers). -#}
+{% extends 'ui/modern/community/_moderation.html' %}
+{% macro sorted_by(key, text) -%}
+{% set down = sort_by == key ~ ' ASC' -%}
+<th scope="col"{% if sort_by in (key ~ ' ASC', key ~ ' DESC') %} aria-sort="{{ 'ascending' if down else 'descending' }}"{% endif %}><form method="get"><input type="hidden" name="sort_by" value="{{ sort_by }}"><input type="hidden" name="search" value="{{ search }}"><button type="submit" class="m-link-button" name="sort_by_btn" value="{{ key }}{{ ' DESC' if down else ' ASC' }}">{{ text }}</button></form></th>
+{%- endmacro %}
+{% macro server(user) -%}{% if user.is_local() %}{{ _('Local') }}{% else %}<a href="{{ user.ap_profile_id }}">{{ user.ap_domain }}</a>{% endif %}{%- endmacro %}
+{% block heading %}{{ _('Subscribers') }}{% endblock %}
+{% block body %}
+<p>{{ _('See who is subscribed to %(community)s', community=community.display_name()) }}</p>
+<form method="get" class="m-tag-search" role="search">
+  <label for="subscriber-search">{{ _('Search subscribers and banned people') }}</label>
+  <input class="m-input" type="search" name="search" id="subscriber-search" value="{{ search }}">
+  <input type="hidden" name="sort_by" value="{{ sort_by }}">
+  <button type="submit" class="m-button m-button-secondary">{{ _('Search') }}</button>
+</form>
+{% if subscribers and subscribers.items -%}
+<div class="m-table-scroll" role="region" aria-label="{{ _('Subscribers') }}" tabindex="0">
+<table class="m-table m-table-text">
+  <thead><tr><th scope="col">{{ _('Name') }}</th>{{ sorted_by('local_remote', _('Local/Remote')) }}{{ sorted_by('joined', _('Joined')) }}{{ sorted_by('last_seen', _('Last Seen')) }}<th scope="col">{{ _('Actions') }}</th></tr></thead>
+  <tbody>
+    {% for user, joined_date in subscribers.items -%}
+    <tr>
+      <td>{{ username(user, user_notes=user_notes) }}</td><td>{{ server(user) }}</td><td>{{ localize_datetime(joined_date, locale) }}</td><td>{{ localize_datetime(user.last_seen, locale) }}</td>
+      <td><div class="m-row">
+        {% if user.is_local() %}<a href="/chat/{{ user.id }}/new">{{ _('Send Message') }}</a>{% endif %}
+        <a href="/u/{{ user.link() }}/report">{{ _('Report') }}</a>
+        <a href="{{ url_for('community.community_ban_user', community_id=community.id, user_id=user.id) }}">{{ _('Ban') }}</a>
+      </div></td>
+    </tr>
+    {% endfor -%}
+  </tbody>
+</table>
+</div>
+{{ pager(prev_url, next_url) }}
+{%- else -%}
+<p class="m-empty">{{ _('Nobody matches.') if search else _('This community has no subscribers') }}</p>
+{%- endif %}
+
+{% call section('banned_people', _('Banned People')) %}
+<p>{{ _('See and manage who is banned from %(community)s', community=community.display_name()) }}</p>
+{% if banned_people -%}
+<div class="m-table-scroll" role="region" aria-labelledby="banned_people-heading" tabindex="0">
+<table class="m-table m-table-text">
+  <thead><tr><th scope="col">{{ _('Name') }}</th><th scope="col">{{ _('Local/Remote') }}</th><th scope="col">{{ _('Reports') }}</th><th scope="col">{{ _('Actions') }}</th></tr></thead>
+  <tbody>
+    {% for user in banned_people -%}
+    <tr>
+      <td>{{ username(user, user_notes=user_notes) }}</td><td>{{ server(user) }}</td><td>{{ user.reports if user.reports > 0 }}</td>
+      <td><div class="m-row">
+        {% if user.is_local() %}<a href="/chat/{{ user.id }}/new">{{ _('Send Message') }}</a><a href="/u/{{ user.link() }}">{{ _('View') }}</a>
+        {%- else %}<a href="/u/{{ user.link() }}">{{ _('View local') }}</a><a href="{{ user.ap_profile_id }}">{{ _('View remote') }}</a>{% endif %}
+        {{ ask(url_for('community.community_unban_user', community_id=community.id, user_id=user.id), _('Unban'), _('Unban %(name)s from this community?', name=user.user_name), about=user.user_name) }}
+      </div></td>
+    </tr>
+    {% endfor -%}
+  </tbody>
+</table>
+</div>
+{%- else -%}
+<p class="m-empty">{{ _('No banned people yet') }}</p>
+{%- endif %}
+{% endcall %}
+
+{% call section('ban_a_user', _('Ban a user')) %}
+<p>{{ _('Create a ban from %(community)s', community=community.display_name()) }}</p>
+{{ whole_form(ban_user_form) }}
+{% endcall %}
+{% endblock %}

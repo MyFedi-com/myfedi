@@ -1,0 +1,35 @@
+{#- A page about one person that is not their profile (what they upvoted, how they vote, when they post): the way back
+    to them, the page's own `about` block and, on one's own, the links classic's Manage card has. A page sets
+    `heading`. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/layout.html' import side_card with context %}
+{% from 'ui/modern/_components/people.html' import avatar with context %}
+{% from 'ui/modern/_components/directory.html' import crumbs with context %}
+{% set context_tokens = ('profile', user.id) %}
+{% set own = current_user.is_authenticated and current_user.id == user.id %}
+{% block app_content %}
+<div class="m-page{{ ' m-page-with-side' if own }}">
+  <div class="m-column{{ ' m-column-full' if not own }}">
+    <header class="m-front">
+      {{ crumbs([('/', _('Home')), ('/people', _('People')), ('/u/' ~ user.link(), user.display_name()|shorten)], title or user.user_name) }}
+      <div class="m-front-id">
+        {{ avatar(user) }}
+        <div class="m-front-name"><h1>{% block heading %}{% endblock %}</h1></div>
+        {% block person_actions %}{% endblock %}
+      </div>
+    </header>
+    {% block about %}{% endblock %}
+  </div>
+  {% if own -%}
+  <aside class="m-side" aria-label="{{ _('Manage') }}">
+    {% call side_card(_('Manage'), 'manage_person') %}
+    <ul class="m-list">
+      <li><a href="/u/{{ user.link() }}/profile">{{ _('Profile') }}</a></li>
+      <li><a href="/user/settings">{{ _('Settings') }}</a></li>
+      <li><a href="/user/files">{{ _('Files') }}</a></li>
+    </ul>
+    {% endcall %}
+  </aside>
+  {%- endif %}
+</div>
+{% endblock %}

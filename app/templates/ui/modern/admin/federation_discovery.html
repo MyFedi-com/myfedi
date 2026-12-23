@@ -1,0 +1,19 @@
+{#- Channels, podcasts and people followed by the site itself (admin.admin_federation_discovery). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_discovery' %}
+{% block heading %}{{ _('Discovery: channels, podcasts and people') }}{% endblock %}
+{% block body %}
+{% call section('discovery_sync', _('Keep channels and podcasts synced')) %}
+<p>{{ _('Each day this instance follows the most-followed PeerTube channels and Castopod podcasts on every server in the directory, up to the number below per server, and fetches their new posts. 0 turns this off.') }}</p>
+{{ errors_summary(sync_form) }}
+<form method="post" class="m-stack">{{ token() }}{% for name in ['sync_per_host', 'sync_people_per_host', 'sync_platforms', 'sync_external_search', 'sync_save'] %}{{ radios(sync_form[name]) if sync_form[name].type in ('RadioField', 'MultiCheckboxField') else field(sync_form[name]) }}{% endfor %}</form>
+<form method="post">{{ token() }}{{ field(now_form.sync_now, wrap='m-button-secondary') }}</form>
+{% endcall %}
+{% set follow_labels = {sync_none: _('Not followed yet'), sync_pending: _('Waiting for an answer'), sync_accepted: _('Following'), sync_rejected: _('Refused'), sync_failed: _('Could not deliver')} %}
+<h2>{{ _('Synced now') }}</h2>
+{% if synced %}{% call table(_('Synced now'), [_('Community'), _('Server')] + [_('Follow'), _('Followed'), _('Last poll'), _('Last error')]) %}{% for row, community in synced %}<tr><td><a href="{{ url_for('activitypub.community_profile', actor=community.link()) }}">{{ community.title }}</a></td><td>{{ community.ap_domain }}</td><td>{{ follow_labels[row.follow_state] }}</td><td>{{ row.followed_at or '' }}</td><td>{{ row.last_polled_at or '' }}</td><td>{{ row.last_error or '' }}</td></tr>{% endfor %}{% endcall %}{% else %}<p class="m-empty">{{ _('Nothing is synced yet.') }}</p>{% endif %}
+<h2>{{ _('Pixelfed people followed') }}</h2>
+{% if people %}{% call table(_('Pixelfed people followed'), [_('Account')] + [_('Follow'), _('Followed'), _('Last poll'), _('Last error')]) %}{% for row in people %}<tr><td><a href="{{ row.follow_target }}" rel="noopener nofollow">{{ row.follow_target }}</a></td><td>{{ follow_labels[row.follow_state] }}</td><td>{{ row.followed_at or '' }}</td><td>{{ row.last_polled_at or '' }}</td><td>{{ row.last_error or '' }}</td></tr>{% endfor %}{% endcall %}{% else %}<p class="m-empty">{{ _('No Pixelfed people are followed yet.') }}</p>{% endif %}
+<h2>{{ _('Data sources') }}</h2>
+<p class="discovery_attribution">{{ _('Directory data comes from') }} <a href="https://sepiasearch.org/" rel="noopener">SepiaSearch</a> (PeerTube), <a href="https://index.castopod.org/" rel="noopener">index.castopod.org</a> (Castopod), <a href="https://joinmastodon.org/" rel="noopener">joinmastodon.org</a> {{ _("and each server's opt-in profile directory") }} (Mastodon), <a href="https://pixelfed.org/servers" rel="noopener">pixelfed.org</a> {{ _('and') }} <a href="https://fedidb.org/" rel="noopener">FediDB</a> {{ _("and each server's opt-in directory") }} (Pixelfed). {{ _('None of them grants a bulk-use licence, so this instance samples them politely, once a day.') }}</p>
+{% endblock %}

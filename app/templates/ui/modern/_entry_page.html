@@ -1,0 +1,12 @@
+{#- Getting in: signing in, registering, a password, a code. One narrow box; a page fills `heading` and `entry`. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% from 'ui/modern/_components/settings.html' import radios with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-card m-entry"{% block entry_id %}{% endblock %}>
+    <h1>{% block heading %}{{ title }}{% endblock %}</h1>
+    {% block entry %}{% endblock %}
+  </div>
+</div>
+{% endblock %}

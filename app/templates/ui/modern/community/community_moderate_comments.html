@@ -1,0 +1,14 @@
+{#- A community's comments, newest first, for its moderators (community.community_moderate_comments). -#}
+{% extends 'ui/modern/community/_moderation.html' %}
+{% block heading %}{{ _('Comments') }}{% endblock %}
+{% block body %}
+<p>{{ _('Review comments in %(community)s', community=community.display_name()) }}</p>
+{% if post_replies and post_replies.items -%}
+<ol class="m-comments" id="comments">
+  {% for post_reply in post_replies.items %}{% with teaser=True, no_content_filter=True, children=[] %}{% include 'ui/modern/post/_post_reply_teaser.html' %}{% endwith %}{% endfor %}
+</ol>
+{{ pager(replies_prev_url ~ '#comments' if replies_prev_url else none, replies_next_url ~ '#comments' if replies_next_url else none) }}
+{%- else -%}
+<p class="m-empty">{{ _('No comments yet.') }}</p>
+{%- endif %}
+{% endblock %}

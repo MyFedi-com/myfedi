@@ -1,0 +1,18 @@
+{#- Ask people to join a community (community.community_invite). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% set context_tokens = ('community', community.id) %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Invite to %(name)s', name=community.display_name()) }}</h1>
+    <p><a href="/c/{{ community_href(community) }}">{{ _('Back to the community') }}</a></p>
+    {{ errors_summary(form) }}
+    <form method="post" class="m-stack">
+      {{ form.csrf_token() if form.csrf_token }}
+      {{ field(form.to, hint=_("Start fediverse handles with '@' to differentiate them from email addresses.")) }}
+      {{ field(form.submit) }}
+    </form>
+  </div>
+</div>
+{% endblock %}

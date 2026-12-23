@@ -1,0 +1,21 @@
+{#- A person's downvotes, newest first (user.voting_patterns_down). -#}
+{% extends 'ui/modern/user/_person_page.html' %}
+{% block heading %}{{ _('Downvoting history of %(user_name)s', user_name=user.user_name) }}{% endblock %}
+{% block about %}
+<p>{{ _('As you scan the table, look for blocks where the same target or dates occur.') }} {{ _('Votes are sent in batches so the When column is not totally accurate.') }}</p>
+<div class="m-table-scroll" role="region" aria-label="{{ _('Downvotes') }}" tabindex="0">
+  <table class="m-table m-table-text">
+    <thead><tr><th scope="col">{{ _('Target') }}</th><th scope="col">{{ _('Post / comment') }}</th><th scope="col">{{ _('When') }}</th></tr></thead>
+    <tbody>
+      {% for vote in votes -%}
+      {% set target = authors[vote.author_id] -%}
+      <tr>
+        <td>{% if target %}<a href="/u/{{ target.link() }}">{{ target.link() }}</a>{% else %}{{ vote.author_id }}{% endif %}</td>
+        <td><a href="/{{ vote.kind }}/{{ vote.item_id }}">{{ _('view') }}<span class="m-visually-hidden">: {{ vote.kind }} {{ vote.item_id }}</span></a></td>
+        <td>{{ vote.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+      </tr>
+      {% endfor -%}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

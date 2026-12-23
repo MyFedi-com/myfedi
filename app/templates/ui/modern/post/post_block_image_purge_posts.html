@@ -1,0 +1,31 @@
+{#- The posts that hold an image just blocked, to delete together (post.post_block_image_purge_posts). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/people.html' import username with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column m-column-full">
+    <h1>{{ _('Posts containing blocked images') }}</h1>
+    <form method="post" id="purge_posts" class="m-stack">
+      <input type="hidden" name="csrf_token" value="{{ cs }}">
+      <label class="m-check m-needs-script"><input class="m-checkbox" type="checkbox" checked data-bulk-all="purge_posts" data-bulk-name="post_ids"> <span>{{ _('Select all') }}</span></label>
+      <div class="m-table-scroll" role="region" aria-label="{{ _('Posts containing blocked images') }}" tabindex="0">
+      <table class="m-table m-table-text">
+        <thead><tr><th scope="col">{{ _('Delete') }}</th><th scope="col">{{ _('Image') }}</th><th scope="col">{{ _('Title') }}</th><th scope="col">{{ _('Poster') }}</th><th scope="col">{{ _('Date') }}</th></tr></thead>
+        <tbody>
+          {% for p in posts -%}
+          {% set open = p.visibility is none or p.visibility in ('public', 'unlisted') %}
+          {% set name = p.title if open else _('Visible to followers only') %}
+          <tr><td><label class="m-check"><input class="m-checkbox" type="checkbox" name="post_ids" form="purge_posts" value="{{ p.id }}" checked> <span class="m-visually-hidden">{{ name }}</span></label></td>
+            <td>{% if open and p.image %}<img class="m-thumb" src="{{ p.image.thumbnail_url() }}" alt="" loading="lazy">{% endif %}</td>
+            <td>{% if open %}<a href="{{ url_for('activitypub.post_ap', post_id=p.id) }}">{{ p.title }}</a>{% else %}{{ name }}{% endif %}</td>
+            <td>{{ username(p.author) if open }}</td><td>{{ p.posted_at_localized('', locale) }}</td></tr>
+          {% endfor -%}
+        </tbody>
+      </table>
+      </div>
+      <p><button type="submit" class="m-button m-button-danger">{{ _('Delete the selected posts') }}</button></p>
+    </form>
+  </div>
+</div>
+{% endblock %}
+{% block end_scripts %}<script type="module" src="{{ url_for('static', filename='js/admin_bulk.js', changed=getmtime('js/admin_bulk.js')) }}" nonce="{{ nonce }}"></script>{% endblock %}

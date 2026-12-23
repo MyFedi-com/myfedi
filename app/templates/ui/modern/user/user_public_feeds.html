@@ -1,0 +1,12 @@
+{#- A person's public feeds (user.user_public_feeds). -#}
+{% extends 'ui/modern/base.html' %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column m-column-full">
+    <h1>{{ _('Public feeds of %(name)s', name=creator_name) }}</h1>
+    {% if user_has_public_feeds -%}
+    {% with rows=user_feeds_list, own_page=false %}{% include 'ui/modern/feed/_mine_table.html' %}{% endwith %}
+    {%- else %}<p class="m-empty">{{ _('User has no Public Feeds yet..') }}</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

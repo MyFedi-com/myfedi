@@ -2270,6 +2270,7 @@ def post_flair_list(post_id):
 
 
 @bp.route('/post/<int:post_id>/approve', methods=['POST'])
+@fragment_or_back('/admin/content')   # modern UI: a plain form POST goes back to the queue
 @login_required
 def post_approve(post_id):
     post = db.session.get(Post, post_id) or abort(404)

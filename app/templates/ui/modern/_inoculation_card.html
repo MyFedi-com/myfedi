@@ -1,0 +1,9 @@
+{#- The Rational Discourse Toolkit card of a side column. Takes `inoculation`; nothing when the site has it off. -#}
+{% from 'ui/modern/_components/layout.html' import side_card with context %}
+{% if inoculation -%}
+{% call side_card(_('Rational Discourse Toolkit'), 'inoculation_card', collapsible=true, start_closed=calm_reading()) %}
+  <h3>{{ inoculation['title'] }}</h3>
+  {% if inoculation['description'] %}<p>{{ inoculation['description'] }}</p>{% endif %}
+  {% if inoculation['links'] %}<ul class="m-list">{% for link in inoculation['links'] %}<li><a href="{{ link['href'] }}">{{ link['title'] }}</a></li>{% endfor %}</ul>{% endif %}
+{% endcall %}
+{%- endif %}

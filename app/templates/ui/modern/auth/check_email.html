@@ -1,0 +1,7 @@
+{#- auth.check_email -#}
+{% extends 'ui/modern/_entry_page.html' %}
+{% block heading %}{{ _('Check your email') }}{% endblock %}
+{% block entry %}
+<p>{{ _('We sent you an email containing a link that you need to click to enable your account.') }}</p>
+<p><a class="m-button" href="{{ url_for('auth.resend_email') }}">{{ _('Request a new verification email') }}</a></p>
+{% endblock %}

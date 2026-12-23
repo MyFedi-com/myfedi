@@ -1,0 +1,7 @@
+{#- user.user_newsletter_unsubscribe, done -#}
+{% extends 'ui/modern/_said_page.html' %}
+{% block heading %}{{ _('Unsubscribed') }}{% endblock %}
+{% block said %}
+<p>{{ _('You have unsubscribed from the email newsletter. We might email you for other reasons, though.') }}</p>
+<p><a href="{{ url_for('user.user_settings') }}">{{ _('More email settings') }}</a></p>
+{% endblock %}

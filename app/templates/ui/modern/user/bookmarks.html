@@ -1,0 +1,4 @@
+{#- Bookmarked posts (user.user_bookmarks). -#}
+{% extends 'ui/modern/user/_post_list_page.html' %}
+{% block above %}{{ tabs(_('Bookmarks'), [('/bookmarks', _('Posts'), true), ('/bookmarks/comments', _('Comments'), false)]) }}{% endblock %}
+{% block list %}{{ post_feed(posts.items, _('No posts have been bookmarked. Use the three dots on each post to find the bookmark function.')) }}{% endblock %}

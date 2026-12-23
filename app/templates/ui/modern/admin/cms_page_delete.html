@@ -1,0 +1,10 @@
+{#- admin.admin_cms_page_delete -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_cms_pages' %}
+{% block heading %}{{ _('Are you sure you want to delete this page?') }}{% endblock %}
+{% block body %}
+<p>{{ _('This action cannot be undone.') }}</p>
+<dl class="m-facts"><dt>{{ _('Title') }}</dt><dd>{{ page.title }}</dd><dt>{{ _('URL') }}</dt><dd><code>{{ page.url }}</code></dd><dt>{{ _('Last Edited By') }}</dt><dd>{{ page.last_edited_by }}</dd><dt>{{ _('Last Edited') }}</dt><dd>{{ day(page.edited_at) }}</dd><dt>{{ _('Created') }}</dt><dd>{{ day(page.created_at) }}</dd></dl>
+{% call section('preview', _('Content preview:')) %}<div class="m-prose">{{ page.body_html|safe }}</div>{% endcall %}
+<form method="post" class="m-row">{{ token() }}<button type="submit" class="m-button m-button-danger">{{ _('Yes, Delete This Page') }}</button> <a href="{{ url_for('admin.admin_cms_pages') }}" class="m-button m-button-secondary">{{ _('Cancel') }}</a></form>
+{% endblock %}

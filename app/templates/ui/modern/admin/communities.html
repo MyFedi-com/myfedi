@@ -1,0 +1,23 @@
+{#- The communities (admin.admin_communities and its filters). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_communities' %}
+{% block body %}
+<form id="searchCommunities" method="get" class="m-tag-search" role="search"><label for="community_search">{{ _('Search') }}</label><input class="m-input" type="search" name="search" id="community_search" value="{{ search }}"><button type="submit" class="m-button m-button-secondary">{{ _('Search') }}</button></form>
+{{ tabs(_('Result Filter'), [(url_for('admin.admin_communities'), _('All'), request.endpoint == 'admin.admin_communities'), (url_for('admin.admin_communities_no_topic'), _('No topic'), request.endpoint == 'admin.admin_communities_no_topic'), (url_for('admin.admin_communities_low_quality'), _('Low Quality'), request.endpoint == 'admin.admin_communities_low_quality'), (url_for('admin.admin_communities_unmoderated'), _('Unmoderated'), request.endpoint == 'admin.admin_communities_unmoderated')]) }}
+<div class="m-row"><a href="{{ url_for('community.add_local') }}" class="m-button">{{ _('Create local community') }}</a> <a href="{{ url_for('community.add_remote') }}" class="m-button m-button-secondary">{{ _('Add remote community') }}</a></div>
+{{ bulk_bar('bulk-communities', url_for('admin.admin_communities_bulk'), [('delete', _('Delete'))]) }}
+{% macro by(key, text, first='DESC', about='') %}{{ sorted('searchCommunities', 'sort_by', sort_by, key, text, first, about) }}{% endmacro %}
+{% call table(title, [_('Select'), by('title', _('Community'), 'ASC'), by('topic_id', _('Topic')), by('post_count', _('Posts')), by('subscriptions_count', _('Members'), about=_('Number of known subscribers')), by('content_retention', _('Retention'), about=_('Content retention duration')), _('Layout'), by('show_popular', _('Popular'), about=_('Posts can be popular.')), by('show_all', _('All'), about=_('Posts show in the All feed.')), by('nsfw', _('Warning'), about=_('Content warning, NSFW set for community.')), by('last_active', _('Active')), _('Actions')]) %}
+{% for community in communities.items -%}
+{% set deletion = deletions.get(community.id) -%}{% set name = community.display_name() %}
+<tr>
+  <td>{% if not deletion %}{{ bulk_box('bulk-communities', community.id, _('Select %(name)s', name=name)) }}{% endif %}</td>
+  <td>{{ community_link(community) }}{% if deletion %} <span class="m-mark m-mark-warn">{{ _('Deleted on %(date)s', date=deletion.due_at.strftime('%Y-%m-%d')) }}</span>{% elif community.banned %} <span class="m-mark m-mark-warn">{{ _('Banned') }}</span>{% endif %}<br>!<a href="/c/{{ community.link() }}">{{ community.name }}</a><wbr>@<a href="{{ community.ap_profile_id }}">{{ community.ap_domain }}</a></td>
+  <td>{{ community.topic.name if community.topic }}</td><td>{{ community.post_count }}</td><td>{{ community.subscriptions_count }}</td><td>{{ community.content_retention if community.content_retention != -1 }}</td><td>{{ community.default_layout or '' }}</td>
+  <td>{{ _('Yes') if community.show_popular else _('No') }}</td><td>{{ _('Yes') if community.show_all else _('No') }}</td><td>{{ _('Yes') if community.nsfw or community.nsfl or community.content_warning }}</td><td title="{{ community.last_active }}">{{ localize_datetime(community.last_active, locale) }}</td>
+  <td><div class="m-row"><a href="{{ url_for('admin.admin_community_edit', community_id=community.id) }}">{{ _('Edit') }}<span class="m-visually-hidden">: {{ name }}</span></a><a href="{{ url_for('community.community_moderate', actor=community.link()) }}">{{ _('Moderate') }}<span class="m-visually-hidden">: {{ name }}</span></a>{% if deletion %}{{ send(url_for('admin.admin_community_restore', community_id=community.id), _('Restore'), about=name) }}{% else %}<a href="{{ url_for('admin.admin_community_delete', community_id=community.id) }}">{{ _('Delete') }}<span class="m-visually-hidden">: {{ name }}</span></a>{% endif %}</div></td>
+</tr>
+{% endfor -%}
+{% endcall %}
+{{ pager(prev_url, next_url) }}
+{% endblock %}

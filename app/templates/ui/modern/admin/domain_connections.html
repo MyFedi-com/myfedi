@@ -1,0 +1,39 @@
+{#- The services a domain's members may connect, and its own apps for them (admin.admin_domain_connections). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_domains' %}
+{% block heading %}{{ _('Connected accounts: %(domain)s', domain=row.domain) }}{% endblock %}
+{% block body %}
+<p>{{ _("This domain's members connect their accounts on other services with this domain's own apps where it has them, else with the instance's. Their sign-ins come back to this domain.") }}</p>
+{% if not sealing %}<p class="m-notice m-notice-warning">{{ _('The instance has no CONNECTIONS_SECRETS_KEY yet: nothing can be set here until it does.') }}</p>{% endif %}
+<h2>{{ _('Services') }}</h2>
+{% call table(_('Services'), [_('Service'), _('Here'), _('Setting')]) %}{% for switch in switches %}
+<tr><td>{{ switch.service.label }}</td><td>{{ _('On') if switch.on else _('Off') }}{% if not switch.configured %} ({{ _('no app') }}){% endif %}</td>
+  <td>{% if sealing %}<form method="post" class="m-row">{{ token() }}<input type="hidden" name="action" value="switch"><input type="hidden" name="service" value="{{ switch.service.name }}"><select name="value" class="m-input m-input-inline" aria-label="{{ _('Setting for %(service)s', service=switch.service.label) }}"><option value=""{{ ' selected' if switch.own is none }}>{{ _('As the instance (%(state)s)', state=_('on') if switch.instance_on else _('off')) }}</option><option value="off"{{ ' selected' if switch.own == 'off' }}>{{ _('Off') }}</option>{% if switch.configured %}<option value="on"{{ ' selected' if switch.own == 'on' }}>{{ _('On') }}</option>{% endif %}</select><button type="submit" class="m-button m-button-secondary">{{ _('Save') }}<span class="m-visually-hidden">: {{ switch.service.label }}</span></button></form>{% endif %}</td></tr>{% endfor %}{% endcall %}
+{% if hosting and sealing -%}
+<h2>{{ _('Bluesky accounts on this domain') }}</h2>
+<p>{{ _('Members of this domain can create @name.%(domain)s: %(state)s.', domain=row.domain, state=_('on') if hosting.on else _('off')) }}</p>
+<form method="post" class="m-row">{{ token() }}<input type="hidden" name="action" value="hosting"><select name="value" class="m-input m-input-inline" aria-label="{{ _('Bluesky accounts on this domain') }}"><option value=""{{ ' selected' if hosting.own is none }}>{{ _('As the instance (%(state)s)', state=_('on') if hosting.instance_on else _('off')) }}</option><option value="off"{{ ' selected' if hosting.own == 'off' }}>{{ _('Off') }}</option><option value="on"{{ ' selected' if hosting.own == 'on' }}>{{ _('On') }}</option></select><button type="submit" class="m-button m-button-secondary">{{ _('Save') }}</button></form>
+{%- endif %}
+<h2>{{ _("This domain's apps") }}</h2>
+{% for app in apps -%}
+{% call section('app-' ~ app.kind, app.label) %}
+<p>{% if app.own %}{{ _('Its own') }}{% if app.kind != 'bluesky' %}: <code>{{ app.own.client_id }}</code>{% endif %}{% elif app.instance %}{{ _("The instance's") }}{% else %}{{ _('None') }}{% endif %}</p>
+{% if sealing -%}
+{% if app.kind == 'bluesky' -%}
+{% if app.own %}{{ ask(request.path, _('Make a new key'), _('Make a new key? Members who connected with the old one may have to connect again.'), fields={'kind': app.kind, 'action': 'make-key'}) }}{% else %}{{ send(request.path, _('Make a key for this domain'), fields={'kind': app.kind, 'action': 'make-key'}) }}{% endif %}
+<p class="m-hint">{{ _('Bluesky needs no registration: this domain is its own client at %(address)s.', address=bluesky_metadata) }}</p>
+{%- else -%}
+<form method="post" class="m-stack">{{ token() }}<input type="hidden" name="kind" value="{{ app.kind }}">
+  <div class="m-field"><label class="m-label" for="client_id_{{ app.kind }}">{{ _('Client or app id') }}</label><input type="text" class="m-input" name="client_id" id="client_id_{{ app.kind }}" value="{{ app.own.client_id if app.own else '' }}" maxlength="255" autocomplete="off"></div>
+  <div class="m-field"><label class="m-label" for="client_secret_{{ app.kind }}">{{ _('Secret') }}{% if app.own %} ({{ _('blank keeps it') }}){% endif %}</label><input type="password" class="m-input" name="client_secret" id="client_secret_{{ app.kind }}" maxlength="255" autocomplete="new-password"></div>
+  {% if app.kind == 'youtube' %}<div class="m-field"><label class="m-label" for="daily_uploads">{{ _('Uploads a day') }}</label><input type="number" min="0" class="m-input" name="daily_uploads" id="daily_uploads" value="{{ app.daily_uploads if app.daily_uploads is not none else '' }}" placeholder="100"></div>{% endif %}
+  <p><button type="submit" name="action" value="save" class="m-button m-button-secondary">{{ _('Save') }}<span class="m-visually-hidden">: {{ app.label }}</span></button></p>
+</form>
+{% if app.callbacks %}<p class="m-hint">{{ _("Register these redirect addresses in this domain's app:") }}<br>{% for address in app.callbacks %}<code>{{ address }}</code>{% if not loop.last %}<br>{% endif %}{% endfor %}</p>{% endif %}
+{%- endif %}
+{% if app.own %}{{ ask(request.path, _("Use the instance's instead"), _("Stop using this domain's own app, and use the instance's instead?"), fields={'kind': app.kind, 'action': 'remove'}, about=app.label) }}{% endif %}
+{%- endif %}
+{% endcall %}
+{% endfor -%}
+<p class="m-hint">{{ _('A different app, or going back to the instance\'s, asks every member who connected with the old one to connect again. A new secret for the same app does not.') }}</p>
+{% endblock %}

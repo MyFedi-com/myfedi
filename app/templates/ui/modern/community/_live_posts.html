@@ -1,0 +1,3 @@
+{#- The Live view's new posts, each as the page that asked shows them. -#}
+{% from 'ui/modern/_components/note.html' import note with context -%}
+{% for post in posts -%}{% if is_microblog_post(post) %}{{ note(post) }}{% else %}{% include 'ui/modern/post/_post_teaser.html' %}{% endif %}{% endfor -%}

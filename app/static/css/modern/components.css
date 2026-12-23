@@ -248,7 +248,7 @@ a.m-mode:hover { color: var(--m-color-text); }
 :is(.m-prose, .m-comment-body, .m-note-body) th { background: color-mix(in srgb, var(--m-color-text) 5%, transparent); font-weight: 600; }
 :is(.m-prose, .m-comment-body, .m-note-body) sup { line-height: 0; }
 /* prose.js wraps a table in a region that scrolls sideways, focusable and named only while it overflows */
-.m-table-scroll { max-width: 100%; overflow-x: auto; }
+.m-table-scroll { position: relative; /* so that hidden text in it scrolls with it, and does not widen the page */ max-width: 100%; overflow-x: auto; }
 .m-table-scroll table { margin: 0; }
 .m-table-scroll :is(th, td) { overflow-wrap: normal; }
 .m-table-scroll:focus-visible { outline-offset: 0; }
@@ -704,6 +704,91 @@ ul[data-checklist-search] { list-style: none; }
 .m-discover > li > .m-confirm > summary { width: auto; min-height: var(--m-target); }
 .m-discover > li > .m-confirm[open] { flex: 1 1 100%; }
 .m-table-text td { text-align: start; }
+/* Finding things: directories of communities, topics, feeds, servers and people */
+.m-directory-form { padding-block-end: var(--m-space); border-block-end: 1px solid var(--m-color-border); }
+.m-directory-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0.75rem; align-items: end; }
+.m-directory-name { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0; }
+.m-directory-name a { overflow-wrap: anywhere; }
+.m-directory th { font-weight: 600; }
+.m-tree, .m-tree ul { list-style: none; margin: 0; padding: 0; }
+.m-tree ul { padding-inline-start: 1.25rem; }
+.m-tree a { display: inline-block; min-height: 1.5rem; padding-block: 0.125rem; }
+.m-tree > li { break-inside: avoid; margin-block-end: 0.5rem; }
+.m-tree > li > a { font-weight: 600; }
+.m-tree ul a { font-weight: 400; }
+.m-tree-columns { columns: 18rem; column-gap: calc(var(--m-space) * 2); }
+.m-table .m-indent-1 { padding-inline-start: 1.5rem; }
+.m-table .m-indent-2 { padding-inline-start: 2.5rem; }
+.m-table .m-indent-3 { padding-inline-start: 3.5rem; }
+.m-people { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: var(--m-space); }
+.m-person { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; }
+.m-person p { margin: 0; }
+.m-person-about { overflow-wrap: anywhere; font-size: 0.875rem; }
+.m-tag-cloud-sized { align-items: baseline; }
+.m-tag-size-1 { font-size: 0.875rem; }
+.m-tag-size-2 { font-size: 1rem; }
+.m-tag-size-3 { font-size: 1.25rem; }
+.m-tag-size-4 { font-size: 1.5rem; }
+.m-tag-size-5 { font-size: 1.875rem; }
+/* Personal pages: votes, files, private messages */
+.m-votes-cell { width: 40%; min-width: 8rem; }
+.m-votes { display: flex; height: 0.75rem; }
+.m-votes > span { width: var(--m-bar); }
+.m-votes-up { background: var(--m-color-accent); }
+.m-votes-down { background: var(--m-color-danger); }
+@media (forced-colors: active) { .m-votes-up { background: CanvasText; } .m-votes-down { background: GrayText; } }
+.m-files { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: var(--m-space); }
+.m-files > li { display: flex; flex-direction: column; justify-content: space-between; gap: 0.5rem; }
+.m-files p { margin: 0; justify-content: space-between; }
+.m-file-link { overflow-wrap: anywhere; }
+.m-file-link img { display: block; width: 100%; height: 9rem; object-fit: contain; }
+.m-file-large { display: block; max-width: 100%; max-height: 24rem; }
+.m-chat-log { display: flex; flex-direction: column-reverse; max-height: 60vh; overflow-y: auto; border: 1px solid var(--m-color-border); border-radius: var(--m-radius); }   /* reversed: it opens at the newest message, and stays there, without a script */
+.m-messages { list-style: none; margin: 0; padding: var(--m-space); display: flex; flex-direction: column; gap: 0.75rem; }
+.m-message { align-self: flex-start; max-width: min(85%, 40rem); padding: 0.5rem 0.75rem; border: 1px solid var(--m-color-border); border-radius: var(--m-radius); background: var(--m-color-surface-raised); overflow-wrap: anywhere; }
+.m-message-mine { align-self: flex-end; border-color: var(--m-color-accent); }
+.m-message-head { margin: 0; }
+.m-message-picture { display: block; max-width: 100%; max-height: 15rem; border-radius: var(--m-radius-small); }
+.m-list a.m-chat-person { display: flex; align-items: center; gap: 0.5rem; }
+.m-chat-person[aria-current] { font-weight: 600; }
+/* Getting in: signing in and registering; pages an admin wrote */
+.m-entry { width: 100%; max-width: 32rem; margin: 0 auto; display: flex; flex-direction: column; gap: var(--m-space); }
+.m-entry > :is(h1, p) { margin: 0; }
+.m-password { display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; }
+.m-password > .m-field { width: 100%; }
+.m-services { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.m-services .m-button { width: 100%; }
+#passkey_login > p { margin: 0; }
+#passkey_login > p:empty { display: none; }
+.m-captcha img { display: block; max-width: 100%; height: auto; border-radius: var(--m-radius-small); }
+.m-captcha audio { display: block; width: 100%; margin-block: 0.5rem; }
+.m-captcha .btn { min-height: var(--m-target); padding: 0 1rem; border: var(--m-border, 1px) solid var(--m-color-control-border); border-radius: 999px; background: var(--m-color-surface-raised); color: var(--m-color-text); font: inherit; font-weight: 600; cursor: pointer; }
+.m-captcha .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.m-topic-tree, .m-topic-tree ul { list-style: none; margin: 0; padding: 0; }
+.m-topic-tree ul { padding-inline-start: 1.75rem; }
+.m-written .btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--m-target); padding: 0 1.25rem; border: var(--m-border, 1px) solid var(--m-color-control-border); border-radius: 999px; background: var(--m-color-surface-raised); color: var(--m-color-text); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+.m-written .btn-primary { background: var(--m-color-accent); color: var(--m-color-accent-text); border-color: transparent; }
+.m-written .btn-group { display: inline-flex; flex-wrap: wrap; gap: 0.5rem; }
+.m-written .text-muted { color: var(--m-color-text-muted); }
+.m-written .d-inline { display: inline; }
+.m-written img { max-width: 100%; }
+
+/* The admin area */
+.m-admin .m-field, .m-admin form.m-stack { max-width: 46rem; }
+.m-table-text .m-community-link { display: inline-block; min-height: 1.5rem; }
+.m-admin form.m-stack > .m-button { justify-self: start; align-self: start; }
+.m-admin code { overflow-wrap: anywhere; }
+.m-tabs-small .m-tab { font-size: 0.875rem; }
+.m-input-inline { width: auto; max-width: 100%; }
+.m-facts { display: grid; grid-template-columns: minmax(6rem, auto) minmax(0, 1fr); gap: 0.25rem 1rem; margin: 0; }
+.m-facts dt { color: var(--m-color-text-muted); }
+.m-facts dd { margin: 0; overflow-wrap: anywhere; }
+.m-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); gap: var(--m-space); margin: 0; padding: 0; list-style: none; }
+.m-work-count { margin: 0; font-size: 1.75rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.m-pre-wrap { max-width: 100%; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.m-mail-preview { width: 100%; min-height: 20em; border: 1px solid var(--m-color-border); background: #fff; }
+.m-indent { padding-inline-start: 1rem; }
+#role-form .d-none { display: none; }   /* what admin_role_form.js hides: the name classic's stylesheet gives it */
 .m-code-line { overflow-wrap: anywhere; user-select: all; }
 .referral_qr svg { max-width: 100%; height: auto; }
 @container m-main (min-width: 56rem) { .m-column-full > .m-settings > .m-button[type="submit"] { align-self: flex-start; min-width: 16rem; } }

@@ -1,0 +1,13 @@
+{#- Every file people uploaded (admin.admin_media). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_media' %}
+{% block heading %}{{ _('Media') }}{% endblock %}
+{% block body %}
+<p>{{ _('Here are all the media files that people have uploaded into their personal library for use in the body of posts and comments.') }}</p>
+{% if user_id %}{{ ask(url_for('admin.admin_media_delete_all', user_id=user_id), _('Delete everything by this user'), _('Delete every file this person uploaded? This cannot be undone.')) }}{% endif %}
+{% if files and files.items -%}
+{% call table(_('Media'), [_('Thumbnail'), _('Owner'), _('Actions')]) %}{% for file in files %}
+<tr><td>{% if file.is_image() %}<a href="{{ file.view_url() }}"><img src="{{ file.thumbnail_url() }}" width="100" alt="{{ file.alt_text or _('File %(number)d', number=file.id) }}" loading="lazy"></a>{% else %}{{ _('File %(number)d', number=file.id) }}{% endif %}</td><td>{% for u in file.user %}<a href="?user_id={{ u.id }}">{{ u.display_name() }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</td><td>{{ ask(url_for('admin.admin_media_delete', file_id=file.id), _('Delete'), _('Delete this file? This cannot be undone.'), about=_('File %(number)d', number=file.id)) }}</td></tr>{% endfor %}{% endcall %}
+{{ pager(prev_url, next_url) }}
+{%- else %}<p class="m-empty">{{ _('No media have been uploaded yet.') }}</p>{% endif %}
+{% endblock %}

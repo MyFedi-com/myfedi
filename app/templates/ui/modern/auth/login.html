@@ -1,0 +1,27 @@
+{#- Signing in (auth.login). The form needs no script; sign_in.js adds the passkey button, the button that shows the
+    password, and the browser's time zone. -#}
+{% extends 'ui/modern/_entry_page.html' %}
+{% block heading %}{{ _('Log in') }}{% endblock %}
+{% block entry %}
+{{ errors_summary(form) }}
+<form method="post" class="m-stack">
+  {{ form.csrf_token() if form.csrf_token }}
+  {{ field(form.user_name, hint=login_hint or '') }}
+  {% include 'ui/modern/auth/_password.html' %}
+  {{ field(form.low_bandwidth_mode) }}
+  {{ form.timezone() }}
+  {% include 'auth/_onion_proof.html' %}
+  {{ field(form.submit) }}
+</form>
+<div class="m-stack m-needs-script" id="passkey_login" data-options="/auth/passkeys/login_options" data-verify="/auth/passkeys/login_verification">
+  <button type="button" class="m-button m-button-secondary" id="log_in_with_passkey">{{ _('Log in with a passkey') }}</button>
+  <p role="alert" data-name="{{ _('Type your user name first, then log in with your passkey.') }}" data-failed="{{ _('That passkey did not work. Try again, or use your password.') }}"></p>
+</div>
+{% with words=[_('Log in with Google'), _('Log in with Mastodon'), _('Log in with Discord')] %}{% include 'ui/modern/auth/_services.html' %}{% endwith %}
+<p>{{ _('New User?') }} <a href="{{ url_for('auth.register') }}">{{ _('Register new account') }}</a></p>
+<p>{{ _('Forgot Your Password?') }} <a href="{{ url_for('auth.reset_password_request') }}">{{ _('Reset it') }}</a></p>
+{% endblock %}
+{% block end_scripts %}
+<script src="{{ url_for('static', filename='js/simplewebauthn14.umd.min.js') }}" nonce="{{ nonce }}"></script>
+<script type="module" src="{{ url_for('static', filename='js/sign_in.js', changed=getmtime('js/sign_in.js')) }}" nonce="{{ nonce }}"></script>
+{% endblock %}

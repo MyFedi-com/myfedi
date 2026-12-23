@@ -1,0 +1,16 @@
+{#- A first message to someone (chat.new_message). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('New message to "%(recipient_name)s"', recipient_name=recipient.link()) }}</h1>
+    {{ errors_summary(form) }}
+    <form method="post" class="m-stack">
+      {{ form.csrf_token() if form.csrf_token }}
+      {{ field(form.message) }}
+      <p>{{ field(form.submit) }}</p>
+    </form>
+  </div>
+</div>
+{% endblock %}

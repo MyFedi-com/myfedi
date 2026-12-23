@@ -1,0 +1,14 @@
+{#- admin.admin_instance_chooser -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_instance_chooser' %}
+{% block heading %}{{ _('Instance chooser settings') if tenant.is_default else _('Instance chooser settings: %(domain)s', domain=tenant.domain.domain) }}{% endblock %}
+{% block body %}
+<p>{{ _('During registration, new people are shown a list of instances to join. To include your instance in that list, fill out this form.') }}</p>
+<p>{{ _('Only instances that commit to active moderation against racism, sexism, homophobia and transphobia should enable this feature.') }}</p>
+{{ errors_summary(form) }}
+<form method="post" class="m-stack">{{ form.csrf_token() if form.csrf_token }}<input type="hidden" name="domain" value="{{ tenant.id }}">{# a save writes this domain, whatever is picked since #}{{ tenant_field(form.enable_instance_chooser) }}{{ tenant_field(form.elevator_pitch) }}
+  {% call section('chooser_strength', _('Instance strength / maturity')) %}<p>{{ _('These are used to create the Maturity indicator. More is better but none are required.') }}</p>{{ tenant_field(form.number_of_admins) }}{{ tenant_field(form.financial_stability) }}{{ tenant_field(form.daily_backups) }}{% endcall %}
+  {% call section('chooser_sharing', _('Data sharing')) %}{{ tenant_field(form.crawl_known_instances) }}{{ tenant_field(form.main_instance_list, hint=_('This can be set to any instance that you know has the "Publish instance list" checkbox ticked.')) }}{% endcall %}
+  <p>{{ field(form.submit) }}</p>
+</form>
+{% endblock %}

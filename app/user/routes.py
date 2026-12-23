@@ -2991,6 +2991,7 @@ def user_follow_requests():
 
 
 @bp.route('/user/follow_request/<int:user_id>/accept', methods=['POST'])
+@fragment_or_back('/user/follow_requests')   # modern UI: a plain form POST goes back to the list
 @login_required
 def user_follow_request_accept(user_id):
     shared_user.answer_follow_request(current_user, user_id, True)
@@ -2998,6 +2999,7 @@ def user_follow_request_accept(user_id):
 
 
 @bp.route('/user/follow_request/<int:user_id>/reject', methods=['POST'])
+@fragment_or_back('/user/follow_requests')   # modern UI: a plain form POST goes back to the list
 @login_required
 def user_follow_request_reject(user_id):
     shared_user.answer_follow_request(current_user, user_id, False)

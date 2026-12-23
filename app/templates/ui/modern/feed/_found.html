@@ -1,0 +1,6 @@
+{#- A feed fetched from its server, and the button to subscribe. Takes `new_feed` and `subscribed`. -#}
+<section class="m-card m-stack" aria-labelledby="found_feed">
+  <h2 class="m-section-title" id="found_feed">{{ _('Found a feed:') }}</h2>
+  <p><a href="/f/{{ new_feed.link() }}">{{ new_feed.title }}</a> <span class="m-hint">{{ new_feed.lemmy_link() }}</span></p>
+  {% with row=new_feed, joined=subscribed, waiting=false %}{% include 'ui/modern/feed/_subscribe_button.html' %}{% endwith %}
+</section>

@@ -1,0 +1,6 @@
+{#- The site's own words, for a side column. -#}
+{% from 'ui/modern/_components/layout.html' import side_card with context %}
+{% call side_card(_('About %(site_name)s', site_name=branding.name), 'about_site') %}
+<div class="m-prose"><p><strong>{{ branding.description|safe }}</strong></p>
+{% if branding.sidebar_html %}<div>{{ branding.sidebar_html|safe }}</div>{% endif %}</div>
+{% endcall %}

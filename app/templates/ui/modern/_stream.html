@@ -1,0 +1,30 @@
+{#- A topic's or a feed's page: posts from several communities, with what they are in the side column. Extended by
+    topic/show_topic.html and feed/show_feed.html, which fill the blocks. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/layout.html' import side_card, pager, tabs, sorts with context %}
+{% from 'ui/modern/_components/people.html' import avatar, username, community_link with context %}
+{% from 'ui/modern/_components/directory.html' import crumbs, post_feed with context %}
+{% set card_layout = 'card' %}
+{% block app_content %}
+{% set kept = '&layout=' ~ (post_layout or '') ~ ('&content_type=' ~ content_type if content_type else '') %}
+<div class="m-page m-page-with-side m-page-feed">
+  <div class="m-column">
+    {% block front %}{% endblock %}
+    <div class="m-toolbar">
+      {%- set now = sort or 'hot' -%}
+      {%- set main_sorts = [] -%}
+      {%- for key, text in [('hot', _('Hot')), ('new', _('New')), ('active', _('Active')), ('old', _('Old'))] %}{% set appended = main_sorts.append(('?sort=' ~ key ~ kept, text, now == key)) %}{% endfor -%}
+      {%- set top = [] -%}
+      {%- for key, text in [('top_12h', _('12 hours')), ('top', _('Day')), ('top_1w', _('Week')), ('top_1m', _('Month')), ('top_1y', _('Year')), ('top_all', _('All time'))] %}{% set appended = top.append(('?sort=' ~ key ~ kept, text, now == key)) %}{% endfor -%}
+      {{ sorts(_('Sort posts by'), main_sorts, top, _('Top')) }}
+      {% block write %}{% endblock %}
+    </div>
+    {% block stream %}{% endblock %}
+    {{ pager(prev_url, next_url) }}
+  </div>
+  <aside class="m-side" aria-label="{% block about %}{% endblock %}">
+    {% block side %}{% endblock %}
+    {% include 'ui/modern/_inoculation_card.html' %}
+  </aside>
+</div>
+{% endblock %}

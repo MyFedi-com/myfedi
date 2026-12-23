@@ -1,0 +1,30 @@
+{#- One server (instance.instance_overview). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/directory.html' import crumbs with context %}
+{% from 'ui/modern/_components/settings.html' import send, ask with context %}
+{% block app_content %}
+{% set here = url_for('instance.instance_overview', instance_domain=instance.domain) %}
+<div class="m-page">
+  <div class="m-column">
+    {{ crumbs([('/', _('Home')), ('/instances', _('Instances'))], instance.domain) }}
+    <h1>{{ _('%(instance)s overview', instance=instance.domain) }}</h1>
+    <p>{{ _('This is a %(software)s instance.', software=instance.software) }}</p>
+    <ul class="m-list">
+      <li><a href="{{ url_for('instance.instance_people', instance_domain=instance.domain) }}">{{ _('People') }}</a></li>
+      <li><a href="{{ url_for('instance.instance_posts', instance_domain=instance.domain) }}">{{ _('Posts') }}</a></li>
+      <li><a href="{{ url_for('main.list_communities', instance=instance.domain) }}">{{ _('Communities') }}</a></li>
+      <li><a href="https://{{ instance.domain }}" rel="noopener nofollow noindex noreferrer">{{ _('Go to instance') }}</a></li>
+      {%- if current_user.is_authenticated and user_access('manage remote instances', current_user.get_id()) and instance.can_contact() %}
+      <li><a href="/admin/instance/{{ instance.id }}/contact">{{ _('Contact instance admins on %(instance_name)s', instance_name=instance.domain) }}</a></li>
+      {%- endif %}
+    </ul>
+    {% if current_user.is_authenticated -%}
+      {% if current_user.has_blocked_instance(instance.id) -%}
+      {{ send(url_for('instance.instance_unblock', instance_id=instance.id, redirect=here), _('Unblock'), about=instance.domain) }}
+      {%- else -%}
+      {{ ask(url_for('instance.instance_block', instance_id=instance.id, redirect=here), _('Block'), _('Block everyone from %(instance)s?', instance=instance.domain), about=instance.domain) }}
+      {%- endif %}
+    {%- endif %}
+  </div>
+</div>
+{% endblock %}

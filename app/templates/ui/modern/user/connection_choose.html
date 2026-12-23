@@ -1,0 +1,15 @@
+{#- Which of a service's accounts to connect (user.user_connection_choose). -#}
+{% extends 'ui/modern/user/_settings_page.html' %}
+{% from 'ui/modern/_components/settings.html' import token with context %}
+{% set question = _('Which %(service)s account?', service=service.variant_label(variant)) %}
+{% block heading %}{{ question }}{% endblock %}
+{% block settings %}
+<p>{{ _('Your sign-in gives access to more than one. Choose the one your posts go to; you can connect the others the same way.') }}</p>
+<form method="post" action="{{ url_for('user.user_connection_choose', service_name=service.name) }}" class="m-stack">
+  {{ token() }}
+  <fieldset class="m-fieldset m-radios"><legend>{{ question }}</legend>
+    {%- for name in names %}<label class="m-check"><input class="m-checkbox" type="radio" name="account" value="{{ loop.index0 }}"{% if loop.first %} checked{% endif %}> <span>{{ name }}</span></label>{% endfor -%}
+  </fieldset>
+  <p class="m-row"><button type="submit" class="m-button">{{ _('Connect') }}</button> <a class="m-button m-button-secondary" href="{{ url_for('user.user_connections') }}">{{ _('Cancel') }}</a></p>
+</form>
+{% endblock %}

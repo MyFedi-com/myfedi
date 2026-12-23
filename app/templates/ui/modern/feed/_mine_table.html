@@ -1,0 +1,28 @@
+{#- The rows of a person's feeds: classic feed/_feed_table_row.html's columns. `own_page` is My Feeds, the rest is
+    another person's public ones. Takes `rows`. -#}
+{% from 'ui/modern/_components/settings.html' import ask with context %}
+{% set staff = user_access('manage instance feeds', current_user.get_id()) %}
+<div class="m-table-scroll" role="region" aria-label="{{ _('Feeds') }}" tabindex="0">
+  <table class="m-table m-table-text">
+    <thead><tr><th scope="col">{{ _('Name') }}</th><th scope="col"><span class="m-visually-hidden">{{ _('Membership') }}</span></th>{% if own_page %}<th scope="col">{{ _('Parent Feed') }}</th>{% endif %}<th scope="col">{{ _('Communities') }}</th><th scope="col">{{ _('Creator') }}</th>{% if own_page %}<th scope="col">{{ _('Public') }}</th>{% if staff %}<th scope="col">{{ _('Instance') }}</th>{% endif %}{% endif %}<th scope="col">{{ _('Actions') }}</th></tr></thead>
+    <tbody>
+      {% for row in rows -%}
+      {% set state = row.subscribed(current_user.id) if current_user.is_authenticated else 0 -%}
+      {% set mine = current_user.is_authenticated and current_user.id == row.user_id -%}
+      <tr>
+        <th scope="row"><a href="/f/{{ row.link() }}">{{ row.title }}</a></th>
+        <td>{% with joined=state >= 1, waiting=false %}{% include 'ui/modern/feed/_subscribe_button.html' %}{% endwith %}</td>
+        {% if own_page %}<td>{{ row.parent_feed_name() }}</td>{% endif %}
+        <td>{{ row|shown_community_count }}</td>
+        <td><a href="/u/{{ row.creator() }}">{{ row.creator() }}</a></td>
+        {% if own_page %}<td>{{ _('Yes') if row.public else _('No') }}</td>{% if staff %}<td>{{ _('Yes') if row.is_instance_feed else _('No') }}</td>{% endif %}{% endif %}
+        <td>
+          {%- if mine %}<a href="{{ url_for('feed.feed_edit', feed_id=row.id, next='/u/' ~ current_user.link() ~ '/myfeeds') }}" rel="nofollow">{{ _('Edit') }}<span class="m-visually-hidden">: {{ row.title }}</span></a>
+          {%- if own_page %}{{ ask('/feed/%d/delete?user_id=%d' % (row.id, current_user.id), _('Delete'), _('Delete the feed %(title)s?', title=row.title), about=row.title) }}{% endif %}
+          {%- elif not own_page or state >= 1 %}<a href="/feed/{{ row.id }}/copy" rel="nofollow">{{ _('Copy') }}<span class="m-visually-hidden">: {{ row.title }}</span></a>{% endif -%}
+        </td>
+      </tr>
+      {% endfor -%}
+    </tbody>
+  </table>
+</div>

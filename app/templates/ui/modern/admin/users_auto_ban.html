@@ -1,0 +1,8 @@
+{#- admin.admin_users_auto_ban -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_users' %}
+{% set picked = false %}
+{% block heading %}{{ _('Auto ban') }}{% endblock %}
+{% block body %}
+{{ whole_form(form) }}
+{% endblock %}

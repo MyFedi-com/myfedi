@@ -1,0 +1,13 @@
+{#- Opening web+ap links here (main.protocol_handler): the browser is asked by a script, which says what happened in
+    the page. -#}
+{% extends 'ui/modern/_said_page.html' %}
+{% block heading %}{{ title }}{% endblock %}
+{% block said %}
+<p>{{ _('When you open a Lemmy page, change the https part of the url to web+ap to open it in PieFed. This is possible by registering "web+ap" as a type of link that PieFed will open.') }}</p>
+<div class="m-row m-needs-script" id="protocol_handler" data-url="{{ site_url }}/protocol_handler?to=%s" data-key="webap_protocol_handler_registered_{{ instance_domain }}">
+  <button type="button" class="m-button" id="registerProtocolHandler">{{ _('Open web+ap links using %(domain)s', domain=instance_domain) }}</button>
+  <button type="button" class="m-button m-button-secondary" id="unRegisterProtocolHandler" hidden>{{ _('Un-register protocol handler') }}</button>
+  <p role="status" data-asked="{{ _('Your browser will ask you to confirm. Once you do, links starting with web+ap:// open here.') }}" data-removed="{{ _('Links starting with web+ap:// no longer open here.') }}" data-unsupported="{{ _('This browser cannot do that from a page. Look for it in the browser\'s own settings.') }}"></p>
+</div>
+{% endblock %}
+{% block end_scripts %}<script type="module" src="{{ url_for('static', filename='js/protocol_handler.js', changed=getmtime('js/protocol_handler.js')) }}" nonce="{{ nonce }}"></script>{% endblock %}

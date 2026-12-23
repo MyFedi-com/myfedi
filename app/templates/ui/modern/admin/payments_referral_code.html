@@ -1,0 +1,10 @@
+{#- A member's referral code: its one benefit and its limits. -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_payments' %}
+{% block heading %}{{ title }}: <code>{{ code.code }}</code>{% endblock %}
+{% block body %}
+<p><a href="{{ url_for('admin.admin_payments_codes') }}">{{ _('Back to codes') }}</a></p>
+<p>{{ _("%(name)s's referral code: joining with it gives one of these, chosen from what %(domain)s offers.", name=owner.user_name, domain=owner.home_domain().domain) }}</p>
+{{ errors_summary(form) }}
+<form method="post" class="m-stack">{{ form.hidden_tag() }}{% for name in ['benefit', 'periods', 'max_uses', 'expires_at', 'active'] %}{{ radios(form[name]) if form[name].type in ('RadioField', 'MultiCheckboxField') else field(form[name]) }}{% endfor %}<p class="m-hint">{{ _('A discount code keeps its own limits: its uses, last day and whether it can be used.') }}</p><p>{{ field(form.save_code) }}</p></form>
+{% endblock %}

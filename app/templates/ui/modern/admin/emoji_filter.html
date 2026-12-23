@@ -1,0 +1,7 @@
+{#- admin.admin_emoji_filter -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_emoji' %}
+{% block body %}
+<p>{{ _('One keyword per line.') }}</p>
+{{ whole_form(form) }}
+{% endblock %}

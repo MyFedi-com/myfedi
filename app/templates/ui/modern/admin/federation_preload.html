@@ -1,0 +1,10 @@
+{#- admin.admin_federation_preload -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_federation' %}
+{% block heading %}{{ _('Bulk community import - from lemmyverse') }}{% endblock %}
+{% block body %}
+<p>{{ _('Use this to "pre-load" known threadiverse communities, as ranked by posts and activity. The list of communities pulls from the same list as <a href="https://lemmyverse.net/communities">LemmyVerse</a>. NSFW communities and communities from banned instances are excluded. Communities with less than 100 posts and less than 500 active users in the past week are excluded.') }}</p>
+{% if current_app_debug %}<p class="m-notice m-notice-warning">{{ _('This instance is in development mode. This function could cause timeouts depending on how your networking is setup.') }}</p>{% endif %}
+{{ whole_form(preload_form) }}
+<p><a href="{{ url_for('admin.admin_federation_discovery') }}">{{ _('Keep PeerTube channels and Castopod podcasts synced') }}</a></p>
+{% endblock %}

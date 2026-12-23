@@ -1,0 +1,22 @@
+{#- Changing a blocklist, or deleting it (blocklist.blocklist_edit). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% from 'ui/modern/_components/settings.html' import ask with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Edit blocklist') }}</h1>
+    <p class="m-hint">/b/{{ blocklist.machine_name }}</p>
+    {{ errors_summary(form) }}
+    <form method="post" id="edit_blocklist_form" class="m-stack">
+      {{ form.csrf_token() if form.csrf_token }}
+      {{ field(form.title) }}
+      {{ field(form.description, rows=4) }}
+      {{ field(form.members, hint=_('Format example: someone@lemmy.world. One per line.')) }}
+      {% if members_not_shown %}<p class="m-hint">{{ ngettext('The list also holds %(num)d account not shown on this domain. Saving keeps it.', 'The list also holds %(num)d accounts not shown on this domain. Saving keeps them.', members_not_shown) }}</p>{% endif %}
+      <p>{{ field(form.submit) }}</p>
+    </form>
+    {{ ask(url_for('blocklist.blocklist_delete', blocklist_id=blocklist.id), _('Delete blocklist'), _('Delete the blocklist %(title)s? Its subscribers stop blocking the accounts on it. This cannot be undone.', title=blocklist.title)) }}
+  </div>
+</div>
+{% endblock %}

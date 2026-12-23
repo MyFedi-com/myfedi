@@ -1,0 +1,8 @@
+{#- admin.admin_community_move -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_topics' %}
+{% set picked = false %}
+{% block heading %}{{ _('Move %(community)s to %(instance_domain)s', community=community.display_name(), instance_domain=instance_domain) }}{% endblock %}
+{% block body %}
+{{ whole_form(form) }}
+{% endblock %}

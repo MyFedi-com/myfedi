@@ -1,0 +1,19 @@
+{#- admin.admin_community_delete -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_communities' %}
+{% block heading %}{{ _('Delete %(name)s', name=community.display_name()) }}{% endblock %}
+{% block body %}
+<div class="m-notice m-notice-warning">
+  <p><strong>{{ ngettext('It is hidden at once, and deleted for good in %(num)d day. Until then, it can be restored from the Communities list.', 'It is hidden at once, and deleted for good in %(num)d days. Until then, it can be restored from the Communities list.', grace_days) }}</strong></p>
+  <p>{{ _('Then:') }}</p>
+  <ul><li>{{ ngettext('%(num)d post and', '%(num)d posts and', community.post_count or 0) }} {{ ngettext('%(num)d comment are deleted here.', '%(num)d comments are deleted here.', community.post_reply_count or 0) }}</li>
+    <li>{{ ngettext('%(num)d member here loses it.', '%(num)d members here lose it.', community.subscriptions_count or 0) }}</li>
+    <li>{{ _('It is hosted here, so it is gone for its members on other servers too.') if community.is_local() else _('It is hosted on another server: only this server\'s copy is deleted, and members here are unsubscribed first.') }}</li></ul>
+</div>
+{{ errors_summary(form) }}
+<form method="post" class="m-stack">{{ form.hidden_tag() }}
+  <p>{{ _('To confirm, type the community name') }}: <code>{{ community.name }}</code></p>
+  {{ field(form.confirm_name) }}{{ field(form.reason) }}
+  <div class="m-row">{{ field(form.submit, wrap='m-button-danger') }} <a class="m-button m-button-secondary" href="{{ url_for('admin.admin_communities') }}">{{ _('Cancel') }}</a></div>
+</form>
+{% endblock %}

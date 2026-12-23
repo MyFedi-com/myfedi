@@ -1,0 +1,33 @@
+{#- The hashtags of a community, topic, feed or the whole server (tag.tag_cloud): the most used ones sized by their
+    posts, and every one in a table. Classic draws the cloud in 3D with a script; here each is a link. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/layout.html' import pager with context %}
+{% block app_content %}
+{% set where = community.display_name() if community else topic.name if topic else feed.title if feed else '' %}
+{% set most = tags_data | map(attribute='numPosts') | max if tags_data else 1 %}
+<div class="m-page">
+  <div class="m-column m-column-full">
+    <h1>{{ _('Tags in %(community)s', community=where) if where else _('Tags in all communities') }}</h1>
+    {% if tags_data -%}
+    <section aria-labelledby="cloud_title">
+      <h2 class="m-section-title" id="cloud_title">{{ _('Tag Cloud') }}</h2>
+      <ul class="m-tag-cloud m-tag-cloud-sized">
+        {%- for tag_row in tags_data | sort(attribute='text') %}
+        <li class="m-tag-size-{{ [1 + (4 * tag_row.numPosts / most) | int, 5] | min }}"><a href="{{ url_for('tag.show_tag', tag=tag_row.text, category=category, category_id=category_id) }}">#{{ tag_row.text }}</a></li>
+        {%- endfor %}
+      </ul>
+    </section>
+    {%- endif %}
+    {% if tag_list and tag_list.items -%}
+    <section aria-labelledby="list_title">
+      <h2 class="m-section-title" id="list_title">{{ _('Tag List') }}</h2>
+      <table class="m-table m-tag-table">
+        <thead><tr><th scope="col">{{ _('Tag') }}</th><th scope="col">{{ _('Number of Posts') }}</th></tr></thead>
+        <tbody>{% for row in tag_list.items %}<tr><td><a href="{{ url_for('tag.show_tag', tag=row[0].name, category=category, category_id=category_id) }}">{{ row[0].display_as }}</a></td><td>{{ row[1] }}</td></tr>{% endfor %}</tbody>
+      </table>
+      {{ pager(prev_url, next_url) }}
+    </section>
+    {%- else %}<p class="m-empty">{{ _('There are no tags to display') }}</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,17 @@
+{#- A list of posts that is the member's own: bookmarks, what they read, what they hid. A page fills `heading`,
+    `above` and `list`. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/layout.html' import pager, tabs, sorts with context %}
+{% from 'ui/modern/_components/directory.html' import post_feed with context %}
+{% from 'ui/modern/_components/settings.html' import ask with context %}
+{% set card_layout = 'card' %}
+{% block app_content %}
+<div class="m-page m-page-feed">
+  <div class="m-column">
+    <h1>{% block heading %}{{ title }}{% endblock %}</h1>
+    {% block above %}{% endblock %}
+    {% block list %}{% endblock %}
+    {{ pager(prev_url, next_url) }}
+  </div>
+</div>
+{% endblock %}

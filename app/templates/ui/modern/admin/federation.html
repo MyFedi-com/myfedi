@@ -1,0 +1,10 @@
+{#- Whom this server federates with (admin.admin_federation). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_federation' %}
+{% block heading %}{{ _('Federation') }}{% endblock %}
+{% block body %}
+{{ whole_form(form) }}
+{% call section('federation_more', _('More')) %}<ul class="m-list"><li><a href="{{ url_for('admin.admin_federation_ban_lists') }}">{{ _('Import / Export Bans') }}</a></li><li><a href="{{ url_for('admin.admin_federation_relays') }}">{{ _('Subscribe to ActivityPub relays') }}</a></li></ul>{% endcall %}
+{% call section('federation_communities', _('Bulk community import')) %}<ul class="m-list"><li><a href="{{ url_for('admin.admin_federation_remote_scan') }}">{{ _('Remote server scan') }}</a></li><li><a href="{{ url_for('admin.admin_federation_preload') }}">{{ _('Load communities from Lemmyverse data') }}</a></li><li><a href="{{ url_for('admin.admin_federation_discovery') }}">{{ _('Discover PeerTube channels and Castopod podcasts') }}</a></li></ul>{% endcall %}
+{% call section('federation_people', _('Bulk people import')) %}<p><a href="{{ url_for('admin.admin_federation_mastodon_scan') }}">{{ _('Mastodon directory scan') }}</a></p><p class="m-hint">{{ _('Mastodon has no communities, so the community scans above cannot reach it. This follows people instead.') }}</p>{% endcall %}
+{% endblock %}

@@ -1,0 +1,8 @@
+{#- admin.admin_instance_edit -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_instances' %}
+{% set picked = false %}
+{% block heading %}{{ _('Edit %(instance_name)s', instance_name=instance.domain) }}{% endblock %}
+{% block body %}
+{{ whole_form(form) }}
+{% endblock %}

@@ -1,0 +1,12 @@
+{#- topic.suggest_topics -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Suggest a topic') }}</h1>
+    {{ errors_summary(form) }}
+    <form method="post" class="m-stack">{{ form.csrf_token() if form.csrf_token }}{{ field(form.topic_name) }}{{ field(form.communities_for_topic) }}<p>{{ field(form.submit) }}</p></form>
+  </div>
+</div>
+{% endblock %}

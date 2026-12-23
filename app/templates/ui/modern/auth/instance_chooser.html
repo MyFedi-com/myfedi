@@ -1,0 +1,54 @@
+{#- Which server to join (auth.onboarding_instance_chooser). Without scripts it is a plain list of the servers;
+    instance_chooser.js replaces that with cards it can search and put in order of speed, each made from the <template>
+    below. What a server says about itself is shown as text. -#}
+{% extends 'ui/modern/base.html' %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column m-column-full">
+    <h1>{{ title }}</h1>
+    {% if not closed %}<p class="m-row"><a class="m-button" id="joinThisInstance" href="/auth/register">{{ _('Join %(domain)s', domain=instance_domain) }}</a></p>
+    <p>{{ _('Either join this server using the button above or choose one below.') }}</p>{% endif %}
+    <details class="m-more-options" id="helpMe">
+      <summary>{{ _("I don't know, help me") }}</summary>
+      <p>{{ _("There's not much risk involved in this decision - you can always export your subscriptions and settings and import then into another server if your original choice doesn't work out.") }}</p>
+      <p>{{ _("The servers are listed in order of how fast they are - look for ones with a rocket or lightning icon.") }}</p>
+      <p>{{ _("Stability is a rough measure of how organized the admin team is and how much support they have, not uptime.") }}</p>
+      <p>{{ _("Newbie friendly servers have set up some starter-packs to help you find interesting communities more easily.") }}</p>
+      <p>{{ _("Age is how long the server has been online for. Generally older ones are more likely to be around for the long term.") }}</p>
+      <p>{{ _("The language of the server only matters when need to communicate with the admins.") }}</p>
+      <p>{{ _("Click 'more' on a server to read a longer description of it.") }}</p>
+    </details>
+    <form id="begin_searching" class="m-directory-form m-needs-script" role="search">
+      <div class="m-directory-fields">
+        <div class="m-field"><label class="m-label" for="chooser-q">{{ _('Search') }}</label><input class="m-input" type="search" name="q" id="chooser-q"></div>
+        <div class="m-field"><label class="m-label" for="primary_language">{{ _('Primary language') }}</label><select class="m-input" name="language" id="primary_language"><option value="">{{ _('Any') }}</option>{% for language in languages %}<option value="{{ language.code }}">{{ language.name }}</option>{% endfor %}</select></div>
+        <div class="m-field"><label class="m-label" for="newbie">{{ _('Good for newbies') }}</label><select class="m-input" name="newbie" id="newbie"><option value="yes">{{ _('Newbie-friendly') }}</option><option value="no">{{ _('Choose your own adventure') }}</option></select></div>
+        <div class="m-field"><label class="m-label" for="nsfw">{{ _('NSFW') }}</label><select class="m-input" name="nsfw" id="nsfw"><option value="all">{{ _("I don't care") }}</option><option value="yes">{{ _('NSFW content available') }}</option><option value="no">{{ _('No NSFW content') }}</option></select></div>
+      </div>
+    </form>
+    <p id="chooser-status" role="status" data-loading="{{ _('Loading...') }}" data-error="{{ _('Failed to search instances. Please try again.') }}" data-none="{{ _('No servers match.') }}"></p>
+    <ul class="m-people" id="search-results" data-search="/api/alpha/site/instance_chooser_search">
+      {%- for server in instances if not server.hide and (server.data or {}).get('registration_mode') != 'Closed' %}
+      <li class="m-card m-person"><h2>{{ (server.data or {}).get('name') or server.domain }}</h2><p class="m-person-about">{{ (server.data or {}).get('elevator_pitch') or '' }}</p><p><a class="m-button" href="https://{{ server.domain }}/auth/register" rel="noopener">{{ _('Join') }}<span class="m-visually-hidden">: {{ server.domain }}</span></a></p></li>
+      {%- endfor %}
+    </ul>
+    <template id="server-card" data-yes="{{ _('Yes') }}" data-no="{{ _('No') }}" data-unknown="{{ _('Unknown') }}" data-new="{{ _('New') }}" data-months="{{ _('{n} months') }}" data-open="{{ _('Open') }}"
+              data-fast="🚀 {{ _('Fast') }}" data-medium="⚡ {{ _('Medium') }}" data-slow="🐌 {{ _('Slow') }}" data-timeout="{{ _('Timeout') }}" data-failed="{{ _('Did not answer') }}" data-testing="{{ _('Testing...') }}">
+      <li class="m-card m-person">
+        <h2 class="m-row"><img width="40" height="40" alt="" loading="lazy"><a data-link="" data-text="name" rel="noopener"></a></h2>
+        <p class="m-hint"><span data-text="domain"></span> · <span data-text="speed"></span></p>
+        <p class="m-person-about" data-text="elevator_pitch"></p>
+        <p><a class="m-button" data-link="/auth/register" rel="noopener">{{ _('Join') }}<span class="m-visually-hidden">: <span data-text="domain"></span></span></a></p>
+        <dl class="m-stats"><div><dt>{{ _('Stability') }}</dt><dd data-text="maturity"></dd></div><div><dt>{{ _('Newbie friendly') }}</dt><dd data-text="newbie"></dd></div><div><dt>{{ _('Age') }}</dt><dd data-text="age"></dd></div></dl>
+        <details class="m-more-options"><summary>{{ _('More') }}<span class="m-visually-hidden">: <span data-text="domain"></span></span></summary>
+          <p data-text="description"></p><p data-text="about"></p><p data-text="sidebar"></p>
+          <dl class="m-stats"><div><dt>{{ _('Uptime') }}</dt><dd data-text="uptime"></dd></div><div><dt>{{ _('Primary language') }}</dt><dd data-text="language"></dd></div><div><dt>{{ _('Registration') }}</dt><dd data-text="registration"></dd></div></dl>
+          <p><a data-href="tos_url" rel="noopener">{{ _('Terms of service') }}</a></p>
+        </details>
+      </li>
+    </template>
+    <p class="m-hint m-needs-script">{{ _('These servers are ordered by speed so it may vary depending on time of day, etc') }}</p>
+  </div>
+</div>
+{% endblock %}
+{% block end_scripts %}<script type="module" src="{{ url_for('static', filename='js/instance_chooser.js', changed=getmtime('js/instance_chooser.js')) }}" nonce="{{ nonce }}"></script>{% endblock %}

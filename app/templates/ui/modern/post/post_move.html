@@ -1,0 +1,12 @@
+{#- post.post_move: the community's name is suggested as it is typed -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/whole_form.html' import whole_form with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Move "%(post_title)s"', post_title=post.title) }}</h1>
+    {{ whole_form(form) }}
+    <datalist id="community_suggestions"></datalist>
+  </div>
+</div>
+{% endblock %}

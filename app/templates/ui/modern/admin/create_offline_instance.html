@@ -1,0 +1,8 @@
+{#- admin.admin_instance_create_offline -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_instances' %}
+{% set picked = false %}
+{% block heading %}{{ _('Add Offline Instance') }}{% endblock %}
+{% block body %}
+{{ whole_form(form) }}
+{% endblock %}

@@ -1,0 +1,26 @@
+{#- A theme's CSS, files and code (admin.admin_domain_theme_edit). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_themes' %}
+{% set picker_action = url_for('admin.admin_themes') %}
+{% block heading %}{{ _('Theme: %(name)s', name=custom_theme.name) }}{% endblock %}
+{% block body %}
+<p><a href="{{ url_for('admin.admin_domain_themes', domain_id=row.id) }}">{{ _('Back to themes') }}</a></p>
+<p>{{ _('Copied from %(base)s, whose page layout this theme keeps. This CSS replaces %(base)s\'s own stylesheet.', base=custom_theme.base_theme) }}</p>
+{% if row.is_onion %}<p class="m-notice">{{ _('This is an onion: a theme\'s CSS may load nothing from another site. A save that would is refused.') }}</p>{% endif %}
+{{ errors_summary(form) }}
+<form method="post" class="m-stack">{{ form.csrf_token() if form.csrf_token }}{{ field(form.css, spellcheck='false') }}<p>{{ field(form.submit) }}</p></form>
+<h2>{{ _('Images and fonts') }}</h2>
+<p>{{ _('PNG, JPEG, GIF, WebP, AVIF and SVG images, and WOFF2, WOFF, TTF and OTF fonts, up to %(size)s each. Name a file in the CSS as shown.', size=file_limit) }}</p>
+{% if custom_theme.files %}{% call table(_('Images and fonts'), [_('In the CSS'), _('Type'), _('Size'), _('Actions')]) %}{% for file in custom_theme.files %}<tr><td><code>url(files/{{ file.filename }})</code></td><td>{{ file.mime_type }}</td><td>{{ file.size | human_filesize }}</td><td>{{ ask(url_for('admin.admin_domain_theme_file_delete', domain_id=row.id, theme_id=custom_theme.id, file_id=file.id), _('Remove'), _('Remove %(name)s from this theme?', name=file.filename), about=file.filename) }}</td></tr>{% endfor %}{% endcall %}{% endif %}
+<form method="post" enctype="multipart/form-data" action="{{ url_for('admin.admin_domain_theme_upload', domain_id=row.id, theme_id=custom_theme.id) }}" class="m-stack">{{ token() }}<div class="m-field"><label class="m-label" for="theme-file">{{ _('File') }}</label><input type="file" name="file" id="theme-file" class="m-input" accept="image/*,.woff2,.woff,.ttf,.otf" required></div><label class="m-check"><input type="checkbox" name="replace" value="1" class="m-checkbox"> <span>{{ _('Replace a file of the same name') }}</span></label><p><button type="submit" class="m-button">{{ _('Upload') }}</button></p></form>
+<h2>{{ _('Theme code') }}</h2>
+{% if failure %}<p class="m-notice m-notice-warning">{{ _('A page in this theme failed in %(template)s and was shown without the theme\'s code: %(error)s', template=failure.template, error=failure.error) }}</p>{% endif %}
+{% if not may_code %}<p>{{ _('Changing theme code needs the manage theme code permission.') }}</p>{% endif %}
+{% if custom_theme.templates %}{% call table(_('Theme code'), [_('Template override'), _('Actions')]) %}{% for override in custom_theme.templates %}<tr><td><code>{{ override.name }}</code></td><td>{% if may_code %}<div class="m-row"><a href="{{ url_for('admin.admin_domain_theme_template', domain_id=row.id, theme_id=custom_theme.id, name=override.name) }}">{{ _('Edit') }}<span class="m-visually-hidden">: {{ override.name }}</span></a>{{ ask(url_for('admin.admin_domain_theme_template_remove', domain_id=row.id, theme_id=custom_theme.id), _('Remove'), _('Remove the override of %(name)s?', name=override.name), fields={'name': override.name}, about=override.name) }}</div>{% endif %}</td></tr>{% endfor %}{% endcall %}
+{% else %}<p>{{ _('No template overrides: pages use %(base)s\'s templates.', base=custom_theme.base_theme) }}</p>{% endif %}
+{% if may_code -%}
+<p><a class="m-button m-button-secondary" href="{{ url_for('admin.admin_domain_theme_template', domain_id=row.id, theme_id=custom_theme.id) }}">{{ _('Add an override') }}</a></p>
+<form method="post" action="{{ url_for('admin.admin_domain_theme_script', domain_id=row.id, theme_id=custom_theme.id) }}" class="m-stack">{{ token() }}<div class="m-field"><label class="m-label" for="script">{{ _('Script (scripts.js). It runs in every visitor\'s browser on this domain, admins included.') }}</label><textarea class="m-input m-textarea" id="script" name="script" rows="15" spellcheck="false">{{ custom_theme.script or '' }}</textarea></div><p><button type="submit" class="m-button">{{ _('Save script') }}</button></p></form>
+{% if custom_theme.script %}{{ ask(url_for('admin.admin_domain_theme_script_remove', domain_id=row.id, theme_id=custom_theme.id), _('Remove the script'), _('Remove this theme\'s script?')) }}{% endif %}
+{%- elif custom_theme.script %}<p>{{ _('This theme has its own script.') }}</p>{% endif %}
+{% endblock %}

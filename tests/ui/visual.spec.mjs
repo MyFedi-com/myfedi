@@ -3,7 +3,7 @@
 import { test, expect } from '@playwright/test';
 import { MODERN, SHELL, SIGNED_IN, visit } from './pages.mjs';
 
-for (const entry of [...MODERN, ...SIGNED_IN, ...SHELL]) {
+for (const entry of [...MODERN, ...SIGNED_IN, ...SHELL].filter(({ moving }) => !moving)) {
   test(`looks: ${entry.name}`, async ({ page, context }) => {
     await visit(page, context, entry);
     await expect(page).toHaveScreenshot(`${entry.name}.png`, {

@@ -1,0 +1,32 @@
+{#- Posts linking to one site (domain.show_domain), and for its viewers the block, the ban and the warning. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/layout.html' import side_card, pager with context %}
+{% from 'ui/modern/_components/form.html' import field with context %}
+{% from 'ui/modern/_components/directory.html' import crumbs, post_feed with context %}
+{% from 'ui/modern/_components/settings.html' import send, ask, radios with context %}
+{% set card_layout = 'card' %}
+{% block app_content %}
+<div class="m-page m-page-with-side m-page-feed">
+  <div class="m-column">
+    {{ crumbs([('/', _('Home')), ('/domains', _('Domains'))], domain.name|shorten) }}
+    <h1>{{ domain.name }}</h1>
+    {% if domain.post_warning %}<p class="m-notice m-notice-warning">{{ domain.post_warning }}</p>{% endif %}
+    {{ post_feed(posts.items, _('No posts in this domain yet.')) }}
+    {{ pager(prev_url, next_url) }}
+  </div>
+  <aside class="m-side" aria-label="{{ _('About this domain') }}">
+    {% if rss_feed %}{% call side_card(_('RSS'), 'domain_rss') %}<p><a href="{{ rss_feed }}" rel="nofollow">{{ _('RSS feed') }}</a></p>{% endcall %}{% endif %}
+    {% if current_user.is_authenticated -%}
+    {% call side_card(_('Domain management'), 'domain_management') %}
+      {%- if domain.blocked_by(current_user) %}{{ send('/d/%s/unblock' % domain.id, _('Unblock'), about=domain.name) }}{% else %}{{ send('/d/%s/block' % domain.id, _('Block'), about=domain.name) }}{% endif %}
+      {%- if user_access('manage blocklists', current_user.id) %}
+        {%- if domain.banned %}{{ ask('/d/%s/unban' % domain.id, _('Unban'), _('Unban %(domain)s?', domain=domain.name)) }}
+        {%- else %}{{ ask('/d/%s/ban' % domain.id, _('Ban instance-wide'), _('Ban %(domain)s across the whole site?', domain=domain.name)) }}{% endif %}
+      {%- endif %}
+      {%- if form %}<form method="post" class="m-stack">{{ form.csrf_token() if form.csrf_token }}{{ field(form.post_warning) }}{{ radios(form.warning_type) }}{{ field(form.submit) }}</form>{% endif %}
+    {% endcall %}
+    {%- endif %}
+    {% include 'ui/modern/_inoculation_card.html' %}
+  </aside>
+</div>
+{% endblock %}

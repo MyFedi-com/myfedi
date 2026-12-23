@@ -1,0 +1,22 @@
+{#- Who voted, for the staff who may see it: takes `patterns`, whether to link each person's voting patterns. -#}
+{% from 'ui/modern/_components/people.html' import username with context %}
+{% from 'ui/modern/_components/settings.html' import section with context %}
+{% for id, text, voters in [('upvoters', _('Upvoters'), upvoters), ('downvoters', _('Downvoters'), downvoters)] -%}
+{% set voters = voters | list %}
+{% call section(id, text) %}
+{% if voters -%}
+<div class="m-table-scroll" role="region" aria-labelledby="{{ id }}-heading" tabindex="0">
+<table class="m-table m-table-text">
+  <thead><tr><th scope="col">{{ _('Name') }}</th><th scope="col">{{ _('When') }}</th><th scope="col">{{ _('Exact time') }}</th>{% if patterns %}<th scope="col">{{ _('Voting patterns') }}</th>{% endif %}</tr></thead>
+  <tbody>
+    {% for user, vote in voters -%}
+    <tr><td>{{ username(user, user_notes=user_notes) }}{% if user.post_count == 0 and user.post_reply_count == 0 %} <span class="m-mark m-mark-warn" title="{{ _('This account has never written anything.') }}">{{ _('Only votes') }}</span>{% endif %}</td>
+      <td>{{ localize_datetime(vote.created_at, locale=locale) }}</td><td>{{ vote.created_at }}</td>
+      {% if patterns %}<td><a href="/u/{{ user.link() }}/voting_patterns">{{ _('Voting patterns') }}<span class="m-visually-hidden">: {{ user.user_name }}</span></a></td>{% endif %}</tr>
+    {% endfor -%}
+  </tbody>
+</table>
+</div>
+{%- else %}<p class="m-empty">{{ _('Nobody.') }}</p>{% endif %}
+{% endcall %}
+{% endfor -%}

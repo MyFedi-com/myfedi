@@ -1,0 +1,8 @@
+{#- The other services one can sign in with: takes `words`, the sentence for each. -#}
+{% if google_oauth or mastodon_oauth or discord_oauth -%}
+<ul class="m-services">
+  {% if google_oauth %}<li><a class="m-button m-button-secondary" href="/auth/google_login"><img src="/static/images/tiny_g_logo.png" width="16" height="16" alt="">{{ words[0] }}</a></li>{% endif %}
+  {% if mastodon_oauth %}<li><a class="m-button m-button-secondary" href="/auth/mastodon_login"><img src="/static/images/mastodon_ico.png" width="16" height="16" alt="">{{ words[1] }}</a></li>{% endif %}
+  {% if discord_oauth %}<li><a class="m-button m-button-secondary" href="/auth/discord_login"><img src="/static/images/discord_ico.png" width="16" height="16" alt="">{{ words[2] }}</a></li>{% endif %}
+</ul>
+{%- endif %}

@@ -1,0 +1,7 @@
+{#- app/errors/handlers.py -#}
+{% extends 'ui/modern/_said_page.html' %}
+{% block heading %}{{ _('That upload is too large') }}{% endblock %}
+{% block said %}
+<p>{{ _('The file or form you sent is bigger than this instance accepts.') }}</p>
+<p>{{ _('Go back to change it: your browser\'s Back button keeps what you typed.') }}</p>
+{% endblock %}

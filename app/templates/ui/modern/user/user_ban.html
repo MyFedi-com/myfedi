@@ -1,0 +1,22 @@
+{#- Banning a person from the whole site (user.ban_profile). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Ban %(name)s', name=user.display_name()) }}</h1>
+    {{ errors_summary(form) }}
+    <form method="post" enctype="multipart/form-data" class="m-stack">
+      {{ form.csrf_token() if form.csrf_token }}
+      {{ field(form.reason) }}
+      <datalist id="reasons">
+        {%- for reason in [_('Spam'), _('Harassment'), _('Threatening violence'), _('Promoting hate / genocide'), _('Misinformation / disinformation'), _('Racism, sexism, transphobia'), _('Minor abuse or sexualization'), _('Non-consensual intimate media'), _('Prohibited transaction'), _('Impersonation'), _('Copyright violation'), _('Trademark violation'), _('Self-harm or suicide')] %}<option value="{{ reason }}"></option>{% endfor -%}
+      </datalist>
+      {{ field(form.ip_address) }}
+      {{ field(form.purge) }}
+      {{ field(form.flush) }}
+      <p>{{ field(form.submit, wrap='m-button-danger') }}</p>
+    </form>
+  </div>
+</div>
+{% endblock %}

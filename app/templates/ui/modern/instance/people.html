@@ -1,0 +1,44 @@
+{#- People on one server, or worth following anywhere (instance.instance_people, instance_people_top). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/layout.html' import pager, tabs with context %}
+{% from 'ui/modern/_components/people.html' import avatar with context %}
+{% from 'ui/modern/_components/directory.html' import crumbs with context %}
+{% block app_content %}
+{% set domain = request.view_args.instance_domain %}
+<div class="m-page">
+  <div class="m-column m-column-full">
+    {{ crumbs([('/', _('Home'))] + ([('/instances', _('Instances')), ('/instance/' ~ instance.domain, instance.domain)] if instance else []), title) }}
+    <div class="m-toolbar">
+      <h1>{{ _('People from %(instance)s', instance=instance.domain) if instance else title }}</h1>
+      <a class="m-button m-button-secondary" href="/instance/add_people">{{ _('Add remote people') }}</a>
+    </div>
+    {% if people -%}
+    <form class="m-tag-search" method="get" role="search"><label for="people-search">{{ _('Search') }}</label><input class="m-input" id="people-search" type="search" name="q" value="{{ q or '' }}">
+      {%- if filter %}<input type="hidden" name="filter" value="{{ filter }}">{% endif %} <button type="submit" class="m-button m-button-secondary">{{ _('Search') }}</button></form>
+    {{ tabs(_('Show people'), [(url_for('instance.instance_people', instance_domain=domain, q=q or None), _('Everyone'), not filter), (url_for('instance.instance_people', instance_domain=domain, filter='galleries', q=q or None), _('Galleries'), filter == 'galleries')]) }}
+    {% if people.items -%}
+    <ul class="m-people">
+      {%- for person in people.items %}
+      <li class="m-card m-person">
+        <p class="m-directory-name">{{ avatar(person, 'small') }}<a href="/u/{{ person.link() }}">{{ person.display_name() }}{% if person.ap_domain %}<span class="m-name-domain">@{{ person.ap_domain }}</span>{% endif %}</a>{% if person.bot or person.bot_override %} <span class="m-mark">{{ _('Bot') }}</span>{% endif %}</p>
+        <p class="m-hint">{{ _('Posts') }}: {{ person.post_count }} · {{ _('Comments') }}: {{ person.post_reply_count }}</p>
+        {%- if person.about_html %}<p class="m-person-about">{{ (person.about or '').strip() | truncate(150, True) }}</p>{% endif %}
+        {%- if current_user.is_authenticated and current_user.id != person.id %}
+        {%- set following = person.id in currently_following %}
+        <form method="post" action="{{ url_for('user.user_unfollow' if following else 'user.user_follow', actor=person.link(), return_to=request.full_path) }}" class="m-inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="m-button{{ ' m-button-secondary' if following }}">{{ _('Unfollow') if following else _('Follow') }}<span class="m-visually-hidden"> {{ person.display_name() }}</span></button></form>
+        <a href="/u/{{ person.link() }}?show_posts_tab=1">{{ _('Posts') }}<span class="m-visually-hidden">: {{ person.display_name() }}</span></a>
+        {%- endif %}
+      </li>
+      {%- endfor %}
+    </ul>
+    {{ pager(prev_url, next_url) }}
+    {% else -%}
+    <p class="m-empty">{{ _('No people found. Perhaps %(domain)s does not know about them yet? Try adding them.', domain=instance_domain) }} <a href="/instance/add_people">{{ _('Add remote people') }}</a></p>
+    {% endif -%}
+    {% include 'ui/modern/discovery/_fallback.html' %}
+    {% else -%}
+    <p class="m-empty">{{ _('No people to show') }}</p>
+    {% endif -%}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,49 @@
+{#- What the pages for finding things share (communities, topics, feeds, servers, linked sites, hashtags). Import
+    `with context`.
+
+    crumbs(items, here)          the way back: items are (url, text), a text alone where there is no url; `here` is this page
+    find(label, value, fields={}, clear='')
+                                 a search box named `search`, with the hidden inputs in `fields` and a Clear link
+    post_feed(posts, empty)      posts as the feeds show them, a microblog note as a note, or `empty`
+    tree(items, key, base)       topics or feeds under their parents, each a link
+    side_links(label, items)     a plain list of (url, text)
+-#}
+{% from 'ui/modern/_components/note.html' import note with context %}
+
+{% macro crumbs(items, here) -%}
+<nav class="m-breadcrumbs" aria-label="{{ _('Breadcrumbs') }}">
+  <ol>
+    {%- for url, text in items %}<li>{% if url %}<a href="{{ url }}">{{ text }}</a>{% else %}{{ text }}{% endif %}</li>{% endfor -%}
+    <li aria-current="page">{{ here }}</li>
+  </ol>
+</nav>
+{%- endmacro %}
+
+{% macro find(label, value, fields={}, clear='') -%}
+<form class="m-tag-search" method="get" role="search">
+  {%- for name, given in fields.items() %}{% for one in ([given] if given is string or given is number else given) %}<input type="hidden" name="{{ name }}" value="{{ one }}">{% endfor %}{% endfor %}
+  <label for="directory-search">{{ label }}</label>
+  <input class="m-input" id="directory-search" type="search" name="search" value="{{ value }}">
+  <button type="submit" class="m-button m-button-secondary">{{ _('Search') }}</button>
+  {%- if clear %} <a href="{{ clear }}" rel="nofollow">{{ _('Clear filters') }}</a>{% endif %}
+</form>
+{%- endmacro %}
+
+{% macro post_feed(posts, empty, tiles=false) -%}
+{% set shown_posts = posts | list if posts else [] -%}
+{% if shown_posts -%}
+<div class="m-feed{{ ' m-feed-tiles' if tiles }}">
+  {% for post in shown_posts -%}{% if is_microblog_post(post) %}{{ note(post) }}{% else %}{% include 'ui/modern/post/_post_teaser.html' %}{% endif %}{% endfor -%}
+</div>
+{%- else -%}
+<p class="m-empty">{{ empty }}</p>
+{%- endif %}
+{%- endmacro %}
+
+{% macro tree(items) -%}
+<ul class="m-tree">
+  {%- for item in items %}
+  <li><a href="/topic/{{ item['topic'].path() }}">{{ item['topic'].name }}</a>{% if item['children'] %}{{ tree(item['children']) }}{% endif %}</li>
+  {%- endfor %}
+</ul>
+{%- endmacro %}

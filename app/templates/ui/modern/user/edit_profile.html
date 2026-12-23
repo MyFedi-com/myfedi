@@ -5,7 +5,7 @@
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
 {% macro maybe(name, hint='') -%}{% if name in form %}{{ field(form[name], hint=hint) }}{% endif %}{%- endmacro %}
-{% macro plain_form(f) -%}{% for item in f if item.type not in ('CSRFTokenField',) %}{{ field(item) }}{% endfor %}{%- endmacro %}
+{% macro plain_form(f, kind) -%}{% for item in f if item.type not in ('CSRFTokenField',) %}{{ field(item, id=kind ~ '-' ~ item.id) }}{% endfor %}{%- endmacro %}
 {% block app_content %}
 <div class="m-page">
   <div class="m-column m-column-full">
@@ -118,7 +118,7 @@
         <p>{{ _('You are about to unsubscribe from every community and feed for which you are not an owner or moderator.') }}</p>
         <p>{{ _("You are able to resubscribe like normal after this action, but this bulk action cannot be undone. Are you sure you want to continue?") }}</p>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        {{ plain_form(unsub_form) }}
+        {{ plain_form(unsub_form, 'unsubscribe') }}
       </form>
     </details>
     <details class="m-confirm m-danger-zone">
@@ -129,7 +129,7 @@
         <p>{{ _("We will tell other websites (fediverse instances) that your account is gone. But it's up to them to decide what to do with any copies they have of your stuff. Some websites work differently than ours.") }}</p>
         <p>{{ _("Remember, once you do this, there's no going back. Are you sure you want to continue?") }}</p>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        {{ plain_form(delete_form) }}
+        {{ plain_form(delete_form, 'delete') }}
       </form>
     </details>
   </div>

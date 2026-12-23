@@ -1,0 +1,14 @@
+{#- Every payment (admin.admin_payments_ledger). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_payments' %}
+{% block body %}
+<p><a href="{{ url_for('admin.admin_payments') }}">{{ _('Back to payments') }}</a></p>
+{% if not retention %}<div class="m-notice m-notice-warning" role="alert">{{ _('No retention period is set, so settled payments stay linked to their accounts.') }} <a href="{{ url_for('admin.admin_payments') }}">{{ _('Set one') }}</a></div>{% endif %}
+<form method="get" class="m-directory-form"><div class="m-directory-fields">
+  <div class="m-field"><label class="m-label" for="ledger_status">{{ _('Status') }}</label><select name="status" id="ledger_status" class="m-input"><option value="">{{ _('Any status') }}</option>{% for value in statuses %}<option value="{{ value }}"{% if value == status %} selected{% endif %}>{{ value }}</option>{% endfor %}</select></div>
+  <div class="m-field"><label class="m-label" for="ledger_offer">{{ _('Offer') }}</label><select name="offer_id" id="ledger_offer" class="m-input"><option value="">{{ _('Any offer') }}</option>{% for row in offers %}<option value="{{ row.id }}"{% if offer and row.id == offer.id %} selected{% endif %}>{{ row.title }}</option>{% endfor %}</select></div>
+  <button type="submit" class="m-button">{{ _('Filter') }}</button></div></form>
+{% call table(title, [_('Date'), _('Account'), _('Offer'), _('Amount'), _('Status'), _('Reference')]) %}{% for payment in payments.items %}
+<tr><td>{{ localize_datetime(payment.created_at, locale) }}</td><td>{% if payment.user_id in users %}<a href="/u/{{ users[payment.user_id].link() }}">{{ users[payment.user_id].user_name }}</a>{% else %}—{% endif %}</td><td>{{ titles.get(payment.offer_id) or '—' }}</td><td>{{ money(payment.amount_minor, payment.currency) }}</td><td>{{ payment.status }}</td><td><code>{{ payment.provider_reference }}</code></td></tr>{% endfor %}{% endcall %}
+{{ pager(prev_url, next_url) }}
+{% endblock %}

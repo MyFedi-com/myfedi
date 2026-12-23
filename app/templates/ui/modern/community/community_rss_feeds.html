@@ -1,0 +1,28 @@
+{#- The RSS feeds that post to a community (community.community_rss_feeds). -#}
+{% extends 'ui/modern/community/_moderation.html' %}
+{% set here = _('RSS feeds') %}
+{% block heading %}{{ _('RSS feeds') }}{% endblock %}
+{% block body %}
+{% if can_add_rss -%}
+<p>{{ _('RSS feeds can be used to automatically create posts in this community') }}.</p>
+<p><a class="m-button" href="{{ url_for('community.community_rss_feed_edit', community_id=community.id) }}">{{ _('Add RSS feed') }}</a></p>
+{%- else -%}
+<p>{{ _('RSS feeds are not enabled on this instance.') }}</p>
+{%- endif %}
+{% if rss_feeds -%}
+<div class="m-table-scroll" role="region" aria-label="{{ _('RSS feeds') }}" tabindex="0">
+<table class="m-table m-table-text">
+  <thead><tr><th scope="col">{{ _('Title') }}</th><th scope="col">{{ _('Url') }}</th><th scope="col">{{ _('Error') }}</th><th scope="col">{{ _('Actions') }}</th></tr></thead>
+  <tbody>
+    {% for rss_feed in rss_feeds -%}
+    <tr><td>{{ rss_feed.title }}</td><td class="m-code-line">{{ rss_feed.url | truncate(150) }}</td><td>{{ rss_feed.last_error or '' }}</td>
+      <td><div class="m-row"><a href="{{ url_for('community.community_rss_feed_edit', community_id=community.id, rss_feed_id=rss_feed.id) }}">{{ _('Edit') }}<span class="m-visually-hidden">: {{ rss_feed.title }}</span></a>
+        <a href="{{ url_for('community.community_rss_feed_delete', community_id=community.id, rss_feed_id=rss_feed.id) }}">{{ _('Delete') }}<span class="m-visually-hidden">: {{ rss_feed.title }}</span></a></div></td></tr>
+    {% endfor -%}
+  </tbody>
+</table>
+</div>
+{%- else -%}
+<p class="m-empty">{{ _('No rss feeds yet') }}.</p>
+{%- endif %}
+{% endblock %}

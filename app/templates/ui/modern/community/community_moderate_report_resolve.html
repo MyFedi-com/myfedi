@@ -1,0 +1,11 @@
+{#- community.community_moderate_report_resolve -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/whole_form.html' import whole_form with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Resolve report') }}</h1>
+    {{ whole_form(form) }}
+  </div>
+</div>
+{% endblock %}

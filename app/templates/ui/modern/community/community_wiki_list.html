@@ -1,0 +1,28 @@
+{#- A community's wiki pages, for its moderators (community.community_wiki_list). -#}
+{% extends 'ui/modern/community/_moderation.html' %}
+{% set inside = [(url_for('community.community_edit', community_id=community.id), _('Settings'))] %}
+{% set here = _('Wiki') %}
+{% block heading %}{{ _('Wiki pages for %(community)s', community=community.display_name()) }}{% endblock %}
+{% block body %}
+{% if community.is_moderator() %}<p><a class="m-button" href="{{ url_for('community.community_wiki_add', actor=community.link()) }}">{{ _('Add wiki page') }}</a></p>{% endif %}
+{% if pages -%}
+<div class="m-table-scroll" role="region" aria-label="{{ _('Wiki') }}" tabindex="0">
+<table class="m-table m-table-text">
+  <thead><tr><th scope="col">{{ _('Name') }}</th><th scope="col">{{ _('Url') }}</th><th scope="col">{{ _('Actions') }}</th></tr></thead>
+  <tbody>
+    {% for wiki in pages -%}
+    <tr><td>{{ wiki.title }}</td><td><a href="{{ url_for('community.community_wiki_view', actor=community.link(), slug=wiki.slug) }}">{{ wiki.slug }}</a></td>
+      <td><div class="m-row">
+        {% if wiki.can_edit(current_user, community) %}<a href="{{ url_for('community.community_wiki_revisions', actor=community.link(), page_id=wiki.id) }}">{{ _('View revisions') }}<span class="m-visually-hidden">: {{ wiki.title }}</span></a>
+        <a href="{{ url_for('community.community_wiki_edit', actor=community.link(), page_id=wiki.id, return='list') }}">{{ _('Edit') }}<span class="m-visually-hidden">: {{ wiki.title }}</span></a>{% endif %}
+        {% if wiki.can_edit(current_user, community) or may_remove %}{{ ask(url_for('community.community_wiki_delete', actor=community.link(), page_id=wiki.id), _('Delete'), _('Delete the wiki page %(title)s?', title=wiki.title), about=wiki.title) }}{% endif %}
+      </div></td></tr>
+    {% endfor -%}
+  </tbody>
+</table>
+</div>
+<p>{{ _('Add a link to the wiki in the community description.') }}</p>
+{%- else -%}
+<p class="m-empty">{{ _('There are no wiki pages in this community.') }}</p>
+{%- endif %}
+{% endblock %}

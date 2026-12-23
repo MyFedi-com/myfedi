@@ -1,0 +1,18 @@
+{#- Fetch people from other servers by handle or a Mastodon export (instance.instance_add_people). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% from 'ui/modern/_components/directory.html' import crumbs with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    {{ crumbs([('/', _('Home')), ('/instances', _('Instances'))], _('Add people')) }}
+    <h1>{{ _('Add people') }}</h1>
+    {{ errors_summary(form) }}
+    <form method="post" enctype="multipart/form-data" id="add_people_form" class="m-stack">
+      <p>{{ _('Provide either a list of fediverse handles or upload a CSV file exported from Mastodon.') }}</p>
+      {{ form.csrf_token() if form.csrf_token }}{{ field(form.people, rows=6) }}{{ field(form.mastodon_csv) }}
+      <p>{{ field(form.submit) }}</p>
+    </form>
+  </div>
+</div>
+{% endblock %}

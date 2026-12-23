@@ -1,0 +1,9 @@
+{#- Posts the member has read (user.user_read_posts), and forgetting them. -#}
+{% extends 'ui/modern/user/_post_list_page.html' %}
+{% block above %}
+<div class="m-toolbar">
+  {{ sorts(_('Sort posts by'), [('/read-posts/new', _('Newest'), sort == 'new'), ('/read-posts/oldest', _('Oldest'), sort == 'oldest'), ('/read-posts/hot', _('Hot'), sort == 'hot'), ('/read-posts/top', _('Top'), sort == 'top'), ('/read-posts/active', _('Active'), sort == 'active')]) }}
+  {{ ask(url_for('user.user_read_posts_delete'), _('Delete history'), _('Forget every post you have read? This cannot be undone.')) }}
+</div>
+{% endblock %}
+{% block list %}{{ post_feed(posts.items if posts else [], _('No posts yet.')) }}{% endblock %}

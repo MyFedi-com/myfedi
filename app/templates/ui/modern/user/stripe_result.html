@@ -1,0 +1,15 @@
+{#- After a checkout (payments.result). -#}
+{% extends 'ui/modern/_said_page.html' %}
+{% block heading %}{{ _('Payment result') }} - {{ result }}{% endblock %}
+{% block said %}
+{% if joining and result == 'success' -%}
+<p class="m-notice m-notice-success">{{ _('Thank you. Your account starts as soon as the payment is confirmed, usually within a minute. If this site asks you to verify your email address, a message is on its way.') }}</p>
+{%- elif joining -%}
+<p class="m-notice m-notice-warning">{{ _('The payment did not go through, so your account has not started. Log in within two days to try again.') }}</p>
+{%- elif result == 'success' -%}
+<p class="m-notice m-notice-success">{{ _('Thank you for your donation!') }}{% if current_user.is_authenticated %} {{ _('It will appear on your donations page as soon as the payment is confirmed.') }}{% endif %}</p>
+{%- else -%}
+<p class="m-notice m-notice-warning">{{ _('Something went wrong during the payment process. No changes have been made to your account.') }}</p>
+{%- endif %}
+<p><a class="m-button" href="/">{{ _('Continue') }}</a></p>
+{% endblock %}

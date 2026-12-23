@@ -1,0 +1,28 @@
+{#- The member's posts still to come (user.user_scheduled_posts). -#}
+{% extends 'ui/modern/base.html' %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column m-column-full">
+    <h1>{{ title }}</h1>
+    {% if entities -%}
+    <div class="m-table-scroll" role="region" aria-label="{{ title }}" tabindex="0">
+      <table class="m-table m-table-text">
+        <thead><tr><th scope="col">{{ _('Title') }}</th><th scope="col">{{ _('Community') }}</th><th scope="col">{{ _('Scheduled for') }}</th><th scope="col">{{ _('Timezone') }}</th><th scope="col">{{ _('Frequency') }}</th><th scope="col">{{ _('Actions') }}</th></tr></thead>
+        <tbody>
+          {% for scheduled in entities -%}
+          <tr>
+            <th scope="row">{{ scheduled.title }}</th>
+            <td>{{ scheduled.community.title }}</td>
+            <td>{{ scheduled.scheduled_for }}</td>
+            <td>{{ scheduled.timezone }}</td>
+            <td>{{ {'daily': _('Daily'), 'weekly': _('Weekly'), 'monthly': _('Monthly')}.get(scheduled.repeat, _('Only once')) }}</td>
+            <td><a href="{{ url_for('post.post_edit', post_id=scheduled.id) }}">{{ _('Edit') }}<span class="m-visually-hidden">: {{ scheduled.title }}</span></a> · <a href="{{ url_for('post.post_delete', post_id=scheduled.id) }}">{{ _('Delete') }}<span class="m-visually-hidden">: {{ scheduled.title }}</span></a></td>
+          </tr>
+          {% endfor -%}
+        </tbody>
+      </table>
+    </div>
+    {%- else %}<p class="m-empty">{{ _('No scheduled posts yet. To schedule a post, create one in your favorite community and set up a date and frequency.') }}</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

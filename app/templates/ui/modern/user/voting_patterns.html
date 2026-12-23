@@ -1,0 +1,37 @@
+{#- Whose votes a person receives, and whom they vote on (user.voting_patterns). Classic draws each as a chart with a
+    script; here the bar is in the table's own row, beside the numbers it shows, so it needs none. -#}
+{% extends 'ui/modern/user/_person_page.html' %}
+{% from 'ui/modern/_components/settings.html' import section with context %}
+{% macro breakdown(id, heading, rows, who) -%}
+{% call section(id, heading) %}
+{% if rows -%}
+{% set most = [rows | map(attribute='votes') | max, 1] | max -%}
+<p class="m-hint">{{ _('%(total)d votes', total=rows|sum(attribute='votes')) }}</p>
+<div class="m-table-scroll" role="region" aria-labelledby="{{ id }}-heading" tabindex="0">
+  <table class="m-table">
+    <thead><tr><th scope="col">{{ who }}</th><th scope="col"><span class="m-visually-hidden">{{ _('Chart') }}</span></th><th scope="col">{{ _('Up') }}</th><th scope="col">{{ _('Down') }}</th><th scope="col">{{ _('Share') }}</th></tr></thead>
+    <tbody>
+      {% for row in rows -%}
+      <tr>
+        <th scope="row">
+          {%- if row.user_id %}<a href="/u/{{ row.label }}">{{ row.label }}</a>
+          {%- if row.post_count == 0 and row.post_reply_count == 0 %} <span class="m-mark" title="{{ _('This account has never written anything.') }}">{{ _('Never posted') }}</span>{% endif %}
+          <a class="m-hint" href="/u/{{ row.label }}/voting_patterns">{{ _('votes') }}<span class="m-visually-hidden">: {{ row.label }}</span></a>
+          {%- else %}<em>{{ row.label }}</em>{% endif -%}
+        </th>
+        <td class="m-votes-cell"><span class="m-votes" aria-hidden="true"><span class="m-votes-up" style="--m-bar: {{ (100 * row.ups / most) | round(1) }}%"></span><span class="m-votes-down" style="--m-bar: {{ (100 * row.downs / most) | round(1) }}%"></span></span></td>
+        <td>{{ row.ups }}</td><td>{{ row.downs }}</td><td>{{ row.pct }}%</td>
+      </tr>
+      {% endfor -%}
+    </tbody>
+  </table>
+</div>
+{%- else %}<p class="m-empty">{{ _('No votes in the last 60 days.') }}</p>{% endif %}
+{% endcall %}
+{%- endmacro %}
+{% block heading %}{{ _('Voting patterns of %(user_name)s', user_name=user.user_name) }}{% endblock %}
+{% block about %}
+<p>{{ _('All these statistics are for activity in the last %(days)d days.', days=60) }}</p>
+{{ breakdown('votes_received', _('Votes received'), votes_received, _('Voter')) }}
+{{ breakdown('votes_cast', _('Votes cast'), votes_cast, _('Author voted on')) }}
+{% endblock %}

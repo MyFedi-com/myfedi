@@ -1,0 +1,26 @@
+{#- Gift, discount and referral codes (admin.admin_payments_codes). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_payments' %}
+{% block body %}
+<p><a href="{{ url_for('admin.admin_payments') }}">{{ _('Back to payments') }}</a></p>
+{% call section('codes-default', _("Members' referral codes")) %}
+<p>{{ _('A member\'s new referral code gives this: a gift or a discount, never nothing. Change one member\'s from the list below; its choices are what its owner\'s domain offers.') }}</p>
+<form method="post" action="{{ url_for('admin.admin_payments_codes_default') }}" class="m-stack">{{ token() }}{% for name in ['benefit', 'periods', 'save_default'] %}{{ radios(default_form[name]) if default_form[name].type in ('RadioField', 'MultiCheckboxField') else field(default_form[name], id='default-' ~ name) }}{% endfor %}</form>
+{% endcall %}
+{% call section('codes-organizer', _('Organizer reward')) %}
+<p>{{ _('Members of the tiers chosen here may bring in more people with their referral code, and their tier becomes free while enough of the members they referred keep paying.') }}</p>
+{% if price_warnings %}<div class="m-notice m-notice-warning organizer-price-warning" role="alert">{% for line in price_warnings %}<p>{{ line }}</p>{% endfor %}</div>{% endif %}
+<form method="post" action="{{ url_for('admin.admin_payments_codes_organizer') }}" class="m-stack">{{ token() }}{% for name in ['offers', 'threshold', 'code_quota', 'lifetime_cap', 'save_organizer'] %}{{ radios(organizer_form[name]) if organizer_form[name].type in ('RadioField', 'MultiCheckboxField') else field(organizer_form[name]) }}{% endfor %}</form>
+{% endcall %}
+{% call section('codes-make', _('Make a code')) %}
+<form method="post" action="{{ url_for('admin.admin_payments_codes_add') }}" class="m-stack">{{ token() }}{% for name in ['code', 'kind', 'offer_id', 'periods', 'percent', 'amount', 'max_uses', 'expires_at', 'active', 'user_name', 'save_code'] %}{{ radios(code_form[name]) if code_form[name].type in ('RadioField', 'MultiCheckboxField') else field(code_form[name]) }}{% endfor %}</form>
+{% endcall %}
+{% if codes -%}
+<h2>{{ _('Codes') }}</h2>
+{% call table(_('Codes'), [_('Code'), _('Whose'), _('Gives'), _('Used'), _('Last day'), _('Can be used'), _('Actions')]) %}{% for code in codes %}
+<tr id="code-{{ code.id }}"><td><code>{{ code.code }}</code></td><td>{% if code.owner_id %}{{ owners[code.owner_id].user_name if code.owner_id in owners else '' }}{% elif code.assigned_to in owners %}{{ _('Gift code for %(name)s', name=owners[code.assigned_to].user_name) }}{% else %}{{ _('Gift code') }}{% endif %}</td>
+  <td>{% if code.id in gives %}{{ gives[code.id] }}{% elif code.kind == 'percent' %}{{ _('%(percent)d%% off a first payment', percent=code.percent) }}{% elif code.kind == 'amount' %}{{ _('%(amount)s off a first payment', amount=money(code.amount_minor, currency or 'usd')) }}{% else %}{{ _('The default') if code.owner_id else _('Nothing') }}{% endif %}{% if code.kind != 'gift' %} ({{ tiers.get(code.offer_id, '?') if code.offer_id else _('any') }}){% endif %}</td>
+  <td>{{ uses.get(code.id, 0) }}{% if code.max_uses %} / {{ code.max_uses }}{% endif %}</td><td>{{ code.expires_at.strftime('%Y-%m-%d') if code.expires_at else '' }}</td><td>{{ _('Yes') if code.active else _('No') }}</td>
+  <td><div class="m-row"><a href="{{ url_for('admin.admin_payments_code_edit', code_id=code.id) }}">{{ _('Edit') }}<span class="m-visually-hidden">: {{ code.code }}</span></a>{% if code.id in deletable %}{{ ask(url_for('admin.admin_payments_code_delete', code_id=code.id), _('Delete'), _('Delete the code %(code)s? This cannot be undone.', code=code.code), about=code.code) }}{% endif %}</div></td></tr>{% endfor %}{% endcall %}
+{%- endif %}
+{% endblock %}

@@ -1,0 +1,7 @@
+{#- Whether to stop an email (the links in the emails). A GET only asks: mail scanners follow every link in a message. -#}
+{% extends 'ui/modern/_said_page.html' %}
+{% block heading %}{{ _('Unsubscribe') }}{% endblock %}
+{% block said %}
+<p>{{ question }}</p>
+<form method="post" action="{{ request.path }}"><button type="submit" class="m-button">{{ _('Unsubscribe') }}</button></form>
+{% endblock %}

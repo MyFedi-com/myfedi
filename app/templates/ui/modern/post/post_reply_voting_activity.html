@@ -1,0 +1,10 @@
+{#- post.post_reply_view_voting_activity -#}
+{% extends 'ui/modern/base.html' %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column m-column-full">
+    <h1>{{ _('Voting Activity for "%(reply_text)s"', reply_text=reply_text) }}</h1>
+    {% with patterns=false %}{% include 'ui/modern/post/_voters.html' %}{% endwith %}
+  </div>
+</div>
+{% endblock %}

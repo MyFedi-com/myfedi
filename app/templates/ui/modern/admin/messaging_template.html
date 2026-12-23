@@ -1,0 +1,18 @@
+{#- The text of an email the site sends (admin.messaging_template). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_messaging' %}
+{% block heading %}{{ entry.name }}{% endblock %}
+{% block body %}
+<p><a href="{{ url_for('admin.messaging') }}">{{ _('Back to messaging') }}</a></p>
+<dl class="m-facts"><dt>{{ _('When it is sent') }}</dt><dd id="email_when">{{ entry.when }}</dd><dt>{{ _('To') }}</dt><dd>{{ entry.recipients }}</dd><dt>{{ _('Text in use') }}</dt>
+  <dd id="email_text_in_use">{% if row %}{{ _('Yours, since %(when)s UTC. It is the same in every language.', when=row.updated_at.strftime('%Y-%m-%d %H:%M')) }}{% else %}{{ _('The default, translated into each member\'s language.') }}{% if entry.key == 'welcome' %} {{ _('If the welcome text in the misc settings is filled in, that is used.') }}{% endif %}{% endif %}</dd></dl>
+{% if problems %}<div class="m-notice m-notice-error" role="alert" id="template_problems"><ul>{% for problem in problems %}<li>{{ problem }}</li>{% endfor %}</ul></div>{% endif %}
+<form method="post" id="template_form" class="m-stack">{{ form.csrf_token }}
+  {{ field(form.subject) }}{{ field(form.body) }}
+  <p>{{ _('Placeholders:') }}</p>
+  <ul id="placeholders">{% for p in entry.placeholders %}<li><code>{{ '{' + p.name + '}' }}</code> {{ p.description }}{% if p.required %} <strong>({{ _('required') }})</strong>{% endif %}</li>{% endfor %}<li>{{ _('Write {{ or }} for a brace.') }}</li></ul>
+  <div class="m-row">{{ field(form.preview, wrap='m-button-secondary') }} {{ field(form.save) }} {{ field(form.send_test, wrap='m-button-secondary') }}</div>
+</form>
+{% if row %}<form method="post" action="{{ url_for('admin.messaging_template_reset', key=entry.key) }}">{{ reset_form.csrf_token }}{{ field(reset_form.reset, wrap='m-button-danger') }}</form>{% endif %}
+{% if preview %}{% call section('preview-shown', _('Preview, with sample values')) %}<p><strong>{{ preview.subject }}</strong></p><iframe sandbox="" class="m-mail-preview" srcdoc="{{ preview.html_body }}" title="{{ _('Preview') }}"></iframe>{% endcall %}{% endif %}
+{% endblock %}

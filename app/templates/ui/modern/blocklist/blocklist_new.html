@@ -1,0 +1,20 @@
+{#- Making a blocklist, or a copy of one (blocklist.blocklist_new, blocklist_copy). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Copy blocklist') if copying else _('Create blocklist') }}</h1>
+    <p>{{ _('Everyone who subscribes to your blocklist will block the accounts on it. When you change the list, their blocks change too.') }}</p>
+    {{ errors_summary(form) }}
+    <form method="post" id="new_blocklist_form" class="m-stack">
+      {{ form.csrf_token() if form.csrf_token }}
+      {{ field(form.title) }}
+      {{ field(form.url, hint='/b/…', maxlength=50) }}
+      {{ field(form.description, rows=4) }}
+      {{ field(form.members, hint=_('Format example: someone@lemmy.world. One per line.')) }}
+      <p>{{ field(form.submit) }}</p>
+    </form>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,12 @@
+{#- A list of accounts or communities to look into (admin.admin_votes). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_votes' %}
+{% block heading %}{{ _('Serial downvoters') }}{% endblock %}
+{% block body %}
+<p>{{ _('These accounts downvoted someone else more than 10 times in 3 minutes, in the last 7 days.') }}</p>
+{% if rows -%}
+{% call table(_('Results'), [_('Downvoter'), _('Victim'), _('Vote burst'), _('More')]) %}{% for row in rows %}{% set link = row.voter_ap_id if row.voter_ap_id else row.voter %}{% set victim_link = row.author ~ '@' ~ row.author_domain if row.author_domain else row.author %}
+<tr><td><a href="/u/{{ link }}">{{ link }}</a></td><td><a href="/u/{{ victim_link }}">{{ victim_link }}</a></td><td>{{ row.max_downvotes_in_3min }}</td><td><div class="m-row"><a href="/u/{{ link }}/post_timing">{{ _('post timing') }}<span class="m-visually-hidden">: {{ link }}</span></a><a href="/u/{{ link }}/voting_patterns">{{ _('voting') }}<span class="m-visually-hidden">: {{ link }}</span></a><a href="/u/{{ link }}/voting_patterns_down">{{ _('downvotes') }}<span class="m-visually-hidden">: {{ link }}</span></a></div></td></tr>{% endfor %}{% endcall %}
+{%- else %}<p class="m-empty">{{ _('Nothing found.') }}</p>{% endif %}
+<p><a href="{{ url_for('admin.admin_votes') }}">{{ _('Back to votes') }}</a></p>
+{% endblock %}

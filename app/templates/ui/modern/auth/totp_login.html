@@ -1,0 +1,5 @@
+{#- The second step of signing in (auth.totp_login). -#}
+{% extends 'ui/modern/_entry_page.html' %}
+{% from 'ui/modern/_components/whole_form.html' import whole_form with context %}
+{% block heading %}{{ _('Two-factor authentication') }}{% endblock %}
+{% block entry %}<p>{{ _('Enter the 6-digit code from your authenticator app.') }}</p>{{ whole_form(form) }}{% endblock %}

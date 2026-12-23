@@ -1,0 +1,17 @@
+{#- A new member's first question: what to filter (auth.filter_selection). -#}
+{% extends 'ui/modern/_entry_page.html' %}
+{% block heading %}{{ _('Content filter setup') }}{% endblock %}
+{% block entry %}
+{{ errors_summary(form) }}
+<form method="post" class="m-stack">
+  {{ form.csrf_token() if form.csrf_token }}
+  {{ radios(form.trump_musk_level) }}
+  {{ field(form.ignore_bots, hint=_('Bots automatically create posts from major news organisations, etc which can be annoying.')) }}
+  {{ field(form.ignore_reposters, hint=_('Reposters automatically copy popular content from reddit, etc, which can feel inauthentic.')) }}
+  {{ field(form.hide_nsfw) }}
+  {{ field(form.hide_nsfl, hint=_('NSFL posts may contain gore, intense war footage or other disturbing content.')) }}
+  {{ field(form.hide_gen_ai, hint=_('These posts were written using AI or link to articles made using AI.')) }}
+  {{ field(form.submit) }}
+</form>
+<p>{{ _('You will be able to change this later.') }}</p>
+{% endblock %}

@@ -1,0 +1,7 @@
+{#- A markdown box with its preview and Insert image. Takes `form` and `preview_url`. -#}
+{% if markdown_editor and not low_bandwidth %}{{ field(form.body, data_markdown_editor=true) }}{% else %}{{ field(form.body) }}{% endif %}
+<div class="m-row">
+  <button type="button" class="m-button m-button-secondary m-needs-script" hx-post="{{ preview_url }}" hx-target="#preview">{{ _('Preview') }}</button>
+  {% if not low_bandwidth %}<button type="button" class="m-button m-button-secondary" data-media-picker="{{ form.body.id }}" hidden>{{ _('Insert image') }}</button>{% endif %}
+</div>
+<div id="preview" class="m-preview" aria-live="polite"></div>

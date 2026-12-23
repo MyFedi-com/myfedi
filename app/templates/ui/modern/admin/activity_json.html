@@ -1,0 +1,9 @@
+{#- admin.activity_json -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_activities' %}
+{% set picked = false %}
+{% block heading %}{{ _('Activity JSON') }}{% endblock %}
+{% block body %}
+<div class="m-table-scroll" role="region" aria-label="{{ _('Activity JSON') }}" tabindex="0">{{ json_html | safe }}</div>
+{% if current_app.debug %}<p><a class="m-button m-button-secondary" href="{{ url_for('admin.activity_replay', activity_id=activity.id) }}">{{ _('Re-submit this activity') }}</a></p>{% endif %}
+{% endblock %}

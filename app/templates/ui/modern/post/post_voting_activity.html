@@ -1,0 +1,13 @@
+{#- post.post_view_voting_activity -#}
+{% extends 'ui/modern/base.html' %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column m-column-full">
+    <h1>{{ _('Voting Activity for "%(post_title)s"', post_title=post_title) }}</h1>
+    <p>{{ _('This is sensitive information and should only be used for detecting vote manipulation, brigading and support for harmful content.') }}</p>
+    <p>{{ _('Do not share screenshots of this information publicly or use it for personal vendettas.') }}</p>
+    <p>{{ _('"Only votes" marks accounts that have never written anything - they might be bots.') }}</p>
+    {% with patterns=user_access('view vote analytics', current_user.get_id()) %}{% include 'ui/modern/post/_voters.html' %}{% endwith %}
+  </div>
+</div>
+{% endblock %}

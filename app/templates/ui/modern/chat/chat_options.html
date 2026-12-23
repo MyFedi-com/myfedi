@@ -1,0 +1,9 @@
+{#- The conversation's options as a page of their own, or the fragment (chat.chat_options). -#}
+{% extends 'ui/modern/_fragment.html' if request.headers.get('HX-Request') else 'ui/modern/base.html' %}
+{% block app_content %}
+{% if not request.headers.get('HX-Request') -%}
+<p><a href="{{ url_for('chat.chat_home', conversation_id=conversation.id) }}">{{ _('Back') }}</a></p>
+<h1>{{ _('Options') }}</h1>
+{%- endif %}
+{% include 'ui/modern/chat/_options.html' %}
+{% endblock %}

@@ -1,0 +1,9 @@
+{#- Where a link has been posted already, and what its page calls itself (community.check_url_already_posted). htmx puts it
+    under the address on the form for a new post; link_details.js fills the boxes still empty from the data attributes. -#}
+{% if posts -%}
+<div class="m-notice m-notice-info">
+  <p>{{ _('This link has already been posted elsewhere:') }}</p>
+  <ul class="m-list">{% for other in posts %}<li><a href="{{ other.slug if other.slug else url_for('activitypub.post_ap', post_id=other.id) }}">{{ other.title }}</a> · <a href="{{ other.community.local_url() }}">{{ other.community.lemmy_link() }}</a></li>{% endfor %}</ul>
+</div>
+{%- endif %}
+<div hidden data-link-title="{{ title or '' }}" data-link-description="{{ (description|blockquote_text) if description else '' }}" data-link-image="{{ image or '' }}"></div>

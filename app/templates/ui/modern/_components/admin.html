@@ -1,0 +1,95 @@
+{#- What the admin pages are made of. Import `with context`.
+
+    admin_menu(active_child)      the sections, then the pages of the section this page is in (app/admin/navigation.py)
+    domain_picker(action='')      the domain a page is about (app/admin/picker.py); Show is for browsers without scripts
+    table(label, heads, id='')    a table that scrolls in its own box; `heads` are texts, or cells sorted() wrote; the
+                                  caller writes the rows
+    sorted(form_id, name, now, key, text, first='DESC')
+                                  a heading that sorts: a button of the search form `form_id`, sending `name`
+    bulk_bar(form_id, url, actions) and bulk_box(form_id, row_id, label)
+                                  act on several rows (app/admin/bulk_routes.py); a confirmation page always follows
+    choose(name, id, label, options, now)
+                                  a labelled select for a filter form
+    tenant_field(f, hint='', more={}, label='')
+                                  a field of a per-domain settings page, from the page's own `tenant`, `editable`,
+                                  `inherited`, `instance_wide` and `needs` (see classic's admin/_tenant_field.html)
+-#}
+{% from 'ui/modern/_components/form.html' import field with context %}
+{% from 'ui/modern/_components/settings.html' import token with context %}
+{% from 'ui/modern/_components/layout.html' import tabs with context %}
+
+{% macro admin_menu(active_child=none) -%}
+{% if admin_menu_first() -%}
+{% set sections = admin_navigation(active_child) -%}
+<nav class="m-tabs" aria-label="{{ _('Admin') }}">
+  <a class="m-tab" id="admin-section-home" href="{{ url_for('admin.admin_home') }}"{% if request.endpoint == 'admin.admin_home' %} aria-current="page"{% endif %}>{{ _('Home') }}</a>
+  {%- for part in sections %}<a class="m-tab" id="admin-section-{{ part.key }}" href="{{ part.url }}"{% if part.current %} aria-current="true"{% endif %}>{{ part.label }}</a>{% endfor -%}
+</nav>
+{% for part in sections if part.current -%}
+<nav class="m-tabs m-tabs-small" aria-label="{{ part.label }}">
+  {%- for page in part.pages %}<a class="m-tab" id="{{ page.id }}" href="{{ page.url }}"{% if page.current %} aria-current="page"{% endif %}>{{ page.label }}</a>{% endfor -%}
+</nav>
+{% endfor -%}
+{%- endif %}
+{%- endmacro %}
+
+{% macro domain_picker(action='') -%}
+{% set picker = admin_picker() -%}
+{% if picker and picker.offered -%}
+<form method="get"{% if action %} action="{{ action }}"{% endif %} class="m-row" id="domain-picker" data-kind="{{ picker.kind }}">
+  <label class="m-label" for="domain-picker-select">{{ _('Domain') }}</label>
+  <select name="domain" id="domain-picker-select" class="m-input m-input-inline">
+    {% if picker.all_label %}<option value="0"{{ ' selected' if not picker.selected }}>{{ picker.all_label }}</option>{% endif %}
+    {% for domain_id, domain in picker.choices %}<option value="{{ domain_id }}"{{ ' selected' if picker.selected == domain_id }}>{{ domain }}{{ ' (' + _('default domain') + ')' if domain_id == picker.default_id else '' }}</option>{% endfor %}
+  </select>
+  <noscript><button type="submit" class="m-button m-button-secondary">{{ _('Show') }}</button></noscript>
+  {% if picker.kind == 'instance' %}<span class="m-hint">{{ _('The settings on this page are instance-wide: they apply to every domain.') }}</span>{% endif %}
+</form>
+{%- elif picker and picker.only -%}
+<p class="m-hint" id="domain-picker">{{ _('Domain: %(domain)s', domain=picker.only) }}</p>
+{%- endif %}
+{%- endmacro %}
+
+{% macro table(label, heads, id='') -%}
+<div class="m-table-scroll" role="region" aria-label="{{ label }}" tabindex="0">
+<table class="m-table m-table-text"{% if id %} id="{{ id }}"{% endif %}>
+  <thead><tr>{% for head in heads %}{% if head.startswith('<th') %}{{ head }}{% else %}<th scope="col">{{ head }}</th>{% endif %}{% endfor %}</tr></thead>
+  <tbody>{{ caller() }}</tbody>
+</table>
+</div>
+{%- endmacro %}
+
+{% macro sorted(form_id, name, now, key, text, first='DESC', about='') -%}
+{% set other = 'ASC' if first == 'DESC' else 'DESC' -%}
+<th scope="col"{% if now in (key ~ ' ASC', key ~ ' DESC') %} aria-sort="{{ 'ascending' if now == key ~ ' ASC' else 'descending' }}"{% endif %}><button type="submit" form="{{ form_id }}" class="m-link-button" name="{{ name }}" value="{{ key }} {{ other if now == key ~ ' ' ~ first else first }}"{% if about %} title="{{ about }}"{% endif %}>{{ text }}</button></th>
+{%- endmacro %}
+
+{% macro bulk_bar(form_id, url, actions) -%}
+<form method="post" action="{{ url }}" id="{{ form_id }}" class="m-row">
+  {{ token() }}<input type="hidden" name="back" value="{{ request.full_path.rstrip('?') }}">
+  <label class="m-check m-needs-script"><input type="checkbox" class="m-checkbox" data-bulk-all="{{ form_id }}"> <span>{{ _('Select all on this page') }}</span></label>
+  <label for="{{ form_id }}-action" class="m-visually-hidden">{{ _('Action for the selected rows') }}</label>
+  <select name="action" id="{{ form_id }}-action" class="m-input m-input-inline">{% for value, label in actions %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
+  <button type="submit" class="m-button m-button-secondary">{{ _('Apply to selected') }}</button>
+</form>
+{%- endmacro %}
+{% macro bulk_box(form_id, row_id, label) -%}
+<label class="m-check"><input type="checkbox" class="m-checkbox" name="ids" value="{{ row_id }}" form="{{ form_id }}"> <span class="m-visually-hidden">{{ label }}</span></label>
+{%- endmacro %}
+
+{% macro choose(name, id, label, options, now) -%}
+<div class="m-field"><label class="m-label" for="{{ id }}">{{ label }}</label><select class="m-input" name="{{ name }}" id="{{ id }}">{% for value, text in options %}<option value="{{ value }}"{% if value == (now if now is not none else '') %} selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
+{%- endmacro %}
+
+{% macro tenant_field(f, hint='', more={}, label='') -%}
+{% set texts = ('StringField', 'TextAreaField', 'EmailField') -%}
+{% set wide = f.name in (instance_wide or ()) -%}
+{% set options = dict(more) -%}
+{% if f.name not in editable %}{% set _unused = options.update({'disabled': true}) %}{% endif -%}
+{% if not tenant.is_default and not wide and inherited.get(f.name) and f.type in texts %}{% set _unused = options.update({'placeholder': inherited[f.name]|string|truncate(200)}) %}{% endif -%}
+{% set hints = [hint] if hint else [] -%}
+{% if wide %}{% set _unused = hints.append(_('Applies to every domain.') if tenant.is_default else _('Applies to every domain.') ~ ' ' ~ _("It is changed on the default domain's page.")) %}
+{%- elif not tenant.is_default and f.type in texts %}{% set _unused = hints.append(_("Left blank, this is the default domain's.")) %}{% endif -%}
+{% if f.name not in editable %}{% set _unused = hints.append(_('Changing this needs the %(permission)s permission.', permission=(needs or {}).get(f.name, 'change instance settings'))) %}{% endif -%}
+{{ field(f, hint=hints|join(' ') if hints else '', label=label, **options) }}
+{%- endmacro %}

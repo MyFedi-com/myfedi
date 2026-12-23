@@ -1,0 +1,17 @@
+{#- Every email the site sends (admin.messaging). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_messaging' %}
+{% block heading %}{{ _('Messaging') }}{% endblock %}
+{% block body %}
+<p>{{ _('Every email this site sends: when, and to whom. Messages you write are below the list.') }}</p>
+<h2>{{ _('Emails the site sends by itself') }}</h2>
+{% call table(_('Emails the site sends by itself'), [_('Email'), _('When it is sent'), _('To'), _('Text')], id='built_in_emails') %}{% for entry in catalogue %}
+<tr id="email_{{ entry.key }}"><td>{{ entry.name }}</td><td>{{ entry.when }}</td><td>{{ entry.recipients }}</td>
+  <td>{% if entry.editable %}{{ _('Your text') if entry.key in overrides else _('Default') }}{% if can_edit_templates and (is_admin or not entry.admin_only) %}<br><a href="{{ url_for('admin.messaging_template', key=entry.key) }}">{{ _('Edit') }}<span class="m-visually-hidden">: {{ entry.name }}</span></a>{% elif entry.admin_only %}<br>{{ _('Admin only') }}{% endif %}{% elif entry.key == 'admin_message' %}{{ _('Yours, below') }}{% else %}{{ _('Fixed') }}{% endif %}</td></tr>{% endfor %}{% endcall %}
+<h2>{{ _('Your messages') }}</h2>
+<p><a class="m-button" href="{{ url_for('admin.messaging_new') }}">{{ _('New message') }}</a></p>
+{% if messages -%}
+{% call table(_('Your messages'), [_('Subject'), _('Status'), _('When'), _('Sent')], id='admin_messages') %}{% for message in messages %}{% set when = message.sent_at or message.scheduled_for %}
+<tr><td><a href="{{ url_for('admin.messaging_edit', message_id=message.id) }}">{{ message.subject }}</a>{% if message.service_notice %} <span class="m-mark m-mark-warn">{{ _('Service notice') }}</span>{% endif %}</td><td>{{ {'draft': _('Draft'), 'scheduled': _('Scheduled'), 'sending': _('Sending'), 'sent': _('Sent')}[message.status] }}</td><td>{% if when %}{{ when.strftime('%Y-%m-%d %H:%M') }} UTC{% endif %}</td><td>{% if message.status in ('sending', 'sent') %}{{ message.sent_count }}{% if message.failed_count %} ({{ _('%(num)d failed', num=message.failed_count) }}){% endif %}{% endif %}</td></tr>{% endfor %}{% endcall %}
+{%- else %}<p class="m-empty">{{ _('None yet.') }}</p>{% endif %}
+{% endblock %}

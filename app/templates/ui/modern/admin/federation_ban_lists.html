@@ -1,0 +1,17 @@
+{#- admin.admin_federation_ban_lists -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_federation' %}
+{% block heading %}{{ _('Federation - ban lists') }}{% endblock %}
+{% block body %}
+<p>{{ _('Use this to import or export banned instances, domains, tags, and / or users.') }}</p>
+<p>{{ _('JSON format') }}:</p>
+<pre class="m-pre-wrap" tabindex="0"><code>{
+  "banned_instances": ["banned1.social", "banned2.social"],
+  "allowed_instances": ["allowed1.social", "allowed2.social"],
+  "banned_domains": ["banned3.social"],
+  "banned_tags": [{"name":"badtag","display_as":"BaDtAg"},{...}],
+  "banned_users": ["baduser@banned4.social"]
+}</code></pre>
+<p>{{ _('Note: only one of "banned_instances" or "allowed_instances" will be populated.') }}</p>
+{{ whole_form(ban_lists_form) }}
+{% endblock %}

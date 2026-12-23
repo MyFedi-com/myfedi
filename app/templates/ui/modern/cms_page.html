@@ -1,0 +1,12 @@
+{#- A page an admin wrote (main.cms_page). Its HTML may use Bootstrap's commonest classes, which `m-written` draws in
+    the modern UI's look. -#}
+{% extends 'ui/modern/base.html' %}
+{% block app_content %}
+<div class="m-page{{ ' m-page-with-side' if page.show_sidebar }}">
+  <div class="m-column">
+    <h1>{{ page.title }}</h1>
+    <div class="m-prose m-written">{{ checkout_shortcodes(page.body_html or '') }}</div>
+  </div>
+  {% if page.show_sidebar %}<aside class="m-side" aria-label="{{ _('About %(site_name)s', site_name=branding.name) }}">{% include 'ui/modern/_about_card.html' %}</aside>{% endif %}
+</div>
+{% endblock %}

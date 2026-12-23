@@ -1,0 +1,22 @@
+{#- main.keyboard_shortcuts -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/settings.html' import section with context %}
+{% macro keys(rows, about) -%}
+<table class="m-table m-table-text"><thead><tr><th scope="col">{{ about }}</th><th scope="col">{{ _('Key') }}</th></tr></thead>
+  <tbody>{% for name, key in rows %}<tr><th scope="row">{{ name }}</th><td><kbd>{{ key }}</kbd></td></tr>{% endfor %}</tbody></table>
+{%- endmacro %}
+{% block app_content %}
+<div class="m-page m-page-with-side">
+  <div class="m-column">
+    <h1>{{ _('Keyboard shortcuts') }}</h1>
+    <p>{{ _('Most shortcuts are the same as what reddit has.') }}</p>
+    {% if current_user.is_authenticated -%}
+    <p>{% if current_user.keyboard_shortcuts == false %}{{ _('You have turned off the single-key shortcuts; only those with Ctrl work.') }}{% else %}{{ _('If you use speech input or press keys by accident, you can turn off the single-key shortcuts.') }}{% endif %} <a href="{{ url_for('user.user_settings') }}">{{ _('Change this in Settings') }}</a></p>
+    {%- endif %}
+    {% call section('keys_navigation', _('Navigation')) %}{{ keys([(_('Show shortcut help'), 'Shift + ?'), (_('Next post'), 'J'), (_('Previous post'), 'K'), (_('Open post'), 'Enter'), (_('Open/close preview'), 'X'), (_('Go to post link'), 'L')], _('Navigation')) }}{% endcall %}
+    {% call section('keys_action', _('Action')) %}{{ keys([(_('Upvote'), 'A'), (_('Downvote'), 'Z')], _('Action')) }}{% endcall %}
+    <p>{{ _('When viewing a list of posts actions like voting or going to a post depend on which is the current post. The current post is determined by hovering with the mouse or the J and K keys.') }}</p>
+  </div>
+  <aside class="m-side" aria-label="{{ _('About %(site_name)s', site_name=branding.name) }}">{% include 'ui/modern/_about_card.html' %}</aside>
+</div>
+{% endblock %}

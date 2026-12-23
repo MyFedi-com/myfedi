@@ -1,0 +1,28 @@
+{#- The name, look and words of a domain (admin.admin_site). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_site' %}
+{% block heading %}{{ _('Site profile') if tenant.is_default else _('Site profile: %(domain)s', domain=tenant.domain.domain) }}{% endblock %}
+{% block body %}
+{% if tenant.domain.is_onion %}<p class="m-notice">{{ _('This is an onion: its pages may load nothing from another site. A save that would is refused.') }}</p>{% endif %}
+{{ errors_summary(form) }}
+<form method="post" enctype="multipart/form-data" class="m-stack">{{ form.csrf_token() if form.csrf_token }}<input type="hidden" name="domain" value="{{ tenant.id }}">{# a save writes this domain, whatever is picked since #}
+  {% call section('site_identity', _('Name and logo')) %}
+  <p>{{ _('Configure the appearance of the instance, by giving it a name, a short slogan, basic info for the sidebar and a logo. This information appears in link previews in social media.') }}</p>
+  {{ tenant_field(form.name) }}{{ tenant_field(form.description) }}{{ tenant_field(form.taglines, hint=_("One per line. The modern interface's header shows one at random on each page; blank shows none.")) }}{{ tenant_field(form.sidebar, hint=_('You can use markdown here.')) }}
+  <p><a href="{{ url_for('admin.admin_sidebar', domain=tenant.id) }}">{{ _('Order and hide the sidebar boxes') }}</a></p>
+  {{ tenant_field(form.announcement, hint=_('You can use markdown here.')) }}
+  {% if stored and stored.logo %}<p><img src="{{ stored.logo }}" alt="{{ _('The logo') }}" height="50"></p>{% elif inherited.get('logo') %}<p><img src="{{ inherited.logo }}" alt="{{ _("The default domain's logo") }}" height="50"> {{ _("The default domain's logo, until this domain has one of its own.") }}</p>{% endif %}
+  {{ field(form.logo, hint=_('Provide a square image, minimum 50 pixels wide but ideally 152+ pixels.') ~ ' ' ~ _('It is best to use the PNG file format as that is most widely compatible for PWA icons.')) }}{{ field(form.remove_logo) }}
+  {% if stored and stored.logo_dark %}<p><img src="{{ stored.logo_dark }}" alt="{{ _('The dark mode logo') }}" height="50"></p>{% endif %}
+  {{ field(form.logo_dark, hint=_('Shown instead of the logo when the page is in dark mode. Leave it unset to show the logo in both modes.')) }}{{ field(form.remove_logo_dark) }}
+  {% endcall %}
+  {% call section('site_look', _('Look')) %}
+  {{ tenant_field(form.default_theme) }}{{ tenant_field(form.default_ui, hint=_('What visitors and members who have not chosen see. Members can switch on any page.')) }}{{ tenant_field(form.offer_modern_ui, hint=_('Lets members choose the modern interface in their settings. People who manage this domain can always try it.')) }}{{ tenant_field(form.show_scores, hint=_('In the modern interface, a post or comment can show its score only once the member has voted on it, so the number does not sway the vote. Authors and moderators always see it. Scores are still public through the API: this changes what pages show, not who can know.')) }}{{ tenant_field(form.additional_css, hint=_('CSS in this field will be added to every page.')) }}
+  {% endcall %}
+  {% call section('site_about', _('About this instance')) %}
+  <p>{{ _('Provide a more extensive description of the instance, set a contact address and provide legal information. This information appears on the <a href="/about">about</a> page.') }}</p>
+  {{ tenant_field(form.about, hint=_('You can use markdown here.')) }}{{ tenant_field(form.legal_information, hint=_('You can use markdown here.')) }}{{ tenant_field(form.contact_email) }}{{ tenant_field(form.tos_url, hint=_('Create a page in the "Pages" area then put it\'s address in here.')) }}{{ tenant_field(form.source_url, hint=_('The AGPL requires a server running modified PieFed code to offer its users that code. Point this at your fork. Blank means upstream PieFed\'s repository. The footer, nodeinfo and the Mastodon API all use it.')) }}{{ tenant_field(form.bug_report_url) }}{{ tenant_field(form.get_involved_url, hint=_('The footer\'s "report bugs" and "get involved" links. Blank means upstream PieFed\'s.')) }}{{ tenant_field(form.join_url, hint=_('Where the modern interface\'s Join button takes visitors: a page on this site, such as one made in the "Pages" area, or another address. Blank means creating an account here.')) }}
+  {% endcall %}
+  <p>{{ field(form.submit) }}</p>
+</form>
+{% endblock %}

@@ -1,0 +1,18 @@
+{#- Adding files, by address or from the device (user.user_file_upload). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Upload files') }}</h1>
+    <p>{{ _('You can add files to your library by providing a list of urls or uploading them from your device.') }}</p>
+    {{ errors_summary(form) }}
+    <form method="post" enctype="multipart/form-data" class="m-stack">
+      {{ form.csrf_token() if form.csrf_token }}{{ form.referrer() }}
+      {{ field(form.urls, hint=_('Files added via url do not consume your quota as they are not copied into PieFed.'), rows=4) }}
+      {% for name in ['file1', 'file2', 'file3', 'file4', 'file5', 'file6', 'file7', 'file8', 'file9', 'file10'] %}{{ field(form[name]) }}{% endfor %}
+      <p>{{ field(form.submit) }}</p>
+    </form>
+  </div>
+</div>
+{% endblock %}

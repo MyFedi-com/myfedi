@@ -1,0 +1,18 @@
+{#- What a search found elsewhere in the fediverse (classic: discovery/_fallback.html). Takes `discovered`, and what
+    was searched for in `search` or `q`. -#}
+{% if discovered -%}
+<section id="discovery_fallback" aria-labelledby="discovery_fallback_heading">
+  <h2 class="m-section-title" id="discovery_fallback_heading">{{ _('Elsewhere in the fediverse') }}</h2>
+  <p class="m-hint">{{ _('Not on this server yet. Opening one fetches it from its home server.') }}</p>
+  <ul class="m-list m-discover">
+    {%- for entry in discovered %}
+    <li><span>{{ entry.name }} <span class="m-hint">{{ entry.host }}</span> <span class="m-chip">{{ {'peertube': 'PeerTube', 'castopod': 'Castopod', 'mastodon': 'Mastodon', 'pixelfed': 'Pixelfed'}.get(entry.platform, entry.platform) }}</span></span>
+      <form method="post" action="{{ url_for('main.discovery_resolve', entry_id=entry.id) }}" class="m-inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="q" value="{{ (search if search is defined else q) or '' }}">
+        {%- if entry.kind != 'community' and instance is defined and instance %}<input type="hidden" name="instance_domain" value="{{ instance.domain }}">{% endif %}
+        <button type="submit" class="m-button m-button-secondary">{{ _('Open to join') if entry.kind == 'community' else _('Open to follow') }}<span class="m-visually-hidden">: {{ entry.name }}</span></button>
+      </form></li>
+    {%- endfor %}
+  </ul>
+</section>
+{%- endif %}

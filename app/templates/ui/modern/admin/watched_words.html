@@ -1,0 +1,23 @@
+{#- Words that tag a post for review (admin.admin_watched_words). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_watched_words' %}
+{% block body %}
+<p>{{ _('A post or comment that uses a word or phrase of a list is tagged with the list\'s name for review; one that holds a link is tagged %(tags)s. Tags never hide or refuse anything: the blocked phrases on the federation page do that.', tags=core_tags|join(', ')) }}</p>
+<form method="post" id="add-watched-words" class="m-stack">{{ token() }}
+  <div class="m-field"><label class="m-label" for="list_name">{{ _('List name') }}</label><input class="m-input" type="text" id="list_name" name="list_name" maxlength="100" required></div>
+  <div class="m-field"><label class="m-label" for="words">{{ _('Words or phrases, one per line') }}</label><textarea class="m-input m-textarea" id="words" name="words" rows="4" required></textarea></div>
+  <p><button type="submit" class="m-button">{{ _('Add list') }}</button></p>
+</form>
+{% for row in lists -%}
+{% call section('watched-words-' ~ row.id, row.list_name) %}
+<form method="post" action="{{ url_for('admin.admin_watched_words_edit', words_list_id=row.id) }}" class="m-stack">{{ token() }}
+  <div class="m-field"><label class="m-label" for="list-name-{{ row.id }}">{{ _('List name') }}</label><input class="m-input" type="text" id="list-name-{{ row.id }}" name="list_name" maxlength="100" value="{{ row.list_name }}" required></div>
+  <div class="m-field"><label class="m-label" for="words-{{ row.id }}">{{ _('Words or phrases, one per line') }}</label><textarea class="m-input m-textarea" id="words-{{ row.id }}" name="words" rows="3">{{ row.words|join('\n') }}</textarea></div>
+  <p><button type="submit" class="m-button">{{ _('Save') }}<span class="m-visually-hidden">: {{ row.list_name }}</span></button></p>
+</form>
+{{ ask(url_for('admin.admin_watched_words_edit', words_list_id=row.id), _('Delete'), _('Delete the list %(name)s?', name=row.list_name), fields={'delete': 1, 'list_name': row.list_name}, about=row.list_name) }}
+{% endcall %}
+{% else -%}
+<p class="m-empty">{{ _('No lists.') }}</p>
+{% endfor -%}
+{% endblock %}

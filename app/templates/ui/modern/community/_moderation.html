@@ -1,0 +1,29 @@
+{#- A page of a community's moderation: the way back, the moderation tabs, then what the page fills in: `heading`,
+    `body`. It is told `current`, the tab it is; a page inside a tab sets `inside`, [(url, text)], and `here`. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% from 'ui/modern/_components/settings.html' import section, send, ask, token with context %}
+{% from 'ui/modern/_components/layout.html' import tabs, pager with context %}
+{% from 'ui/modern/_components/people.html' import username, community_link with context %}
+{% from 'ui/modern/_components/directory.html' import crumbs with context %}
+{% from 'ui/modern/_components/whole_form.html' import whole_form with context %}
+{% set context_tokens = ('community', community.id) %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column m-column-full">
+    {{ crumbs([('/', _('Home')), ('/communities', _('Communities')), (url_for('activitypub.community_profile', actor=community_href(community)), community_label(community)|shorten)] + (inside or []), here or _('Moderation')) }}
+    {% set places = [(url_for('community.community_edit', community_id=community.id), _('Settings'), current == 'edit_settings')] if community.is_owner() or user_access('administer all communities', current_user.get_id(), on=community) else [] %}
+    {{ tabs(_('Moderation'), places + [
+        (url_for('community.community_moderate', actor=community.link()), _('Reports'), current == 'reports'),
+        (url_for('community.community_mod_list', community_id=community.id), _('Moderators'), current == 'moderators'),
+        (url_for('community.community_moderate_subscribers', actor=community.link()), _('Subscribers'), current == 'subscribers'),
+        (url_for('community.community_moderate_comments', actor=community.link()), _('Comments'), current == 'comments'),
+        (url_for('community.community_wiki_list', actor=community.link()), _('Wiki'), current == 'wiki'),
+        ('/community/' ~ community.link() ~ '/rss_feeds', _('RSS feeds'), current == 'rss_feeds'),
+        ('/community/' ~ community.link() ~ '/moderate/flair', _('Flair'), current == 'flair'),
+        (url_for('community.community_modlog', actor=community.link()), _('Mod log'), current == 'modlog')]) }}
+    <h1>{% block heading %}{% endblock %}</h1>
+    {% block body %}{% endblock %}
+  </div>
+</div>
+{% endblock %}

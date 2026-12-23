@@ -1,0 +1,10 @@
+{#- A feed looked up by its address (feed.lookup). -#}
+{% extends 'ui/modern/base.html' %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Add remote Feed') }}</h1>
+    {% if new_feed and not new_feed.banned %}{% include 'ui/modern/feed/_found.html' %}{% else %}<p class="m-empty">{{ _('No results to show.') }}</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

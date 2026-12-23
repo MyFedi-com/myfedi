@@ -1,0 +1,26 @@
+{#- The member's uploads and their quota (user.user_files). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/layout.html' import pager with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column m-column-full">
+    <div class="m-toolbar"><h1>{{ _('Files') }}</h1><a class="m-button" href="{{ url_for('user.user_file_upload') }}">{{ _('Upload') }}</a></div>
+    {% if total_size -%}
+    <p>{{ _('You are using %(size)s out of a quota of %(max_size)s', size=total_size | human_filesize, max_size=max_size | human_filesize) }}</p>
+    {%- endif %}
+    <p class="m-hint">{{ _('These files are not very private - %(domain)s admins may review them occasionally.', domain=instance_domain) }}</p>
+    {% if files.items -%}
+    <ul class="m-files">
+      {% for file in files.items -%}
+      {% set name = file.alt_text or file.filename or _('File %(num)d', num=loop.index) -%}
+      <li class="m-card">
+        <a class="m-file-link" href="{{ file.source_url }}">{% if low_bandwidth %}{{ name }}{% else %}<img src="{{ file.source_url }}" alt="{{ name }}" loading="lazy">{% endif %}</a>
+        <p class="m-row"><span class="m-hint">{{ file_sizes[file.id] | human_filesize if file_sizes[file.id] else '-' }}</span> <a href="{{ url_for('user.user_file_delete', file_id=file.id) }}">{{ _('Delete') }}<span class="m-visually-hidden">: {{ name }}</span></a></p>
+      </li>
+      {% endfor -%}
+    </ul>
+    {%- else %}<p class="m-empty">{{ _('No media has been uploaded yet.') }}</p>{% endif %}
+    {{ pager(prev_url, next_url) }}
+  </div>
+</div>
+{% endblock %}

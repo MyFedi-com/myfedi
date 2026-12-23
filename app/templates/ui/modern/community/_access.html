@@ -1,0 +1,9 @@
+{#- Who may see and join a community. community_form.js offers Private only with Local only, and the joining process only
+    with Private, as the server holds them. Takes `form` and `local_only_hint`. -#}
+<fieldset class="m-fieldset"><legend>{{ _('Access control') }}</legend>
+  {{ field(form.local_only, hint=local_only_hint or '') }}
+  {{ field(form.private, hint=_('Private communities do not federate and are only visible to members')) }}
+  <div id="invitations_field">{{ field(form.invitations) }}</div>
+  {{ field(form.kind) }}
+  {{ field(form.podcast_category) }}
+</fieldset>

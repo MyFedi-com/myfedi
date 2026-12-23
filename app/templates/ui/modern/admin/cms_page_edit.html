@@ -1,0 +1,16 @@
+{#- Write a page of the site (admin.admin_cms_page_add, admin_cms_page_edit). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_cms_pages' %}
+{% block body %}
+{{ errors_summary(form) }}
+<form method="post" class="m-stack">{{ form.hidden_tag() }}
+  {{ field(form.url, hint=_('The URL path where this page will be accessible (e.g., /about-us)')) }}{{ field(form.title) }}
+  {{ field(form.body, hint=_('Content is written in Markdown format and will be converted to HTML when saved.') ~ ' ' ~ _('Write [checkout N] to show the payment button of offer N, or [checkout N Your words] to choose its label. Admin → Payments lists each offer\'s number.')) }}
+  <details class="m-more-options"><summary>{{ _('Markdown Help') }}</summary><ul><li><code># Heading 1</code></li><li><code>## Heading 2</code></li><li><code>**bold text**</code></li><li><code>*italic text*</code></li><li><code>[link text](URL)</code></li><li><code>![alt text](image URL)</code></li></ul><p>{{ _('Lists, tables, and other Markdown features are supported.') }}</p></details>
+  {{ field(form.in_header) }}{{ field(form.in_footer, hint=_('The link uses the page title and goes to the page URL.')) }}
+  {{ field(form.show_sidebar, hint=_('Has no effect on /about, which has a layout of its own.')) }}
+  {{ field(form.members_only, hint=_('Visitors who are not logged in are sent to the login page, and are not shown the header and footer links to it.')) }}
+  <p>{{ field(form.submit) }}</p>
+</form>
+{% if page %}{% call section('preview', _('Preview')) %}<div class="m-prose">{{ page.body_html|safe }}</div>{% endcall %}{% endif %}
+{% endblock %}

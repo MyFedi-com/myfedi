@@ -1,6 +1,6 @@
 // What fits where: text a screenshot would only show cut off, and would go on showing once it was recorded that way.
 import { test, expect } from '@playwright/test';
-import { SIGNED_IN, visit } from './pages.mjs';
+import { ADMIN, MODERN, SIGNED_IN, visit } from './pages.mjs';
 
 // A longer count, and a language whose word for Notifications is longer than the rail is wide for.
 for (const [name, count, label] of [['as seeded', null, null], ['a long count', '123', null],
@@ -86,3 +86,16 @@ test('every settings page is as wide as the others, and nothing in it sticks out
   expect(Object.keys(widths).length).toBeGreaterThan(10);
   expect(new Set(Object.values(widths).map(String)).size, JSON.stringify(widths)).toBe(1);
 });
+
+for (const [group, entries] of [['a visitor sees', MODERN], ['a member sees', SIGNED_IN], ['an admin sees', ADMIN]]) {
+  test(`nothing sticks out sideways of a page ${group}`, async ({ page, context }) => {
+    test.setTimeout(300_000);   // a page load for each
+    const wide = [];
+    for (const entry of entries) {
+      await visit(page, context, entry);
+      const spill = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      if (spill > 0) wide.push(`${entry.name}: ${spill}px`);
+    }
+    expect(wide).toEqual([]);
+  });
+}

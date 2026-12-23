@@ -1,0 +1,17 @@
+{#- The servers this one knows (admin.admin_instances). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_instances' %}
+{% block body %}
+<form id="searchInstances" method="get" class="m-tag-search" role="search"><label for="instance_search">{{ _('Search') }}</label><input class="m-input" type="search" name="search" id="instance_search" value="{{ search }}"><button type="submit" class="m-button m-button-secondary">{{ _('Search') }}</button></form>
+<p><a class="m-button m-button-secondary" href="{{ url_for('admin.admin_instance_create_offline') }}">{{ _('Create offline instance') }}</a></p>
+{% set shown = request.args.get('filter', '') %}
+{% set filters = [] %}{% for value, text in [('online', _('Online')), ('dormant', _('Dormant')), ('gone_forever', _('Gone forever')), ('trusted', _('Trusted')), ('silenced', _('Silenced')), ('blocked', _('Defederated')), ('liability', _('Liabilities'))] %}{% set _unused = filters.append((url_for('admin.admin_instances', filter=value), text, shown == value)) %}{% endfor %}
+{{ tabs(_('Status Filter'), [(url_for('admin.admin_instances'), _('All'), not shown)] + filters) }}
+{% macro by(key, text, first='DESC', about='') %}{{ sorted('searchInstances', 'sort_by', sort_by, key, text, first, about) }}{% endmacro %}
+{% set gone = 'gone_forever DESC, dormant DESC' %}
+{% set status_heading %}<th scope="col"{% if sort_by in (gone, 'gone_forever ASC, dormant ASC') %} aria-sort="{{ 'descending' if sort_by == gone else 'ascending' }}"{% endif %}><button type="submit" form="searchInstances" class="m-link-button" name="sort_by" value="{{ 'gone_forever ASC, dormant ASC' if sort_by == gone else gone }}">{{ _('Status') }}</button></th>{% endset %}
+{% call table(title, [by('domain', _('Domain'), 'ASC'), by('software', _('Software'), 'ASC'), by('version', _('Version'), 'ASC'), _('Communities'), _('Users'), _('Posts'), by('trusted', _('Trusted')), by('last_seen', _('Seen'), about=_('When an Activity was received from them')), by('last_successful_send', _('Sent'), about=_('When we successfully sent them an Activity')), status_heading, _('Actions')]) %}{% for instance in instances.items %}
+<tr><td><a href="https://{{ instance.domain }}" rel="noopener nofollow noindex noreferrer">{{ instance.domain }}</a></td><td>{{ instance.software }}</td><td>{{ instance.version or '' }}</td><td>{{ instance.known_communities_count() }}</td><td>{{ instance.known_users_count() }}</td><td>{{ instance.post_count() }}</td><td>{{ _('Yes') if instance.trusted }}</td><td title="{{ instance.last_seen }}">{{ localize_datetime(instance.last_seen, locale) if instance.last_seen }}</td><td>{{ localize_datetime(instance.last_successful_send, locale) if instance.last_successful_send }}</td><td>{{ _('Gone forever') if instance.gone_forever else (_('Dormant') if instance.dormant else _('Online')) }}</td>
+  <td><div class="m-row"><a href="{{ url_for('admin.admin_instance_edit', instance_id=instance.id) }}">{{ _('Edit') }}<span class="m-visually-hidden">: {{ instance.domain }}</span></a>{% if instance.can_contact() %} <a href="{{ url_for('admin.admin_instance_contact', instance_id=instance.id) }}">{{ _('Contact') }}<span class="m-visually-hidden">: {{ instance.domain }}</span></a>{% endif %}</div></td></tr>{% endfor %}{% endcall %}
+{{ pager(prev_url, next_url) }}
+{% endblock %}

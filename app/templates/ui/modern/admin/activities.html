@@ -1,0 +1,14 @@
+{#- What came in and went out (admin.admin_activities). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_activities' %}
+{% block heading %}{{ _('Activities') }}{% endblock %}
+{% block body %}
+{% set result, direction = request.args.get('result'), request.args.get('direction') %}
+{% set results = [] %}{% for value, text in [(none, _('All')), ('failure', _('Failure')), ('success', _('Success')), ('ignored', _('Ignored')), ('processing', _('Processing'))] %}{% set _unused = results.append((url_for('admin.admin_activities', result=value, direction=direction), text, (result or none) == value)) %}{% endfor %}
+{% set directions = [] %}{% for value, text in [(none, _('Both')), ('in', _('In')), ('out', _('Out'))] %}{% set _unused = directions.append((url_for('admin.admin_activities', result=result, direction=value), text, (direction or none) == value)) %}{% endfor %}
+{{ tabs(_('Result Filter'), results) }}
+{{ tabs(_('Direction Filter'), directions) }}
+{% call table(_('Activities'), [_('When'), _('Direction'), _('ID'), _('Type'), _('Result'), _('Message'), _('JSON')]) %}{% for activity in activities.items %}
+<tr><td>{{ localize_datetime(activity.created_at, locale) }}</td><td>{{ activity.direction }}</td><td class="m-code-line">{{ activity.activity_id }}</td><td>{{ activity.activity_type or '' }}</td><td>{% if activity.result in ('success', 'ignored') %}{{ activity.result }}{% else %}<strong>{{ activity.result }}</strong>{% endif %}</td><td>{{ activity.exception_message or '' }}</td><td>{% if activity.activity_json is none %}{{ _('None') }}{% else %}<a href="{{ url_for('admin.activity_json', activity_id=activity.id) }}">{{ _('View') }}<span class="m-visually-hidden">: {{ activity.activity_id }}</span></a>{% endif %}</td></tr>{% endfor %}{% endcall %}
+{{ pager(prev_url, next_url) }}
+{% endblock %}

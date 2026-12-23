@@ -1,0 +1,29 @@
+{#- Start a community here (community.add_local). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% from 'ui/modern/_components/settings.html' import radios with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Create community') }}</h1>
+    {{ errors_summary(form) }}
+    <form method="post" enctype="multipart/form-data" id="add_local_community_form" class="m-stack">
+      {{ form.csrf_token() if form.csrf_token }}
+      {{ field(form.community_name) }}
+      {{ field(form.url, hint=_('The end of its address: /c/ and then this. Letters, numbers and underscores.'), maxlength=255) }}
+      {{ field(form.description, hint=_('Markdown is allowed.')) }}
+      {{ field(form.posting_warning, hint=_('This is shown above the field where people compose their content. Only use this if really necessary.')) }}
+      {{ field(form.icon_file, hint=_('Provide a square image that looks good when small. SVG is allowed.')) }}
+      {{ field(form.banner_file, hint=_('Provide a wide image - letterbox orientation.')) }}
+      {{ field(form.nsfw) }}
+      {{ field(form.nsfl) }}
+      {{ field(form.publicize, hint=_('Do not publicize test communities.')) }}
+      {{ field(form.question_answer, hint=_('Comments can be designated as the answer.')) }}
+      {{ radios(form.languages) if form.languages.type == 'MultiCheckboxField' else field(form.languages) }}
+      {% with local_only_hint=_('Only people using %(name)s can post or reply', name=instance_domain) %}{% include 'ui/modern/community/_access.html' %}{% endwith %}
+      {{ field(form.submit) }}
+    </form>
+  </div>
+</div>
+{% endblock %}
+{% block end_scripts %}<script type="module" src="{{ url_for('static', filename='js/community_form.js', changed=getmtime('js/community_form.js')) }}" nonce="{{ nonce }}"></script>{% endblock %}

@@ -1,0 +1,6 @@
+{#- Subscribe to a feed, or leave it. Takes `row` (the feed), `joined` and `waiting` (asked, not yet answered). -#}
+{% if current_user.is_authenticated -%}
+<form method="post" action="{{ url_for('feed.feed_unsubscribe' if joined or waiting else 'feed.subscribe', actor=row.link()) }}" class="m-inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="m-button{{ ' m-button-secondary' if joined or waiting }}">{{ _('Pending') if waiting else _('Unsubscribe') if joined else _('Subscribe') }}<span class="m-visually-hidden"> {{ row.title }}</span></button></form>
+{%- else -%}
+<a class="m-button" href="{{ url_for('auth.login') }}" rel="nofollow">{{ _('Subscribe') }}<span class="m-visually-hidden"> {{ row.title }}</span></a>
+{%- endif %}

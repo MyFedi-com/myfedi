@@ -1,0 +1,52 @@
+{#- A conversation (chat.chat_home), with the member's other conversations and requests beside it. The messages scroll
+    in a box that opens at the newest, by CSS alone; chat_live.js reloads them when one arrives. -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% from 'ui/modern/_components/layout.html' import side_card with context %}
+{% from 'ui/modern/_components/people.html' import avatar with context %}
+{% set names = conversation.member_names(current_user.id) %}
+{% macro people(rows) -%}
+<ul class="m-list">
+  {%- for row in rows %}
+  {%- set others = row.members | rejectattr('id', 'equalto', current_user.id) | list %}
+  <li><a class="m-chat-person" href="{{ url_for('chat.chat_home', conversation_id=row.id) }}"{% if row.id == current_conversation %} aria-current="page"{% endif %}>
+    {%- if others|length == 1 %}{{ avatar(others[0], 'small') }}{% endif -%}
+    <span>{{ row.member_names(current_user.id) }}</span>
+    {%- if not row.read %} <span class="m-mark m-mark-new">{{ _('Unread') }}</span>{% endif -%}
+  </a></li>
+  {%- endfor %}
+</ul>
+{%- endmacro %}
+{% block app_content %}
+<div class="m-page m-page-with-side">
+  <div class="m-column">
+    <div class="m-toolbar">
+      <h1>{{ _('Messages with %(name)s', name=names) }}</h1>
+      <details class="m-menu"><summary class="m-action">{{ _('Options') }}</summary><div class="m-menu-panel">{% include 'ui/modern/chat/_options.html' %}</div></details>
+    </div>
+    {% if request_pending -%}
+    <div class="m-notice m-notice-info m-row">
+      <p>{{ _('%(name)s is not someone you follow. Their messages will not notify you until you accept or answer.', name=names) }}</p>
+      <form method="post" action="{{ url_for('chat.chat_accept', conversation_id=current_conversation) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="m-button">{{ _('Accept') }}</button></form>
+    </div>
+    {%- endif %}
+    {% if messages -%}
+    <div class="m-chat-log" role="region" aria-label="{{ _('Messages with %(name)s', name=names) }}" tabindex="0">
+      <ol class="m-messages" id="conversation" data-conversation="{{ current_conversation }}" data-refresh="{{ url_for('chat.chat_conversation', conversation_id=current_conversation) }}" data-arrived="{{ _('New message') }}"{% if notif_server and not low_bandwidth %} data-stream="{{ notif_server }}/notifications/stream?user_id={{ current_user.id }}"{% endif %}>{% include 'ui/modern/chat/_messages.html' %}</ol>
+    </div>
+    {%- endif %}
+    {% if alone %}<p class="m-notice m-notice-warning">{{ _("The other participant has left the chat.") }}</p>{% endif %}
+    {{ errors_summary(form) }}
+    <form method="post" class="m-stack">
+      {{ form.csrf_token() if form.csrf_token }}
+      {{ field(form.message) }}
+      <p>{{ field(form.submit) }}</p>
+    </form>
+  </div>
+  <aside class="m-side" aria-label="{{ _('Conversations') }}">
+    {% call side_card(_('People'), 'chat_people') %}{{ people(conversations | rejectattr('id', 'in', requests)) }}{% endcall %}
+    {% if requests %}{% call side_card(_('Requests'), 'chat_requests') %}{{ people(conversations | selectattr('id', 'in', requests)) }}{% endcall %}{% endif %}
+  </aside>
+</div>
+{% endblock %}
+{% block end_scripts %}{% if notif_server and not low_bandwidth %}<script type="module" src="{{ url_for('static', filename='js/chat_live.js', changed=getmtime('js/chat_live.js')) }}" nonce="{{ nonce }}"></script>{% endif %}{% endblock %}

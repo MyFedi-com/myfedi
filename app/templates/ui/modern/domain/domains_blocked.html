@@ -1,0 +1,22 @@
+{#- Sites nobody may link to (domain.domains_blocked_list). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/layout.html' import pager, tabs with context %}
+{% from 'ui/modern/_components/directory.html' import find with context %}
+{% from 'ui/modern/_components/settings.html' import send, ask with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Banned domains containing "%(search)s"', search=search) if search else _('Banned domains') }}</h1>
+    {% if current_user.is_authenticated and current_user.trustworthy() -%}
+    {{ tabs(_('Domain lists'), [('/domains', _('Domains'), false), ('/domains/banned', _('Banned domains'), true)]) }}
+    {{ find(_('Find a domain'), search) }}
+    {%- endif %}
+    {% if domains.items -%}
+    {%- set may = user_access('manage blocklists', current_user.id) %}
+    {%- if may %}{{ ask(url_for('domain.unban_all'), _('Unban all'), _('Unban every banned domain?')) }}{% endif %}
+    <ul class="m-list m-discover">{% for domain in domains %}<li><a href="{{ url_for('domain.show_domain', domain_id=domain.id) }}">{{ domain.name }}</a>{% if may and domain.banned %} {{ send('/d/%s/unban' % domain.id, _('Unban'), about=domain.name) }}{% endif %}</li>{% endfor %}</ul>
+    {%- else %}<p class="m-empty">{{ _('No results to show.') }}</p>{% endif %}
+    {{ pager(prev_url, next_url) }}
+  </div>
+</div>
+{% endblock %}

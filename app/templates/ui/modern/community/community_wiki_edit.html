@@ -1,0 +1,20 @@
+{#- Write or change a wiki page (community.community_wiki_add, community_wiki_edit). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ title }}</h1>
+    {{ errors_summary(form) }}
+    <form method="post" class="m-stack m-compose">
+      {{ form.csrf_token() if form.csrf_token }}
+      {{ field(form.title) }}
+      {{ field(form.slug) }}
+      {% with preview_url=url_for('post.preview', type='wiki') %}{% include 'ui/modern/_markdown_box.html' %}{% endwith %}
+      {{ field(form.who_can_edit) }}
+      {{ field(form.submit) }}
+    </form>
+    {% include 'ui/modern/_markdown_editing.html' %}
+  </div>
+</div>
+{% endblock %}

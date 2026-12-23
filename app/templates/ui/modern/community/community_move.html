@@ -1,0 +1,21 @@
+{#- community.community_move -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/whole_form.html' import whole_form with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Move %(community)s to %(instance_domain)s', community=community.display_name(), instance_domain=instance_domain) }}</h1>
+    <p>{{ _('The process to move a community to this instance is:') }}</p>
+    <ol class="m-prose">
+      <li>{{ _('Subscribe to the old community from this instance and wait for it to have been active long enough in order to receive its old posts. The move process
+            will not copy posts so having an account on this instance subscribed to it for a while is the only way to get old posts here.') }}</li>
+      <li>{{ _('Lock the old community by setting it to \'moderators only\' so no one else can post in it.') }}</li>
+      <li>{{ _('Create a post in the old community announcing the impending move to %(instance_domain)s. Paste the url of that post into the field below.', instance_domain=instance_domain) }}</li>
+      <li>{{ _('Submit the form to send the request to %(instance_domain)s admins.', instance_domain=instance_domain) }}</li>
+      <li>{{ _('%(instance_domain)s admins will review your request, turn this community into a local one and contact you.', instance_domain=instance_domain) }}</li>
+      <li>{{ _('Update your announcement post in the old community to encourage people to join the new community at<br>!%(community_name)s@%(instance_domain)s.', community_name=community.name, instance_domain=handle_domain) }}</li>
+    </ol>
+    {{ whole_form(form) }}
+  </div>
+</div>
+{% endblock %}

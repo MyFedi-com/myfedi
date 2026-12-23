@@ -1,0 +1,12 @@
+{#- Every field of a form, in its own order. Import `with context`.
+
+    whole_form(form)    the form's errors at its top, then each field: radios and lists of checkboxes as a labelled
+                        group, the rest as form.html's field. It sends files when it has a file field. -#}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% from 'ui/modern/_components/settings.html' import radios with context %}
+{% macro whole_form(form) -%}
+{{ errors_summary(form) }}
+<form method="post"{% if form | selectattr('type', 'in', ['FileField', 'MultipleFileField']) | list %} enctype="multipart/form-data"{% endif %} class="m-stack">
+  {% for f in form %}{% if f.type == 'CSRFTokenField' %}<input type="hidden" name="{{ f.name }}" value="{{ f.current_token }}">{# no id: a page may have several forms #}{% elif f.type in ('RadioField', 'MultiCheckboxField') %}{{ radios(f) }}{% elif f.type == 'SubmitField' %}<p>{{ field(f) }}</p>{% else %}{{ field(f) }}{% endif %}{% endfor %}
+</form>
+{%- endmacro %}

@@ -1,0 +1,25 @@
+{#- Who may not sign up (admin.admin_sign_up_blocks). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_sign_up_blocks' %}
+{% block body %}
+<p>{{ _('Nobody can sign up or sign in from a blocked IP address, or with an e-mail address that is blocked or at a blocked domain (or a domain under it). The first account is never refused.') }}</p>
+{% call section('blocked-ip', _('IP addresses')) %}
+<form method="post" id="add-ip-block" class="m-stack">{{ token() }}<input type="hidden" name="kind" value="ip">{{ field(forms.ip.ip, id='ip-ip') }}{{ field(forms.ip.comment, id='ip-comment') }}<p>{{ field(forms.ip.submit) }}</p></form>
+{% if ip_blocks -%}
+{% call table(_('IP addresses'), [_('Address'), _('Note'), _('Since'), _('Actions')]) %}{% for block in ip_blocks %}<tr><td>{{ block.ip_address }}</td><td>{{ block.notes or '' }}</td><td>{{ localize_datetime(block.created_at, locale) if block.created_at }}</td><td>{{ send(url_for('admin.admin_sign_up_block_delete', kind='ip', block_id=block.id), _('Unblock')) }}</td></tr>{% endfor %}{% endcall %}
+{%- else %}<p class="m-empty">{{ _('No blocked addresses.') }}</p>{% endif %}
+{% endcall %}
+{% call section('blocked-domain', _('E-mail domains')) %}
+<form method="post" id="add-email-domain-block" class="m-stack">{{ token() }}<input type="hidden" name="kind" value="domain">{{ field(forms.domain.domain, id='domain-domain') }}<p>{{ field(forms.domain.submit) }}</p></form>
+{% if domain_blocks -%}
+{% call table(_('E-mail domains'), [_('Domain'), _('Since'), _('Actions')]) %}{% for block in domain_blocks %}<tr><td>{{ block.domain }}</td><td>{{ localize_datetime(block.created_at, locale) if block.created_at }}</td><td>{{ send(url_for('admin.admin_sign_up_block_delete', kind='domain', block_id=block.id), _('Unblock')) }}</td></tr>{% endfor %}{% endcall %}
+{%- else %}<p class="m-empty">{{ _('No blocked domains.') }}</p>{% endif %}
+{% endcall %}
+{% call section('blocked-email', _('E-mail addresses')) %}
+<p>{{ _('An address is kept only as a digest, and blocks every spelling of it that reaches the same mailbox (upper case, dots, and anything after a +).') }}</p>
+<form method="post" id="add-email-block" class="m-stack">{{ token() }}<input type="hidden" name="kind" value="email">{{ field(forms.email.email, id='email-email') }}<p>{{ field(forms.email.submit) }}</p></form>
+{% if email_blocks -%}
+{% call table(_('E-mail addresses'), [_('Digest'), _('Since'), _('Actions')]) %}{% for block in email_blocks %}<tr><td><code>{{ block.canonical_email_hash[:16] }}…</code></td><td>{{ localize_datetime(block.created_at, locale) if block.created_at }}</td><td>{{ send(url_for('admin.admin_sign_up_block_delete', kind='email', block_id=block.id), _('Unblock')) }}</td></tr>{% endfor %}{% endcall %}
+{%- else %}<p class="m-empty">{{ _('No blocked addresses.') }}</p>{% endif %}
+{% endcall %}
+{% endblock %}

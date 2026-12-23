@@ -1,0 +1,20 @@
+{#- One role (admin.admin_role): what it allows, what gives it and who holds it. -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_permissions' %}
+{% block heading %}{{ role.name }}{% if role.built_in %} <span class="m-mark">{{ _('Built-in') }}</span>{% endif %}{% endblock %}
+{% block body %}
+<div class="m-row"><a class="m-button m-button-secondary" href="{{ url_for('admin.admin_roles') }}">{{ _('All roles') }}</a>{% if not role.built_in %} <a class="m-button" href="{{ url_for('admin.admin_role_edit', role_id=role.id) }}">{{ _('Edit') }}</a>{% endif %} <a class="m-button m-button-secondary" href="{{ url_for('admin.admin_role_new', **{'from': role.id}) }}">{{ _('Duplicate') }}</a></div>
+{% if role.description %}<p>{{ role.description }}</p>{% endif %}
+<p>{{ _('Shown on the profiles of those who hold it.') if role.listed_publicly else _('Not shown on profiles.') }}</p>
+<p>{{ _("Its holders are named as the site's moderators.") if role.listed_on_about else _('Its holders are not named as moderators.') }}</p>
+<h2>{{ _('Permissions') }}</h2>
+{% if role.built_in %}<p id="every-permission">{{ _('Has every permission.') }}</p>{% else -%}
+<ul id="permissions" class="m-list">{% for row in permissions %}<li><strong>{{ row.permission.name }}</strong>{% if not row.permission.scopable %} <span class="m-mark">{{ _('instance-only') }}</span>{% endif %}: {{ row.permission.guards }}.{% if row.permission.scopable %} <em>{% if row.domains is none %}{{ _('All domains') }}{% elif row.domains %}{{ _('Only on: %(domains)s', domains=row.domains|join(', ')) }}{% else %}{{ _('No domain') }}{% endif %}</em>{% endif %}</li>{% else %}<li>{{ _('None.') }}</li>{% endfor %}</ul>
+<h2>{{ _('Given by subscriptions') }}</h2>
+<div id="tiers">{% if tiers %}<p>{{ _('Members of these hold it while they have access, as grants made through a subscription.') }}</p><ul class="m-list">{% for name, offer_id in tiers %}<li><a href="{{ url_for('admin.admin_payments_offer_roles', offer_id=offer_id) }}">{{ name }}</a></li>{% endfor %}</ul>{% else %}<p>{{ _('No subscription gives this role.') }}</p>{% endif %}</div>
+{%- endif %}
+<h2>{{ _('Grants') }}</h2>
+{% with show='user', next=url_for('admin.admin_role', role_id=role.id) %}{% include 'ui/modern/admin/_grants.html' %}
+<h3>{{ _('Add a grant') }}</h3>
+<form method="post" action="{{ url_for('admin.admin_role_grant', role_id=role.id) }}" id="add-grant" class="m-stack">{{ token() }}<input type="hidden" name="next" value="{{ next }}">{{ field(grant_form.user) }}{{ field(grant_form.expires) }}<p>{{ field(grant_form.submit) }}</p></form>{% endwith %}
+{% endblock %}

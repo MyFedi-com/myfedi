@@ -1,0 +1,17 @@
+{#- The one confirmation a bulk action asks for (app/admin/bulk_routes.py): how many, and which. -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set picked = false %}
+{% block heading %}{{ question }}{% endblock %}
+{% block body %}
+<ul id="bulk-names">{% for name in names %}<li>{{ name }}</li>{% endfor %}</ul>
+{% if more %}<p>{{ ngettext('and %(num)d more.', 'and %(num)d more.', more) }}</p>{% endif %}
+<form method="post" action="{{ form_action }}" class="m-stack">{{ token() }}
+  <input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="confirmed" value="1"><input type="hidden" name="back" value="{{ back }}">
+  {% for row_id in ids %}<input type="hidden" name="ids" value="{{ row_id }}">{% endfor %}
+  {% if reason_label -%}
+  <div class="m-field"><label class="m-label" for="bulk-reason">{{ reason_label }}</label><input type="text" class="m-input" id="bulk-reason" name="reason" maxlength="400" required value="{{ reason }}"{% if reason_missing %} aria-invalid="true" aria-describedby="bulk-reason-error"{% endif %}>
+    {% if reason_missing %}<p class="m-error" id="bulk-reason-error">{{ _('Give a reason: it goes to the modlog.') }}</p>{% endif %}</div>
+  {%- endif %}
+  <div class="m-row"><button type="submit" class="m-button{{ ' m-button-danger' if destructive }}">{{ button }}</button> <a href="{{ back }}" class="m-button m-button-secondary">{{ _('Cancel') }}</a></div>
+</form>
+{% endblock %}

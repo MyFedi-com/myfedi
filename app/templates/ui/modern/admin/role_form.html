@@ -1,0 +1,40 @@
+{#- Make or change a role (admin.admin_role_new, admin_role_edit). It works without scripts; admin_role_form.js adds the search and the tools that act on several permissions, and finds what it works on by class name. -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_permissions' %}
+{% block body %}
+{{ errors_summary(form) }}
+<form method="post" id="role-form" class="m-stack">
+  {{ form.hidden_tag() }}
+  {% if confirm %}<div class="m-notice m-notice-warning" id="confirm"><p>{{ ngettext('This changes access for %(num)d user.', 'This changes access for %(num)d users.', confirm) }}</p><input type="hidden" name="confirmed" value="1"><div class="m-row"><button type="submit" class="m-button">{{ _('Save anyway') }}</button> <a class="m-button m-button-secondary" href="{{ url_for('admin.admin_role', role_id=role.id) }}">{{ _('Cancel') }}</a></div></div>{% endif %}
+  {{ field(form.name) }}{{ field(form.description) }}{{ field(form.listed_publicly) }}{{ field(form.listed_on_about) }}
+  <h2>{{ _('Permissions') }}</h2>
+  <p class="m-hint">{{ _('Each permission reaches every domain, or the domains you select. Instance-only ones always apply to the whole instance.') }}</p>
+  <div class="role-js d-none m-row" id="role-tools">
+    <input type="search" class="m-input m-input-inline" id="role-filter" placeholder="{{ _('Find a permission') }}" aria-label="{{ _('Find a permission') }}">
+    <label class="m-check"><input class="m-checkbox" type="checkbox" id="role-granted-only"> <span>{{ _('Granted only') }}</span></label>
+    <button type="button" class="m-button m-button-secondary" id="role-expand">{{ _('Expand all') }}</button> <button type="button" class="m-button m-button-secondary" id="role-collapse">{{ _('Collapse all') }}</button>
+  </div>
+  {% if domains %}<div class="role-js d-none m-fieldset" id="role-reach"><p>{{ _('Give every granted permission the same domains:') }}</p><div class="m-row">
+    <select class="perm-scope-select m-input m-input-inline" aria-label="{{ _('Domains for every granted permission') }}"><option value="all">{{ _('All domains') }}</option><option value="selected">{{ _('Selected domains') }}</option></select>
+    <span class="perm-domains m-row">{% for domain_id, domain in domains %}<label class="m-check"><input type="checkbox" class="perm-domain m-checkbox" autocomplete="off"  value="{{ domain_id }}"> <span>{{ domain }}</span></label>{% endfor %}</span> <button type="button" class="role-reach-apply m-button m-button-secondary">{{ _('Apply to granted permissions') }}</button></div></div>{% endif %}
+  {% for group, permissions in groups -%}
+  {% set group_slug = group|replace(' ', '-') -%}
+  {% set granted = permissions|selectattr('name', 'in', scopes)|list|length -%}
+  <details class="m-more-options role-permission-group"{{ ' open' if granted }}>
+    <summary>{{ group|capitalize }}&nbsp;<span class="group-count m-mark">{{ granted }} / {{ permissions|length }}</span></summary>
+    <div class="role-js d-none m-row"><button type="button" class="group-grant m-link-button" data-grant="all">{{ _('Grant all') }}<span class="m-visually-hidden">: {{ group }}</span></button> <button type="button" class="group-grant m-link-button" data-grant="none">{{ _('Grant none') }}<span class="m-visually-hidden">: {{ group }}</span></button></div>
+    <ul class="m-list">{% for permission in permissions %}{% set perm_id = 'perm-' ~ loop.index ~ '-' ~ group_slug %}
+      <li class="role-permission" data-search="{{ permission.name }} {{ permission.guards }}">
+        <label class="m-check"><input class="perm-box m-checkbox" type="checkbox" name="permissions" value="{{ permission.name }}" id="{{ perm_id }}"{{ ' checked' if permission.name in scopes }}> <span><strong>{{ permission.name }}</strong>{% if permission.name not in scopable %} <span class="m-mark">{{ _('instance-only') }}</span>{% endif %}<br><span class="m-hint">{{ permission.guards }}</span></span></label>
+        {% if permission.name in scopable -%}
+        {% set limited = scopes.get(permission.name) -%}
+        <div class="perm-scope m-row"><select class="perm-scope-select m-input m-input-inline" name="scope-{{ permission.name }}" aria-label="{{ _('Domains for %(permission)s', permission=permission.name) }}"><option value="all"{{ ' selected' if limited is none }}>{{ _('All domains') }}</option><option value="selected"{{ ' selected' if limited is not none }}>{{ _('Selected domains') }}</option></select>
+        <span class="perm-domains m-row">{% for domain_id, domain in domains %}<label class="m-check"><input type="checkbox" class="perm-domain m-checkbox" autocomplete="off" name="domains-{{ permission.name }}" value="{{ domain_id }}"{{ ' checked' if limited and domain_id in limited }}> <span>{{ domain }}</span></label>{% endfor %}</span></div>
+        {%- endif %}
+      </li>{% endfor %}</ul>
+  </details>
+  {% endfor -%}
+  <div class="m-row">{{ field(form.submit) }} <a class="m-button m-button-secondary" href="{{ url_for('admin.admin_role', role_id=role.id) if role else url_for('admin.admin_roles') }}">{{ _('Cancel') }}</a></div>
+</form>
+{% endblock %}
+{% block page_scripts %}<script type="module" src="{{ url_for('static', filename='js/admin_role_form.js', changed=getmtime('js/admin_role_form.js')) }}" nonce="{{ nonce }}"></script>{% endblock %}
