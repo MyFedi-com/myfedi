@@ -259,7 +259,8 @@ class TestAViewersOwnOrder:
         member.community_sidebar = 'community_feeds,actions,-about_community,live_feed'
         boxes = look.shown_boxes(community, member)
         assert boxes[0] == 'community_feeds' and 'about_community' not in boxes and 'upcoming_events' not in boxes
-        assert set(boxes) <= set(look.SIDEBAR_BOXES)
+        assert boxes[1] == look.LIVE_BOX   # the reader's own optional box, where they put it; `actions` always leads the page
+        assert set(boxes) <= {*look.SIDEBAR_BOXES, look.LIVE_BOX}
 
     def test_the_page_follows_it_and_links_the_settings(self, app, world):
         community, member = world['community'], world['member']

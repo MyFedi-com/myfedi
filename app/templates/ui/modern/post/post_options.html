@@ -81,6 +81,7 @@
     {{ link(url_for('post.post_view_voting_activity', post_id=post.id), _('View voting activity')) }}
     {{ act(url_for('post.post_fixup_from_remote', post_id=post.id), _('Fixup from remote')) }}
   {% endif -%}
+  {% if may_site_hide %}{{ link(url_for('post.post_site_hide', post_id=post.id), _('Hide from the whole site')) }}{% endif %}
   {% if post.type == POST_TYPE_IMAGE and post.image and post.image.hash and user_access('manage blocklists', current_user.get_id()) %}{{ link(url_for('post.post_block_image', post_id=post.id), _('Ban image everywhere forever')) }}{% endif %}
   {% endif -%}
 {%- endset %}

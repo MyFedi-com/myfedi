@@ -1,0 +1,19 @@
+{#- Where the author's connected accounts have this post, and Retry for one that failed: classic post/_crossposts.html. -#}
+<section class="m-card crossposts" id="crossposts" aria-labelledby="crossposts-title">
+  <h2 class="m-section-title" id="crossposts-title">{{ _('Your connected accounts') }}</h2>
+  <ul class="m-list">
+    {% for row in post.social_crossposts -%}
+    <li><strong>{{ service_label(row.service, row.variant) }}</strong>{% if row.connection %} ({{ row.connection.remote_name }}){% endif %}:
+      {% if row.state == 'sent' and row.remote_url %}<a href="{{ row.remote_url }}" rel="noopener nofollow">{{ _('Posted') }}</a>
+      {% elif row.state == 'sent' %}{{ _('Posted') }}
+      {% elif row.state == 'waiting' %}{{ _('Waiting for this post to be published') }}
+      {% elif row.state in ('queued', 'sending', 'processing', 'editing', 'deleting') %}{{ _('Working on it') }}{% if row.last_error %} · {{ row.last_error }}{% endif %}
+      {% elif row.state in ('failed', 'unconfirmed') -%}
+        <span class="m-error">{% if row.state == 'failed' %}{{ _('Failed') }}{% if row.last_error %}: {{ row.last_error }}{% endif %}{% else %}{{ _('Maybe posted') }}: {{ row.last_error }}{% endif %}</span>
+        {% if row.connection %}<form method="post" action="{{ url_for('user.user_crosspost_retry', crosspost_id=row.id) }}" class="m-inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="m-button m-button-secondary">{{ _('Retry') }}<span class="m-visually-hidden">: {{ service_label(row.service, row.variant) }}</span></button></form>{% endif %}
+      {% elif row.state == 'skipped' %}{{ row.last_error or _('Skipped') }}
+      {% elif row.state == 'manual' %}{{ row.last_error }}{% if row.remote_url %} <a href="{{ row.remote_url }}" rel="noopener nofollow">{{ _('Open it') }}</a>{% endif %}
+      {% else %}{{ _('Deleted') }}{% endif %}</li>
+    {% endfor -%}
+  </ul>
+</section>

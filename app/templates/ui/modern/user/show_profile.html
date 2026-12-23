@@ -7,6 +7,7 @@
 {% from 'ui/modern/_components/chart.html' import hour_chart with context %}
 {% from 'ui/modern/_components/menu.html' import link, act with context %}
 {% from 'ui/modern/_components/people.html' import avatar, username, community_link with context %}
+{% from 'ui/modern/_components/settings.html' import ask with context %}
 {% set context_tokens = ('profile', user.id) %}
 {% set shows_bio = user.id == current_user.get_id() or user_access('administer all users', current_user.get_id(), on=user) or not (user.is_local() and user.ban_posts) %}
 {% set trusted = user.trustworthy() or current_user.is_authenticated %}
@@ -59,6 +60,7 @@
               <ul class="m-menu-list">
                 {% if user.matrix_user_id %}{{ link('https://matrix.to/#/' ~ user.matrix_user_id, _('Send message using Matrix')) }}{% endif %}
                 {% if user_access('view user details', current_user.get_id(), on=user) %}{{ link(url_for('admin.admin_user_edit', user_id=user.id), _('Edit user in admin panel')) }}{% endif %}
+                {% if follow_state == 'following' %}{{ act(url_for('user.user_endorse', user_id=user.id, action='unendorse' if reader_endorses else 'endorse'), _('Remove from my profile') if reader_endorses else _('Feature on my profile')) }}{% endif %}
                 {{ link(user.ap_profile_id, _('View on home server')) }}
                 {% if current_user.has_blocked_user(user.id) -%}
                   {{ act('/u/' ~ user.link() ~ '/unblock', _('Unblock %(user_name)s', user_name=user.display_name())) }}
@@ -216,7 +218,8 @@
       {% if followers -%}
       <section id="followers" class="m-panel" aria-labelledby="followers-title">
         <h2 id="followers-title" class="m-visually-hidden">{{ _('Followers') }}</h2>
-        <ul class="m-list">{% for follower in followers %}<li>{{ username(follower) }}</li>{% endfor %}</ul>
+        <ul class="m-list">{% for follower in followers %}<li class="m-row">{{ username(follower) }}
+          {%- if current_user.is_authenticated and current_user.id == user.id %} {{ ask(url_for('user.user_follower_remove', user_id=follower.id), _('Remove'), _('Remove this follower? They will no longer follow you.'), about=follower.display_name()) }}{% endif %}</li>{% endfor %}</ul>
       </section>
       {% endif -%}
     </div>
@@ -226,6 +229,12 @@
     {% if current_user.is_authenticated and current_user.id == user.id -%}
     {% call side_card(_('Manage'), 'manage_profile') %}
       <p class="m-row"><a href="/u/{{ user.link() }}/profile">{{ _('Edit profile') }}</a><a href="/user/settings">{{ _('Settings') }}</a><a href="/user/files">{{ _('Files') }}</a></p>
+    {% endcall %}
+    {% endif -%}
+    {% if featured_tags or endorsed_people -%}
+    {% call side_card(_('Featured'), 'featured_card') %}
+      {% if featured_tags %}<h3>{{ _('Hashtags') }}</h3><ul class="m-list">{% for tag in featured_tags %}<li><a href="{{ url_for('tag.show_tag', tag=tag.name) }}">#{{ tag.display_as or tag.name }}</a></li>{% endfor %}</ul>{% endif %}
+      {% if endorsed_people %}<h3>{{ _('Accounts') }}</h3><ul class="m-list">{% for person in endorsed_people %}<li>{{ username(person) }}</li>{% endfor %}</ul>{% endif %}
     {% endcall %}
     {% endif -%}
     <section class="m-card m-side-card" aria-label="{{ _('Search this person\'s posts') }}">

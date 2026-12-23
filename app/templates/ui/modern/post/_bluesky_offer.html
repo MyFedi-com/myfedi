@@ -1,0 +1,18 @@
+{#- ATProto spec §8: on a Bluesky post, a member with no Bluesky identity is offered one in place, as classic's
+    post/_bluesky_offer.html offers it. -#}
+<section class="m-notice m-notice-info m-stack bluesky_offer" aria-label="{{ _('Bluesky') }}">
+  <p>{{ _('This post is from Bluesky. Your likes, boosts and replies here stay on this site until you have a Bluesky account here; then they go out to Bluesky too, including what you do now.') }}</p>
+  {% if bluesky_offer.at_home -%}
+  {% if bluesky_offer.create -%}
+  <form method="post" action="{{ url_for('user.user_bluesky_create') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="label" value="{{ bluesky_offer.create.label }}"><input type="hidden" name="next" value="{{ request.path }}"><button type="submit" class="m-button">{{ _('Create @%(handle)s', handle=bluesky_offer.create.handle) }}</button></form>
+  {% endif -%}
+  {% if bluesky_offer.connect -%}
+  <form method="post" class="m-stack" action="{{ url_for('user.user_connection_connect', service_name='bluesky') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="identity" value="1"><input type="hidden" name="next" value="{{ request.path }}">
+    <label class="m-label" for="bluesky_offer_hint">{{ _('Your handle or server, for example alice.bsky.social') }}</label>
+    <input type="text" class="m-input" name="hint" id="bluesky_offer_hint" autocomplete="username" autocapitalize="none" spellcheck="false">
+    <p><button type="submit" class="m-button m-button-secondary">{{ _('Connect an existing account') }}</button></p></form>
+  {% endif -%}
+  {% else -%}
+  <p><a class="m-button" href="{{ bluesky_offer.settings }}">{{ _('Set up a Bluesky account') }}</a></p>
+  {% endif -%}
+</section>

@@ -222,6 +222,15 @@ def token_stylesheets(context=None) -> list[str]:
     return hrefs
 
 
+def community_styled(community_id: int) -> bool:
+    """Whether community `community_id` gives its page a look of its own that this request may see, whether or not this
+    viewer has turned it off: so the page can offer to turn it off, and on again."""
+    if owner_visible('community', community_id):
+        return _shown(find('community', community_id)) or \
+            counterpart_href(_context_choice('community', community_id), 'context') is not None
+    return remote_theme(community_id) is not None
+
+
 SWATCH_ROLES = ('surface', 'text', 'accent')
 
 

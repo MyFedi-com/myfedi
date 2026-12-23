@@ -14,6 +14,7 @@ HEADER_STYLES = ('banner', 'plain', 'compact')
 # The modern community page's sidebar boxes a community may order and hide. The actions box (search, membership,
 # moderation links) always leads: hiding it would hide the way back here.
 SIDEBAR_BOXES = ('about_community', 'upcoming_events', 'related_communities', 'community_feeds', 'microblog_servers')
+LIVE_BOX = 'live_feed'   # a reader's own optional box, never a community's to order
 SORTS = ('hot', 'new', 'active', 'old', 'top_12h', 'top', 'top_1w', 'top_1m', 'top_1y', 'top_all')
 LAYOUTS = ('', 'masonry', 'masonry_wide')
 MODES = ('community', 'microblog', 'tube')
@@ -95,8 +96,10 @@ def shown_boxes(community, viewer=None) -> list[str]:
     hidden = {name for name, shown in ours if not shown}
     own = sidebar.own_value(viewer, sidebar.COMMUNITY) if viewer is not None else None
     if own is None:
-        return [name for name, shown in ours if shown]
-    theirs = [(name, shown) for name, shown in sidebar.layout(own, sidebar.COMMUNITY) if name in SIDEBAR_BOXES]
+        extra = [LIVE_BOX] if viewer is not None and sidebar.shows_box(sidebar.COMMUNITY, LIVE_BOX) else []
+        return [name for name, shown in ours if shown] + extra
+    theirs = [(name, shown) for name, shown in sidebar.layout(own, sidebar.COMMUNITY)
+              if name in SIDEBAR_BOXES or name == LIVE_BOX]
     hidden |= {name for name, shown in theirs if not shown}
     order = [name for name, _shown in theirs] + [name for name, _shown in ours if name not in dict(theirs)]
     return [name for name in order if name not in hidden]

@@ -1,11 +1,12 @@
 {#- Items of a More menu (plan P1 task 8). Import `with context`.
 
     link(href, text)                     an item that opens a page
-    act(url, text, confirm=none, hx=false)
+    act(url, text, confirm=none, hx=false, back=false)
                                          an item that changes something: a real form posting to `url` (the routes
                                          answer a plain POST with a redirect back). With `confirm`, it asks first, in a
                                          disclosure that needs no script. With `hx`, htmx swaps the form for the
-                                         route's answer, and `back=1` covers scripts being off (app/ui_actions.py).
+                                         route's answer, and `back=1` covers scripts being off (app/ui_actions.py). `back` sends
+                                         that field without htmx: the page loads again, showing the change.
     swap(url, text, target, get=false)   an item that only scripts can do (translate, the AI check, markdown source):
                                          htmx puts the route's answer into `target`. Shown only in the menu htmx
                                          fetched, never on the menu's page for when scripts are off.
@@ -16,7 +17,7 @@
 -#}
 {% macro link(href, text) -%}<li><a href="{{ href }}" rel="nofollow">{{ text }}</a></li>{%- endmacro %}
 
-{% macro act(url, text, confirm=none, hx=false) -%}
+{% macro act(url, text, confirm=none, hx=false, back=false) -%}
 <li>
   {%- if confirm %}
   <details class="m-confirm"><summary>{{ text }}</summary>
@@ -24,7 +25,7 @@
     <form method="post" action="{{ url }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="m-button m-button-danger">{{ _('Yes, %(action)s', action=text|lower) }}</button></form>
   </details>
   {%- else %}
-  <form method="post" action="{{ url }}"{% if hx %} hx-post="{{ url }}" hx-target="this" hx-swap="outerHTML"{% endif %}><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if hx %}<input type="hidden" name="back" value="1">{% endif %}<button type="submit">{{ text }}</button></form>
+  <form method="post" action="{{ url }}"{% if hx %} hx-post="{{ url }}" hx-target="this" hx-swap="outerHTML"{% endif %}><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if hx or back %}<input type="hidden" name="back" value="1">{% endif %}<button type="submit">{{ text }}</button></form>
   {%- endif -%}
 </li>
 {%- endmacro %}

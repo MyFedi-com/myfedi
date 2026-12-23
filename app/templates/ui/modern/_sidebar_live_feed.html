@@ -1,0 +1,13 @@
+{#- The sidebar's live feed box (spec 2026-11-22-sidebar-live-feed), as classic's _sidebar_live_feed.html: signed-in readers
+    only. static/js/live_feed.js fills it and keeps it current. -#}
+{% from 'ui/modern/_components/layout.html' import side_card with context -%}
+{% if current_user.is_authenticated -%}
+{% call side_card(_('Live feed'), 'live_feed_card') %}
+  <p class="m-hint"><span id="sidebar_live_status" class="m-mark" aria-live="polite">{{ _('Paused') }}</span> {{ _('Posts from people and communities you follow') if current_user.sidebar_live_feed == 'subscribed' else _('All posts') }} · <a href="{{ url_for('user.user_settings_sidebar') }}#live_feed_choice">{{ _('Change') }}</a></p>
+  <ul class="m-list" id="sidebar_live_feed" data-posts-url="{{ url_for('main.sidebar_live_posts') }}" data-cursor="0"
+      data-sse-url="{{ notif_server ~ '/live/stream?feed=any' if notif_server else '' }}"
+      data-str-live="{{ _('Live') }}" data-str-paused="{{ _('Paused') }}" data-str-new-posts=""></ul>
+  <noscript><p>{{ _('The live feed needs JavaScript.') }}</p></noscript>
+{% endcall %}
+<script type="module" src="{{ url_for('static', filename='js/live_feed.js', changed=getmtime('js/live_feed.js')) }}" nonce="{{ nonce }}"></script>
+{%- endif %}

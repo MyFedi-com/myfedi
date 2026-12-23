@@ -243,6 +243,10 @@
           {% if user_access('administer all communities', current_user.get_id(), on=community) %}<li><a href="{{ url_for('community.fixup_from_remote', actor=community.ap_id) }}">{{ _('Refresh community information from remote') }}</a></li>{% endif %}
         </ul>
         {% endif -%}
+        {% if current_user.is_authenticated and current_user.allow_community_themes and not low_bandwidth and community_styled(community.id) -%}
+        <h3>{{ _('Community theme') }}</h3>
+        <form method="post" action="{{ url_for('community.flip_community_theme_allowed', community_id=community.id, user_id=current_user.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="1"><button type="submit" class="m-button m-button-secondary">{{ _('Disable theme') if current_user.community_theme_allowed(community.id) else _('Enable theme') }}</button></form>
+        {% endif -%}
         <dl class="m-stats">
           <div><dt>{{ _('Members') }}</dt><dd>{{ community.humanize_subscribers(total=True) }}</dd></div>
           <div><dt>{{ _('Here') }}</dt><dd>{{ community.humanize_subscribers(total=False) }}</dd></div>
@@ -258,6 +262,7 @@
     {% if upcoming_events and can_see -%}
     {% call side_card(_('Upcoming events'), 'upcoming_events') %}
       <ul class="m-list">{% for event in upcoming_events %}<li><a href="/post/{{ event[2] }}">{{ event[1] }}</a> <time class="m-hint" datetime="{{ event[0].strftime('%Y-%m-%dT%H:%M:%SZ') }}">{{ event[0].strftime('%Y-%m-%d %H:%M UTC') }}</time></li>{% endfor %}</ul>
+      <p><a href="{{ url_for('community.show_community_ical', actor=community.link()) }}" rel="nofollow">{{ _('iCal feed') }}</a></p>
     {% endcall %}
     {% endif -%}
     {%- endset %}{% set appended = box.update({'upcoming_events': captured}) %}
@@ -283,6 +288,7 @@
     {% endcall %}
     {% endif -%}
     {%- endset %}{% set appended = box.update({'microblog_servers': captured}) %}
+    {%- if 'live_feed' in look.boxes %}{% set captured %}{% include 'ui/modern/_sidebar_live_feed.html' %}{% endset %}{% set appended = box.update({'live_feed': captured}) %}{% endif %}
     {% for name in look.boxes %}{{ box[name] }}{% endfor %}
   </aside>
 </div>

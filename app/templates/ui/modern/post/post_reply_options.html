@@ -17,6 +17,9 @@
   {% if mine and (not post_reply.deleted or user_access('moderate all communities', current_user.get_id(), on=post_reply)) %}{{ link(url_for('post.post_reply_edit', post_id=post.id, comment_id=post_reply.id), _('Edit')) }}{% endif %}
   {% if signed_in -%}
   {% if existing_bookmark %}{{ act('/post/' ~ post.id ~ '/comment/' ~ post_reply.id ~ '/remove_bookmark', _('Remove bookmark'), hx=true) }}{% else %}{{ act('/post/' ~ post.id ~ '/comment/' ~ post_reply.id ~ '/bookmark', _('Bookmark'), hx=true) }}{% endif %}
+  {% if post_reply.community.question_answer and post_reply.depth < 3 and not post_reply.deleted and (post.user_id == current_user.id or moderates) -%}
+    {% if post_reply.answer %}{{ act(url_for('post.post_reply_unchoose_answer', post_reply_id=post_reply.id), _('Un-choose answer'), back=true) }}{% else %}{{ act(url_for('post.post_reply_choose_answer', post_reply_id=post_reply.id), _('Choose answer'), back=true) }}{% endif %}
+  {% endif -%}
   {{ link(url_for('post.post_reply_reminder', post_reply_id=post_reply.id), _('Remind me about this')) }}
   {% if request.args.get('card') != 'note' and can_translate and not post_reply.deleted and current_user.language_id and post_reply.language_id and (current_user.language_id != (v.language_id or post_reply.language_id) or post_reply.community.always_translate) %}{{ swap(url_for('post.post_reply_translate', post_reply_id=post_reply.id) ~ ('?lang=' ~ v.code if v.others else ''), _('Translate'), '#m-comment-body-' ~ post_reply.id) }}{% endif %}
   {% if post_reply.body and not post_reply.deleted %}{{ swap(url_for('post.post_reply_source', post_id=post.id, comment_id=post_reply.id, state='show'), _('View markdown source'), '#m-comment-body-' ~ post_reply.id, get=true) }}{% endif %}

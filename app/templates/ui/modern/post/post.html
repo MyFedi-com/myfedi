@@ -31,6 +31,8 @@
     {%- else -%}
     {% include 'ui/modern/post/_post_full.html' %}
     {%- endif %}
+    {% if bluesky_offer %}{% include 'ui/modern/post/_bluesky_offer.html' %}{% endif %}
+    {% if current_user.is_authenticated and post.user_id == current_user.id and post.social_crossposts %}{% include 'ui/modern/post/_crossposts.html' %}{% endif %}
 
     <section class="m-reply-box" aria-labelledby="reply_box_title">
       <h2 class="m-visually-hidden" id="reply_box_title">{{ _('Add a reply') }}</h2>

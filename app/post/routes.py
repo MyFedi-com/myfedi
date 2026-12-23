@@ -3351,6 +3351,7 @@ def post_reply_check_ai(post_reply_id):
 
 
 @bp.route('/post_reply/<int:post_reply_id>/choose_answer', methods=['POST'])
+@fragment_or_back(to_reply)   # modern UI: a plain form POST goes back to the page
 @login_required
 def post_reply_choose_answer(post_reply_id):
     # D1357, which is D1127's repair on the two siblings it missed. `db.session.get`
@@ -3367,6 +3368,7 @@ def post_reply_choose_answer(post_reply_id):
 
 
 @bp.route('/post_reply/<int:post_reply_id>/unchoose_answer', methods=['POST'])
+@fragment_or_back(to_reply)   # modern UI: a plain form POST goes back to the page
 @login_required
 def post_reply_unchoose_answer(post_reply_id):
     post_reply = db.session.get(PostReply, post_reply_id) or abort(404)  # D1357

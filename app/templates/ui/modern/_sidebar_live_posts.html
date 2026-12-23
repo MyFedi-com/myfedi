@@ -1,0 +1,6 @@
+{#- The live feed box's new posts, newest first (main.sidebar_live_posts): classic's _sidebar_live_posts.html. -#}
+{% for post in posts -%}
+{% set v = shown(post) -%}
+<li class="live_item" id="sidebar_live_{{ post.id }}"><a href="{{ post.slug if post.slug else url_for('activitypub.post_ap', post_id=post.id) }}" lang="{{ v.code }}">{{ ((v.title or (v.body_html or '')|striptags|trim) or _('Microblog post'))|shorten(90) }}</a>
+  <span class="m-hint">{{ post.author.display_name() }} · {{ post.community.display_name() }} · <time datetime="{{ post.posted_at }}">{{ post.posted_at_localized('new', locale) }}</time></span></li>
+{% endfor -%}

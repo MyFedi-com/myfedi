@@ -1811,6 +1811,7 @@ def remove_header(community_id):
     return '<div> ' + _('Banner removed!') + '</div>'
 
 @bp.route('/community/<int:community_id>/<int:user_id>/flip_community_theme_allowed', methods=['POST'])
+@fragment_or_back(to_community)   # modern UI: a plain form POST goes back to the page
 @login_required
 def flip_community_theme_allowed(community_id:int,user_id:int):
     # D1029. `user_id` came from the URL and was passed straight to
