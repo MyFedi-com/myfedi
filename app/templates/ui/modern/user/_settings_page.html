@@ -1,0 +1,15 @@
+{#- The frame every settings page shares, so that moving between them never changes the width (`edit_settings.html` and
+    `edit_profile.html` draw the same frame themselves): the page's name, the settings pages' links and the page's own
+    `settings` block across the whole window. A page sets `heading`; its sections go in an `m-settings-sections`. -#}
+{% extends 'ui/modern/base.html' %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column m-column-full">
+    <h1>{% block heading %}{{ title }}{% endblock %}</h1>
+    {% include 'ui/modern/user/_user_nav.html' %}
+    <div class="m-stack m-settings">
+      {% block settings %}{% endblock %}
+    </div>
+  </div>
+</div>
+{% endblock %}

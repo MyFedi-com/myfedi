@@ -1,0 +1,5 @@
+{#- Block user by name (user.user_settings_block_user): classic user/block_user.html's form. -#}
+{% extends 'ui/modern/user/_settings_page.html' %}
+{% from 'ui/modern/user/_block_form.html' import block_form with context %}
+{% block heading %}{{ _('Block user') }}{% endblock %}
+{% block settings %}{{ block_form(form, form.username, _('Block user'), _('Enter the username or ActivityPub ID of the user you want to block.'), _('Examples: username, @user@example.com, or https://example.com/u/username')) }}{% endblock %}

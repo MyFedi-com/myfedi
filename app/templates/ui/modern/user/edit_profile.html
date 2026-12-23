@@ -8,12 +8,13 @@
 {% macro plain_form(f) -%}{% for item in f if item.type not in ('CSRFTokenField',) %}{{ field(item) }}{% endfor %}{%- endmacro %}
 {% block app_content %}
 <div class="m-page">
-  <div class="m-column">
+  <div class="m-column m-column-full">
     <h1>{{ _('Edit profile of %(name)s', name=user.user_name) }}</h1>
     {% include 'ui/modern/user/_user_nav.html' %}
     <form method="post" enctype="multipart/form-data" class="m-stack m-settings">
       {{ errors_summary(form) }}
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="m-settings-sections">
       <section class="m-fieldset" aria-labelledby="login-heading">
         <h2 id="login-heading" class="m-section-title">{{ _('Login') }}</h2>
         {{ maybe('email') }}{{ maybe('password') }}
@@ -55,9 +56,11 @@
         {{ field(form.banner_alt, hint=_('For people who cannot see it. Leave it empty if the banner is only decoration.')) }}
         {% if may_edit_theme('profile', user.id) %}<p><a href="{{ url_for('ui.profile_theme') }}" id="profile-theme-link">{{ _('Your profile\'s colours, type and spacing') }}</a></p>{% endif %}
       </section>
+      </div>
       {{ field(form.submit) }}
     </form>
     {% set mine = my_profile_items() -%}
+    <div class="m-settings-sections m-settings">
     <section class="m-card m-stack" id="pins" aria-labelledby="pins-heading">
       <h2 id="pins-heading" class="m-section-title">{{ _('Pinned posts') }}</h2>
       <p class="m-hint">{{ _('Pin up to five of your public posts from each post\'s More menu. They lead your profile, in this order, here and on other servers.') }}</p>
@@ -102,6 +105,7 @@
         <div class="m-row"><button type="submit" class="m-button m-button-secondary">{{ _('Add to featured') }}</button></div>
       </form>
     </section>
+    </div>
     {% if user.avatar_id or user.cover_id -%}
     <div class="m-row">
       {% if user.avatar_id %}<form method="post" action="{{ url_for('user.remove_avatar') }}" class="m-inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="1"><button type="submit" class="m-button m-button-secondary">{{ _('Remove profile picture') }}</button></form>{% endif %}

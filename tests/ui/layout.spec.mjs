@@ -1,6 +1,6 @@
 // What fits where: text a screenshot would only show cut off, and would go on showing once it was recorded that way.
 import { test, expect } from '@playwright/test';
-import { visit } from './pages.mjs';
+import { SIGNED_IN, visit } from './pages.mjs';
 
 // A longer count, and a language whose word for Notifications is longer than the rail is wide for.
 for (const [name, count, label] of [['as seeded', null, null], ['a long count', '123', null],
@@ -66,4 +66,23 @@ test('the post editor scrolls under the phone tab bar, not over it', async ({ pa
   });
   expect(over.met).toBeGreaterThan(0);
   expect(over.found).toEqual([]);
+});
+
+test('every settings page is as wide as the others, and nothing in it sticks out', async ({ page, context }) => {
+  test.slow();   // a page load for each
+  const widths = {};
+  for (const entry of SIGNED_IN.filter(({ name }) => name.startsWith('settings') || name === 'edit-profile')) {
+    await visit(page, context, entry);
+    const seen = await page.evaluate(() => {
+      const width = (selector) => Math.round(document.querySelector(selector).getBoundingClientRect().width);
+      const main = document.querySelector('#m-main');
+      return { frame: width('.m-column'), tabs: width('nav.m-tabs'), spills: main.scrollWidth - main.clientWidth,
+               room: Math.round(main.clientWidth - parseFloat(getComputedStyle(main).paddingLeft) * 2) };
+    });
+    expect(seen.spills, `${entry.name} scrolls sideways`).toBeLessThanOrEqual(0);
+    expect(seen.frame, `${entry.name} takes the whole width`).toBe(seen.room);
+    widths[entry.name] = [seen.frame, seen.tabs];
+  }
+  expect(Object.keys(widths).length).toBeGreaterThan(10);
+  expect(new Set(Object.values(widths).map(String)).size, JSON.stringify(widths)).toBe(1);
 });

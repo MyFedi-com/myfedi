@@ -1,0 +1,44 @@
+{#- What the settings pages are made of. Import `with context`.
+
+    section(id, title)                    a titled box; its content is the caller's
+    token()                               the CSRF token a plain form carries
+    send(url, text, fields={}, style='secondary', about='')
+                                          one button that is a form of its own; `fields` are its hidden inputs, and
+                                          `about` names what it acts on, for screen readers, where the text alone does not
+    ask(url, text, question, fields={}, about='')
+                                          the same for what should be asked first: the question and the button are in a
+                                          disclosure, so it needs no script
+    radios(f)                             a radio field as a labelled group
+    day(when)                             a date, as a <time>; nothing for none
+-#}
+{% macro token() -%}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{%- endmacro %}
+
+{% macro hidden(fields) -%}{% for name, value in fields.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}{%- endmacro %}
+
+{% macro section(id, title) -%}
+<section class="m-fieldset" id="{{ id }}" aria-labelledby="{{ id }}-heading">
+  <h2 class="m-section-title" id="{{ id }}-heading">{{ title }}</h2>
+  {{ caller() }}
+</section>
+{%- endmacro %}
+
+{% macro send(url, text, fields={}, style='secondary', about='') -%}
+<form method="post" action="{{ url }}">{{ token() }}{{ hidden(fields) }}<button type="submit" class="m-button{{ ' m-button-' ~ style if style }}">{{ text }}{% if about %}<span class="m-visually-hidden">: {{ about }}</span>{% endif %}</button></form>
+{%- endmacro %}
+
+{% macro ask(url, text, question, fields={}, about='') -%}
+<details class="m-confirm">
+  <summary>{{ text }}{% if about %}<span class="m-visually-hidden">: {{ about }}</span>{% endif %}</summary>
+  <p>{{ question }}</p>
+  <form method="post" action="{{ url }}">{{ token() }}{{ hidden(fields) }}<button type="submit" class="m-button m-button-danger">{{ _('Yes, %(action)s', action=text|lower) }}</button></form>
+</details>
+{%- endmacro %}
+
+{% macro radios(f) -%}
+<fieldset class="m-fieldset m-radios" id="{{ f.id }}"{% if f.errors %} aria-describedby="{{ f.id }}-errors"{% endif %}><legend>{{ f.label.text }}</legend>
+  {%- for choice in f %}<label class="m-check">{{ choice(class='m-checkbox') }} <span>{{ choice.label.text }}</span></label>{% endfor -%}
+  {% if f.errors %}<ul class="m-error" id="{{ f.id }}-errors">{% for error in f.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
+</fieldset>
+{%- endmacro %}
+
+{% macro day(when) -%}{% if when %}<time datetime="{{ when.strftime('%Y-%m-%d') }}">{{ when.strftime('%e %b %Y') }}</time>{% endif %}{%- endmacro %}

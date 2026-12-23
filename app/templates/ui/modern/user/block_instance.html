@@ -1,0 +1,5 @@
+{#- Block instance by name (user.user_settings_block_instance): classic user/block_instance.html's form. -#}
+{% extends 'ui/modern/user/_settings_page.html' %}
+{% from 'ui/modern/user/_block_form.html' import block_form with context %}
+{% block heading %}{{ _('Block instance') }}{% endblock %}
+{% block settings %}{{ block_form(form, form.instance_domain, _('Block instance'), _('Enter the domain of the instance you want to block. All content from this instance will be hidden.'), _('Example: lemmy.example.com')) }}{% endblock %}

@@ -1,15 +1,15 @@
 {#- The settings pages' navigation (plan P1 task 13): classic user/_user_nav.html's pages, as a nav of links with
-    aria-current. Pages not yet ported keep classic's own nav inside the shell. -#}
+    aria-current, a sub-page (a block form, an app's password, an authenticator) marking the page it belongs to. -#}
 {% from 'ui/modern/_components/layout.html' import tabs with context %}
 {%- set pages = [('/user/settings', _('Settings'), request.path == '/user/settings'),
                  ('/u/' ~ current_user.link() ~ '/profile', _('Profile'), request.path.endswith('/profile')),
-                 ('/user/settings/filters', _('Blocks & Filters'), request.path == '/user/settings/filters'),
+                 ('/user/settings/filters', _('Blocks & Filters'), request.path.startswith(('/user/settings/filters', '/user/settings/block/'))),
                  (url_for('user.user_settings_sidebar'), _('Sidebar'), request.path == '/user/settings/sidebar'),
                  (url_for('user.user_feed_levels'), _('Your communities'), request.path == '/user/settings/communities'),
                  ('/user/settings/import_export', _('Import & Export'), request.path == '/user/settings/import_export'),
                  (url_for('user.user_settings_aliases'), _('Account aliases'), request.path == '/user/settings/aliases'),
-                 (url_for('user.user_passkey_list'), _('Security'), request.path == '/user/passkeys'),
-                 (url_for('oauth_server.authorised_apps'), _('Authorised apps'), request.path == '/user/settings/apps')] -%}
+                 (url_for('user.user_passkey_list'), _('Security'), request.path.startswith(('/user/passkeys', '/user/totp/'))),
+                 (url_for('oauth_server.authorised_apps'), _('Authorised apps'), request.path.startswith('/user/settings/apps'))] -%}
 {%- if subscription_settings_shown() %}{% set appended = pages.append((url_for('payments.subscription'), _('Subscription'), request.path == '/user/settings/subscription')) %}{% endif -%}
 {%- if connections_offered(current_user) %}{% set appended = pages.append((url_for('user.user_connections'), _('Connected accounts'), request.path == '/user/settings/connections')) %}{% endif -%}
 {%- if referral_page_available(current_user) %}{% set appended = pages.append((url_for('user.user_referrals'), _('Referral code'), request.path == '/user/settings/referrals')) %}{% endif -%}

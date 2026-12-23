@@ -1,0 +1,22 @@
+{#- The services a member can sign in with (user.connect_oauth): classic user/connect_oauth.html. -#}
+{% extends 'ui/modern/user/_settings_page.html' %}
+{% from 'ui/modern/_components/settings.html' import section, send with context %}
+
+{% block settings %}
+<div class="m-settings-sections">
+  {% call section('oauth', _('OAuth Connections')) %}
+  <p>{{ _('Connect your account to these services to log in without a password.') }}</p>
+  <ul class="m-list m-discover">
+    {%- for provider, name, icon, url, words in (('google', 'Google', 'tiny_g_logo.png', 'auth.google_login', _('Connect Google')),
+                                                 ('mastodon', 'Mastodon', 'mastodon_ico.png', 'auth.mastodon_login', _('Connect Mastodon')),
+                                                 ('discord', 'Discord', 'discord_ico.png', 'auth.discord_login', _('Connect Discord'))) if oauth_providers[provider] %}
+    <li><span class="m-row"><img src="/static/images/{{ icon }}" width="16" alt=""> {{ name }} <span class="m-hint">{{ _('Connected') if oauth_connections[provider] else _('Not connected') }}</span></span>
+      {%- if oauth_connections[provider] %}{{ send(url_for('user.connect_oauth'), _('Disconnect'), {'disconnect_provider': provider}, about=name) }}
+      {%- else %}<a class="m-button" href="{{ url_for(url) }}">{{ words }}</a>{% endif %}</li>
+    {%- endfor %}
+  </ul>
+  <p class="m-hint">{{ _('Note: If you connect an OAuth provider, you can use it to log in to your account without a password.') }}</p>
+  <p class="m-hint">{{ _('If you disconnect all OAuth providers, you will need to use your password to log in.') }}</p>
+  {% endcall %}
+</div>
+{% endblock %}

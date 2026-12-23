@@ -1,0 +1,48 @@
+{#- Favourite emoji (user.user_favourite_emoji; spec 2026-12-10-favourite-emoji): classic user/favourite_emoji.html. Every
+    change is a POST answered with a redirect back; with scripts, the search updates as you type (htmx takes this
+    page's #emoji_search_results). -#}
+{% extends 'ui/modern/user/_settings_page.html' %}
+{% from 'ui/modern/_components/settings.html' import section, token with context %}
+
+{% macro named(emoji) -%}
+<span class="m-row"><img class="custom-emoji" src="{{ emoji.url }}" alt="" loading="lazy" referrerpolicy="no-referrer"> {{ emoji.token }} <span class="m-hint">{{ sources.get(emoji.instance_id) or _('this site') }}</span></span>
+{%- endmacro %}
+{% macro change(emoji, action, text, off=false) -%}
+<button type="submit" name="action" value="{{ action }}" class="m-button m-button-secondary"{% if off %} disabled{% endif %}>{{ text }}<span class="m-visually-hidden"> {{ emoji.token }}</span></button>
+{%- endmacro %}
+{% macro about(emoji) -%}{{ token() }}<input type="hidden" name="emoji_id" value="{{ emoji.id }}"><input type="hidden" name="q" value="{{ query }}">{%- endmacro %}
+{% block settings %}
+<div class="m-settings-sections">
+  {% call section('favourites', _('Your favourites (%(count)d of %(most)d)', count=favourites|length, most=most)) %}
+  <p>{{ _('Choose up to %(most)d custom emoji to show first when you react to a post or comment.', most=most) }}</p>
+  {% if favourites -%}
+  <ol class="m-list m-discover" aria-labelledby="favourites-heading">
+    {%- for emoji in favourites %}
+    <li>{{ named(emoji) }}<form method="post" class="m-row">{{ about(emoji) }}{{ change(emoji, 'up', _('Move up'), loop.first) }}{{ change(emoji, 'down', _('Move down'), loop.last) }}{{ change(emoji, 'remove', _('Remove')) }}</form></li>
+    {%- endfor %}
+  </ol>
+  {%- else %}<p>{{ _('You have no favourite emoji yet. Search below to add some.') }}</p>{% endif %}
+  {% endcall %}
+  {% call section('find-emoji', _('Find emoji')) %}
+  <form method="get" role="search" class="m-tag-search" action="{{ url_for('user.user_favourite_emoji') }}">
+    <label for="emoji_q" class="m-visually-hidden">{{ _('Search emoji') }}</label>
+    <input type="search" id="emoji_q" name="q" value="{{ query }}" class="m-input" autocomplete="off" placeholder="{{ _('Search by name, e.g. cat or party') }}"
+           hx-get="{{ url_for('user.user_favourite_emoji') }}" hx-trigger="input changed delay:250ms, search"
+           hx-target="#emoji_search_results" hx-select="#emoji_search_results" hx-swap="outerHTML">
+    <button type="submit" class="m-button m-button-secondary">{{ _('Search') }}</button>
+  </form>
+  <div id="emoji_search_results" aria-live="polite">
+    {%- if results %}
+    <ul class="m-list m-discover" aria-label="{{ _('Emoji matching %(query)s', query=query) }}">
+      {%- for emoji in results %}
+      <li>{{ named(emoji) }}
+        {%- if emoji.id in favourite_ids %}<span class="m-hint">{{ _('In your favourites') }}</span>
+        {%- elif favourites|length >= most %}<span class="m-hint">{{ _('Favourites full') }}</span>
+        {%- else %}<form method="post">{{ about(emoji) }}{{ change(emoji, 'add', _('Add')) }}</form>{% endif %}</li>
+      {%- endfor %}
+    </ul>
+    {%- elif query %}<p>{{ _('No emoji match “%(query)s”.', query=query) }}</p>{% endif %}
+  </div>
+  {% endcall %}
+</div>
+{% endblock %}

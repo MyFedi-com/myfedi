@@ -1,0 +1,5 @@
+{#- Block community by name (user.user_settings_block_community): classic user/block_community.html's form. -#}
+{% extends 'ui/modern/user/_settings_page.html' %}
+{% from 'ui/modern/user/_block_form.html' import block_form with context %}
+{% block heading %}{{ _('Block community') }}{% endblock %}
+{% block settings %}{{ block_form(form, form.community_name, _('Block community'), _('Enter the name or ActivityPub ID of the community you want to block.'), _('Examples: community, !community@example.com, or https://example.com/c/community')) }}{% endblock %}

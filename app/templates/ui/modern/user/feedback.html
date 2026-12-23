@@ -1,0 +1,16 @@
+{#- Feedback to the site's admins (user.user_feedback): classic user/feedback.html. -#}
+{% extends 'ui/modern/user/_settings_page.html' %}
+{% from 'ui/modern/_components/settings.html' import section, radios, token with context %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+
+{% block settings %}
+{{ errors_summary(form) }}
+<form method="post" id="feedback_form" class="m-settings-sections">
+  {{ token() }}
+  {% call section('feedback', _('Send feedback')) %}
+  <p>{{ _("Found a bug, missing a feature, or see something we could do better? Tell us here. Your message goes privately to the site's admins.") }}</p>
+  <p class="m-hint">{{ _('Never put a password in your feedback. No one from %(site_name)s will ever ask you for it.', site_name=current_branding().name) }}</p>
+  {{ radios(form.kind) }}{{ field(form.message) }}{{ field(form.submit) }}
+  {% endcall %}
+</form>
+{% endblock %}

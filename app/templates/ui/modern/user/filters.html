@@ -1,0 +1,71 @@
+{#- Blocks and filters (user.user_settings_filters): classic user/filters.html's three parts. Its tabs of blocks are
+    lists one after another here, so they need no script, and every unblock is a form that comes back to this page. -#}
+{% extends 'ui/modern/user/_settings_page.html' %}
+{% from 'ui/modern/_components/settings.html' import section, ask, token with context %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+
+{% set here = url_for('user.user_settings_filters') %}
+{% macro blocked(id, title, rows, empty, add='', extra='') -%}
+{% call section(id, title) %}
+  {% if add or extra %}<div class="m-row">{% if add %}<a class="m-button m-button-secondary" href="{{ add }}">{{ _('Add block') }}<span class="m-visually-hidden">: {{ title }}</span></a>{% endif %}{{ extra }}</div>{% endif %}
+  {% if rows -%}
+  <ul class="m-list m-discover" aria-labelledby="{{ id }}-heading">
+    {%- for href, name, url, question, more in rows %}
+    <li><span>{% if href %}<a href="{{ href }}">{{ name }}</a>{% else %}{{ name }}{% endif %}{% if more %} <span class="m-hint">{{ more }}</span>{% endif %}</span>{{ ask(url, _('Unblock'), question, about=name) }}</li>
+    {%- endfor %}
+  </ul>
+  {%- else %}<p>{{ empty }}</p>{% endif %}
+{% endcall %}
+{%- endmacro %}
+{% block heading %}{{ _('Blocks & Filters') }}{% endblock %}
+{% block settings %}
+{{ errors_summary(form) }}
+<div class="m-settings-sections">
+  {% call section('hide', _('Hide from your feed')) %}
+  <form method="post" class="m-stack">
+    {{ token() }}
+    {{ field(form.ignore_bots, hint=_('Bots automatically create posts from major news organisations, etc which can be annoying.')) }}
+    {{ field(form.ignore_reposters, hint=_('Reposters automatically copy popular content from reddit, etc, which can feel inauthentic.')) }}
+    {{ field(form.hide_nsfw) }}{{ field(form.hide_nsfl) }}{{ field(form.hide_gen_ai) }}
+    {{ field(form.reply_collapse_threshold, hint=_('Collapse replies with a score at or below this level - click to view.')) }}
+    {{ field(form.reply_hide_threshold, hint=_('Hide replies with a score at or below this level.')) }}
+    {{ field(form.hide_low_quality) }}
+    {{ field(form.community_keyword_filter, hint=_('Use a comma between each word.')) }}
+    {{ field(form.submit) }}
+  </form>
+  {% endcall %}
+  {% call section('keywords-filters', _('Keyword Filters')) %}
+  <p>{{ _('Filters can hide posts that contain keywords you specify, either by making them less noticeable or invisible.') }}</p>
+  <div class="m-row"><a class="m-button m-button-secondary" href="{{ url_for('user.user_settings_filters_add') }}">{{ _('Add filter') }}</a></div>
+  {% if filters -%}
+  <ul class="m-list m-discover" aria-labelledby="keywords-filters-heading">
+    {%- for filter in filters %}
+    <li><span><a href="{{ url_for('user.user_settings_filters_edit', filter_id=filter.id) }}">{{ filter.title }}<span class="m-visually-hidden">: {{ _('Edit') }}</span></a>
+      <span class="m-hint">{{ filter.keywords_string()|shorten(30) }} · {{ _('Invisible') if filter.hide_type == 1 else _('Semi-transparent') }}{% if filter.expire_after %} · {{ _('Expires') }} {{ filter.expire_after }}{% endif %}</span></span>
+      {{ ask(url_for('user.user_settings_filters_delete', filter_id=filter.id), _('Delete'), _('Delete the filter %(title)s?', title=filter.title), about=filter.title) }}</li>
+    {%- endfor %}
+  </ul>
+  {%- else %}<p>{{ _('No filters defined yet.') }}</p>{% endif %}
+  {% endcall %}
+  {% call section('blocks', _('Blocks')) %}
+  <p>{{ _('Manage which users, communities, domains or instances you want to block. Blocking them means you will no longer see any posts associated with them.') }}</p>
+  <p>{{ _("Add new blocks when you see content you don't like - click the 3 dot menu on the post or comment to see blocking options.") }}</p>
+  {% endcall %}
+  {% set rows = [] %}
+  {%- for person in blocked_users %}{% set appended = rows.append((url_for('activitypub.user_profile', actor=person.link()), person.display_name(), url_for('user.unblock_profile', actor=person.link(), redirect=here), _('Unblock %(name)s?', name=person.display_name()), '')) %}{% endfor %}
+  {% set lists %}<a class="m-button m-button-secondary" href="{{ url_for('blocklist.blocklists') }}">{{ _('Blocklists') }}</a>{% endset %}
+  {{ blocked('blocked-people', _('People'), rows, _('No blocked people'), url_for('user.user_settings_block_user'), lists) }}
+  {% set rows = [] %}
+  {%- for community in blocked_communities %}{% set appended = rows.append((url_for('activitypub.community_profile', actor=community_href(community)), community.title, url_for('user.user_community_unblock', community_id=community.id, redirect=here), _('Unblock %(name)s?', name=community.title), '')) %}{% endfor %}
+  {{ blocked('blocked-communities', _('Communities'), rows, _('No blocked communities'), url_for('user.user_settings_block_community')) }}
+  {% set rows = [] %}
+  {%- for domain in blocked_domains %}{% set appended = rows.append((url_for('domain.show_domain', domain_id=domain.id), domain.name, url_for('domain.domain_unblock', domain_id=domain.id, redirect=here), _('Unblock %(name)s?', name=domain.name), '')) %}{% endfor %}
+  {{ blocked('blocked-domains', _('Domains'), rows, _('No blocked domains'), url_for('user.user_settings_block_domain')) }}
+  {% set rows = [] %}
+  {%- for instance in blocked_instances %}{% set appended = rows.append(('https://' ~ instance.domain, instance.domain, url_for('instance.instance_unblock', instance_id=instance.id, redirect=here), _('Unblock everyone from %(instance)s?', instance=instance.domain), '')) %}{% endfor %}
+  {{ blocked('blocked-instances', _('Instances'), rows, _('No blocked instances'), url_for('user.user_settings_block_instance')) }}
+  {% set rows = [] %}
+  {%- for flair in blocked_flair %}{% set appended = rows.append(('', flair.flair, url_for('user.user_flair_unblock', flair_id=flair.id, redirect=here), _('Unblock the flair %(flair)s?', flair=flair.flair), flair.community.title)) %}{% endfor %}
+  {{ blocked('blocked-flair', _('Flair'), rows, _('No blocked flair')) }}
+</div>
+{% endblock %}

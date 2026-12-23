@@ -1,0 +1,65 @@
+{#- Subscription (payments.subscription): classic payments/_subscription_panel.html's membership, card, code and
+    payments, each form coming back to this page. -#}
+{% extends 'ui/modern/user/_settings_page.html' %}
+{% from 'ui/modern/_components/settings.html' import section, send, token with context %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+
+{% block settings %}
+{% if lapsed %}<p class="m-notice m-notice-warning">{{ _('Your subscription has ended. Renew it to carry on using this site.') }}</p>{% endif %}
+{% if held_code %}
+<div class="m-notice m-notice-info m-row">
+  <p>{{ _('Code %(code)s: %(off)s off your next payment.', code=held_code.code, off=(held_code.percent|string + '%') if held_code.kind == 'percent' else money(held_code.amount_minor, currency or 'usd')) }}</p>
+  {{ send(url_for('payments.clear_code'), _('Clear it'), {'next': here}) }}
+</div>
+{% endif %}
+<div class="m-settings-sections">
+  {% call section('membership', _('Subscription')) %}
+  {% if not subscriptions %}<p>{{ _('You have no subscription at the moment.') }}</p>{% endif %}
+  {% for subscription in subscriptions %}
+  <div class="m-card m-stack">
+    <h3>{{ titles.get(subscription.offer_id) or _('Subscription') }}</h3>
+    {% if subscription.provider_kind == 'complimentary' -%}
+    <p>{{ _('Complimentary, with no end date.') }}</p>
+    {%- elif subscription.provider_kind == 'reward' -%}
+    <p>{{ _('Free until %(date)s: a referral reward, while enough of the members you referred keep paying.', date=subscription.current_period_end.strftime('%Y-%m-%d')) }}</p>
+    {%- elif subscription.ends_at -%}
+    <p>{{ _('Cancelled. It runs until %(date)s.', date=subscription.ends_at.strftime('%Y-%m-%d')) }}</p>
+    {%- else -%}
+    {% if subscription.current_period_end %}<p>{{ _('Paid until %(date)s. It does not renew by itself: pay again before then.', date=subscription.current_period_end.strftime('%Y-%m-%d')) }}</p>
+    {% elif subscription.renews_at %}<p>{{ _('Renews on %(date)s.', date=subscription.renews_at.strftime('%Y-%m-%d')) }}</p>{% endif %}
+    {% if member and subscription.provider_kind not in ('gift', 'reward') %}
+    {{ send(url_for('payments.cancel', subscription_id=subscription.id), _('Cancel subscription'), {'next': here}) }}
+    <p class="m-hint">{{ _('Cancelling stops payment now; what you have paid for runs to the end of this month of it.') }}</p>
+    {% endif %}
+    {%- endif %}
+  </div>
+  {% endfor %}
+  {% if not complimentary or (member and current_user.stripe_customer_id) %}
+  <div class="m-row">
+    {% if not complimentary %}<a class="m-button" href="{{ plans_url }}">{{ _('See the plans') }}</a>{% endif %}
+    {% if member and current_user.stripe_customer_id %}{{ send(url_for('payments.billing'), _('Update credit card details'), {'next': here}) }}{% endif %}
+  </div>
+  {% endif %}
+  {% endcall %}
+  {% if redeem_form %}
+  {% call section('have-code', _('Have a code?')) %}
+  <form method="post" action="{{ url_for('payments.redeem') }}" class="m-stack">{{ token() }}<input type="hidden" name="next" value="{{ here }}">{{ field(redeem_form.code) }}{{ field(redeem_form.redeem) }}</form>
+  {% endcall %}
+  {% endif %}
+  {% if payments %}
+  {% call section('payments', _('Your payments')) %}
+  <div class="m-table-scroll">
+  <table class="m-table m-table-text">
+    <thead><tr><th scope="col">{{ _('Date') }}</th><th scope="col">{{ _('For') }}</th><th scope="col">{{ _('Amount') }}</th><th scope="col">{{ _('Status') }}</th></tr></thead>
+    <tbody>
+      {%- for payment in payments %}
+      <tr><td>{{ localize_datetime(payment.created_at, locale) }}</td><td>{{ titles.get(payment.offer_id) or _('Donation') }}</td><td>{{ money(payment.amount_minor, payment.currency) }}</td>
+        <td>{{ {'paid': _('Paid'), 'refunded': _('Refunded')}.get(payment.status, _('Under review')) }}</td></tr>
+      {%- endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endcall %}
+  {% endif %}
+</div>
+{% endblock %}

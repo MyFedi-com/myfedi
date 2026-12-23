@@ -1,0 +1,66 @@
+{#- Referral code, and the codes an admin made for this member to hand out (user.user_referrals): classic
+    user/referrals.html. -#}
+{% extends 'ui/modern/user/_settings_page.html' %}
+{% from 'ui/modern/_components/settings.html' import section, send, ask with context %}
+
+{% macro shown(id, label, value) -%}
+<div class="m-field"><label class="m-label" for="{{ id }}">{{ label }}</label><input type="text" class="m-input" id="{{ id }}" value="{{ value }}" readonly></div>
+{%- endmacro %}
+{% block settings %}
+<div class="m-settings-sections">
+  {% if own %}
+  {% call section('own-code', _('Referral code')) %}
+  {% if not charges -%}
+  <p>{{ _('New accounts can only be created with a referral code. Share your link or QR code with people you want to invite; their account is approved straight away.') }}</p>
+  {%- elif gives -%}
+  <p>{{ _('Joining this site needs a subscription or a code. Share your link or QR code with people you want to invite: joining with your code gives them %(gives)s.', gives=gives) }}</p>
+  {%- else -%}
+  <p class="m-notice m-notice-warning">{{ _('Your code cannot be used to join at the moment, because it has nothing to give. Ask an admin to set what referral codes give.') }}</p>
+  {%- endif %}
+  <p id="referral_domain">{{ _('People who join with your code or link get an account on %(domain)s.', domain=domain) }}</p>
+  {% if link %}
+  {{ shown('referral_code', _('Your code'), user.referral_code) }}{{ shown('referral_link', _('Your link'), link) }}
+  <div class="referral_qr">{{ qr_svg | safe }}</div>
+  <div class="m-row"><a href="{{ url_for('user.user_referrals_qr_png') }}" class="m-button m-button-secondary">{{ _('Download QR code (PNG)') }}</a></div>
+  <ul class="m-list">
+    {% if exempt -%}
+    <li>{{ _('Signups with this code: %(uses)d. Admins have no limit.', uses=uses) }}</li>
+    {%- else -%}
+    <li>{{ _('Signups with this code: %(uses)d', uses=uses) }}{% if per_code %} / {{ per_code }}{% endif %}.</li>
+    <li>{{ _('All your referrals: %(lifetime)d', lifetime=lifetime) }}{% if per_user %} / {{ per_user }}{% endif %}.</li>
+    <li>{{ _('Signups left with this code: %(left)s', left=code_left if code_left is not none else _('unlimited')) }}.</li>
+    <li>{{ _('Signups left in total: %(left)s', left=lifetime_left if lifetime_left is not none else _('unlimited')) }}.</li>
+    {%- endif %}
+    {% if paying is not none %}<li>{{ _('Referred members paying: %(paying)d of %(goal)d.', paying=paying, goal=paying_goal) }}</li>{% endif %}
+    {% if free_until %}<li>{{ _('Your membership is free until %(date)s while %(goal)d of the members you referred keep paying.', date=free_until.strftime('%Y-%m-%d'), goal=paying_goal) }}</li>{% endif %}
+  </ul>
+  {{ ask(url_for('user.user_referrals_generate'), _('Regenerate referral code'), _('Make a new referral code? The old one stops working.')) }}
+  <p class="m-hint">{{ _('Your current link and QR code will stop working.') }}</p>
+  {% else %}{{ send(url_for('user.user_referrals_generate'), _('Generate referral code'), style='') }}{% endif %}
+  {% endcall %}
+  {% endif %}
+  {% if assigned %}
+  {% call section('assigned', _('Codes to hand out')) %}
+  <p>{{ _('An admin made these codes for you to give to people. They are not referrals.') }}</p>
+  {% for item in assigned %}
+  {% set row = item.row %}
+  <section class="m-card m-stack" id="assigned-{{ row.id }}" aria-labelledby="assigned-{{ row.id }}-code">
+    <h3 id="assigned-{{ row.id }}-code"><code>{{ row.code }}</code></h3>
+    {% if item.gives %}<p>{{ _('It gives %(gives)s.', gives=item.gives) }}</p>{% endif %}
+    {% if not item.usable %}<p class="m-notice m-notice-warning">{{ _('This code cannot be used at the moment.') }}</p>{% endif %}
+    <p>{{ _('Used: %(uses)d', uses=item.uses) }}{% if row.max_uses %} / {{ row.max_uses }}{% endif %}{% if row.expires_at %}. {{ _('Last day: %(date)s', date=row.expires_at.strftime('%Y-%m-%d')) }}{% endif %}</p>
+    {% if item.link %}
+    {{ shown('assigned-link-' ~ row.id, _('Link to join with it'), item.link) }}
+    <div class="referral_qr">{{ item.qr_svg | safe }}</div>
+    <div class="m-row"><a href="{{ url_for('user.user_assigned_code_qr_png', code_id=row.id) }}" class="m-button m-button-secondary">{{ _('Download QR code (PNG)') }}</a></div>
+    {% else %}<p class="m-hint">{{ _('No site here sells what this code gives to people joining, so there is no link to join with. A member enters the code under Settings, Subscription.') }}</p>{% endif %}
+    {% if item.deletable %}
+    {{ ask(url_for('user.user_assigned_code_delete', code_id=row.id), _('Delete this code'), _('Delete this code? This cannot be undone.')) }}
+    <p class="m-hint">{{ _('It stops working at once, and its link and QR code with it. Whoever has used it keeps what it gave them.') }}</p>
+    {% endif %}
+  </section>
+  {% endfor %}
+  {% endcall %}
+  {% endif %}
+</div>
+{% endblock %}
