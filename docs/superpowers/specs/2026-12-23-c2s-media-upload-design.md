@@ -48,7 +48,7 @@ ActivityStreams way is an `attachment` whose `id` is the upload's.
 7. This design approved as drafted.
 
 Matched to existing policy, not new: how many pictures a post holds is the site's `max_album_images` (4 unless an
-admin sets otherwise, at most 9); each picture at most 10 MB (`MEDIA_MAX_BYTES`, R207); alt text at most 1,500
+admin sets otherwise, at most 9); each picture at most 10 MB (`MAX_IMAGE_UPLOAD_BYTES`, R207); alt text at most 1,500
 characters (`ALT_TEXT_MAX`); the largest side `MEDIA_IMAGE_MAX_DIMENSION`; the types the shared upload takes.
 
 ## 5. Behaviour
@@ -56,18 +56,19 @@ characters (`ALT_TEXT_MAX`); the largest side `MEDIA_IMAGE_MAX_DIMENSION`; the t
 - **U1, discovery.** A local person's actor document names `endpoints.uploadMedia`, `<actor id>/media` (`https`),
   a term the ActivityStreams context already defines.
 - **U2, the limits.** A GET of `uploadMedia`, asking for JSON with the owner's usable token, answers what an upload
-  and a post may be: `{"maxAttachments": max_album_images(), "maxBytes": MEDIA_MAX_BYTES, "maxDimension":
+  and a post may be: `{"maxAttachments": max_album_images(), "maxBytes": MAX_IMAGE_UPLOAD_BYTES, "maxDimension":
   MEDIA_IMAGE_MAX_DIMENSION, "maxDescription": ALT_TEXT_MAX, "mediaTypes": [the image types the shared upload
   takes]}`. No convention exists (§2); the names are this server's.
 - **U3, an upload.** A POST of `multipart/form-data` to `uploadMedia`, with a `file` part (its `Content-Type` an
   image type U2 names) and an optional `object` part (`application/activity+json` or the ld+json profile): an
   `Image`, a `Document` of an `image/` type, or a `Create` of one. Its `name`, when text, is the alt text (trimmed;
-  at most `maxDescription`). Stored as the Mastodon API's uploads are (`store_upload`: the shared upload re-encodes
+  longer than `maxDescription` is refused, 400). Stored as the Mastodon API's uploads are (`store_upload`: the shared upload re-encodes
   the picture, strips its EXIF and XMP, records the owner in `user_file`); published nowhere. The answer is 201 with
   `Location` the upload's id, `<actor id>/media/<n>`, and the `Image`: `id`, `type`, `mediaType`, `url` (this
   server's copy), `name` when it has alt text, `width` and `height` when known. Refused, with nothing stored: a body
   that is not multipart, 415; no `file`, or an `object` of another type or not JSON, 400; a file over `maxBytes`, 413;
-  a type the shared upload does not take, or a file that is not that picture, 422 (`is_refused_upload`).
+  a type the shared upload does not take, or a file that is not that picture, 422 (`is_refused_upload`). The
+  picture is stored by the type its part declares, whatever its file name.
 - **U4, reading an upload.** A GET of an upload's id with its uploader's token answers its `Image` as U3 does; with
   anyone else's token, or for an upload deleted on the website, 404 (Mastodon's `own_uploads`).
 - **U5, a post with pictures.** The outbox's `Create` of a post (a `Note`, `Article` or `Page` to the public, the
@@ -76,8 +77,9 @@ characters (`ALT_TEXT_MAX`); the largest side `MEDIA_IMAGE_MAX_DIMENSION`; the t
   text, replaces its upload's alt text. One picture makes an image post, two or more a gallery post, as the Mastodon
   API's statuses do (`write_status`); the text may then be blank. Refused, and nothing made: more than
   `maxAttachments` (400 `Validation failed: at most N pictures`); an id that is not one of the owner's uploads, or a
-  `Link` or another server's address (400 `Validation failed: a picture is not yours or not there`); pictures with a
-  link (`url`), since a post is one or the other (400).
+  another server's address (400 `Validation failed: a picture is not yours or not there`); one named twice (400
+  `Validation failed: a picture is named twice`); pictures with a link (`url`, or an `attachment` `Link`, which stays
+  the post's link as stage 12 reads it), since a post is one or the other (400).
 - **U6, a reply with pictures.** A `Create` of a reply may carry `attachment` as U5 does; its pictures go in the
   comment's body, after its text, as Markdown images with their alt text (as `_with_pictures` does). Its text may
   then be blank.
@@ -88,9 +90,11 @@ characters (`ALT_TEXT_MAX`); the largest side `MEDIA_IMAGE_MAX_DIMENSION`; the t
   in its `attachment`, in order, as `Image`s with `url`, and `name` from their alt text; another server's picture in
   a body is never listed (M2). The `content` is unchanged.
 - **U9, the owner's profile picture.** P6's `Update` of the owner's Person also takes `icon`: an `Image` naming one
-  of the owner's uploads by id, which becomes their avatar as the website's avatar upload makes one
-  (`save_icon_file`, the old avatar removed, `federate_profile`), the upload then deleted. `icon` naming anything else
-  is refused (400), and nothing changes; `null` stays refused (P6). The answer is P6's. Scope `write:accounts`, as P6.
+  of the owner's uploads by id (or that bare id), which becomes their avatar as the website's avatar upload makes one
+  (`save_icon_file`, the old avatar removed, `federate_profile`), the upload then deleted. The upload is read (from
+  this server's disk, else its own address) and made the avatar before the name or about text change, so a picture
+  that cannot be read (422) or made an avatar (422) changes nothing. `icon` naming anything else is refused (400), and
+  nothing changes; `null` stays refused (P6). The answer is P6's. Scope `write:accounts`, as P6.
 - **U10, who may.** As P5: no Bearer token or an unusable one, 401 `invalid_token`; without `write:media`, 403
   `insufficient_scope`; another person's token, or another person's `uploadMedia`, 403. Secure mode lets a Bearer
   through to U2's and U4's GETs (`BEARER_READ_ENDPOINTS`). Every answer carries `Cache-Control: private, no-store`

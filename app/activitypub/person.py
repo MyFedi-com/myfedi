@@ -159,7 +159,9 @@ def person_document(user) -> dict:
                            'publicKeyPem': user.public_key},
              # the C2S API (spec 2026-12-18-c2s-api-design §1): the OAuth server of the domain whose tokens work here
              'endpoints': {'sharedInbox': f'{base}/inbox', 'oauthAuthorizationEndpoint': f'{base}/oauth/authorize',
-                           'oauthTokenEndpoint': f'{base}/oauth/token'},
+                           'oauthTokenEndpoint': f'{base}/oauth/token',
+                           # where the owner's client uploads a picture (spec 2026-12-23-c2s-media-upload-design U1)
+                           'uploadMedia': f'{user.public_url()}/media'},
              'published': ap_datetime(user.created),
              'attributionDomains': [domain_authority(home)]}
     actor['@context'].append(featured_collections.FEATURED_CONTEXT_TERMS)

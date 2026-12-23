@@ -61,8 +61,8 @@ def _made(response) -> Post:
 @pytest.mark.parametrize('fields', [
     {'attachment': [{'type': 'Link', 'href': LINK}]},
     {'attachment': {'type': 'Link', 'href': f'  {LINK} '}},
-    {'attachment': [{'type': 'Image', 'url': 'https://x.example/a.png'}, 'junk', {'type': 'Link', 'href': ''},
-                    {'type': 'Link', 'href': LINK}]},
+    # an empty Link is skipped; since stage 20 anything but a Link names a picture (c2s-media-upload-design U5)
+    {'attachment': [{'type': 'Link', 'href': ''}, {'type': 'Link', 'href': LINK}]},
     {'url': LINK},
     {'url': {'type': 'Link', 'href': LINK}},
     {'attachment': [{'type': 'Link', 'href': LINK}], 'url': 'https://other.example/'},   # the attachment wins

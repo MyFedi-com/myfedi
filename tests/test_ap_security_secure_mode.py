@@ -52,7 +52,9 @@ def test_the_exempt_and_ap_only_lists_are_pinned():
     assert MINIMAL_ACTOR_ENDPOINTS == ('activitypub.user_profile', 'activitypub.community_profile',
                                        'activitypub.feed_profile')
     # ...keeping only these endpoints: the shared inbox, and the OAuth endpoints a C2S client needs (C2S spec §1)
-    assert MINIMAL_ACTOR_ENDPOINT_NAMES == ('sharedInbox', 'oauthAuthorizationEndpoint', 'oauthTokenEndpoint')
+    # and uploadMedia, where the owner's client sends a picture (C2S stage 20)
+    assert MINIMAL_ACTOR_ENDPOINT_NAMES == ('sharedInbox', 'oauthAuthorizationEndpoint', 'oauthTokenEndpoint',
+                                            'uploadMedia')
     # alsoKnownAs: account aliases, published so another server will move an account here (Mastodon's Move check
     # fetches the target unsigned first). outbox: Lemmy cannot parse a Person or Group without one
     # followers: its address only, for a C2S client's followers-only post; the collection stays refused unsigned
@@ -74,7 +76,8 @@ def test_the_exempt_and_ap_only_lists_are_pinned():
                                      'activitypub.user_conversations', 'activitypub.user_conversation',
                                      'activitypub.user_blocked', 'activitypub.user_timeline',
                                      'activitypub.user_tube', 'activitypub.user_person',
-                                     'activitypub.user_person_posts', 'activitypub.user_person_comments')
+                                     'activitypub.user_person_posts', 'activitypub.user_person_comments',
+                                     'activitypub.user_media', 'activitypub.user_upload')
 
 
 def _refusal(app, path='/post/1', method='GET', accept=AP_ACCEPT, secure=True):
@@ -367,8 +370,10 @@ def test_an_unsigned_fetch_of_an_actor_gets_a_minimal_document(app, secure_actor
     server = app.config['SERVER_URL']
     shared = {'sharedInbox': f'{server}/inbox'}
     oauth = {'oauthAuthorizationEndpoint': f'{server}/oauth/authorize', 'oauthTokenEndpoint': f'{server}/oauth/token'}
-    # a person keeps the OAuth endpoints a C2S client signs in with before it has any token (C2S spec §1)
-    assert document['endpoints'] == (shared | oauth if kind == 'user' else shared)
+    # a person keeps the OAuth endpoints a C2S client signs in with before it has any token (C2S spec §1), and where
+    # it uploads a picture (C2S stage 20)
+    upload = {'uploadMedia': f"{document['id']}/media"}
+    assert document['endpoints'] == (shared | oauth | upload if kind == 'user' else shared)
     assert document['publicKey']['owner'] == document['id']
     assert 'publicKeyPem' in document['publicKey']
     assert _public_actor_cache(response)   # the same for every unsigned requester; a signer never shares its entry
@@ -421,7 +426,7 @@ def test_a_minimal_document_omits_endpoints_the_actor_does_not_have(app):
     with app.test_request_context('/u/alice') as context:
         context.request.environ['pyfedi.minimal_actor_document'] = True
         assert actor_document({'id': 'x', 'type': 'Person', 'name': 'n'}) == {'id': 'x', 'type': 'Person'}
-        assert actor_document({'id': 'x', 'endpoints': {'uploadMedia': 'u', 'sharedInbox': ''}}) == {'id': 'x'}
+        assert actor_document({'id': 'x', 'endpoints': {'proxyUrl': 'u', 'sharedInbox': ''}}) == {'id': 'x'}
 
 
 # Lemmy (0.19 and 1.0) refuses to parse a Person or Group missing any of these, and so drops every activity whose

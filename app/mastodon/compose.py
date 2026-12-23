@@ -151,11 +151,11 @@ def _media(fields: dict) -> list:
     return files
 
 
-def _album(files: list) -> list[dict]:
+def album_of(files: list) -> list[dict]:
     return [{'url': file.source_url, 'alt_text': file.alt_text, 'file_name': file.file_name} for file in files]
 
 
-def _with_pictures(text: str, files: list) -> str:
+def with_pictures(text: str, files: list) -> str:
     """A comment holds no attachments: its pictures go in its body, as Markdown images, which PieFed renders."""
     pictures = ['![{}]({})'.format((file.alt_text or '').replace(']', ''), file.source_url) for file in files]
     return '\n\n'.join([part for part in (text.strip(), *pictures) if part])
@@ -198,7 +198,7 @@ def write_status(fields: dict):
             raise _Refused('Record not found', 404)
         post = parent if isinstance(parent, Post) else parent.post
         _uid, reply = shared_reply.make_reply(
-            {'body': _with_pictures(text, files), 'notify_author': True, 'language_id': language_id,
+            {'body': with_pictures(text, files), 'notify_author': True, 'language_id': language_id,
              'content_warning': warning},
             post, parent.id if isinstance(parent, PostReply) else None, SRC_API, auth)
         return reply
@@ -218,7 +218,7 @@ def write_status(fields: dict):
         kind = POST_TYPE_LINK
         fields_in.update(url=files[0].source_url, image_alt_text=files[0].alt_text or '')
     elif files:           # two to four: a gallery post holds every picture (spec 2026-11-01 G-5)
-        kind, album = POST_TYPE_GALLERY, _album(files)
+        kind, album = POST_TYPE_GALLERY, album_of(files)
     _uid, post = shared_post.make_post(fields_in, community, kind, SRC_API, auth, album=album)
     return post
 

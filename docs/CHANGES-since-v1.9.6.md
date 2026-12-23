@@ -1279,6 +1279,17 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   that passes `VIDEO_COPY_MAX_BYTES` is stopped and refused. A fediverse video's own files come before its HLS
   playlist's, and a playlist file without sound is never kept. Web pages and federation are unchanged (spec
   `2026-12-22-c2s-video-copies-design.md`, V1-V7).
+- **C2S people's profiles.** A local person's actor document names `person`, the owner's read of anyone's profile
+  with what they posted and commented on this server, and the outbox takes an `Update` of the owner's own Person
+  (name and about text) with `write:accounts` (spec `2026-12-23-c2s-profiles-design.md`).
+- **C2S pictures.** A local person's actor document names `endpoints.uploadMedia` (also in the minimal document
+  unsigned fetchers get). With `write:media`, a multipart POST of `file` (and an optional `object` part: an Image
+  with its alt text as `name`) stores a picture as the Mastodon API's media upload does and answers 201 with its
+  `Location`; `GET` of that endpoint gives the limits (count, bytes, side, alt text, types), and of an upload its
+  `Image`. A post's `attachment` may then name up to the site's album limit of the owner's uploads: one makes an
+  image post, more a gallery, and a reply carries them in its body; a direct message takes none. The Person
+  `Update` takes `icon`, an upload, as the new avatar. Readers' copies of comments list this server's pictures in
+  them as `attachment` (spec `2026-12-23-c2s-media-upload-design.md`).
 - **Private messages past a block, and edits of muted ones.** The alpha API's `POST /private_message` and `PUT
   /private_message` now refuse a message or an edit when either person blocked the other ("You cannot message this
   account."), as the web chat does, and an edit needs what sending needs. An edited message no longer notifies a
