@@ -46,6 +46,8 @@ NOT_HERE = {
     '/u/<actor>/person': 'the owner\'s own C2S read, which Lemmy never fetches',
     '/u/<actor>/person/posts': 'the owner\'s own C2S read, which Lemmy never fetches',
     '/u/<actor>/person/comments': 'the owner\'s own C2S read, which Lemmy never fetches',
+    '/u/<actor>/media': 'the owner\'s own C2S upload limits, which Lemmy never fetches',
+    '/u/<actor>/media/<int:file_id>': 'the owner\'s own C2S upload, which Lemmy never fetches',
     '/u/<actor>/conversations': 'the owner\'s own C2S read, which Lemmy never fetches',
     '/u/<actor>/conversations/<int:conversation_id>': 'the owner\'s own C2S read, which Lemmy never fetches',
     '/c/<actor>/following': 'Lemmy never fetches it (a Group follows nothing in Lemmy)',

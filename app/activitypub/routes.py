@@ -31,7 +31,7 @@ from app.project_links import project_links
 from app.onion_store import onion_store_optional
 from app.activitypub.actor_lookup import find_actor_by_url
 from app.activitypub import featured_collections
-from app.activitypub import reader_media
+from app.activitypub import c2s_media, reader_media
 from app.activitypub.featured_collections import FEATURED_CONTEXT_TERMS
 from app.activitypub.person import c2s_terms, comments_url, communities_url, community_posts_url, \
     person_comments_url, person_posts_url, \
@@ -3376,6 +3376,36 @@ def user_person_comments(actor):
         return user
     return _person_collection(user, person_comments_url(user, person),
                               lambda: c2s.person_comments_page(user, person, OUTBOX_PAGE_SIZE))
+
+
+@bp.route('/u/<actor>/media', methods=['POST'])
+@require_oauth()
+def post_user_media(actor):
+    """An upload to the owner's `uploadMedia` (C2S stage 20, spec 2026-12-23-c2s-media-upload-design U3)."""
+    return c2s_media.post_upload(local_actor_user(actor))
+
+
+def _media_reader(actor):
+    """The owner, for U2 and U4, or the refusal or redirect to answer instead."""
+    actor = actor.strip()
+    user = local_actor_user(actor)
+    if (refused := c2s.media_reader_refused(user)) is not None:   # U10
+        return None, refused
+    return user, None
+
+
+@bp.route('/u/<actor>/media', methods=['GET'])
+def user_media(actor):
+    """What an upload and a post may be (U2), to the owner."""
+    user, refused = _media_reader(actor)
+    return refused if user is None else c2s_media.limits_answer()
+
+
+@bp.route('/u/<actor>/media/<int:file_id>', methods=['GET'])
+def user_upload(actor, file_id):
+    """One of the owner's uploads as its `Image` (U4)."""
+    user, refused = _media_reader(actor)
+    return refused if user is None else c2s_media.upload_answer(user, file_id)
 
 
 # How many of a collection's items are unread (spec 2026-12-21-c2s-media-design M6), in stage 5's namespace (c2s_terms)

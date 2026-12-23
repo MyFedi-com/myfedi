@@ -5,6 +5,8 @@ this server's copy of it (spec 2026-12-22-c2s-video-copies-design V2). Loading a
 tell that server the reader's address, and a client cannot tell a copy from an original by its address."""
 from urllib.parse import urlsplit
 
+from bs4 import BeautifulSoup
+
 from app.constants import POST_TYPE_GALLERY, POST_TYPE_IMAGE
 from app.federation_urls import owner_domain
 from app.model_helpers import guess_mime_type
@@ -147,6 +149,29 @@ def _attached_files(post) -> list:
     return []   # no other kind renders its pictures as attachments
 
 
+def comment_pictures(comment, base: str) -> list[dict]:
+    """The pictures in `comment`'s body that are plainly files of our media (`_our_file`, as M2 keeps a post's), in
+    order, each once, as `Image`s named under `base` with their alt text (spec 2026-12-23-c2s-media-upload-design U8).
+    Another server's never."""
+    html = getattr(comment, 'body_html', None) or ''
+    if '<img' not in html:
+        return []
+    pictures, seen = [], set()
+    for tag in BeautifulSoup(html, 'html.parser').find_all('img'):
+        url = _ours_on(tag.get('src'), base)
+        if url is None or url in seen:
+            continue
+        seen.add(url)
+        picture = {'type': 'Image', 'url': url}
+        mime = guess_mime_type(urlsplit(url).path)
+        if mime.startswith('image/'):
+            picture['mediaType'] = mime
+        if isinstance(tag.get('alt'), str) and tag['alt'].strip():
+            picture['name'] = tag['alt'].strip()
+        pictures.append(picture)
+    return pictures
+
+
 def for_reader(activity: dict, obj, owner) -> dict:
     """`activity`, the Create of the post or comment `obj` as `owner` reads it, with its object's pictures, author and
     media as M2, M3 and M5 say."""
@@ -172,6 +197,9 @@ def for_reader(activity: dict, obj, owner) -> dict:
             document['attachment'] = kept
         else:   # every one was a picture held elsewhere
             del document['attachment']
+    if not is_post and (pictures := comment_pictures(obj, base)):   # U8: its body's pictures that are ours
+        named = {entry.get('url') for entry in document.get('attachment', []) if isinstance(entry, dict)}
+        document['attachment'] = document.get('attachment', []) + [p for p in pictures if p['url'] not in named]
     if obj.author is not None and not obj.author.deleted:
         document['attributedTo'] = person_inline(obj.author, base)
     if is_post and (file := media_document(post, base) or copy_document(post, owner, base, document)) is not None:

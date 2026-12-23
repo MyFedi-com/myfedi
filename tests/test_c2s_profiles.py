@@ -348,8 +348,9 @@ def test_a_partial_update_changes_only_what_it_names(world):
     assert (_fresh(me).title, _fresh(me).about) == ('New name', 'Old about')
     assert _profile(world, source={'content': 'New about', 'mediaType': 'text/markdown'}).status_code == 201
     assert (_fresh(me).title, _fresh(me).about) == ('New name', 'New about')
-    assert _profile(world, icon={'type': 'Image', 'url': 'https://elsewhere.example/a.png'}).status_code == 201
-    assert (_fresh(me).title, _fresh(me).about, _fresh(me).avatar_id) == ('New name', 'New about', None)
+    assert _profile(world, image={'type': 'Image', 'url': 'https://elsewhere.example/a.png'}).status_code == 201
+    assert (_fresh(me).title, _fresh(me).about, _fresh(me).cover_id) == ('New name', 'New about', None)
+    # the picture: since stage 20 an upload of the owner's (spec 2026-12-23-c2s-media-upload-design U9)
 
 
 def test_a_blank_name_or_about_clears_it(world):

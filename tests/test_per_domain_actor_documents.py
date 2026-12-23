@@ -72,7 +72,8 @@ def test_a_shop_accounts_document_names_only_shop(app, shop_rows):
     assert document['id'] == f'{SHOP_BASE}/u/goldie'
     assert document['endpoints'] == {'sharedInbox': f'{SHOP_BASE}/inbox',   # C2S: the OAuth server of its domain
                                      'oauthAuthorizationEndpoint': f'{SHOP_BASE}/oauth/authorize',
-                                     'oauthTokenEndpoint': f'{SHOP_BASE}/oauth/token'}
+                                     'oauthTokenEndpoint': f'{SHOP_BASE}/oauth/token',
+                                     'uploadMedia': f'{SHOP_BASE}/u/goldie/media'}   # C2S stage 20, on its domain
     assert document['publicKey']['id'] == f'{SHOP_BASE}/u/goldie#main-key'
     assert document['publicKey']['owner'] == f'{SHOP_BASE}/u/goldie'
     assert document['icon']['url'] == f'{SHOP_BASE}/static/media/users/sh/op/avatar.webp'

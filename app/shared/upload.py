@@ -45,6 +45,8 @@ def open_uploaded_image(path, allowed_extensions):
 
 UPLOAD_REFUSED = 'filetype not allowed'
 SVG_REFUSED = 'SVG file could not be sanitized'
+# The picture types an upload may be, by its name: the C2S uploads name them by type (app.activitypub.c2s_media)
+UPLOAD_IMAGE_EXTENSIONS = ('.gif', '.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.mpo', '.avif', '.svg')
 
 
 def is_refused_upload(exc: Exception) -> bool:
@@ -64,7 +66,7 @@ def process_upload(image_file, destination='posts', user: User | None = None, ow
         raise Exception('file not uploaded')
 
     # Images only: video and audio are uploaded with a post, by moderators of media communities (spec A13.6)
-    allowed_extensions = ['.gif', '.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.mpo', '.avif', '.svg']
+    allowed_extensions = list(UPLOAD_IMAGE_EXTENSIONS)
     file_ext = os.path.splitext(image_file.filename)[1]
     if file_ext.lower() not in allowed_extensions:
         raise Exception('filetype not allowed')

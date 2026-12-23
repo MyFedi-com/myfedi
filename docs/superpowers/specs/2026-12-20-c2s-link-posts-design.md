@@ -46,6 +46,8 @@ that it is `http` or `https`, and is what the alpha API's link posts use.
   the server reads the page's preview (its OpenGraph image) and checks whether the URL is an image.
 - **P2, its text.** A link post may have no body. One with neither a `name` nor body text is 422 "Validation failed:
   Title can't be blank". A post without a link keeps today's rule (422 "Validation failed: Text can't be blank").
+- **Since stage 20** (`2026-12-23-c2s-media-upload-design`, U5) an `attachment` item that is not a `Link` names one of
+  the owner's uploaded pictures, and anything else there is refused (400) rather than ignored.
 - **P3, not for replies or direct messages.** A link named in a reply or a direct message is ignored, as before.
 - **P4, the answer.** 201 with the `Create` of the post as the outbox serves it: the object carries the link as
   `attachment: [{"type": "Link", "href": <url>}]`.

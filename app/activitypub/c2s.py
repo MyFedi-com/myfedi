@@ -15,14 +15,16 @@ from sqlalchemy import func
 from app.extensions import db
 from app.activitypub import actor_lookup as activitypub_actor
 from app.activitypub.entitlement import bearer_read_refused
-from app.activitypub import reader_media
+from app.activitypub import c2s_media, reader_media
+from app.activitypub.c2s_media import Refused as MediaRefused
 from app.activitypub.person import conversation_url, conversations_url, image_object, notification_url, \
     person_comments_url, person_posts_url
 from app.activitypub.signature import default_context
 from app.activitypub.util import create_activity_of, find_liked_object, find_microblogging_community
 from app.constants import NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST, NOTIF_MENTION, NOTIF_POST, NOTIF_REPLY, \
-    POST_TYPE_ARTICLE, POST_TYPE_LINK, SRC_API, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
+    POST_TYPE_ARTICLE, POST_TYPE_GALLERY, POST_TYPE_LINK, SRC_API, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
 from app.local_only import hidden_here, without_hidden_here, without_local_only_actors
+from app.mastodon.compose import album_of, with_pictures
 from app.mastodon.chats import DirectRefused, conversation_messages, conversations_after, member_conversation, \
     listed_conversations, unread_messages, visible_person, write_direct_to
 from app.mastodon.direct import mark_read, may_message
@@ -36,7 +38,7 @@ from app.mastodon.ids import bound, kind_of, posted
 from app.mastodon.paging import Source, Window, page
 from app.mastodon.readable import readable
 from app.bearer import bearer_credentials
-from app.models import ActivityPubLog, ChatMessage, Community, CommunityMember, Conversation, Language, Notification, \
+from app.models import ActivityPubLog, ChatMessage, Community, CommunityMember, Conversation, File, Language, Notification, \
     Post, PostReply, PostReplyVote, PostVote, User, UserBlock, UserFollower, media_of
 from app.oauth_scopes import covers
 from app.clock import utcnow
@@ -54,7 +56,9 @@ from app.shared import reply as shared_reply
 from app.shared import user as shared_user
 from app.shared.tasks import task_selector
 from app.shared.tasks.people import federate_profile
+from app.user.profile_images import replace_avatar
 from app.user.profile_text import set_profile_text
+from app.shared.upload import process_file_delete
 from app.storefront import canonicalise_text, current_storefront, domain_base_url
 from app.utils import Authorised, blocked_communities, blocked_or_banned_instances, communities_banned_from, \
     ap_datetime, gibberish, html_to_text, is_local_microblogs, markdown_to_html, microblog_content_to_title, site_language_id
@@ -245,7 +249,10 @@ def _create(activity: dict, owner: User, auth: Authorised) -> dict:
         raise Refused('a Create needs a Note, Article or Page')
     text = _text(obj)
     link = None if 'inReplyTo' in obj else _link(obj)   # P3: a reply shares no link
-    if not text.strip() and link is None:
+    files = c2s_media.pictures(obj, owner)   # U5, U6: the owner's uploads, refused before anything is made
+    if link is not None and files:
+        raise Refused('Validation failed: a post has a link or pictures, not both', 400)
+    if not text.strip() and link is None and not files:
         raise Refused("Validation failed: Text can't be blank")
     if len(text) > MAX_CHARACTERS:
         raise Refused(f'Validation failed: Text is longer than {MAX_CHARACTERS} characters')
@@ -255,8 +262,9 @@ def _create(activity: dict, owner: User, auth: Authorised) -> dict:
     if 'inReplyTo' in obj:
         parent = _seen_object(_url(obj.get('inReplyTo')), owner)
         post = parent if isinstance(parent, Post) else parent.post
-        _uid, row = shared_reply.make_reply(
-            {'body': text, 'notify_author': True, 'language_id': language_id, 'content_warning': warning},
+        _uid, row = shared_reply.make_reply(   # U6: a comment's pictures go in its body
+            {'body': with_pictures(text, files), 'notify_author': True, 'language_id': language_id,
+             'content_warning': warning},
             post, None if isinstance(parent, Post) else parent.id, SRC_API, auth)
         return _created(row)
     recipients = addressees(activity, obj)
@@ -271,14 +279,21 @@ def _create(activity: dict, owner: User, auth: Authorised) -> dict:
         community = communities[0] if communities else find_microblogging_community(owner.home_domain())
         visibility = VISIBILITY_PUBLIC if public or communities else VISIBILITY_FOLLOWERS
         named = isinstance(obj.get('name'), str) and obj['name'].strip() != ''
-        if not named and not text.strip():   # P2: a link post with neither a name nor text
+        if not named and not text.strip() and not files:   # P2: a link post with neither a name nor text
             raise Refused("Validation failed: Title can't be blank")
         fields = {'title': _title(obj, text), 'body': text, 'url': link, 'nsfw': obj.get('sensitive') is True,
                   'language_id': language_id, 'notify_author': True, 'ai_generated': False,
                   'visibility': visibility, 'content_warning': warning}
-        _uid, row = shared_post.make_post(fields, community, POST_TYPE_LINK if link else POST_TYPE_ARTICLE, SRC_API,
-                                          auth)
+        kind, album = POST_TYPE_LINK if link else POST_TYPE_ARTICLE, None
+        if len(files) == 1:   # U5: one picture, an image post, as the Mastodon API's statuses make one
+            kind = POST_TYPE_LINK
+            fields.update(url=files[0].source_url, image_alt_text=files[0].alt_text or '')
+        elif files:           # two or more: a gallery post
+            kind, album = POST_TYPE_GALLERY, album_of(files)
+        _uid, row = shared_post.make_post(fields, community, kind, SRC_API, auth, album=album)
         return _created(row)
+    if files:   # U7: a direct message stays text (the Owner, 2026-12-23)
+        raise Refused('Validation failed: a direct message has no pictures', 400)
     people = [actor for actor in actors if isinstance(actor, User) and actor.id != owner.id]
     if len(people) != 1 or len(others) != 1:
         raise Refused('a direct message is to one person known here') if people else _unknown()
@@ -705,8 +720,24 @@ def _profile_text(obj: dict, key: str, limit: int, what: str) -> str | None:
     return value
 
 
+def _profile_picture(obj: dict, owner: User) -> File | None:
+    """The owner's upload an `icon` names (U9), else None when there is no `icon`; refused when it names anything
+    else, or is null (P6)."""
+    if 'icon' not in obj:
+        return None
+    icon = obj['icon']
+    if icon is None:
+        raise Refused('Validation failed: icon must be a picture', 400)
+    if isinstance(icon, dict) and icon.get('type') != 'Image':
+        raise Refused('Validation failed: icon must be an Image', 400)
+    file = c2s_media.own_upload(owner, icon)
+    if file is None:
+        raise Refused('Validation failed: a picture is not yours or not there', 400)
+    return file
+
+
 def _updated_person(activity: dict, obj: dict, owner: User) -> dict:
-    """The owner's own display name and about text (P6), as `update_credentials` saves and federates them: what the
+    """The owner's own display name, about text (P6) and picture (U9), as `update_credentials` saves and federates them: what the
     object names replaces the stored, the rest stays."""
     if _url(obj.get('id')) != owner.public_url():
         raise Refused('This action is not allowed', 403)
@@ -722,6 +753,12 @@ def _updated_person(activity: dict, obj: dict, owner: User) -> dict:
         about = _profile_text({'summary': html_text(obj['summary'])}, 'summary', PROFILE_ABOUT_MAX, 'About text')
     else:
         about = None
+    picture = _profile_picture(obj, owner)
+    upload = c2s_media.as_upload(picture) if picture is not None else None   # read before anything changes
+    if upload is not None:   # U9: as the website's avatar upload makes one, the upload then gone; first, so that a
+        if not replace_avatar(owner, upload):   # picture refused here leaves the text unchanged too
+            raise Refused('Validation failed: the picture could not be made a profile picture', 422)
+        process_file_delete(picture.source_url, owner.id)
     set_profile_text(owner, name, about)
     federate_profile(owner)   # out to their followers' servers, as the website's and the Mastodon API's edits
     person = person_item(owner, owner)
@@ -796,7 +833,7 @@ def post_outbox(owner: User):
             return insufficient_scope(scope)
         done = _undo(activity, undone, owner, auth) if undone is not None else \
             _HANDLERS[activity['type']](activity, owner, auth)
-    except Refused as refused:
+    except (Refused, MediaRefused) as refused:
         db.session.rollback()
         return jsonify({'error': str(refused)}), refused.status
     except Exception as error:   # a shared action's abort or refusal (app.mastodon.errors)
@@ -1072,6 +1109,14 @@ def community_posts_page(user: User, community: Community, size: int) -> tuple[l
 
 
 # ------------------------------------------------------------- reading a person (spec 2026-12-23-c2s-profiles-design)
+
+
+def media_reader_refused(user: User):
+    """None when this GET of `user`'s `uploadMedia` or an upload of theirs is its owner's, with a Bearer token covering
+    `write:media` (spec 2026-12-23-c2s-media-upload-design U2, U4, U10), else the refusal."""
+    if bearer_credentials(request.headers.get('Authorization')) is None:
+        return _invalid_token()
+    return _owner_reader_refused(user, c2s_media.SCOPE, 'uploads')
 
 
 def person_reader_refused(user: User):

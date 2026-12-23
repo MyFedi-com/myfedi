@@ -352,8 +352,9 @@ MINIMAL_ACTOR_FIELDS = ('@context', 'id', 'type', 'preferredUsername', 'inbox', 
                         'tubeTrending', 'tubeRecent', 'tubeSubscriptions', 'tubeLocal',
                         'publicKey', 'alsoKnownAs')
 # The endpoints a minimal document keeps: the shared inbox, and the OAuth endpoints a C2S client needs before it has
-# a token (C2S spec 2026-12-18 §1); all name the domain, none the actor.
-MINIMAL_ACTOR_ENDPOINT_NAMES = ('sharedInbox', 'oauthAuthorizationEndpoint', 'oauthTokenEndpoint')
+# a token (C2S spec 2026-12-18 §1); all name the domain, none the actor. And uploadMedia, where the owner's client
+# sends a picture (C2S stage 20, spec 2026-12-23-c2s-media-upload-design U1): its address only.
+MINIMAL_ACTOR_ENDPOINT_NAMES = ('sharedInbox', 'oauthAuthorizationEndpoint', 'oauthTokenEndpoint', 'uploadMedia')
 
 # Routes a C2S client reads unsigned with its Bearer token (C2S spec 2026-12-18 §3): secure mode leaves such a request
 # to the route, which serves the token's owner and refuses anyone else as secure mode would (bearer_read_refused).
@@ -366,7 +367,8 @@ BEARER_READ_ENDPOINTS = ('activitypub.user_outbox', 'activitypub.read_user_inbox
                          'activitypub.user_community_posts', 'activitypub.user_post_comments',
                          'activitypub.user_conversations', 'activitypub.user_conversation',
                          'activitypub.user_blocked', 'activitypub.user_timeline', 'activitypub.user_tube',
-                         'activitypub.user_person', 'activitypub.user_person_posts', 'activitypub.user_person_comments')
+                         'activitypub.user_person', 'activitypub.user_person_posts', 'activitypub.user_person_comments',
+                         'activitypub.user_media', 'activitypub.user_upload')
 
 # Set in the WSGI environ, which is per request (g is not, while a test keeps an app context pushed).
 _MINIMAL_ACTOR_FLAG = 'pyfedi.minimal_actor_document'

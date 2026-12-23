@@ -87,8 +87,9 @@ scope for the edit is `write:accounts`, which `update_credentials` already uses,
   with the owner's own id; any other actor's id is refused (403), as E1 refuses another's post. It is a partial update
   (ActivityPub §6.3.1): `name`, when present, replaces the display name (text; blank clears it, so their user name
   shows); the about text, when given, replaces theirs: `source.content` when `source.mediaType` is `text/markdown`,
-  else `summary` read as HTML into text (`html_text`). Other properties are ignored (the picture, cover, fields and
-  flags stay the website's and the Mastodon API's). No property is removed by `null` (w3c/activitypub#477): a `null`
+  else `summary` read as HTML into text (`html_text`). Other properties are ignored (the cover, fields and
+  flags stay the website's and the Mastodon API's; the picture is taken since stage 20 as U9 of
+  `2026-12-23-c2s-media-upload-design` says). No property is removed by `null` (w3c/activitypub#477): a `null`
   value is refused (400). Limits: the name at most 255 characters, the about text at most 1,000 (§4.5); longer is
   refused (400 `Validation failed: …`), and nothing changes. Saved through `set_profile_text`, then `federate_profile`,
   as `update_credentials` does. The answer is the served `Update` with the owner's person as P2 renders it. Scope
