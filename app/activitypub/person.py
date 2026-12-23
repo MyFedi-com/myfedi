@@ -7,6 +7,8 @@ collection; featured hashtags and accounts (ruling R7) are `featuredTags` and `e
 profile."""
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from app.activitypub import featured_collections
 from app.activitypub.signature import default_context
 from app.federation_urls import owner_domain
@@ -43,6 +45,8 @@ def c2s_terms(user) -> dict:
             'comments': {'@id': 'c2s:comments', '@type': '@id'},
             # the notification row an item shows, what a Read names (spec 2026-12-20-c2s-notifications-read-state-design R1)
             'notification': {'@id': 'c2s:notification', '@type': '@id'},
+            # the owner's read of a person (spec 2026-12-23-c2s-profiles-design P1)
+            'person': {'@id': 'c2s:person', '@type': '@id'},
             # the owner's direct messages (spec 2026-12-20-c2s-messages-design M1, M3, M5)
             'conversations': {'@id': 'c2s:conversations', '@type': '@id'},
             'participants': {'@id': 'c2s:participants'},
@@ -78,6 +82,21 @@ def directory_url(user) -> str:
 def community_posts_url(user, community) -> str:
     """A community's posts as the owner is shown them (K2, K5)."""
     return f'{user.public_url()}/communities/{community.id}'
+
+
+def person_url(user) -> str:
+    """The owner's read of a person, named by `?id=` (spec 2026-12-23-c2s-profiles-design P1, P2)."""
+    return f'{user.public_url()}/person'
+
+
+def person_posts_url(user, person) -> str:
+    """`person`'s posts as the owner is shown them (P3)."""
+    return f'{person_url(user)}/posts?id={quote(person.public_url(), safe="")}'
+
+
+def person_comments_url(user, person) -> str:
+    """`person`'s comments as the owner is shown them (P4)."""
+    return f'{person_url(user)}/comments?id={quote(person.public_url(), safe="")}'
 
 
 def comments_url(user, post) -> str:
@@ -153,6 +172,7 @@ def person_document(user) -> dict:
     actor['communityDirectory'] = directory_url(user)
     actor['conversations'] = conversations_url(user)   # M1: their direct messages, likewise
     actor['blocked'] = blocked_url(user)   # B1: the people they block (FEP-c648)
+    actor['person'] = person_url(user)   # P1: a person as the owner is shown them
     actor.update({term: timeline_url(user, name) for term, name in TIMELINE_TERMS.items()})   # T1
     actor.update({term: tube_url(user, name) for term, name in TUBE_TERMS.items()})
     actor['streams'] = [notifications_url(user), communities_url(user), directory_url(user), conversations_url(user)]

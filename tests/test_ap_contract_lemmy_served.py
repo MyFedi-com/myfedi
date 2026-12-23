@@ -43,6 +43,9 @@ NOT_HERE = {
     '/u/<actor>/tube/<any(trending, recent, subscriptions, local):collection>':
         'the owner\'s own C2S read, which Lemmy never fetches',
     '/u/<actor>/blocked': 'the owner\'s own C2S read, which Lemmy never fetches',
+    '/u/<actor>/person': 'the owner\'s own C2S read, which Lemmy never fetches',
+    '/u/<actor>/person/posts': 'the owner\'s own C2S read, which Lemmy never fetches',
+    '/u/<actor>/person/comments': 'the owner\'s own C2S read, which Lemmy never fetches',
     '/u/<actor>/conversations': 'the owner\'s own C2S read, which Lemmy never fetches',
     '/u/<actor>/conversations/<int:conversation_id>': 'the owner\'s own C2S read, which Lemmy never fetches',
     '/c/<actor>/following': 'Lemmy never fetches it (a Group follows nothing in Lemmy)',
