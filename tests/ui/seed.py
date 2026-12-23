@@ -163,7 +163,8 @@ def seed() -> None:
     set_setting('customizer_url', 'https://customizer.example')
     customizer, _secret = oauth_tokens.register_app('Customizer (UI checks)', ['urn:ietf:wg:oauth:2.0:oob'], 'tokens',
                                                     None)
-    oauth_tokens.store_token(customizer, ana, 'tokens', CUSTOMIZER_TOKEN, None)
+    # Used already, so that the apps page shows "Last used" whether or not customizer.spec.mjs ran before its screenshot
+    oauth_tokens.store_token(customizer, ana, 'tokens', CUSTOMIZER_TOKEN, None).last_used_at = utcnow()
     # A merged page (plan P7): a local "turning" and a remote one of the same name, so /c/turning shows both and
     # "New post" asks which
     turning = make_community('turning', host='test.piefed.local')

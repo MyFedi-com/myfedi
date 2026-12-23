@@ -10,8 +10,10 @@ for (const entry of [...MODERN, ...SIGNED_IN, ...SHELL]) {
       fullPage: true,
       // a player's own controls and its loading state are the browser's, and differ run to run. "You're caught up"
       // names the last visit, an earlier check's: its centred words move with the time's width, so all of it is masked.
+      // So is a line with two times ("Allowed … · Last used …"): what follows the first moves with its width.
       mask: [page.locator('img[src*="/static/media/"]'), page.locator('time'), page.locator('#timeSpent'),
-             page.locator('video'), page.locator('audio'), page.locator('.m-caught-up')],
+             page.locator('video'), page.locator('audio'), page.locator('.m-caught-up'),
+             page.locator('p.m-hint:has(time + time)')],
     });
   });
 }
