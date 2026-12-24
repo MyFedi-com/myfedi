@@ -60,11 +60,12 @@ def send_password_reset_email(user):
                html_body=html_body)
 
 
-def send_address_taken_email(user):
-    """Somebody signed up with `user`'s address: said to its holder alone, never on the sign-up page."""
+def send_address_taken_email(user, changing=False):
+    """Somebody signed up with `user`'s address, or (`changing`) asked for it for an account they have: said to its
+    holder alone, never on the page."""
     with home_storefront(user):
-        text_body = render_template('email/address_taken.txt', user=user)
-        html_body = render_template('email/address_taken.html', user=user)
+        text_body = render_template('email/address_taken.txt', user=user, changing=changing)
+        html_body = render_template('email/address_taken.html', user=user, changing=changing)
     send_email(_('[%(name)s] You already have an account', name=brand_name(user)),
                sender=from_header(mail_name(user), current_app.config["MAIL_FROM"]),
                recipients=[user.email],
@@ -72,18 +73,22 @@ def send_address_taken_email(user):
                html_body=html_body)
 
 
-def send_verification_email(user):
-    if not user.email:   # signed up with an address another account has (app.auth.util.create_new_user)
+def send_verification_email(user, new_address=None):
+    """The link that checks `user`'s address or, with `new_address`, the one that gives the account that address: sent
+    there, and nothing changes until it is opened."""
+    if not user.email and not new_address:   # signed up with an address another account has (create_new_user)
         return
     with home_storefront(user):
+        verify_url = url_for('auth.change_email', token=user.get_change_email_token(new_address), _external=True) \
+            if new_address else url_for('auth.verify_email', token=user.verification_token, _external=True)
         custom = overridden('verify_email', {
             'name': Value(user.display_name()), 'site_name': Value(mail_name(user)),
-            'verify_url': Value(url_for('auth.verify_email', token=user.verification_token, _external=True))})
-        text_body = custom.text_body if custom else render_template('email/verification.txt', user=user)
-        html_body = custom.html_body if custom else render_template('email/verification.html', user=user)
+            'verify_url': Value(verify_url)})
+        text_body = custom.text_body if custom else render_template('email/verification.txt', user=user, verify_url=verify_url)
+        html_body = custom.html_body if custom else render_template('email/verification.html', user=user, verify_url=verify_url)
     send_email(custom.subject if custom else _('[%(name)s] Please verify your email address', name=brand_name(user)),
                sender=from_header(mail_name(user), current_app.config["MAIL_FROM"]),
-               recipients=[user.email],
+               recipients=[new_address or user.email],
                text_body=text_body,
                html_body=html_body)
 

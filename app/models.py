@@ -2889,8 +2889,29 @@ class User(UserMixin, db.Model):
             algorithm='HS256')
 
     def another_account_using_email(self, email):
-        another_account = User.query.filter(User.email == email, User.id != self.id).first()
-        return another_account is not None
+        """Whether an account other than this one has `email`, in any case."""
+        return self.other_holder_of(email) is not None
+
+    def other_holder_of(self, email):
+        return User.query.filter(func.lower(User.email) == func.lower(email.strip()), User.id != self.id)\
+            .order_by(User.deleted, User.id).first()
+
+    def get_change_email_token(self, address):
+        """For the link that gives this account `address`, sent to that address (app.auth.util.request_new_address).
+        It is spent once the account's address or password changes. As with a sign-up's link, no time limit."""
+        return jwt.encode({'change_email': self.id, 'to': address, 'from': self.email,
+                           'pw': self.reset_password_fingerprint()}, current_app.config['SECRET_KEY'], algorithm='HS256')
+
+    def address_from_change_token(self, token):
+        """The address a link of get_change_email_token gives this account, or None if it is not (or no longer) one."""
+        try:
+            payload = jwt.decode(token, current_app.config['SECRET_KEY'], algorithms=['HS256'])
+        except jwt.InvalidTokenError:
+            return None
+        if payload.get('change_email') != self.id or payload.get('from') != self.email or \
+                payload.get('pw') != self.reset_password_fingerprint():
+            return None
+        return payload['to']
 
     # D1365. `expires_soon`, `is_expired` and `expired_ages_ago` were here, each
     # reading `self.expires`. `User` has no such column -- the only `expires` in this

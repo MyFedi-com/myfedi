@@ -21,6 +21,7 @@ from app.auth.oauth_util import (
 from app.storefront import current_storefront, paid_registration, signup_open_to
 from app.referral import normalise_code, referral_mode_on
 from app.auth.util import (
+    address_changed,
     oauth_on_this_domain,
     handle_abandoned_open_instance,
     process_login,
@@ -277,6 +278,18 @@ def verify_email(token):
             return redirect(url_for('main.index'))
         else:
             return redirect(url_for('auth.filter_selection'))
+
+
+@bp.route('/change_email/<token>')
+@login_required
+def change_email(token):
+    """The link sent to a new address (request_new_address). Signed in only: whoever reads mail at a mistyped address
+    can do nothing with it."""
+    if address_changed(current_user, token):
+        flash(_('Thank you for verifying your email address.'))
+    else:
+        flash(_('Email address validation failed.'), 'error')
+    return redirect(url_for('user.edit_profile', actor=current_user.link()))
 
 
 @bp.route('/validation_required')

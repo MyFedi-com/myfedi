@@ -5,8 +5,9 @@ from wtforms import StringField, SubmitField, PasswordField, BooleanField, Email
 from wtforms.validators import ValidationError, DataRequired, Email, EqualTo, Length, NumberRange, Optional, Regexp
 from flask_babel import _, lazy_gettext as _l
 
+from app.auth.forms import ADDRESS_REFUSED
 from app.shared.sign_up_blocks import email_blocked
-from app.utils import MultiCheckboxField, get_timezones
+from app.utils import MultiCheckboxField, get_setting, get_timezones
 from app.form_choices import select_choices
 
 
@@ -54,10 +55,11 @@ class ProfileForm(FlaskForm):
         self.timezone.choices = select_choices(get_timezones())
 
     def validate_email(self, field):
-        if current_user.another_account_using_email(field.data):
-            raise ValidationError(_l('That email address is already in use by another account'))
-        if field.data != current_user.email and email_blocked(field.data):   # an admin refuses it (sign_up_blocks)
-            raise ValidationError(_l('Sorry, you cannot use that email address'))
+        # an address another account has is refused only where addresses are not checked by email: elsewhere the page
+        # answers as for any other, and that account's holder is told (app.auth.util.request_new_address)
+        taken = not get_setting('email_verification', True) and current_user.another_account_using_email(field.data)
+        if taken or (field.data != current_user.email and email_blocked(field.data)):   # an admin's block (sign_up_blocks)
+            raise ValidationError(ADDRESS_REFUSED)
 
     def validate_matrixuserid(self, matrix_user_id):
         # NAMED FOR THE FIELD, which is `matrixuserid`. WTForms binds an inline

@@ -120,8 +120,8 @@ CATALOGUE = (
                'the code).'),
             _l('The address signing up'), ('signup_code',)),
     BuiltIn('address_taken', _l('Address already has an account'),
-            _l('When someone signs up with the address of an existing account, and the site checks email addresses. '
-               'The sign-up page does not say so.'),
+            _l('When someone signs up with the address of an existing account, or changes their address to it, and the '
+               'site checks email addresses. The page does not say so.'),
             _l('The account that has the address'), ('address_taken',)),
     BuiltIn('test_email', _l('Test email'),
             _l('When an admin opens the test email page, in debug mode only.'),

@@ -13,7 +13,7 @@ from flask_login import logout_user, current_user
 from markupsafe import Markup
 from sqlalchemy import desc, or_, text, asc
 
-from app.extensions import db, cache, celery
+from app.extensions import db, cache, celery, limiter
 from app.connections.bluesky_hosted import profile_changed as bluesky_profile_changed
 from app.profiles import style_of, with_style
 from app.shared.tasks.people import federate_profile
@@ -32,7 +32,6 @@ from app.user.profile_images import remove_avatar_of, remove_cover_of, replace_a
 from app.profile_search import listed_here
 from app.user.profile_text import set_indexable
 from app.constants import *
-from app.email import send_verification_email
 from app.federation_urls import activity_id, domain_site_name, owner_base
 from app.ldap_utils import sync_user_to_ldap
 from app.feed_domains import feeds_shown_here_clause
@@ -472,16 +471,13 @@ def edit_profile(actor):
     old_email = user.email
     if form.validate_on_submit() and not current_user.banned:
         current_user.title = form.title.data.strip()
-        current_user.email = form.email.data.strip()
-        # Email address has changed - request verification of new address
-        if form.email.data.strip() != old_email and get_setting('email_verification', True):
-            current_user.verified = False
-            verification_token = auth_util.random_token(16)
-            current_user.verification_token = verification_token
-            send_verification_email(current_user)
-            flash(_('You have changed your email address so we need to verify it. Please check your email inbox for a verification link.'),
-                  'warning')
-        current_user.email = form.email.data.strip()
+        new_address = form.email.data.strip()
+        address_to_check = new_address != old_email and get_setting('email_verification', True)
+        if address_to_check:
+            with limiter.limit('300 per day;10 per 5 minutes'):   # it sends mail to any address: as the password reset
+                pass
+        else:
+            current_user.email = new_address
         password_updated = False
         if form.password.data.strip() != '':
             # set_password() stamps password_updated_at itself, so that every
@@ -507,6 +503,12 @@ def edit_profile(actor):
         current_user.bot = form.bot.data
         current_user.reposter = form.reposter.data
         db.session.commit()
+
+        if address_to_check:   # after the commit: a password changed with it is part of the link
+            auth_util.request_new_address(current_user, new_address)
+            # one answer, whether or not another account has the address
+            flash(_('We have sent an email to %(address)s. Your address changes when you open the link in it.',
+                    address=new_address), 'warning')
 
         # D1047. `request.files['...']` raises `BadRequestKeyError` -- a 400 --
         # for a submission that does not carry the field. The browser form

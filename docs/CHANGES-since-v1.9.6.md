@@ -2031,9 +2031,15 @@ A passive web scan of a test instance found:
   told by email. The new account is made without an address, so it can never be verified or used; admins see it as an
   unverified account with no address. The form refuses the address where addresses are not checked, on a domain with a
   paid membership (the fee comes first), in Pixelfed's sign-up by code and in a sign-up with a connected account. It
-  says only "This email address cannot be registered at this time", as it does for a blocked or a role address. For the same reason an account whose address is still to be checked logs in by its name only, not
-  by the address, on the web, in the APIs and over NNTP, and it is written to an LDAP directory at its first login
-  instead of when it signs up.
+  says only "This email address cannot be registered at this time", as it does for a blocked or a role address. For
+  the same reason an account whose address is still to be checked logs in by its name only, not by the address, on the
+  web, in the APIs and over NNTP, and it is written to an LDAP directory at its first login instead of when it signs
+  up.
+- **The profile settings told a member which addresses other accounts have.** Where the site checks email addresses,
+  a changed address is now answered the same way for any address, and the account that has it is told by email. An
+  account keeps its address, and stays verified, until the link sent to the new one is opened by the member, signed
+  in. Before, the new address was stored at once and the account had to be verified again, so a mistyped one locked its
+  owner out.
 - **`/api/is_ip_banned` and `/api/is_email_banned` told anyone which addresses are banned here.** They are gone. Other
   servers that list this one under "Warn if new account banned from these instances" get a 404, which they read as no
   answer; this server can still ask others.

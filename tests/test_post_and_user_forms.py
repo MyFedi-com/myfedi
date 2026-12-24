@@ -26,6 +26,7 @@ from app import db
 from app.models import Site
 from app.post.forms import NewReminderForm, ReportPostForm
 from app.user.forms import ProfileForm, ReportUserForm
+from app.utils import set_setting
 from tests.factories import make_instance, make_user
 from tests.app_source import app_trees
 
@@ -232,12 +233,14 @@ def test_every_inline_validator_names_a_field_that_exists():
 def test_an_email_used_by_another_account_is_refused(app, db_session):
     instance, alice = _seed()
     other = make_user(instance, 'bob', local=True)
-    other.email = 'bob@example.com'
+    other.email = 'Bob@example.com'
     db.session.commit()
 
-    form = _profile_errors(app, alice, email='bob@example.com')
+    assert _profile_errors(app, alice, email='bob@example.com').email.errors == []   # checked by email: not said here
 
-    assert 'already in use by another account' in str(form.email.errors[0])
+    set_setting('email_verification', False)
+    form = _profile_errors(app, alice, email='bob@example.com')
+    assert form.email.errors == ['This email address cannot be registered at this time.']
 
 
 def test_a_users_own_email_is_not_a_conflict(app, db_session):

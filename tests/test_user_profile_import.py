@@ -19,6 +19,8 @@ Sub-project 81, slice B. Six defects, all measured:
 """
 import io
 import json
+import re
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -211,22 +213,132 @@ def test_each_extra_field_is_stored(app, env, number):
         (f'Label {number}', f'Text {number}')]
 
 
-def test_changing_your_email_requires_verification_again(app, env):
+def change_address(client, token, address, **more):
+    """The profile saved with `address`: the mails sent, as (recipient, text), and the page's messages."""
+    with patch('app.email.send_email') as sent, patch('app.user.routes.flash') as flashed:
+        response = client.post('/u/viewer/profile', data=profile_payload(token, email=address, **more),
+                               content_type='multipart/form-data')
+    return response, [(call.kwargs['recipients'], call.kwargs['text_body']) for call in sent.call_args_list], \
+        [(str(call.args[0]), call.args[1]) for call in flashed.call_args_list]
+
+
+def link_in(text):
+    return re.search(r'/auth/change_email/\S+', text).group(0)
+
+
+@pytest.fixture
+def member(app, env):
     client, viewer, other = env
-    viewer.verified = True
+    viewer.verified, viewer.email, viewer.verification_token = True, 'viewer@example.com', 'unchanged-token'
+    other.email = 'Other@Example.com'
     db.session.commit()
-    token = csrf(app, client)
+    return SimpleNamespace(client=client, viewer=viewer, other=other, token=csrf(app, client))
 
-    with patch('app.user.routes.send_verification_email') as verify:
-        client.post('/u/viewer/profile',
-                    data=profile_payload(token, email='new@example.com'),
-                    content_type='multipart/form-data')
 
+def test_a_new_address_is_yours_once_its_link_is_opened(app, member):
+    viewer = member.viewer
+    _response, mails, messages = change_address(member.client, member.token, 'new@example.com')
     db.session.refresh(viewer)
-    assert viewer.email == 'new@example.com'
-    assert viewer.verified is False
-    assert viewer.verification_token is not None
-    assert verify.call_args is not None
+    assert (viewer.email, viewer.verified, viewer.verification_token) == ('viewer@example.com', True, 'unchanged-token')
+    assert [recipients for recipients, _text in mails] == [['new@example.com']]
+    assert any('sent an email to new@example.com' in text for text, _colour in messages)
+
+    link = link_in(mails[0][1])
+    with patch('app.auth.util.sync_user_to_ldap') as directory:
+        response = member.client.get(link)
+    assert response.headers['Location'] == '/u/viewer/profile'
+    db.session.refresh(viewer)
+    assert viewer.email == 'new@example.com' and viewer.verified is True
+    assert viewer.verification_token != 'unchanged-token'  # noqa: S105 -- a made-up token
+    assert directory.call_args.args == ('viewer', 'new@example.com', None)
+
+    viewer.email = 'viewer@example.com'   # a spent link: the token of the account changed, so a second use is judged
+    viewer.set_password('another-password-1')   # by the password it was made with
+    db.session.commit()
+    member.client.get(link)
+    db.session.refresh(viewer)
+    assert viewer.email == 'viewer@example.com'
+
+
+def test_an_address_another_account_has_looks_the_same_and_its_holder_is_told(app, member):
+    free = change_address(member.client, member.token, 'new@example.com')
+    taken = change_address(member.client, member.token, 'other@example.com')
+    assert (free[0].status_code, free[0].headers['Location'], free[0].data) == \
+        (taken[0].status_code, taken[0].headers['Location'], taken[0].data)
+    assert [(text.replace('new@', 'other@'), colour) for text, colour in free[2]] == taken[2]
+    db.session.refresh(member.viewer)
+    assert member.viewer.email == 'viewer@example.com'
+    [(recipients, text)] = taken[1]
+    assert recipients == ['Other@Example.com']
+    assert 'give their account here this email address' in text and '/auth/change_email/' not in text
+    assert 'viewer' not in text   # who asked is not said
+
+
+def test_a_password_changed_with_the_address_does_not_spend_the_link(app, member):
+    _response, mails, _messages = change_address(member.client, member.token, 'new@example.com',
+                                                 password='a-new-password-9')  # noqa: S106 -- a test's password
+    assert member.viewer.address_from_change_token(link_in(mails[0][1]).rsplit('/', 1)[1]) == 'new@example.com'
+
+
+def test_a_link_is_no_good_to_anybody_else_or_once_the_address_is_gone(app, member):
+    token = member.viewer.get_change_email_token('new@example.com')
+    assert '/auth/login' in app.test_client().get(f'/auth/change_email/{token}').headers['Location']
+    assert member.other.address_from_change_token(token) is None
+    assert member.viewer.address_from_change_token('not-a-token') is None
+    assert member.viewer.address_from_change_token(member.viewer.get_reset_password_token()) is None
+
+    member.other.email = 'NEW@example.com'   # taken between the asking and the opening
+    db.session.commit()
+    member.client.get(f'/auth/change_email/{token}')
+    db.session.refresh(member.viewer)
+    assert member.viewer.email == 'viewer@example.com'
+
+    member.other.email = 'other@example.com'
+    member.viewer.email = 'third@example.com'   # changed by another link since
+    db.session.commit()
+    assert member.viewer.address_from_change_token(token) is None
+
+
+def test_an_address_blocked_since_is_not_given(app, member):
+    token = member.viewer.get_change_email_token('new@example.com')
+    with patch('app.auth.util.email_blocked', return_value=True):
+        member.client.get(f'/auth/change_email/{token}')
+    db.session.refresh(member.viewer)
+    assert member.viewer.email == 'viewer@example.com'
+
+
+def test_a_directory_that_fails_does_not_stop_the_change(app, member):
+    token = member.viewer.get_change_email_token('new@example.com')
+    with patch('app.auth.util.sync_user_to_ldap', side_effect=OSError('down')), \
+            patch('app.auth.util.log_ldap_sync_failure') as logged:
+        member.client.get(f'/auth/change_email/{token}')
+    db.session.refresh(member.viewer)
+    assert member.viewer.email == 'new@example.com' and logged.called
+
+
+def test_a_paid_domains_member_is_not_written_to_the_directory(app, member):
+    token = member.viewer.get_change_email_token('new@example.com')
+    with patch('app.auth.util.sync_user_to_ldap') as directory, \
+            patch('app.auth.util.paid_registration', return_value=True):
+        member.client.get(f'/auth/change_email/{token}')
+    db.session.refresh(member.viewer)
+    assert member.viewer.email == 'new@example.com' and not directory.called
+
+
+def test_asking_for_a_new_address_is_limited_and_saving_the_rest_is_not(app, member):
+    """It sends mail to any address, so it has the password reset's limit."""
+    with patch('app.user.routes.limiter.limit') as limit:
+        change_address(member.client, member.token, 'viewer@example.com')
+        assert not limit.called
+        change_address(member.client, member.token, 'new@example.com')
+    limit.assert_called_once_with('300 per day;10 per 5 minutes')
+
+
+def test_a_deleted_holder_is_told_so(app, member):
+    member.other.deleted = True
+    db.session.commit()
+    _response, mails, _messages = change_address(member.client, member.token, 'other@example.com')
+    assert 'an account that has been deleted' in mails[0][1]
 
 
 def test_keeping_your_email_does_not_reverify(app, env):
@@ -236,7 +348,7 @@ def test_keeping_your_email_does_not_reverify(app, env):
     db.session.commit()
     token = csrf(app, client)
 
-    with patch('app.user.routes.send_verification_email') as verify:
+    with patch('app.auth.util.send_verification_email') as verify:
         client.post('/u/viewer/profile', data=profile_payload(token),
                     content_type='multipart/form-data')
 
@@ -254,7 +366,7 @@ def test_verification_can_be_turned_off_instance_wide(app, env):
     token = csrf(app, client)
 
     with patch('app.user.routes.get_setting', return_value=False):
-        with patch('app.user.routes.send_verification_email') as verify:
+        with patch('app.auth.util.send_verification_email') as verify:
             client.post('/u/viewer/profile',
                         data=profile_payload(token, email='new@example.com'),
                         content_type='multipart/form-data')

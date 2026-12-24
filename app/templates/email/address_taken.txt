@@ -1,6 +1,9 @@
 Hello {{ user.display_name() }},
 
-{% if user.deleted -%}
+{% if changing -%}
+Someone tried to give their account here this email address, but it already belongs to {% if user.deleted %}an account that has been deleted{% else %}your account, {{ user.user_name }}{% endif %}. Nothing has changed, and no other account can use the address.
+
+{% elif user.deleted -%}
 Someone tried to create an account with this email address, but it belonged to an account here that has been deleted, so it cannot be used for a new one. If it was you, please sign up with another address or contact the admins.
 
 {% else -%}
