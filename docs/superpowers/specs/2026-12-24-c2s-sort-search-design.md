@@ -59,8 +59,9 @@ search's query at most 100 characters, as the directory's.
 
 - **R1, sorted posts.** A GET of a community's posts (K5) or of the joined communities' posts (T5) with `sort` one
   of `hot`, `active`, `new`, `old`, `top_12h`, `top`, `top_1w`, `top_1m`, `top_1y` or `top_all` lists the posts the
-  read lists today, in the order the website gives that sort (pinned posts first, as the website's community page
-  shows them), in numbered pages (`page`, from 1, at most `TUBE_LAST_PAGE`, of the read's usual size; another value
+  read lists today, in the order the shared post listing gives that sort (`reads.posts.post_listing`, which the
+  alpha and Mastodon APIs read; Hot by its ranking, then time, as a community's page orders it, without the
+  storefront's domain boost), pinned posts first as the website shows them, in numbered pages (`page`, from 1, at most `TUBE_LAST_PAGE`, of the read's usual size; another value
   is page 1), each page's `next` the following number while posts remain. Without `sort` the read is as before
   (newest first, `max_id`). Any other `sort` is refused (400, "unknown sort").
 - **R2, sorted comments.** A GET of a post's comments (C2) with `sort` one of `hot`, `top`, `new` or `old` gives

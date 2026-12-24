@@ -3,7 +3,7 @@ import copy
 import io
 import re
 import uuid
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 import werkzeug.exceptions
 from flask import request, current_app, abort, jsonify, json, g, url_for, redirect, make_response, flash
@@ -35,7 +35,7 @@ from app.activitypub import c2s_media, reader_media
 from app.activitypub.featured_collections import FEATURED_CONTEXT_TERMS
 from app.activitypub.person import c2s_terms, comments_url, communities_url, community_posts_url, \
     person_comments_url, person_posts_url, \
-    blocked_url, bookmarks_url, conversation_url, conversations_url, directory_url, \
+    blocked_url, bookmarks_url, conversation_url, conversations_url, directory_url, search_url, \
     notifications_url, notification_url, person_document, timeline_url, tube_url
 from app.activitypub.entitlement import PRIVATE_HEADERS, actor_document, addressees_of, audience_entitles, bearer_read_refused, signed_requester_actor, \
     without_blind_addressing
@@ -152,14 +152,15 @@ POSTGRES_INTEGER_MAX = 2 ** 31 - 1   # an integer primary key's range: a larger 
 # a WebFinger resource in a URI scheme this server does not serve is a 404 (RFC 7033 4.5)
 URI_SCHEME = re.compile(r'[A-Za-z][A-Za-z0-9+.-]*:')
 
-def paged_outbox(outbox_id: str, total: int, items_from) -> dict:
+def paged_outbox(outbox_id: str, total: int, items_from, extra: str = '') -> dict:
     """The outbox document a request asks for. `items_from(offset, limit)` lists one page's items. The collection
-    itself keeps its first page inline, as before paging, for peers that read no further than it."""
+    itself keeps its first page inline, as before paging, for peers that read no further than it. `extra` follows
+    each page's number in its address (a comments read's `&sort=`, spec 2026-12-24-c2s-sort-search-design R2)."""
     page = request.args.get('page')
     last = max(1, -(-total // OUTBOX_PAGE_SIZE))
     if page is None:
         return {"@context": default_context(), "type": "OrderedCollection", "id": outbox_id, "totalItems": total,
-                "first": f"{outbox_id}?page=1", "last": f"{outbox_id}?page={last}",
+                "first": f"{outbox_id}?page=1{extra}", "last": f"{outbox_id}?page={last}{extra}",
                 "orderedItems": items_from(0, OUTBOX_PAGE_SIZE)}
     # ASCII digits only ('²'.isdigit() is True, but int('²') raises), and at most 15 of them, which keeps int() off a
     # huge string; zero-padding is allowed and normalised away
@@ -168,15 +169,15 @@ def paged_outbox(outbox_id: str, total: int, items_from) -> dict:
     page = int(page)
     if page > last:
         # past the end, empty and never queried, so OFFSET cannot run past the rows there are or overflow
-        return {"@context": default_context(), "type": "OrderedCollectionPage", "id": f"{outbox_id}?page={page}",
-                "partOf": outbox_id, "totalItems": total, "orderedItems": [], "prev": f"{outbox_id}?page={last}"}
-    result = {"@context": default_context(), "type": "OrderedCollectionPage", "id": f"{outbox_id}?page={page}",
+        return {"@context": default_context(), "type": "OrderedCollectionPage", "id": f"{outbox_id}?page={page}{extra}",
+                "partOf": outbox_id, "totalItems": total, "orderedItems": [], "prev": f"{outbox_id}?page={last}{extra}"}
+    result = {"@context": default_context(), "type": "OrderedCollectionPage", "id": f"{outbox_id}?page={page}{extra}",
               "partOf": outbox_id, "totalItems": total,
               "orderedItems": items_from((page - 1) * OUTBOX_PAGE_SIZE, OUTBOX_PAGE_SIZE)}
     if page * OUTBOX_PAGE_SIZE < total:
-        result['next'] = f"{outbox_id}?page={page + 1}"
+        result['next'] = f"{outbox_id}?page={page + 1}{extra}"
     if page > 1:
-        result['prev'] = f"{outbox_id}?page={page - 1}"
+        result['prev'] = f"{outbox_id}?page={page - 1}{extra}"
     return result
 
 
@@ -3164,6 +3165,34 @@ def user_bookmarks(actor):
     return _owner_collection(document)
 
 
+@bp.route('/u/<actor>/search', methods=['GET'])
+def user_search(actor):
+    """The owner searches posts or people among what this server holds (C2S stage 23, spec
+    2026-12-24-c2s-sort-search-design R3), as the website's search finds them, in numbered pages."""
+    actor = actor.strip()
+    if not is_activitypub_request():   # D177: a browser goes to the website's search
+        return redirect(url_for('search.run_search'))
+    user = local_actor_user(actor)
+    if (refused := c2s.search_reader_refused(user)) is not None:
+        return refused
+    kind = request.args.get('type', '')
+    if kind not in c2s.SEARCH_TYPES:
+        return c2s.unknown('type')
+    address = f"{search_url(user)}?{urlencode({'type': kind, 'q': c2s.search_text()})}"
+    context = default_context() + [c2s_terms(user)]
+    if 'page' not in request.args:
+        return _owner_collection({"@context": context, "type": "OrderedCollection", "id": address,
+                                  "first": f"{address}&page=1"})
+    rows, number, more = c2s.search_page(user, kind, OUTBOX_PAGE_SIZE)
+    items = [readers_create(row, user) for row in rows] if kind == 'posts' else \
+        [c2s.person_item(user, row) for row in rows]
+    document = {"@context": context, "type": "OrderedCollectionPage", "id": f"{address}&page={number}",
+                "partOf": address, "orderedItems": items}
+    if more:
+        document['next'] = f"{address}&page={number + 1}"
+    return _owner_collection(document)
+
+
 @bp.route('/u/<actor>/notifications', methods=['GET'])
 def user_notifications(actor):
     """The owner reads their notifications (C2S stage 5, spec 2026-12-19-c2s-notifications-read-design): replies,
@@ -3300,15 +3329,36 @@ def user_community_posts(actor, community_id):
         abort(404)
     address = community_posts_url(user, community)
     context = default_context() + [c2s_terms(user)]
+    sort = request.args.get('sort')
+    if sort is not None:   # R1: in that order, in numbered pages
+        if sort not in c2s.POST_SORTS:
+            return c2s.unknown('sort')
+        return _sorted_posts(context, address, sort, community)
     if 'page' not in request.args:
         return _owner_collection({"@context": context, "type": "OrderedCollection", "id": address,
-                                  "first": f"{address}?page=true"})
+                                  "first": f"{address}?page=true", "sorts": list(c2s.POST_SORTS)})
     rows, cursor, more = c2s.community_posts_page(user, community, OUTBOX_PAGE_SIZE)
     document = {"@context": context, "type": "OrderedCollectionPage",
                 "id": f"{address}?page=true" + (f"&max_id={cursor}" if cursor is not None else ''),
                 "partOf": address, "orderedItems": [readers_create(row, user) for row in rows]}
     if more:
         document['next'] = f"{address}?page=true&max_id={status_id(rows[-1])}"
+    return _owner_collection(document)
+
+
+def _sorted_posts(context: list, address: str, sort: str, community=None):
+    """A sorted read of a community's posts or the joined communities' posts (spec 2026-12-24-c2s-sort-search-design
+    R1, R4): the collection, naming its first page and the sorts, or a numbered page."""
+    sorted_address = f"{address}?sort={sort}"
+    if 'page' not in request.args:
+        return _owner_collection({"@context": context, "type": "OrderedCollection", "id": sorted_address,
+                                  "first": f"{sorted_address}&page=1", "sorts": list(c2s.POST_SORTS)})
+    rows, number, more = c2s.sorted_posts_page(sort, OUTBOX_PAGE_SIZE, community)
+    user = g.oauth_user
+    document = {"@context": context, "type": "OrderedCollectionPage", "id": f"{sorted_address}&page={number}",
+                "partOf": sorted_address, "orderedItems": [readers_create(row, user) for row in rows]}
+    if more:
+        document['next'] = f"{sorted_address}&page={number + 1}"
     return _owner_collection(document)
 
 
@@ -3427,9 +3477,17 @@ def user_timeline(actor, collection):
         return refused
     address = timeline_url(user, collection)
     context = default_context() + [c2s_terms(user)]
+    sort = request.args.get('sort') if collection == 'communities' else None   # R1: the timelines take none
+    if sort is not None:
+        if sort not in c2s.POST_SORTS:
+            return c2s.unknown('sort')
+        return _sorted_posts(context, address, sort)
     if 'page' not in request.args:
-        return _owner_collection({"@context": context, "type": "OrderedCollection", "id": address,
-                                  "first": f"{address}?page=true"})
+        collection_document = {"@context": context, "type": "OrderedCollection", "id": address,
+                               "first": f"{address}?page=true"}
+        if collection == 'communities':
+            collection_document['sorts'] = list(c2s.POST_SORTS)   # R4
+        return _owner_collection(collection_document)
     if collection == 'communities':
         rows, cursor, more = c2s.joined_posts_page(user, OUTBOX_PAGE_SIZE)
         items = [readers_create(row, user) for row in rows]
@@ -3484,12 +3542,19 @@ def user_post_comments(actor, post_id):
     if post is None:
         abort(404)
     address = comments_url(user, post)
-    thread = c2s.post_thread(user, post)
+    sort = request.args.get('sort')
+    if sort is not None and sort not in c2s.COMMENT_SORTS:   # R2
+        return c2s.unknown('sort')
+    thread = c2s.post_thread(user, post, sort or 'old')
+    extra = f"&sort={sort}" if sort is not None else ''
     if 'page' not in request.args:   # the collection names its first page and lists nothing itself (C2)
-        document = {"type": "OrderedCollection", "id": address, "totalItems": len(thread), "first": f"{address}?page=1"}
+        document = {"type": "OrderedCollection", "id": address + (f"?sort={sort}" if sort is not None else ''),
+                    "totalItems": len(thread), "first": f"{address}?page=1{extra}",
+                    "sorts": list(c2s.COMMENT_SORTS), "defaultSort": c2s.default_comment_sort(user)}   # R4
     else:
         document = paged_outbox(address, len(thread),
-                                lambda offset, limit: [readers_create(row, user) for row in thread[offset:offset + limit]])
+                                lambda offset, limit: [readers_create(row, user) for row in thread[offset:offset + limit]],
+                                extra)
     document['@context'] = default_context() + [c2s_terms(user)]
     return _owner_collection(document)
 

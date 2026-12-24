@@ -201,11 +201,12 @@ def listable_counts(people, viewer_id: int | None) -> dict[int, tuple]:
     return counts
 
 
-def directory_people(viewer_id: int | None, instance_id: int | None = None):
+def directory_people(viewer_id: int | None, instance_id: int | None = None, signed_in: bool | None = None):
     """The people a directory lists to the viewer, of one instance's or of all (the web's people page,
     app.instance.routes.instance_people, and Mastodon's directory): not deleted, banned or a bot, none of a silenced
     instance, none local-only off its domain, and only those who chose to be found unless the viewer administers
-    users."""
+    users. `signed_in` is whether the reader is signed in when the caller knows it (a C2S read's token owner, spec
+    2026-12-24-c2s-sort-search-design R3), else the web session decides."""
     people = User.query.filter_by(deleted=False, banned=False, bot=False, bot_override=False)
     if not user_access('administer all users', viewer_id):
         people = people.filter_by(searchable=True)
@@ -213,4 +214,4 @@ def directory_people(viewer_id: int | None, instance_id: int | None = None):
         people = people.filter(or_(User.instance_id.not_in(instance_ids), User.instance_id == None))  # noqa: E711
     if instance_id is not None:
         people = people.filter(User.instance_id == instance_id)
-    return without_local_only_actors(people, User)   # a logged-out visitor sees no local-only account
+    return without_local_only_actors(people, User, signed_in)   # a logged-out visitor sees no local-only account

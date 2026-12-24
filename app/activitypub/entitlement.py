@@ -349,7 +349,7 @@ MINIMAL_ACTOR_ENDPOINTS = ('activitypub.user_profile', 'activitypub.community_pr
 MINIMAL_ACTOR_FIELDS = ('@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'followers', 'following',
                         'liked', 'notifications', 'communities', 'communityDirectory', 'conversations', 'blocked', 'person',
                         'followingTimeline', 'localTimeline', 'federatedTimeline', 'communitiesTimeline',
-                        'tubeTrending', 'tubeRecent', 'tubeSubscriptions', 'tubeLocal', 'bookmarks',
+                        'tubeTrending', 'tubeRecent', 'tubeSubscriptions', 'tubeLocal', 'bookmarks', 'search',
                         'publicKey', 'alsoKnownAs')
 # The endpoints a minimal document keeps: the shared inbox, and the OAuth endpoints a C2S client needs before it has
 # a token (C2S spec 2026-12-18 §1); all name the domain, none the actor. And uploadMedia, where the owner's client
@@ -369,7 +369,8 @@ BEARER_READ_ENDPOINTS = ('activitypub.user_outbox', 'activitypub.read_user_inbox
                          'activitypub.user_blocked', 'activitypub.user_timeline', 'activitypub.user_tube',
                          'activitypub.user_person', 'activitypub.user_person_posts', 'activitypub.user_person_comments',
                          'activitypub.user_media', 'activitypub.user_upload',
-                         'activitypub.user_bookmarks')   # the saves (stage 22, S2)
+                         'activitypub.user_bookmarks',   # the saves (stage 22, S2)
+                         'activitypub.user_search')   # search (stage 23, R3)
 
 # Set in the WSGI environ, which is per request (g is not, while a test keeps an app context pushed).
 _MINIMAL_ACTOR_FLAG = 'pyfedi.minimal_actor_document'

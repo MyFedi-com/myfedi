@@ -34,7 +34,7 @@ from app.reads.replies import WHOLE_THREAD, CommentListing, comment_listing, rep
 from app.reads.viewer import Restrictions
 from app.shared import featured
 from app.shared import user as shared_user
-from app.storefront import hosted_instance_ids, on_local_feed_domains
+from app.storefront import hosted_instance_ids, on_local_feed_domains, unboosted_order_by
 from app.visibility import can_view
 from app.profiles import pinned_posts_for
 
@@ -179,13 +179,33 @@ def inbox_sources() -> list[Source]:
             for source in home_sources() + joined]
 
 
+def _front_page_ids():
+    """The communities the owner joined and keeps on their front page."""
+    return select(CommunityMember.community_id).where(CommunityMember.user_id == g.oauth_user.id,
+                                                      CommunityMember.feed_level == FRONT_PAGE)
+
+
 def front_page_sources() -> list[Source]:
     """The posts of the communities the owner joined and keeps on their front page, as the website's Joined tab draws
     them (spec 2026-12-21-c2s-timelines-read-design T5)."""
-    kept = select(CommunityMember.community_id).where(CommunityMember.user_id == g.oauth_user.id,
-                                                      CommunityMember.feed_level == FRONT_PAGE)
-    posts = _posts(Listing(type='Subscribed', sort='', ignore_sticky=True)).filter(Post.community_id.in_(kept))
+    posts = _posts(Listing(type='Subscribed', sort='', ignore_sticky=True)).filter(Post.community_id.in_(_front_page_ids()))
     return _without_muted([Source(posts, Post)])
+
+
+def sorted_posts(sort: str, community_id: int | None = None):
+    """The posts a community's read (`community_id`) or the front page's lists, ordered by the listing's `sort` (one
+    of post_listing's: Hot, Active, New, Old or a named Top), pinned posts first as the website shows them: the C2S
+    sorted read (spec 2026-12-24-c2s-sort-search-design R1). Hot orders by its ranking, then time, as a community's
+    page does, without the storefront's domain boost."""
+    listing = Listing(sort=sort, community_id=community_id) if community_id is not None else \
+        Listing(type='Subscribed', sort=sort)
+    built = post_listing(g.oauth_user, _restrictions(), listing, KEYSET_PAGES)
+    posts = built.posts
+    if community_id is None:
+        posts = posts.filter(Post.community_id.in_(_front_page_ids()))
+    if built.boosted:
+        posts = posts.order_by(*unboosted_order_by(*built.boosted))
+    return _without_muted([Source(posts, Post)])[0].query
 
 
 @bp.route('/api/v1/timelines/home')

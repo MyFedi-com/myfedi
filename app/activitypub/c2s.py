@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 
 from bs4 import BeautifulSoup
 from flask import g, jsonify, request
-from sqlalchemy import func
+from sqlalchemy import desc, func
 
 from app.extensions import db
 from app.activitypub import actor_lookup as activitypub_actor
@@ -46,8 +46,9 @@ from app.clock import utcnow
 from app.federation_urls import object_base, owner_domain
 from app.rfc3339 import utc_z
 from app.reads import timeline, tube
-from app.reads.posts import KEYSET_PAGES, Listing, post_listing
+from app.reads.posts import KEYSET_PAGES, OFFSET_PAGES, Listing, post_listing
 from app.reads.replies import WHOLE_THREAD, CommentListing, comment_listing, reply_tree, thread_replies
+from app.reads.users import directory_people
 from app.reads.viewer import Restrictions
 from app.visibility import can_view
 from app.oauth_server.protect import bearer_token, insufficient_scope, record_use
@@ -1254,6 +1255,17 @@ def person_reader_refused(user: User):
     return refused
 
 
+def search_reader_refused(user: User):
+    """None when this GET of `user`'s search is its owner's, with a Bearer token covering `read:statuses` (spec
+    2026-12-24-c2s-sort-search-design R3, as the person reads' P5), else the refusal."""
+    if bearer_credentials(request.headers.get('Authorization')) is None:
+        return _invalid_token()
+    refused = _owner_reader_refused(user, 'read:statuses', 'search')
+    if refused is None:
+        g.oauth_user = user   # the post listing reads the viewer from here
+    return refused
+
+
 def seen_person(url) -> User | None:
     """The person the `id` argument names (P2), as this server knows them, or None: unknown here, deleted, banned, a
     community, or hidden on this storefront from a signed-in person. Never fetched."""
@@ -1337,11 +1349,16 @@ def joined_posts_page(user: User, size: int) -> tuple[list, str | None, bool]:
     return _posts_page(user, timelines.front_page_sources(), size)
 
 
-def tube_page(user: User, name: str, size: int) -> tuple[list, int, bool]:
-    """One page of a Tube list (T6): the website's kiosk, the page's number, and whether another follows."""
+def page_number() -> int:
+    """A numbered read's `page` (T6): from 1 to TUBE_LAST_PAGE, anything else page 1."""
     raw = request.args.get('page', '')
     number = int(raw) if raw.isascii() and raw.isdigit() and len(raw) <= 4 else 1
-    number = number if 1 <= number <= TUBE_LAST_PAGE else 1
+    return number if 1 <= number <= TUBE_LAST_PAGE else 1
+
+
+def tube_page(user: User, name: str, size: int) -> tuple[list, int, bool]:
+    """One page of a Tube list (T6): the website's kiosk, the page's number, and whether another follows."""
+    number = page_number()
     shown = tube.kiosk(user, name, number, size)
     return shown.items, number, shown.has_next and number < TUBE_LAST_PAGE
 
@@ -1357,6 +1374,58 @@ def watch_details(user: User, post: Post) -> dict:
         details['preview'] = image_object(post.image.medium_url() if post.image.thumbnail_path is None
                                           else post.image.thumbnail_url(), domain_base_url(owner_domain(user)))
     return details
+
+
+# ------------------------------------------------- sorting and search (spec 2026-12-24-c2s-sort-search-design)
+
+
+# R1: the website's post sorts and their names in post_listing, in the order R4 lists them
+POST_SORTS = {'hot': 'Hot', 'active': 'Active', 'new': 'New', 'old': 'Old', 'top_12h': 'TopTwelveHour',
+              'top': 'TopDay', 'top_1w': 'TopWeek', 'top_1m': 'TopMonth', 'top_1y': 'TopYear', 'top_all': 'TopAll'}
+COMMENT_SORTS = ('hot', 'top', 'new', 'old')   # R2: thread_replies' orders, the website's comment sorts
+SEARCH_TYPES = ('posts', 'people')   # R3
+
+
+def unknown(what: str):
+    """The refusal of a `sort` or `type` a read does not take (R1-R3)."""
+    return jsonify({'error': f'unknown {what}'}), 400
+
+
+def default_comment_sort(user: User) -> str:
+    """R4's `defaultSort`: the owner's comment sort setting, `hot` when unset or not one R2 takes."""
+    return user.default_comment_sort if user.default_comment_sort in COMMENT_SORTS else 'hot'
+
+
+def _numbered(query, size: int) -> tuple[list, int, bool]:
+    number = page_number()
+    rows = query.offset((number - 1) * size).limit(size + 1).all()
+    return rows[:size], number, len(rows) > size and number < TUBE_LAST_PAGE
+
+
+def sorted_posts_page(sort: str, size: int, community: Community | None = None) -> tuple[list, int, bool]:
+    """One page of a community's posts, or of the joined communities' posts (R1), in `sort`'s order: its rows, its
+    number and whether another follows. The viewer is the owner the read's refusal check named (g.oauth_user)."""
+    return _numbered(timelines.sorted_posts(POST_SORTS[sort], community.id if community is not None else None), size)
+
+
+def search_text() -> str:
+    """Search's `q` (R3), as the directory's: cut to its limit, without surrounding spaces."""
+    return directory_search()
+
+
+def search_page(user: User, kind: str, size: int) -> tuple[list, int, bool]:
+    """One page of search (R3): the posts or the people this server holds that the website's search finds for the
+    owner, in its order; nothing for an empty query, and nothing fetched from another server."""
+    text = search_text()
+    if not text:
+        return [], page_number(), False
+    if kind == 'posts':
+        listing = Listing(sort='Relevance', query=text)
+        query = post_listing(user, Restrictions(user.id), listing, OFFSET_PAGES).posts
+    else:   # as the website's people search (instance_people), without its fallback to other servers' directories
+        query = directory_people(user.id, None, signed_in=True).search(text, sort=True).order_by(
+            desc(User.post_count + User.post_reply_count + User.reputation))
+    return _numbered(query, size)
 
 
 # ------------------------------------------------------------------------------------------ reading a post's comments
@@ -1381,11 +1450,12 @@ def seen_post(user: User, post_id: int) -> Post | None:
     return post if readable(post, user.id) else None
 
 
-def post_thread(user: User, post: Post) -> list[PostReply]:
-    """`post`'s comments as the owner is shown them (C2, C3), depth first, each level oldest first: the Mastodon API
+def post_thread(user: User, post: Post, sort: str = 'old') -> list[PostReply]:
+    """`post`'s comments as the owner is shown them (C2, C3), depth first, each level in `sort`'s order (R2: oldest
+    first unless asked): the Mastodon API
     context's (app.mastodon.timelines.status_context), the web's thread less deleted comments and those the owner may
     not view; a comment whose parent is left out hangs from nothing, so reply_tree leaves it out with its own."""
-    shown = [reply for reply in thread_replies(post, user, Restrictions(user.id), 'old', WHOLE_THREAD)
+    shown = [reply for reply in thread_replies(post, user, Restrictions(user.id), sort, WHOLE_THREAD)
              if not reply.deleted and can_view(reply, user.id)]
     return list(_depth_first(reply_tree(shown)))
 

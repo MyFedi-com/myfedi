@@ -60,10 +60,19 @@ def c2s_terms(user) -> dict:
             # the owner's saves, and what the owner may do with an item and has done (spec
             # 2026-12-24-c2s-votes-boosts-saves-design S2, V1, B3, S1)
             'bookmarks': {'@id': 'c2s:bookmarks', '@type': '@id'},
+            # the owner's search, and the sorts a read takes (spec 2026-12-24-c2s-sort-search-design R3, R4)
+            'search': {'@id': 'c2s:search', '@type': '@id'},
+            'sorts': {'@id': 'c2s:sorts'},
+            'defaultSort': {'@id': 'c2s:defaultSort'},
             **{term: {'@id': f'c2s:{term}', '@type': 'xsd:boolean'} for term in READER_STATE_TERMS}}
 
 
 READER_STATE_TERMS = ('downvotable', 'downvoted', 'boostable', 'boosted', 'saved')
+
+
+def search_url(user) -> str:
+    """The owner's search (spec 2026-12-24-c2s-sort-search-design R3)."""
+    return f'{user.public_url()}/search'
 
 
 def bookmarks_url(user) -> str:
@@ -188,6 +197,7 @@ def person_document(user) -> dict:
     actor['blocked'] = blocked_url(user)   # B1: the people they block (FEP-c648)
     actor['person'] = person_url(user)   # P1: a person as the owner is shown them
     actor['bookmarks'] = bookmarks_url(user)   # S2: the owner's saves
+    actor['search'] = search_url(user)   # R3: the owner's search
     actor.update({term: timeline_url(user, name) for term, name in TIMELINE_TERMS.items()})   # T1
     actor.update({term: tube_url(user, name) for term, name in TUBE_TERMS.items()})
     actor['streams'] = [notifications_url(user), communities_url(user), directory_url(user), conversations_url(user)]
