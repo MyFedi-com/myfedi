@@ -210,6 +210,7 @@ def test_an_edit_changes_its_pictures_alt_text(world):
     upload is left alone. It was ignored, and the new description lost."""
     post = _made(_send(world, json={'status': 'Look at this.'}))
     mine, theirs = make_file(source_url='https://cdn.example/mine.png'), make_file(source_url='https://cdn.example/t.png')
+    mine.file_name, theirs.file_name = 'mine.png', 't.png'   # uploads, as the shared upload writes them
     db.session.execute(user_file.insert().values(user_id=world['me'].id, file_id=mine.id))
     db.session.execute(user_file.insert().values(user_id=world['other'].id, file_id=theirs.id))
     db.session.commit()

@@ -50,7 +50,7 @@ from app.models import Post, Community, CommunityMember, Tag, User, PostReply, N
     CommunityFlair, CommunityFlairBlock
 from app.shared.account_state import warnings_of
 from app.shared.site import block_remote_instance
-from app.shared.upload import is_refused_upload, process_file_delete, process_upload
+from app.shared.upload import is_refused_upload, over_storage_quota, process_file_delete, process_upload
 # The module, not the names: app.shared.user reaches this file through a blueprint
 # package before they are defined (import cycle: app.shared.user)
 import app.shared.user as shared_user
@@ -2929,9 +2929,7 @@ def user_file_upload():
     # not a refusal. Measured: an account already over quota uploaded two more
     # files and got a 302. `process_upload` has no quota check of its own
     # (app/shared/upload.py), so this is the only place one can live.
-    used = db.session.execute(text('SELECT COALESCE(SUM(size), 0) FROM "user_file" WHERE user_id = :user_id'),
-                              {'user_id': current_user.id}).scalar()
-    over_quota = used > current_app.config['FILE_UPLOAD_QUOTA']
+    over_quota = over_storage_quota(current_user.id)
 
     if form.validate_on_submit():
         if over_quota:

@@ -10,6 +10,7 @@ from PIL import Image
 
 import app.activitypub.actor as activitypub_actor
 import app.activitypub.c2s as c2s
+import app.request_hooks as request_hooks
 from app import db
 from app.activitypub import c2s_media, reader_media
 from app.activitypub.entitlement import BEARER_READ_ENDPOINTS, MINIMAL_ACTOR_ENDPOINT_NAMES
@@ -214,6 +215,32 @@ def test_a_picture_over_the_cap_is_refused(world, monkeypatch):
     _refused(_upload(world), 413, 'Validation failed: a picture is at most 10 bytes')
 
 
+def test_a_body_larger_than_a_picture_is_refused_before_it_is_read(world, monkeypatch):
+    """The body is capped at the picture limit and its form fields (request_hooks.cap_media_upload), not at the
+    global limit: a larger one is refused with 413 by its length, before any part of it is parsed or stored."""
+    monkeypatch.setattr(request_hooks, 'MAX_IMAGE_UPLOAD_BYTES', 10)
+    monkeypatch.setattr(request_hooks, 'MEDIA_UPLOAD_SLACK', 100)
+    stored = File.query.count()
+    big = io.BytesIO(b'x' * 2000)
+    assert _upload(world, content=big).status_code == 413
+    assert File.query.count() == stored
+
+
+def test_nothing_is_taken_from_an_owner_over_their_storage_quota(world, app, monkeypatch):
+    """As the website's media library: an owner whose uploads already pass FILE_UPLOAD_QUOTA uploads nothing more,
+    through the C2S API or the Mastodon API's media endpoint; within it, they do."""
+    assert _upload(world).status_code == 201
+    monkeypatch.setitem(app.config, 'FILE_UPLOAD_QUOTA', 1)   # the one upload now passes it
+    stored = File.query.count()
+    _refused(_upload(world), 422, 'Validation failed: your storage quota is used up')
+    mastodon = world['client'].post('/api/v1/media', content_type='multipart/form-data',
+                                    headers={'Authorization': f"Bearer {world['media']}"},
+                                    data={'file': (_png(), 'pie.png', 'image/png')})
+    assert (mastodon.status_code, mastodon.get_json()) == (422, {'error': 'Validation failed: your storage quota is used up'})
+    assert File.query.count() == stored
+    assert _upload(world, token=world['theirs'], actor=world['other'].user_name).status_code == 201, 'theirs, within'
+
+
 @pytest.mark.parametrize('kind', ['video/mp4', 'image/tiff', 'text/plain'])
 def test_a_type_the_shared_upload_does_not_take_is_refused(world, kind):
     _refused(_upload(world, kind=kind), 422, 'Validation failed: that type of picture is not taken')
@@ -317,6 +344,31 @@ def test_a_picture_that_is_not_ones_own_upload_is_refused(world):
                        ['https://elsewhere.example/a.png'],
                        [mine['url']], [5]):
         _refused(_note(world, attachment), 400, 'Validation failed: a picture is not yours or not there')
+
+
+def _typed_url(world, url) -> str:
+    """A media-library row holding a URL the owner typed (the website's media library), as its C2S upload id."""
+    file = File(source_url=url)
+    db.session.add(file)
+    db.session.commit()
+    db.session.execute(db.text('INSERT INTO "user_file" (file_id, user_id, size) VALUES (:file_id, :user_id, 0)'),
+                       {'file_id': file.id, 'user_id': world['me'].id})
+    db.session.commit()
+    return f"{world['me'].public_url()}/media/{file.id}"
+
+
+@pytest.mark.parametrize('url', ['javascript:alert(document.domain)', 'https://elsewhere.example/track.png'])
+def test_a_typed_url_in_the_media_library_is_no_upload(world, monkeypatch, url):
+    """A URL typed into the media library is linked to its owner, but no upload of theirs wrote it: it is not a
+    picture a post, a reply or the profile may name, nor an upload to read, and nothing is fetched for it."""
+    monkeypatch.setattr(c2s_media, 'get_request', lambda *args, **kwargs: pytest.fail('fetched a typed URL'))
+    typed = _typed_url(world, url)
+    mine = _uploaded(world)
+    for attachment in ([typed], [mine['id'], typed]):
+        _refused(_note(world, attachment), 400, 'Validation failed: a picture is not yours or not there')
+    assert _get(world, typed, world['media']).status_code == 404
+    _refused(_profile(world, icon=typed), 400, 'Validation failed: a picture is not yours or not there')
+    assert Post.query.filter_by(user_id=world['me'].id).count() == 0
 
 
 def test_a_link_attachment_is_the_posts_link_not_a_picture(world, monkeypatch):

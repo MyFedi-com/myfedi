@@ -158,6 +158,14 @@ def process_upload(image_file, destination='posts', user: User | None = None, ow
     return url
 
 
+def over_storage_quota(user_id: int) -> bool:
+    """Whether the uploads `user_id` holds already pass FILE_UPLOAD_QUOTA: then no upload of theirs is taken, from the
+    website's media library (D1060) or through the APIs (a security review, 2026-12-23: the APIs had no quota)."""
+    used = db.session.execute(text('SELECT COALESCE(SUM(size), 0) FROM "user_file" WHERE user_id = :user_id'),
+                              {'user_id': user_id}).scalar()
+    return used > current_app.config['FILE_UPLOAD_QUOTA']
+
+
 def process_file_delete(url: str, user_id: int, purge: bool = False) -> bool:
     """The upload `url` of the person `user_id` deleted, purged from disk for an admin's purge: whether there was one."""
     if user_id:

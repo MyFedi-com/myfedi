@@ -66,11 +66,17 @@ characters (`ALT_TEXT_MAX`); the largest side `MEDIA_IMAGE_MAX_DIMENSION`; the t
   the picture, strips its EXIF and XMP, records the owner in `user_file`); published nowhere. The answer is 201 with
   `Location` the upload's id, `<actor id>/media/<n>`, and the `Image`: `id`, `type`, `mediaType`, `url` (this
   server's copy), `name` when it has alt text, `width` and `height` when known. Refused, with nothing stored: a body
-  that is not multipart, 415; no `file`, or an `object` of another type or not JSON, 400; a file over `maxBytes`, 413;
+  that is not multipart, 415; no `file`, or an `object` of another type or not JSON, 400; a file over `maxBytes`, 413
+  (and a whole body over `maxBytes` and 1 MiB for the form fields, 413 by its length, before it is parsed);
+  an owner whose uploads already pass `FILE_UPLOAD_QUOTA`, 422 `Validation failed: your storage quota is used up`, as
+  the website's media library refuses them (the Owner, 2026-12-23; the Mastodon API's media endpoint too);
   a type the shared upload does not take, or a file that is not that picture, 422 (`is_refused_upload`). The
   picture is stored by the type its part declares, whatever its file name.
 - **U4, reading an upload.** A GET of an upload's id with its uploader's token answers its `Image` as U3 does; with
-  anyone else's token, or for an upload deleted on the website, 404 (Mastodon's `own_uploads`).
+  anyone else's token, or for an upload deleted on the website, 404 (Mastodon's `own_uploads`). An upload is a file
+  the server's upload code wrote (`File.wrote_its_source`): a URL typed into the website's media library is linked
+  to its owner too, but it is no upload, here or in U5, U6 and U9, nor in the Mastodon API's `media_ids` (a
+  security review, 2026-12-23: its address is whatever was typed).
 - **U5, a post with pictures.** The outbox's `Create` of a post (a `Note`, `Article` or `Page` to the public, the
   owner's followers or a community) may carry `attachment`: the owner's uploads, each named by its id (an object
   with that `id`, or the bare id), at most `maxAttachments`, in the order given. An attachment's own `name`, when

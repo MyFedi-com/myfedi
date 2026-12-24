@@ -25,6 +25,7 @@ from app.project_links import footer_invitation, project_links
 from app.sidebar import shows_box, sidebar_boxes
 from app.activitypub.entitlement import secure_mode_cache_headers, signed_fetch_refusal
 from app.community.live import post_community_link
+from app.community.forms import MAX_IMAGE_UPLOAD_BYTES
 from app.community.util import actor_to_community
 import pendulum
 from flask import before_render_template, session, g, json, request, current_app
@@ -285,7 +286,14 @@ def register_request_hooks(app):
 
         The cap is raised above the global limit only for a user who may upload media to the community the URL
         names; everyone else keeps the global limit (or the kind's, if that is lower). An unknown community keeps
-        the global cap: add_post answers it with a 404."""
+        the global cap: add_post answers it with a 404.
+
+        An upload to an owner's C2S `uploadMedia` is a picture (spec 2026-12-23-c2s-media-upload-design U3): its body
+        is capped at the picture limit and the form fields around it, rather than spooled to disk up to the global
+        limit before the picture's own size is checked."""
+        if request.method == 'POST' and request.endpoint == 'activitypub.post_user_media':
+            request.max_content_length = MAX_IMAGE_UPLOAD_BYTES + MEDIA_UPLOAD_SLACK
+            return
         if request.method != 'POST' or request.endpoint != 'community.add_post':
             return
         community = actor_to_community(request.view_args['actor'])

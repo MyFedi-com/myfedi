@@ -222,6 +222,7 @@ def test_an_empty_or_overlong_message_is_refused(world, body):
 def _upload(person, name):
     picture = make_file(file_path=f'app/static/media/posts/aa/{name}.png',
                         source_url=f'https://test.piefed.local/static/media/posts/aa/{name}.png')
+    picture.file_name = f'{name}.png'   # an upload of theirs, as the shared upload writes one (wrote_its_source)
     db.session.execute(user_file.insert().values(user_id=person.id, file_id=picture.id))
     db.session.commit()
     return picture
