@@ -11,7 +11,7 @@ import app.activitypub.actor_lookup as actor_lookup
 import app.activitypub.c2s as c2s
 from app import db
 from app.activitypub.person import person_document
-from app.constants import COMMUNITY_KIND_MICROBLOGS, POST_STATUS_REVIEWING, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
+from app.constants import COMMUNITY_KIND_MICROBLOGS, CONTENT_WARNING_MAX, POST_STATUS_REVIEWING, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
 from app.models import ActivityPubLog, ChatMessage, CommunityMember, Language, Post, PostReply, PostReplyVote, PostVote, \
     UserFollower
 from app.oauth_server import tokens
@@ -128,6 +128,16 @@ def test_a_note_to_a_community_is_a_post_there_titled_by_its_name(world):
     assert post.community_id == world['cooking'].id and post.title == 'Best crust'
     assert post.body == 'Tips please\n\na\nb' and post.content_warning == 'cw' and post.nsfw is True
     assert post.visibility == VISIBILITY_PUBLIC
+
+
+def test_a_content_warning_is_at_most_the_websites_length(world):
+    too_long = 'w' * (CONTENT_WARNING_MAX + 1)
+    response = _post(world, _note(summary=too_long, to=[PUBLIC]))
+    assert (response.status_code, response.get_json()) == (
+        422, {'error': f'Validation failed: Content warning is longer than {CONTENT_WARNING_MAX} characters'})
+    assert Post.query.filter_by(user_id=world['me'].id).count() == 0
+    _created(_post(world, _note(summary=f'  {too_long[1:]}  ', to=[PUBLIC])))   # the limit itself, once trimmed
+    assert Post.query.filter_by(user_id=world['me'].id).one().content_warning == too_long[1:]
 
 
 def test_a_note_to_two_communities_is_refused(world):

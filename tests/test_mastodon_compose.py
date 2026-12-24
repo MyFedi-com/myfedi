@@ -8,7 +8,7 @@ from werkzeug.exceptions import TooManyRequests
 
 import app.mastodon.compose as compose
 from app import cache, db
-from app.constants import COMMUNITY_KIND_MICROBLOGS, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
+from app.constants import COMMUNITY_KIND_MICROBLOGS, CONTENT_WARNING_MAX, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
 from app.mastodon import ids
 from app.models import Language, Post, PostReply, user_file
 from app.oauth_server import tokens
@@ -85,6 +85,19 @@ def test_warning_sensitivity_language_and_visibility(world):
     reply = _made(_send(world, json={'status': 'eek', 'spoiler_text': 'more spiders',
                                      'in_reply_to_id': ids.status_id(row)}))
     assert reply.content_warning == 'more spiders'
+
+
+def test_a_warning_is_at_most_the_websites_length(world):
+    error = f'Validation failed: Content warning is longer than {CONTENT_WARNING_MAX} characters'
+    response = _send(world, json={'status': 'hi', 'spoiler_text': 'w' * (CONTENT_WARNING_MAX + 1)})
+    assert (response.status_code, response.get_json()['error']) == (422, error)
+    assert Post.query.filter_by(user_id=world['me'].id).count() == 0
+    row = _made(_send(world, json={'status': 'hi', 'spoiler_text': 'w' * CONTENT_WARNING_MAX}))
+    path = f'/api/v1/statuses/{ids.status_id(row)}'
+    edited = _send(world, method='put', path=path, json={'status': 'hi', 'spoiler_text': 'w' * (CONTENT_WARNING_MAX + 1)})
+    assert (edited.status_code, edited.get_json()['error']) == (422, error)
+    db.session.expire_all()
+    assert db.session.get(Post, row.id).content_warning == 'w' * CONTENT_WARNING_MAX
 
 
 @pytest.mark.parametrize('body', [

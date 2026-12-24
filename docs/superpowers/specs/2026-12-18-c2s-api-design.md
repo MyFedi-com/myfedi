@@ -82,7 +82,8 @@ How the content is read: `source.content` is used when `source.mediaType` is `te
 Otherwise `content` is treated as HTML and reduced to its text, keeping a blank line after each block and a line
 break for each `<br>`; links and markup are lost, so a client should send `source`. `summary` becomes
 the content warning, `sensitive` sets NSFW, and `contentMap` and `content` both count as content. The text limit is the one
-the Mastodon API sets (`MAX_CHARACTERS`), and text that is empty is refused. A post's language is the
+the Mastodon API sets (`MAX_CHARACTERS`), and text that is empty is refused. A content warning is at most
+`CONTENT_WARNING_MAX` (100) characters once trimmed, as on the website's form; a longer one is refused (422). A post's language is the
 `contentMap` key, if there is exactly one, and otherwise the site's.
 
 ### 2.4 Answers

@@ -21,7 +21,7 @@ from app.activitypub.person import conversation_url, conversations_url, image_ob
     person_comments_url, person_posts_url
 from app.activitypub.signature import default_context
 from app.activitypub.util import create_activity_of, find_liked_object, find_microblogging_community
-from app.constants import NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST, NOTIF_MENTION, NOTIF_POST, NOTIF_REPLY, \
+from app.constants import CONTENT_WARNING_MAX, NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST, NOTIF_MENTION, NOTIF_POST, NOTIF_REPLY, \
     POST_TYPE_ARTICLE, POST_TYPE_GALLERY, POST_TYPE_LINK, SRC_API, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
 from app.local_only import hidden_here, without_hidden_here, without_local_only_actors
 from app.mastodon.compose import album_of, with_pictures
@@ -256,8 +256,7 @@ def _create(activity: dict, owner: User, auth: Authorised) -> dict:
         raise Refused("Validation failed: Text can't be blank")
     if len(text) > MAX_CHARACTERS:
         raise Refused(f'Validation failed: Text is longer than {MAX_CHARACTERS} characters')
-    warning = obj.get('summary') if isinstance(obj.get('summary'), str) else ''
-    warning = warning.strip() or None
+    warning = _warning(obj, None)
     language_id = _language_id(obj)
     if 'inReplyTo' in obj:
         parent = _seen_object(_url(obj.get('inReplyTo')), owner)
@@ -631,9 +630,14 @@ def _edited_link(obj: dict, kept: str | None) -> str | None:
 
 
 def _warning(obj: dict, kept: str | None) -> str | None:
+    """The content warning `summary` names, a blank one none; `kept` when it names none. As the website's form, at most
+    CONTENT_WARNING_MAX characters."""
     if 'summary' not in obj:
         return kept
-    return (obj['summary'] if isinstance(obj['summary'], str) else '').strip() or None
+    warning = (obj['summary'] if isinstance(obj['summary'], str) else '').strip() or None
+    if warning is not None and len(warning) > CONTENT_WARNING_MAX:
+        raise Refused(f'Validation failed: Content warning is longer than {CONTENT_WARNING_MAX} characters')
+    return warning
 
 
 def _edited_text(obj: dict, kept: str) -> str:

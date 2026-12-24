@@ -7,7 +7,7 @@ import pytest
 import app.activitypub.actor as activitypub_actor
 import app.activitypub.c2s as c2s
 from app import db
-from app.constants import POST_TYPE_ARTICLE, POST_TYPE_IMAGE, POST_TYPE_LINK
+from app.constants import CONTENT_WARNING_MAX, POST_TYPE_ARTICLE, POST_TYPE_IMAGE, POST_TYPE_LINK
 from app.models import ChatMessage, Language, Post, PostReply
 from app.oauth_server import tokens
 from tests.factories import make_community, make_user, make_user_block
@@ -193,6 +193,16 @@ def test_the_warning_language_and_html_content(world):
     assert (post.content_warning, post.language_id, post.body.strip()) == (None, language.id, 'Again.')
     _ok(_update(world, post.ap_id, summary=5, content='<p>Plain content.</p>'))
     assert (_fresh(post).content_warning, _fresh(post).body.strip()) == (None, 'Plain content.')
+
+
+def test_an_edited_warning_is_at_most_the_websites_length(world):
+    post = _post(world)
+    _ok(_update(world, post.ap_id, summary='spoilers'))
+    _refused(_update(world, post.ap_id, summary='w' * (CONTENT_WARNING_MAX + 1)), 422,
+             f'Validation failed: Content warning is longer than {CONTENT_WARNING_MAX} characters')
+    assert _fresh(post).content_warning == 'spoilers'
+    _ok(_update(world, post.ap_id, summary='w' * CONTENT_WARNING_MAX))
+    assert _fresh(post).content_warning == 'w' * CONTENT_WARNING_MAX
 
 
 def test_a_comment_takes_new_text_and_ignores_title_and_link(world):

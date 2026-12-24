@@ -57,7 +57,8 @@ for a direct message (`app.chat.util.update_message`).
     Setting a link on a text post makes it a link post. A link cannot be removed (422 "Validation failed: This post's
     link can't be removed"): the shared edit action keeps a link it is not given, as the website's and the alpha
     API's edits do, and removing one would also have to undo its domain, preview image and cross-posts;
-  - **summary** (posts and comments): the content warning, a blank one removing it; **sensitive** (posts): NSFW.
+  - **summary** (posts and comments): the content warning, a blank one removing it, one over `CONTENT_WARNING_MAX`
+    (100) characters refused (422) with nothing changed; **sensitive** (posts): NSFW.
   - A comment's or direct message's `name`, `attachment` and `url` are ignored.
 - **E3, the result must still be whole.** After the change, a post with no link needs text and a comment or direct
   message needs text (422 "Validation failed: Text can't be blank"); text over the Mastodon API's limit is 422 as for

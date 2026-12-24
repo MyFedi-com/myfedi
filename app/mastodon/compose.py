@@ -20,7 +20,7 @@ from sqlalchemy import func
 
 from app.extensions import cache, db
 from app.activitypub.util import find_microblogging_community
-from app.constants import POST_STATUS_SCHEDULED, POST_TYPE_ARTICLE, POST_TYPE_GALLERY, POST_TYPE_LINK, POST_TYPE_POLL, SRC_API, \
+from app.constants import CONTENT_WARNING_MAX, POST_STATUS_SCHEDULED, POST_TYPE_ARTICLE, POST_TYPE_GALLERY, POST_TYPE_LINK, POST_TYPE_POLL, SRC_API, \
     VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
 from app.local_names import local_named
 from app.local_only import hidden_here
@@ -73,6 +73,14 @@ def _text(fields: dict, name: str) -> str:
     if not isinstance(value, str):
         raise _Refused(f'Validation failed: {name} is not text')
     return value
+
+
+def _warning(fields: dict) -> str | None:
+    """The status's `spoiler_text`, a blank one none; as the website's form, at most CONTENT_WARNING_MAX characters."""
+    warning = _text(fields, 'spoiler_text').strip() or None
+    if warning is not None and len(warning) > CONTENT_WARNING_MAX:
+        raise _Refused(f'Validation failed: Content warning is longer than {CONTENT_WARNING_MAX} characters')
+    return warning
 
 
 def _truthy(value) -> bool:
@@ -182,7 +190,7 @@ def write_status(fields: dict):
             return write_direct(text, files, fields.get('in_reply_to_id'))
         except DirectRefused as refusal:
             raise _Refused(str(refusal), refusal.status) from None
-    warning = _text(fields, 'spoiler_text').strip() or None
+    warning = _warning(fields)
     language_id = _language_id(fields.get('language'))
     visibility = _visibility(fields)
     try:
@@ -317,7 +325,7 @@ def edit_status(status_id):
             raise _Refused(f'Validation failed: Text is longer than {MAX_CHARACTERS} characters')
         changes = {'body': text, 'notify_author': row.notify_author,
                    'language_id': _language_id(fields.get('language')) if fields.get('language') else row.language_id,
-                   'content_warning': _text(fields, 'spoiler_text').strip() or None}
+                   'content_warning': _warning(fields)}
         auth = Authorised(g.oauth_user)
         if isinstance(row, PostReply):
             shared_reply.edit_reply({**changes, 'distinguished': row.distinguished}, row, row.post, SRC_API, auth)

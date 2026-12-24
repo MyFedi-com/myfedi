@@ -87,7 +87,8 @@ Phase 1 done = every probed app's `login` passes, and the harness drives Tusky, 
 ### 3.4 Writing (phase 3)
 
 - `POST /api/v1/statuses` (text, `in_reply_to_id`, `media_ids`, `sensitive`, `spoiler_text`, `visibility`,
-  `language`); `DELETE` and `PUT` (edit) on `/api/v1/statuses/:id`.
+  `language`); `DELETE` and `PUT` (edit) on `/api/v1/statuses/:id`. A `spoiler_text` over `CONTENT_WARNING_MAX` (100)
+  characters, the website form's limit, is refused (422).
 - `POST /api/v2/media` (images; video and audio where the user may upload them, through the existing media pipeline,
   answering 202 while it probes); `PUT /api/v1/media/:id` (alt text).
 - `/favourite`, `/unfavourite`, `/reblog`, `/unreblog`, `/bookmark`, `/unbookmark` on statuses.
