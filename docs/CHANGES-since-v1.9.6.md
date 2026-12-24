@@ -1304,7 +1304,8 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   `top_all`), in numbered pages; a post's comments take `hot`, `top`, `new` or `old`. Each read names the sorts it
   takes (`sorts`), and the comments read the owner's own comment sort setting (`defaultSort`). Without `sort` every
   read is as before. The actor's new `search`, with `read:statuses`, finds posts (the most relevant first) or people
-  (`type`), among what this server holds, as the website's search does; it fetches nothing from other servers. Secure
+  (`type`), among what this server holds, as the website's search does (so not the posts of a community the
+  owner is banned from); it fetches nothing from other servers. Secure
   mode's minimal actor document keeps `search` (spec `2026-12-24-c2s-sort-search-design.md`).
 - **Private messages past a block, and edits of muted ones.** The alpha API's `POST /private_message` and `PUT
   /private_message` now refuse a message or an edit when either person blocked the other ("You cannot message this

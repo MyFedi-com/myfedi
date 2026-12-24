@@ -14,7 +14,8 @@ from app.feed_levels import QUIET
 from app.models import CommunityMember, Site
 from app.oauth_server import tokens
 from app.utils import utcnow
-from tests.factories import make_community, make_community_member, make_post, make_post_reply, make_user
+from tests.factories import make_community, make_community_ban, make_community_member, make_post, make_post_reply, \
+    make_user
 
 _SERIAL = count()
 AS = 'application/activity+json'
@@ -301,6 +302,16 @@ def test_search_finds_posts_here_the_most_relevant_first(world):
     found = _found(world, 'type=posts&q=zucchini')
     assert _ids(found) == [twice.public_url(), once.public_url()]
     assert found[0]['type'] == 'Create' and 'saved' in found[0]['object']   # as the timelines list it, with its state
+
+
+def test_search_leaves_out_the_posts_of_a_community_the_owner_is_banned_from(world):
+    """As the website's search does (search.run_search): a ban keeps the community's posts out of what is found."""
+    kept = _post(world, title='zqbanned here', indexable=True)
+    elsewhere = make_community('banned23')
+    db.session.commit()
+    _post(world, elsewhere, title='zqbanned there', indexable=True)
+    make_community_ban(world['me'], elsewhere)
+    assert _ids(_found(world, 'type=posts&q=zqbanned')) == [kept.public_url()]
 
 
 def test_search_finds_people_here_in_the_websites_order(world):

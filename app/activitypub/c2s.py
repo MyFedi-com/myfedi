@@ -1422,6 +1422,9 @@ def search_page(user: User, kind: str, size: int) -> tuple[list, int, bool]:
     if kind == 'posts':
         listing = Listing(sort='Relevance', query=text)
         query = post_listing(user, Restrictions(user.id), listing, OFFSET_PAGES).posts
+        banned = _banned_from(user)
+        if banned:   # as the website's search: not the posts of a community the owner is banned from
+            query = query.filter(Post.community_id.not_in(banned))
     else:   # as the website's people search (instance_people), without its fallback to other servers' directories
         query = directory_people(user.id, None, signed_in=True).search(text, sort=True).order_by(
             desc(User.post_count + User.post_reply_count + User.reputation))
