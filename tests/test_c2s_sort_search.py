@@ -347,8 +347,9 @@ def test_search_tells_the_directory_the_owner_is_signed_in(world, monkeypatch):
 
 def test_search_pages_by_number(world, monkeypatch):
     monkeypatch.setattr('app.activitypub.routes.OUTBOX_PAGE_SIZE', 1)
-    first = _post(world, title='zqpaged zqpaged', indexable=True)
-    second = _post(world, title='zqpaged', indexable=True)
+    # as relevant to the search as each other (the rank ties): the newest first, whatever the rows' stored order
+    second = _post(world, title='zqpaged', indexable=True, hours_ago=2)
+    first = _post(world, title='zqpaged', indexable=True, hours_ago=1)
     base = f"https://test.piefed.local{_search(world, 'type=posts&q=zqpaged')}"
     collection = _json(world, _search(world, 'type=posts&q=zqpaged'))
     assert (collection['id'], collection['first']) == (base, f'{base}&page=1')

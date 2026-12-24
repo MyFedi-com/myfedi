@@ -1425,6 +1425,9 @@ def search_page(user: User, kind: str, size: int) -> tuple[list, int, bool]:
         banned = _banned_from(user)
         if banned:   # as the website's search: not the posts of a community the owner is banned from
             query = query.filter(Post.community_id.not_in(banned))
+        # the full-text rank often ties (sqlalchemy-searchable ranks with the database's default configuration, which
+        # may not stem as the search vector does), and pages by number need one order: the newest first, then by id
+        query = query.order_by(desc(Post.posted_at), desc(Post.id))
     else:   # as the website's people search (instance_people), without its fallback to other servers' directories
         query = directory_people(user.id, None, signed_in=True).search(text, sort=True).order_by(
             desc(User.post_count + User.post_reply_count + User.reputation))
