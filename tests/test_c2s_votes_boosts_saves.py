@@ -10,6 +10,7 @@ import app.activitypub.actor as activitypub_actor
 from app import db
 from app.activitypub.person import person_document
 from app.constants import DOWNVOTE_ACCEPT_NONE, POST_STATUS_REVIEWING
+from app.activitypub.entitlement import BEARER_READ_ENDPOINTS, MINIMAL_ACTOR_FIELDS
 from app.models import PostBookmark, PostBoost, PostReplyBookmark, Site, UserBlock
 from app.oauth_server import tokens
 from app.oauth_server.routes import SCOPE_LABELS
@@ -273,6 +274,20 @@ def test_the_saves_read_is_the_owners_alone_and_needs_read_bookmarks(world):
     response = _get(world, path, narrow)
     assert response.status_code == 403 and 'read:bookmarks' in response.headers.get('WWW-Authenticate', '')
     assert world['client'].get(path).status_code == 302   # a browser goes to the profile (D177)
+
+
+def test_secure_modes_minimal_document_names_the_saves_and_the_owner_reads_them(world):
+    assert 'bookmarks' in MINIMAL_ACTOR_FIELDS and 'activitypub.user_bookmarks' in BEARER_READ_ENDPOINTS
+    db.session.get(Site, 1).require_signed_fetch = True
+    db.session.commit()
+    document = _get(world, f"/u/{world['me'].user_name}", world['token']).get_json()
+    assert document['bookmarks'] == _bookmarks(world)
+    post = _post(world)
+    assert [saved['id'] for saved in _saved_after(world, post)] == [post.ap_id]
+    theirs, _refresh = tokens.issue_token(world['app'], world['other'], 'read')
+    for token in (theirs, None):
+        response = _get(world, _path(_bookmarks(world)) + '?page=true', token)
+        assert response.status_code == 401 and response.headers['WWW-Authenticate'] == 'Signature'
 
 
 def test_the_consent_page_has_words_for_the_new_scopes(world):

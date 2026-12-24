@@ -67,7 +67,7 @@ def test_the_exempt_and_ap_only_lists_are_pinned():
                                     'following', 'liked', 'notifications', 'communities', 'communityDirectory',
                                     'conversations', 'blocked', 'person', 'followingTimeline', 'localTimeline',
                                     'federatedTimeline', 'communitiesTimeline', 'tubeTrending', 'tubeRecent',
-                                    'tubeSubscriptions', 'tubeLocal', 'publicKey', 'alsoKnownAs')
+                                    'tubeSubscriptions', 'tubeLocal', 'bookmarks', 'publicKey', 'alsoKnownAs')
     # read unsigned with a Bearer token, by its owner only (C2S spec §3)
     assert BEARER_READ_ENDPOINTS == ('activitypub.user_outbox', 'activitypub.read_user_inbox', 'activitypub.user_liked',
                                      'activitypub.user_following', 'activitypub.user_notifications',
@@ -77,7 +77,8 @@ def test_the_exempt_and_ap_only_lists_are_pinned():
                                      'activitypub.user_blocked', 'activitypub.user_timeline',
                                      'activitypub.user_tube', 'activitypub.user_person',
                                      'activitypub.user_person_posts', 'activitypub.user_person_comments',
-                                     'activitypub.user_media', 'activitypub.user_upload')
+                                     'activitypub.user_media', 'activitypub.user_upload',
+                                     'activitypub.user_bookmarks')
 
 
 def _refusal(app, path='/post/1', method='GET', accept=AP_ACCEPT, secure=True):
@@ -332,11 +333,11 @@ MINIMAL_ACTOR_KEYS = {'@context', 'id', 'type', 'preferredUsername', 'inbox', 'o
 def _minimal_keys(kind: str) -> set:
     """A person's minimal document also names its liked collection (C2S stage 3), its notifications (stage 5) and its
     community reads (stage 6) its conversations (stage 11), its blocks (stage 12), its timelines and Tube's lists
-    (stage 16), its person read (stage 19); a community or feed has none."""
+    (stage 16), its person read (stage 19), its saves (stage 22); a community or feed has none."""
     return MINIMAL_ACTOR_KEYS | ({'liked', 'notifications', 'communities', 'communityDirectory', 'conversations',
                                   'blocked', 'followingTimeline', 'localTimeline', 'federatedTimeline',
                                   'communitiesTimeline', 'tubeTrending', 'tubeRecent', 'tubeSubscriptions',
-                                  'tubeLocal', 'person'}
+                                  'tubeLocal', 'person', 'bookmarks'}
                                  if kind == 'user' else set())
 
 
