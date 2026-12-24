@@ -9,8 +9,8 @@ MEASUREMENT BASIS, from the full-suite --cov=app run at acb3ec132:
 Nothing in tests/ referenced any of the three.
 
 The two shapes in upload.py that looked like defects were probed and
-registered: the auth fallback (R1) and the unused quota sum (R2, since
-removed as D881 by owner ruling).
+registered: the auth fallback (R1) and the unused quota sum (R2, removed as
+D881 by owner ruling; since 2026-12-23 the quota holds, the Owner's decision).
 
 `api_baseline` is the fixture these modules assume -- tests/conftest.py:558 --
 because they were written against a seeded dev database.
@@ -26,7 +26,7 @@ from app.api.alpha.utils.topic import get_topic_list
 from app.api.alpha.utils.upload import (post_image_delete, post_upload_community_image,
                                         post_upload_image, post_upload_user_image)
 from app.models import Community, Domain, DomainBlock, Topic
-from tests.factories import bearer, make_community, make_domain
+from tests.factories import bearer, make_community, make_domain, make_file
 
 pytestmark = pytest.mark.usefixtures('site')
 
@@ -272,6 +272,22 @@ def test_an_image_upload_returns_the_stored_url(app, db_session, api_baseline):
     assert upload.call_args.kwargs['user'].id == user.id
 
 
+def test_an_upload_is_refused_once_the_storage_quota_is_used_up(app, db_session, api_baseline, monkeypatch):
+    """The storage quota holds here as on the website's media library and the C2S and Mastodon APIs (the Owner,
+    2026-12-23): over it, nothing is stored; the refusal is a bare Exception, which the API answers with 400."""
+    user = api_baseline.user1
+    monkeypatch.setitem(app.config, 'FILE_UPLOAD_QUOTA', 0)
+    db_session.execute(db.text('INSERT INTO "user_file" (file_id, user_id, size) VALUES (:f, :u, 1)'),
+                       {'f': make_file(source_url='https://cdn.example/old.png').id, 'u': user.id})
+    db_session.commit()
+    with app.test_request_context('/'):
+        with patch('app.api.alpha.utils.upload.process_upload') as upload:
+            with pytest.raises(Exception) as refused:
+                post_upload_image(bearer(user), image_file='FILE')
+    assert type(refused.value) is Exception and str(refused.value) == 'Validation failed: your storage quota is used up'
+    upload.assert_not_called()
+
+
 @pytest.mark.parametrize('endpoint, destination', [
     (post_upload_community_image, 'communities'),
     (post_upload_user_image, 'users'),
@@ -361,36 +377,19 @@ def test_an_upload_with_a_bad_token_and_no_session_is_refused(app, db_session,
         assert upload.call_args_list == []
 
 
-def test_the_upload_runs_no_storage_quota_query(app, db_session, api_baseline):
-    """D881, fixed (owner ruling): there is no storage quota on uploads, so the
-    per-user SUM over user_file whose total was discarded is gone. The upload
-    still succeeds with rows present, and no statement reads user_file."""
-    from sqlalchemy import event, text
-    from tests.factories import make_file
-
+def test_an_upload_within_the_storage_quota_is_taken(app, db_session, api_baseline, monkeypatch):
+    """D881's ruling of no quota is replaced (the Owner, 2026-12-23): the uploads a person holds are summed, and while
+    they are within FILE_UPLOAD_QUOTA the upload is taken."""
     user = api_baseline.user1
     # user_file.file_id is a real FK, so the row needs a File behind it.
     stored = make_file(source_url='https://cdn.example/old.png')
-    db.session.execute(
-        text('INSERT INTO "user_file" (user_id, file_id, size) VALUES (:u, :f, 4096)'),
-        {'u': user.id, 'f': stored.id})
+    db.session.execute(db.text('INSERT INTO "user_file" (user_id, file_id, size) VALUES (:u, :f, 4096)'),
+                       {'u': user.id, 'f': stored.id})
     db.session.commit()
-    statements = []
-
-    def record(conn, cursor, statement, *args):
-        statements.append(statement)
-
-    event.listen(db.engine, 'before_cursor_execute', record)
-    try:
-        with app.test_request_context('/'):
-            with patch('app.api.alpha.utils.upload.process_upload',
-                       return_value='https://cdn.example/a.png'):
-                result = post_upload_image(bearer(user), image_file='FILE')
-    finally:
-        event.remove(db.engine, 'before_cursor_execute', record)
-
-    assert result == {'url': 'https://cdn.example/a.png'}
-    assert not [sql for sql in statements if 'user_file' in sql]
+    monkeypatch.setitem(app.config, 'FILE_UPLOAD_QUOTA', 4096)   # used up to it, not past it
+    with app.test_request_context('/'):
+        with patch('app.api.alpha.utils.upload.process_upload', return_value='https://cdn.example/a.png'):
+            assert post_upload_image(bearer(user), image_file='FILE') == {'url': 'https://cdn.example/a.png'}
 
 
 def test_deleting_an_image_reports_success(app, db_session, api_baseline):

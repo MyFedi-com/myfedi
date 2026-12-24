@@ -1,9 +1,12 @@
 from app.models import User
 from flask_login import current_user
 
-from app.shared.upload import process_upload, process_file_delete
+from app.shared.upload import over_storage_quota, process_upload, process_file_delete
 from app.storefront import storefront_link
 from app.utils import ApiAuthError, authorise_api_user
+
+
+QUOTA_REFUSED = 'Validation failed: your storage quota is used up'
 
 
 def post_upload_image(auth, image_file=None):
@@ -16,7 +19,11 @@ def post_upload_image(auth, image_file=None):
     else:
         raise ApiAuthError('incorrect_login')
 
-    # D881/D1061: no storage quota is enforced on uploads, so nothing sums the caller's stored files
+    # The storage quota, as the website's media library and the C2S and Mastodon APIs hold it (the Owner,
+    # 2026-12-23, in place of D881/D1061's none): this is also where the website's editor, Lemmy's pictrs and
+    # PeerTube's channel images upload
+    if over_storage_quota(user.id):
+        raise Exception(QUOTA_REFUSED)
     url = process_upload(image_file, user=user)
     # stored canonical; the editor that asked shows it, so it names the storefront it was asked on. The URL it then
     # writes into Markdown is canonicalised when that is saved
