@@ -21,7 +21,7 @@ from wtforms.validators import Length, Optional
 from app import plugins
 from app.extensions import cache, db
 from app.activitypub.util import users_total
-from app.auth.forms import LoginForm, RegistrationForm, account_with_address
+from app.auth.forms import ADDRESS_REFUSED, LoginForm, RegistrationForm, account_with_address
 from app.constants import NOTIF_REGISTRATION
 from app.email import send_address_taken_email, send_password_reset_email, send_verification_email
 from app.ldap_utils import sync_user_to_ldap, login_with_ldap
@@ -363,11 +363,11 @@ def email_or_username_refusal(form, disallowed_usernames):
     if form.hp_field.data:
         return _("Sorry, we could not register you.")
     if form.real_email.data.lower().startswith(("postmaster@", "abuse@", "noc@")):
-        return _("Sorry, you cannot use that email address")
+        return str(ADDRESS_REFUSED)
     if form.user_name.data in disallowed_usernames:
         return _("Sorry, you cannot use that user name")
     if email_blocked(form.real_email.data):   # an admin refuses the address or its domain (sign_up_blocks)
-        return _("Sorry, you cannot use that email address")
+        return str(ADDRESS_REFUSED)
     return None
 
 
@@ -628,8 +628,7 @@ def register_user_from_api(data: dict, address_checked: bool = False, captcha_ch
             not decode_captcha(data.get('captcha_uuid'), data.get('captcha_answer')):
         raise Exception('captcha_incorrect')
     if address_checked and account_with_address(form.real_email.data) is not None:
-        # whoever signs up has shown the address is theirs, so telling them gives nothing away
-        raise Exception(f"real_email: {_('An account with this email address already exists.')}")
+        raise Exception(f'real_email: {ADDRESS_REFUSED}')
 
     form.user_name.data = normalize_utf(form.user_name.data.strip())
     refusal = email_or_username_refusal(form, RESERVED_USER_NAMES)

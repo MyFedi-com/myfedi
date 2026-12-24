@@ -210,13 +210,6 @@ def test_existing_ip_bans_are_the_bans(world):
     assert IpBan.query.filter_by(ip_address='192.0.2.74').one().source == 'ban'
 
 
-def test_the_is_ip_banned_api_matches_any_spelling(world):
-    """Found checking the other admin writes: /api/is_ip_banned compared the stored text exactly."""
-    sign_up_blocks.add_ip_block(world.blocker, '2001:db8::5')
-    answer = world.client.post('/api/is_ip_banned', data={'ip_addresses': '2001:DB8:0::5,192.0.2.99'})
-    assert answer.get_json() == [True, False]
-
-
 def test_a_ban_made_ip_bans_comment_is_not_the_blocklists_to_change(world):
     banned = IpBan(ip_address='192.0.2.75')
     db.session.add(banned)

@@ -16,7 +16,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 PASSWORD = 'a-good-password'   # noqa: S105 - a made-up test account's
 TAKEN, FREE = 'Holder@example.com', 'free@example.com'
-TOLD = 'An account with this email address already exists.'
+TOLD = 'This email address cannot be registered at this time.'
 
 
 @pytest.fixture

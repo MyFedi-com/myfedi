@@ -45,7 +45,7 @@ The admin landing page. Shows:
 - **Filter setup during onboarding** - Shows the local/all filter selection during onboarding. Adds a filter-choice step to the new-user onboarding flow.
 - **Ignore registrations from these countries** - Automatically declines registrations from the listed two-letter country codes. Applies to both regular and OAuth registrations, based on the IP-derived country.
 - **Block registrations from these referrers (one per line)** - Rejects registrations whose HTTP referrer matches one of these values. The submitted referrer is checked against this list during registration.
-- **Warn if new account banned from these instances** - During registration, checks whether the username/email is banned on the listed instances and warns. After an application is submitted, a background task queries each listed instance's `/api/is_ip_banned` endpoint with the applicant's IP.
+- **Warn if new account banned from these instances** - During registration, checks whether the username/email is banned on the listed instances and warns. After an application is submitted, a background task queries each listed instance's `/api/is_ip_banned` and `/api/is_email_banned` endpoints. This instance does not answer those questions itself: whether an address is banned here is not public.
 - **Primary language** - The default language of the instance interface. Used as the fallback language when filtering posts by language in the feeds.
 - **Default theme** - The theme applied to visitors who haven't chosen one. Falls back to `piefed` when unset.
 - **Additional CSS** - Custom CSS appended to every page. Injected into the `<head>` of the base template on every page (and post embeds).

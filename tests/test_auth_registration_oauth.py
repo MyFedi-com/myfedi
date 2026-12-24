@@ -148,7 +148,7 @@ def test_a_reserved_user_name_is_refused_either_way(app, env, no_captcha,
 
 
 @pytest.mark.parametrize('honeypot, refusal', [
-    ('', 'cannot use that email address'),
+    ('', 'This email address cannot be registered at this time.'),
     ('i-am-a-bot@example.com', 'could not register you'),
 ])
 @pytest.mark.parametrize('address', ['postmaster@example.com',

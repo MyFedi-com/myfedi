@@ -431,7 +431,7 @@ def test_an_email_that_is_already_somebodys_is_refused(app, env):
                 response = client.get('/auth/google_authorize')
 
     assert response.headers['Location'] == '/auth/login'
-    assert 'already exists' in str(flashed.call_args.args[0])
+    assert str(flashed.call_args.args[0]) == 'This email address cannot be registered at this time.'
 
 
 def test_a_failed_handshake_says_nothing_about_why(app, env):
@@ -624,7 +624,7 @@ def test_an_email_somebody_else_holds_is_refused_on_the_form(app, env):
                                          'submit': 'Register'})
 
     assert response.status_code == 200
-    assert b'already exists' in response.data
+    assert b'This email address cannot be registered at this time.' in response.data
     assert User.query.filter_by(email='person@example.com').count() == 1
 
 

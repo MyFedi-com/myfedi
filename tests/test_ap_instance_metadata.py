@@ -206,93 +206,12 @@ class TestWhatLemmyAsksFor:
 
 
 class TestAskingWhetherAnAddressIsBanned:
-    def test_an_ip_that_is(self, env):
+    @pytest.mark.parametrize('path, field', [('/api/is_ip_banned', 'ip_addresses'),
+                                             ('/api/is_email_banned', 'emails')])
+    def test_nobody_is_told(self, env, path, field):
+        """Upstream answers anyone; whether an address is banned here is not public."""
         db.session.add(IpBan(ip_address='10.0.0.9'))
         db.session.commit()
-        response = env.client.post('/api/is_ip_banned',
-                                   data={'ip_addresses': '10.0.0.9'})
-        assert response.get_json() == [True]
-
-    def test_one_that_is_not(self, env):
-        response = env.client.post('/api/is_ip_banned',
-                                   data={'ip_addresses': '10.0.0.9'})
-        assert response.get_json() == [False]
-
-    def test_several_at_once_answered_in_order(self, env):
-        db.session.add(IpBan(ip_address='10.0.0.9'))
-        db.session.commit()
-        response = env.client.post(
-            '/api/is_ip_banned',
-            data={'ip_addresses': '10.0.0.1,10.0.0.9,10.0.0.2'})
-        assert response.get_json() == [False, True, False]
-
-    def test_no_more_than_ten_are_answered(self, env):
-        addresses = ','.join(f'10.0.0.{n}' for n in range(1, 21))
-        response = env.client.post('/api/is_ip_banned',
-                                   data={'ip_addresses': addresses})
-        assert len(response.get_json()) == 10
-
-    def test_a_request_that_names_no_ip_at_all(self, env):
-        """D1298. `request.form.get('ip_addresses')` is None when the field is
-        absent, and `None.split(',')` was an AttributeError -- a 500 from an
-        unauthenticated POST."""
-        response = env.client.post('/api/is_ip_banned', data={})
-        assert response.status_code == 200
-        assert response.get_json() == [False]
-
-    def test_an_email_that_belongs_to_a_banned_account(self, env):
-        banned = make_user(env.baseline.instance_local, 'troublemaker',
-                           local=True)
-        banned.email = 'trouble@example.test'
-        banned.banned = True
-        db.session.commit()
-        response = env.client.post('/api/is_email_banned',
-                                   data={'emails': 'trouble@example.test'})
-        assert response.get_json() == [True]
-
-    def test_one_that_belongs_to_an_account_in_good_standing(self, env):
-        response = env.client.post(
-            '/api/is_email_banned',
-            data={'emails': env.baseline.user2.email})
-        assert response.get_json() == [False]
-
-    def test_one_nobody_here_has(self, env):
-        response = env.client.post('/api/is_email_banned',
-                                   data={'emails': 'nobody@example.test'})
-        assert response.get_json() == [False]
-
-    def test_a_banned_account_on_another_instance_does_not_count(self, env):
-        """The question is about accounts THIS instance banned."""
-        remote = make_user(env.baseline.instance_remote, 'faraway')
-        remote.ap_id = 'faraway@remote.test'
-        remote.email = 'faraway@example.test'
-        remote.banned = True
-        db.session.commit()
-        response = env.client.post('/api/is_email_banned',
-                                   data={'emails': 'faraway@example.test'})
-        assert response.get_json() == [False]
-
-    def test_space_around_an_address_is_ignored(self, env):
-        banned = make_user(env.baseline.instance_local, 'troublemaker',
-                           local=True)
-        banned.email = 'trouble@example.test'
-        banned.banned = True
-        db.session.commit()
-        response = env.client.post('/api/is_email_banned',
-                                   data={'emails': ' trouble@example.test '})
-        assert response.get_json() == [True]
-
-    def test_no_more_than_ten_addresses_are_answered(self, env):
-        emails = ','.join(f'person{n}@example.test' for n in range(1, 21))
-        response = env.client.post('/api/is_email_banned',
-                                   data={'emails': emails})
-        assert len(response.get_json()) == 10
-
-    def test_a_request_that_names_no_email_at_all(self, env):
-        """D1298, the second site. This and the IP one above had the SAME
-        method name until the mutation pass showed one of them was never
-        running: the second definition in a class silently replaces the
-        first."""
-        response = env.client.post('/api/is_email_banned', data={})
-        assert response.status_code == 200
-        assert response.get_json() == [False]
+        response = env.client.post(path, data={field: '10.0.0.9'})
+        assert response.status_code == 404
+        assert b'true' not in response.data

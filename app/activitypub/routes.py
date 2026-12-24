@@ -549,39 +549,6 @@ def domain_blocks():
     return jsonify(retval)
 
 
-@bp.route('/api/is_ip_banned', methods=['POST'])
-@limiter.limit("60 per 1 minutes", methods=['POST'])
-def api_is_ip_banned():
-    result = []
-    counter = 0
-    # `.get('ip_addresses')` is None when the field is absent, and
-    # `None.split(',')` was an AttributeError -- a 500 from an unauthenticated
-    # POST anybody can make.
-    for ip in (request.form.get('ip_addresses') or '').split(','):
-        # any spelling of a banned address, as the bans themselves are asked (app.utils.user_ip_banned)
-        result.append((normalised_ip(ip) or ip) in banned_ip_addresses())
-        counter += 1
-        if counter >= 10:
-            break
-    return jsonify(result)
-
-
-@bp.route('/api/is_email_banned', methods=['POST'])
-@limiter.limit("60 per 1 minutes", methods=['POST'])
-def api_is_email_banned():
-    result = []
-    counter = 0
-    for email in (request.form.get('emails') or '').split(','):
-        user_id = db.session.query(User.id).filter(User.banned == True, User.email == email.strip(),
-                                                   User.ap_id == None).scalar()
-        result.append(user_id is not None)
-        counter += 1
-        if counter >= 10:
-            break
-
-    return jsonify(result)
-
-
 @bp.route('/api/v3/federated_instances')
 @cache.cached(timeout=600, key_prefix=storefront_cache_key)   # per host, and none on a local-only one, as above
 def lemmy_federated_instances():

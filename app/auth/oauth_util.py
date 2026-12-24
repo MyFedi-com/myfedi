@@ -7,6 +7,7 @@ from flask_login import login_user, current_user
 from sqlalchemy import func
 
 from app.extensions import db, oauth
+from app.auth.forms import ADDRESS_REFUSED
 from app.auth.util import create_registration_application, get_country, handle_banned_user
 from app.models import User, utcnow
 from app.storefront import current_storefront, primary_domain, instance_id_of, public_registration_open
@@ -77,7 +78,7 @@ def handle_user_verification(user, oauth_id_key, token, ip, country, user_info):
         # Check if an account with this email already exists
         # Otherwise
         if email_already_registered(email):
-            flash(_('An account with this email already exists, please login and connect this account over "Connect OAuth" setting.'), 'error')
+            flash(str(ADDRESS_REFUSED), 'error')
             return redirect(url_for('auth.login'))
 
         refusal = refuse_new_oauth_account()
@@ -137,7 +138,7 @@ def refuse_banned_visitor(email: str | None = None):
         flash(_('You have been banned.'), 'error')
         return redirect(url_for('auth.login'))
     if email and email_blocked(email):   # an admin refuses the address or its domain (app.shared.sign_up_blocks)
-        flash(_('Sorry, you cannot use that email address'), 'error')
+        flash(str(ADDRESS_REFUSED), 'error')
         return redirect(url_for('auth.login'))
     return None
 

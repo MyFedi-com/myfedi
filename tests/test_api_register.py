@@ -188,12 +188,12 @@ def test_a_taken_name_or_address_is_refused(app, api):
     response = _post(api)
     assert response.get_json()['message'] == 'user_name: An account with this user name already exists.'
     response = _post(api, username='othername', email='someone@example.com')
-    assert response.get_json()['message'] == 'real_email: An account with this email address already exists.'
+    assert response.get_json()['message'] == 'real_email: This email address cannot be registered at this time.'
 
 
 @pytest.mark.parametrize('overrides, message', [
     ({'honeypot': 'bot'}, 'Sorry, we could not register you.'),
-    ({'email': 'abuse@example.com'}, 'Sorry, you cannot use that email address'),
+    ({'email': 'abuse@example.com'}, 'This email address cannot be registered at this time.'),
     ({'username': 'admin'}, 'Sorry, you cannot use that user name'),
 ])
 def test_the_web_forms_refusals_answer(app, api, overrides, message):

@@ -8,7 +8,7 @@ from sqlalchemy import func
 
 from app.extensions import db, limiter, oauth
 from app.auth import bp
-from app.auth.forms import LoginForm, RegisterByMastodonForm, RegistrationForm, ResetPasswordForm, \
+from app.auth.forms import ADDRESS_REFUSED, LoginForm, RegisterByMastodonForm, RegistrationForm, ResetPasswordForm, \
     ResetPasswordRequestForm, ResendEmailForm, TotpLoginForm
 from app.auth.oauth_util import (
     handle_oauth_authorize,
@@ -396,8 +396,7 @@ def mastodon_authorize():
                 email = form.email.data.strip()
                 if email_already_registered(email):  # D1141
                     session["user_info"] = user_info  # they get another try
-                    form.email.errors.append(
-                        _('An account with this email address already exists.'))
+                    form.email.errors.append(str(ADDRESS_REFUSED))
                     return render_template('auth/mastodon_authorize.html',
                                            form=form, user_info=user_info)
                 refusal = refuse_new_oauth_account()

@@ -70,8 +70,6 @@ ONION_SESSION_ENDPOINTS: frozenset[str] = frozenset({
 })
 ONION_SESSION_EXEMPT: frozenset[str] = frozenset({
     # Called by other servers, which keep no cookies. Over the onion they share the onion-anon bucket.
-    'activitypub.api_is_ip_banned',
-    'activitypub.api_is_email_banned',
     'main.receive_webhook',
     # Keyed by the logged-in user's id (their own key_func), not by session; anonymous callers are sent to log in.
     'user.user_feedback',

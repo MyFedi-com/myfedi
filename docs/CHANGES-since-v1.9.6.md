@@ -2029,11 +2029,14 @@ A passive web scan of a test instance found:
 - **Signing up told which addresses have accounts**, on the web and in every API. Where the site checks email
   addresses, a sign-up with a taken address now answers as any other does, and the account that has the address is
   told by email. The new account is made without an address, so it can never be verified or used; admins see it as an
-  unverified account with no address. The form still says that the address is taken where addresses are not checked, on
-  a domain with a paid membership (the fee comes first), and in Pixelfed's sign-up by code (which has shown that the
-  address is theirs). For the same reason an account whose address is still to be checked logs in by its name only, not
+  unverified account with no address. The form refuses the address where addresses are not checked, on a domain with a
+  paid membership (the fee comes first), in Pixelfed's sign-up by code and in a sign-up with a connected account. It
+  says only "This email address cannot be registered at this time", as it does for a blocked or a role address. For the same reason an account whose address is still to be checked logs in by its name only, not
   by the address, on the web, in the APIs and over NNTP, and it is written to an LDAP directory at its first login
   instead of when it signs up.
+- **`/api/is_ip_banned` and `/api/is_email_banned` told anyone which addresses are banned here.** They are gone. Other
+  servers that list this one under "Warn if new account banned from these instances" get a 404, which they read as no
+  answer; this server can still ask others.
 - **`/testredis` answered anyone.** It is for admins now, so an uptime monitor that asks it must use `/health`.
 
 ## 4. Other fixes by area

@@ -18,11 +18,16 @@ def account_with_address(email: str) -> User | None:
     return User.query.filter(func.lower(User.email) == func.lower(email.strip())).order_by(User.deleted, User.id).first()
 
 
+# The one answer for an address that may not sign up, whatever the reason (an account has it, an admin blocks it, it is
+# a role address): it never says which.
+ADDRESS_REFUSED = _l('This email address cannot be registered at this time.')
+
+
 def tells_taken_address() -> bool:
-    """Whether signing up here says that an address already has an account. Not where the address is checked by email:
+    """Whether signing up here refuses an address that already has an account (ADDRESS_REFUSED). Not where the address is checked by email:
     there the sign-up looks like any other, and the address's holder is told by email (app.auth.util.create_new_user),
     so nobody learns which addresses have accounts. Without that check a new account is usable at once, and on a paid
-    domain it is paid for first, so there the form has to say so."""
+    domain it is paid for first, so there the form has to refuse it."""
     return not get_setting('email_verification', True) or paid_registration(current_storefront())
 
 
@@ -80,7 +85,7 @@ class RegistrationForm(FlaskForm):
 
     def validate_real_email(self, email):
         if tells_taken_address() and account_with_address(email.data) is not None:
-            raise ValidationError(_l('An account with this email address already exists.'))
+            raise ValidationError(ADDRESS_REFUSED)
 
     def validate_user_name(self, user_name):
         user_name.data = user_name.data.strip()

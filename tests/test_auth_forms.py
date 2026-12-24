@@ -345,7 +345,7 @@ def test_an_email_already_registered_is_refused(app, db_session):
     taken.email = 'taken@example.com'
     db.session.commit()
 
-    assert _email_error(app, 'taken@example.com') == 'An account with this email address already exists.'
+    assert _email_error(app, 'taken@example.com') == 'This email address cannot be registered at this time.'
 
 
 def test_an_email_is_matched_without_regard_to_case_or_padding(app, db_session):
@@ -446,7 +446,7 @@ def test_a_registered_email_is_matched_whatever_case_it_was_stored_in(app, db_se
     taken.email = 'Taken@Example.COM'
     db.session.commit()
 
-    assert _email_error(app, 'taken@example.com') == 'An account with this email address already exists.'
+    assert _email_error(app, 'taken@example.com') == 'This email address cannot be registered at this time.'
 
 
 def test_a_community_name_is_matched_whatever_case_it_was_stored_in(app, db_session):

@@ -442,9 +442,8 @@ def test_minted_sids_share_one_bucket(limits):
 
 
 def test_cookieless_clients_share_a_limit_where_there_is_no_redirect(limits):
-    """/api/is_ip_banned (60 per minute) is not session first. Cookieless onion callers share its one bucket."""
-    statuses = [onion_post(limits.test_client(use_cookies=False), '/api/is_ip_banned', data={'ip_addresses': ''})
-                .status_code for _ in range(61)]
+    """/webhook (60 per minute) is not session first. Cookieless onion callers share its one bucket."""
+    statuses = [onion_post(limits.test_client(use_cookies=False), '/webhook', json={}).status_code for _ in range(61)]
     assert 429 not in statuses[:60] and statuses[60] == 429
 
 
