@@ -13,7 +13,7 @@ from flask import current_app, flash, g, make_response, redirect, request, sessi
 from flask_babel import _
 from flask_login import current_user, login_user
 from markupsafe import Markup
-from sqlalchemy import and_, false, func
+from sqlalchemy import and_, false, func, not_, true
 from werkzeug.datastructures import MultiDict
 from wtforms import Label
 from wtforms.validators import Length, Optional
@@ -416,7 +416,7 @@ def register_new_user(form, ip, country, referrer=None, paid=False, tier=None, g
     if requires_email_verification(user):
         mail_new_account(user, form.real_email.data)
 
-    if user.email is not None:   # one that can never be used is not written to the directory
+    if not requires_email_verification(user):   # else its first login writes it (log_user_in), once it may be used
         sync_user_with_ldap(user, form.password.data)
 
     if requires_approval(user):
@@ -657,7 +657,7 @@ def register_user_from_api(data: dict, address_checked: bool = False, captcha_ch
     verify_email_sent = bool(requires_email_verification(user))
     if verify_email_sent:
         mail_new_account(user, form.real_email.data)
-    if user.email is not None:   # as on the web
+    if not verify_email_sent:   # as on the web
         sync_user_with_ldap(user, form.password.data)
     application = None
     if requires_approval(user):
@@ -787,6 +787,16 @@ def split_handle(typed: str, storefront: DomainInfo) -> tuple[str, DomainInfo | 
     return name, domain_for_host(host)
 
 
+def reached_by_email():
+    """Which accounts an email address may name at a login: not one whose address is still to be checked, which is
+    reached by its name alone. Signing up with an address and then logging in with it would otherwise tell whether
+    another account has it: "check your email" for the new account, a wrong password for the other's. One waiting for
+    its first fee is reached, to finish joining (its form says a taken address is taken: forms.tells_taken_address)."""
+    if not get_setting('email_verification', True):
+        return true()
+    return not_(and_(User.verified.is_(False), User.registration_pending_since.is_(None)))   # no OR: see find_user
+
+
 def find_user_lookups(user_name, storefront: DomainInfo | None = None):
     """The three queries `find_user` runs, in precedence order: user name, email, profile URL."""
     typed = user_name.strip()
@@ -798,7 +808,7 @@ def find_user_lookups(user_name, storefront: DomainInfo | None = None):
     by_profile = (User.deleted.is_(False) &
                   (func.lower(User.ap_profile_id) == f"{domain_base_url(domain)}/u/{name}".lower())) if domain else false()
     return (User.query.filter(by_name),
-            User.query.filter(local, func.lower(User.email) == func.lower(typed)),
+            User.query.filter(local, func.lower(User.email) == func.lower(typed), reached_by_email()),
             User.query.filter(by_profile))
 
 
@@ -882,8 +892,7 @@ def validate_user_ldap_login(user_name: str, password: str, ip: str, refuse: boo
         user_name = name
     result = login_with_ldap(user_name, password)
     if result is False or refuse:   # refuse: the bind is tried all the same, and its answer is not taken
-        flash(_('Login failed'))
-        return None
+        return None   # no message: the local password is tried next, and says so if that is wrong too
 
     user = find_user(user_name, domain)
     if user is None:

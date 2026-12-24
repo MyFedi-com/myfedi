@@ -595,7 +595,7 @@ def test_a_directory_that_refuses_falls_through_to_the_local_password(app, env):
             with patch('app.auth.util.flash') as flashed:
                 assert validate_user_ldap_login('person', 'pw',
                                                 '127.0.0.1') is None
-    assert 'Login failed' in str(flashed.call_args.args[0])
+    flashed.assert_not_called()   # it may yet be right: only the local password's answer is told
 
 
 def test_a_local_login_still_refuses_a_banned_account(app, env):
@@ -744,7 +744,7 @@ def test_a_directory_login_searches_once_with_or_without_refuse(app, env, refuse
                 result = validate_user_ldap_login('person', 'a-good-password', '127.0.0.1', refuse=refuse)
     conn.search.assert_called_once()
     assert result == (person if bound and not refuse else None)
-    assert (flashed.call_count == 1) is (refuse or not bound)   # 'Login failed'
+    flashed.assert_not_called()   # the local password is tried next, and its answer is the one told
     assert User.query.count() == before
 
 

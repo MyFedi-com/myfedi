@@ -47,7 +47,7 @@ from .nntpserver import (
     _DEFAULT_OVERVIEW_FMT,
 )
 import logging
-from app.auth.util import split_handle
+from app.auth.util import reached_by_email, split_handle
 from app.shared.auth import second_factor_refusal
 from app.models import Post, PostReply, User, utcnow, Site, Community, dummy_password_hash, verify_password_hash
 from sqlalchemy.orm import load_only
@@ -467,7 +467,7 @@ def _authenticate(user: str, password: str) -> bytes:
         name, domain = split_handle(user, primary_domain())
         local = db.session.query(User).filter_by(ap_id=None, deleted=False)
         u = ((domain and local.filter(local_named(User, name, domain)).first())
-             or local.filter(func.lower(User.email) == user.lower()).first())
+             or local.filter(func.lower(User.email) == user.lower(), reached_by_email()).first())
     if u is None:
         # A wrong password's hash work, or the time taken tells which names have accounts
         verify_password_hash(dummy_password_hash(), password)

@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from app import db
-from app.auth.util import register_user_from_api
+from app.auth.util import find_user, register_user_from_api
 from app.email import send_address_taken_email, send_verification_email
 from app.models import Instance, Site, User, UserRegistration
 from app.shared.tasks.users import check_user_application
@@ -69,7 +69,7 @@ def test_the_web_answers_a_taken_address_as_a_free_one(world):
     assert 'You already have an account' in subject
     assert 'holder' in body and '/auth/login' in body and '/auth/reset_password_request' in body
     assert 'first' not in body   # a stranger chose that name
-    assert [call.args[0] for call in world['ldap'].call_args_list] == ['second']
+    world['ldap'].assert_not_called()   # the directory would tell them apart
 
 
 def test_the_account_made_has_no_address_and_is_not_verified(world):
@@ -92,6 +92,67 @@ def test_neither_the_name_nor_the_password_tells_afterwards(world):
         ({'user_name': ['An account with this user name already exists.']}, 302, '/auth/check_email')
 
 
+@pytest.fixture
+def signed_up(world):
+    """Both sign-ups made, the holder's own password another one."""
+    world['holder'].set_password('the-holders-own')
+    db.session.commit()
+    sign_up(world, TAKEN, 'first')
+    sign_up(world, FREE, 'second')
+    return world
+
+
+def test_logging_in_with_the_address_does_not_tell_on_the_web(signed_up):
+    answers = []
+    for email in (TAKEN, FREE):
+        client = signed_up['app'].test_client()
+        response = client.post('/auth/login', data={'user_name': email, 'password': PASSWORD})
+        with client.session_transaction() as session:
+            answers.append((response.status_code, response.headers['Location'], session.get('_flashes')))
+    assert answers[0] == answers[1]
+    assert answers[0][1] == '/auth/login' and 'Invalid user name or password' in str(answers[0][2])
+
+
+def test_logging_in_with_the_address_does_not_tell_in_the_api(signed_up):
+    answers = [signed_up['app'].test_client().post('/api/alpha/user/login', json={'username': email, 'password': PASSWORD})
+               for email in (TAKEN, FREE)]
+    assert [(a.status_code, a.get_json()['message']) for a in answers] == [(400, 'incorrect_login')] * 2
+
+
+def test_logging_in_with_the_address_does_not_tell_over_nntp(signed_up):
+    from app.nntp.server import NNTPAuthenticationError, _authenticate
+    said = []
+    for email in (TAKEN, FREE):
+        with pytest.raises(NNTPAuthenticationError) as refused:
+            _authenticate(email, PASSWORD)
+        said.append(str(refused.value))
+    assert said == ['Invalid username or password'] * 2
+
+
+@pytest.mark.parametrize('change', ['verified', 'waiting to pay', 'no check'])
+def test_the_address_still_names_an_account_it_may(signed_up, change):
+    from app.utils import utcnow
+    made = named('second')
+    with signed_up['app'].test_request_context('/', base_url='https://test.piefed.local'):
+        assert find_user(FREE) is None and find_user('second') == made
+        if change == 'verified':
+            made.verified = True
+        elif change == 'waiting to pay':
+            made.registration_pending_since = utcnow()
+        else:
+            set_setting('email_verification', False)
+        db.session.commit()
+        assert find_user(FREE) == made
+
+
+def test_the_directory_is_written_when_the_verified_account_logs_in(signed_up):
+    made = named('second')
+    made.verified, made.private_key = True, 'x'
+    db.session.commit()
+    signed_up['app'].test_client().post('/auth/login', data={'user_name': FREE, 'password': PASSWORD})
+    signed_up['ldap'].assert_called_once_with('second', FREE, PASSWORD)
+
+
 def test_the_api_answers_a_taken_address_as_a_free_one(world):
     answers = []
     for email, name in ((TAKEN, 'first'), (FREE, 'second')):
@@ -100,7 +161,7 @@ def test_the_api_answers_a_taken_address_as_a_free_one(world):
         answers.append((response.status_code, response.get_json()))
     assert answers[0] == answers[1] == (200, {'jwt': None, 'registration_created': False, 'verify_email_sent': True})
     assert recipients(world) == [['holder@example.com'], [FREE]]
-    assert [call.args[0] for call in world['ldap'].call_args_list] == ['second']
+    world['ldap'].assert_not_called()
 
 
 def test_an_application_waits_for_the_check_like_any_other(world):

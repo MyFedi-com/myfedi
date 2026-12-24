@@ -862,7 +862,8 @@ def queries_run_by_find_user(typed):
     statements = []
 
     def record(conn, cursor, statement, parameters, context, executemany):
-        if 'FROM site_domain' not in statement:   # the domain list is cached in production, and not what is counted
+        # the domain list and the domain's settings are cached, whoever is typed, and not what is counted
+        if 'FROM site_domain' not in statement and 'FROM domain_config' not in statement:
             statements.append((statement, parameters))
 
     event.listen(db.engine, 'before_cursor_execute', record)
@@ -1028,7 +1029,7 @@ def test_a_hidden_refusal_runs_the_whole_wrong_password_flow(app, onion_guard_li
     assert status == 302 and location.endswith('/auth/login') and binds == (1 if ldap else 0)
     assert flashed[-1][0] == 'error' and 'Invalid user name' in text
     if ldap:
-        assert ('message', 'Login failed') in flashed
+        assert len(flashed) == 1   # nothing about the directory
     assert User.query.count() == 3   # the bind's success created no one
 
 

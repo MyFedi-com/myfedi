@@ -2031,7 +2031,9 @@ A passive web scan of a test instance found:
   told by email. The new account is made without an address, so it can never be verified or used; admins see it as an
   unverified account with no address. The form still says that the address is taken where addresses are not checked, on
   a domain with a paid membership (the fee comes first), and in Pixelfed's sign-up by code (which has shown that the
-  address is theirs).
+  address is theirs). For the same reason an account whose address is still to be checked logs in by its name only, not
+  by the address, on the web, in the APIs and over NNTP, and it is written to an LDAP directory at its first login
+  instead of when it signs up.
 - **`/testredis` answered anyone.** It is for admins now, so an uptime monitor that asks it must use `/health`.
 
 ## 4. Other fixes by area

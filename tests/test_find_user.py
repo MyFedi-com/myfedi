@@ -43,7 +43,8 @@ def queries(app, typed):
     seen = []
 
     def record(conn, cursor, statement, parameters, context, executemany):
-        if 'FROM site_domain' not in statement:   # the domain list is cached in production, and not what is counted
+        # cached, whoever is typed
+        if 'FROM site_domain' not in statement and 'FROM domain_config' not in statement:
             seen.append(statement)
 
     event.listen(db.engine, 'before_cursor_execute', record)
