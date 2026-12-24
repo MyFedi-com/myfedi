@@ -20,7 +20,8 @@
   {{ field(form.real_email, hint=_('We recommend registering with ProtonMail or another privacy-preserving email service.') if g.storefront and g.storefront.is_onion else '') }}
   {% include 'ui/modern/auth/_password.html' %}
   {{ field(form.password2) }}
-  {% if paid_offer and tiers|length > 1 %}{{ radios(form.tier) }}{% endif %}
+  {% if tier_groups %}{{ radios(form.tier_name) }}{{ radios(form.tier_period, inline=true) }}{{ radios(form.tier_method, inline=true) }}
+  {%- elif paid_offer and tiers|length > 1 %}{{ radios(form.tier) }}{% endif %}
   {% if (site.registration_mode != 'Open' or paid_offer) and form.question -%}
   <div class="m-field">{# the question is rendered Markdown, which a <label> may not hold #}
     <div class="m-label" id="{{ form.question.id }}_label">{{ form.question.label.text | safe }}</div>

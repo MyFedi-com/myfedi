@@ -58,7 +58,11 @@
                                     <a href="#" class="showPassword" title="{{ _('Hide password') }}"><img src="/static/images/eye-password-hide.svg" alt="{{ _('Hide password') }}"></a>
                                 </div>
                                 {{ render_field(form.password2) }}
-                                {% if paid_offer and tiers|length > 1 -%}
+                                {% if tier_groups -%}
+                                    {{ render_field(form.tier_name) }}
+                                    {{ render_field(form.tier_period) }}
+                                    {{ render_field(form.tier_method) }}
+                                {% elif paid_offer and tiers|length > 1 -%}
                                     {{ render_field(form.tier) }}
                                 {% endif -%}
                                 {% if site.registration_mode != "Open" or paid_offer %}

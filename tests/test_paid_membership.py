@@ -21,7 +21,7 @@ from app.payments.adapters.base import ProviderError
 from app.payments.registration import registration_checkout, remove_unpaid_registrations
 from app.referral import GENERATORS_SETTING, benefit_on, generate_code
 from app.utils import get_setting, set_setting
-from tests.factories import grant_permission, make_user, pay_link
+from tests.factories import configure, grant_permission, make_user, pay_link
 
 CHECKOUT = 'https://checkout.example/session'
 
@@ -360,6 +360,122 @@ class TestJoining:
             g.site = env.site
             registration_checkout(joiner())
         assert provider.call_args.args[0].id == env.knight.id
+
+
+class TestTierQuestions:
+    """Tiers sold for two periods in three ways are asked for in three questions, not one list of them all."""
+
+    @pytest.fixture
+    def sold(self, env, monkeypatch):
+        """Two tiers, monthly and yearly, by card, PayPal and bitcoin; the domain's own is Gold, monthly by bitcoin."""
+        for adapter in ('stripe_adapter.StripeAdapter', 'paypal_adapter.PaypalAdapter', 'btcpay_adapter.BtcpayAdapter'):
+            monkeypatch.setattr(f'app.payments.adapters.{adapter}.available', lambda self: True)
+        env.knight.active = env.duke.active = False
+        offers = {}
+        for name, month, year in (('Gold', 200, 1800), ('Platinum', 1500, 13500)):
+            for interval, amount in (('month', month), ('year', year)):
+                for kind in ('btcpay', 'stripe', 'paypal'):
+                    offers[name, interval, kind] = Offer(
+                        provider_kind=kind, kind='subscription', title=f'{name}, {interval}ly ({kind})', offer_group='tiers',
+                        provider_price_id=f'{name}-{interval}-{kind}', amount_minor=amount, currency='usd',
+                        interval=interval, position=len(offers))
+        db.session.add_all(offers.values())
+        db.session.flush()
+        env.home.registration_offer_id = offers['Gold', 'month', 'btcpay'].id
+        db.session.commit()
+        clear_domain_cache()
+        return offers
+
+    @pytest.fixture(params=['modern', 'classic'])
+    def look(self, env, sold, rendering, request):
+        configure(env.home, default_ui=request.param)
+        db.session.commit()
+        clear_domain_cache()
+        return request.param
+
+    def page(self, env, path='/auth/register', **posted):
+        response = env.client.post(path, data={**FORM, 'csrf_token': csrf(env), **posted}, base_url=env.base) if posted \
+            else env.client.get(path, base_url=env.base)
+        return BeautifulSoup(response.get_data(as_text=True), 'html.parser')
+
+    def options(self, page, name):
+        return [(field['value'], (field.find_parent('label') or page.find('label', attrs={'for': field['id']}))
+                 .get_text().strip()) for field in page.find_all('input', attrs={'name': name})]
+
+    def answers(self, page):
+        return tuple(field['value'] for name in ('tier_name', 'tier_period', 'tier_method')
+                     for field in page.find_all('input', attrs={'name': name}) if field.has_attr('checked'))
+
+    def register(self, env, **values):
+        return env.client.post('/auth/register', data={**FORM, **values}, base_url=env.base)
+
+    def test_the_page_asks_three_questions(self, env, look, sold):
+        page = self.page(env)
+        assert bool(page.find(class_='m-stack')) == (look == 'modern')
+        assert self.options(page, 'tier_name') == [('Gold', 'Gold: $2.00 a month or $18.00 a year'),
+                                                   ('Platinum', 'Platinum: $15.00 a month or $135.00 a year')]
+        assert self.options(page, 'tier_period') == [('month', 'Monthly'), ('year', 'Annual')]
+        assert self.options(page, 'tier_method') == [('stripe', 'Card'), ('paypal', 'PayPal'), ('btcpay', 'Bitcoin')]
+        assert not self.options(page, 'tier')
+
+    def test_the_domains_own_tier_by_card_is_the_answer_at_first(self, env, look, sold):
+        assert self.answers(self.page(env)) == ('Gold', 'month', 'stripe')
+
+    def test_without_a_card_it_is_the_next_method(self, env, look, sold):
+        sold['Gold', 'month', 'stripe'].active = False
+        db.session.commit()
+        assert self.answers(self.page(env)) == ('Gold', 'month', 'paypal')
+
+    def test_a_join_link_answers_all_three(self, env, look, sold):
+        offer = sold['Platinum', 'year', 'paypal']
+        assert self.answers(self.page(env, f'/auth/register?offer={offer.id}')) == ('Platinum', 'year', 'paypal')
+
+    @pytest.mark.parametrize('answers', [('Gold', 'month', 'stripe'), ('Platinum', 'year', 'btcpay')], ids=['card', 'btc'])
+    def test_the_answers_choose_the_offer(self, env, sold, answers):
+        with patch('app.auth.util.registration_checkout', return_value='paying'):
+            self.register(env, **dict(zip(('tier_name', 'tier_period', 'tier_method'), answers, strict=True)))
+        assert joiner().pending_offer_id == sold[answers].id
+
+    def test_a_question_left_out_has_the_answer_shown_at_first(self, env, sold):
+        with patch('app.auth.util.registration_checkout', return_value='paying'):
+            self.register(env, tier_name='Platinum')
+        assert joiner().pending_offer_id == sold['Platinum', 'month', 'stripe'].id
+
+    def test_a_tier_sent_by_its_id_still_works(self, env, sold):
+        """From a page opened before the questions were there."""
+        with patch('app.auth.util.registration_checkout', return_value='paying'):
+            self.register(env, tier=sold['Platinum', 'year', 'stripe'].id)
+        assert joiner().pending_offer_id == sold['Platinum', 'year', 'stripe'].id
+
+    def test_a_form_sent_back_keeps_the_answers(self, env, look, sold):
+        page = self.page(env, password2='another-password', tier_name='Platinum', tier_period='year', tier_method='stripe')
+        assert joiner() is None and self.answers(page) == ('Platinum', 'year', 'stripe')
+
+    def test_a_combination_nobody_sells_is_refused(self, env, look, sold):
+        sold['Platinum', 'year', 'paypal'].active = False
+        db.session.commit()
+        page = self.page(env, tier_name='Platinum', tier_period='year', tier_method='paypal')
+        assert joiner() is None and 'That tier is not sold for that period with that payment method.' in page.get_text()
+        assert self.answers(page) == ('Platinum', 'year', 'paypal')
+
+    @pytest.mark.parametrize(('interval', 'label'), [('month', 'Gold: $2.00 a month'), ('year', 'Gold: $18.00 a year')])
+    def test_a_tier_sold_for_one_period_shows_that_price(self, env, look, sold, interval, label):
+        for (name, period, _kind), offer in sold.items():
+            offer.active = name == 'Gold' and period == interval
+        env.home.registration_offer_id = sold['Gold', interval, 'stripe'].id
+        db.session.commit()
+        clear_domain_cache()
+        assert self.options(self.page(env), 'tier_name') == [('Gold', label)]
+
+    @pytest.mark.parametrize('change', [{'title': 'Gold, monthly by card too', 'provider_kind': 'btcpay'},
+                                        {'amount_minor': 250}, {'title': '(Card)'}],
+                             ids=['two_alike', 'a_price_by_method', 'no_name'])
+    def test_tiers_three_questions_cannot_tell_apart_stay_a_list(self, env, look, sold, change):
+        for field, value in change.items():
+            setattr(sold['Gold', 'month', 'stripe'], field, value)
+        db.session.commit()
+        page = self.page(env)
+        assert len(self.options(page, 'tier')) == len(sold) and not self.options(page, 'tier_name')
 
 
 class TestCodeOrPay:

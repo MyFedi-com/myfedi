@@ -34,8 +34,8 @@
 </details>
 {%- endmacro %}
 
-{% macro radios(f) -%}
-<fieldset class="m-fieldset m-radios" id="{{ f.id }}"{% if f.errors %} aria-describedby="{{ f.id }}-errors"{% endif %}><legend>{{ f.label.text }}</legend>
+{% macro radios(f, inline=false) -%}
+<fieldset class="m-fieldset m-radios{% if inline %} m-radios-inline{% endif %}" id="{{ f.id }}"{% if f.errors %} aria-describedby="{{ f.id }}-errors"{% endif %}><legend>{{ f.label.text }}</legend>
   {%- for choice in f %}<label class="m-check">{{ choice(class='m-checkbox') }} <span>{{ choice.label.text }}</span></label>{% endfor -%}
   {% if f.errors %}<ul class="m-error" id="{{ f.id }}-errors">{% for error in f.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
 </fieldset>

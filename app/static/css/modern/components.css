@@ -573,6 +573,7 @@ details:not([open]) > summary .m-when-open, details[open] > summary .m-when-clos
 .m-count-left { margin: 0; text-align: end; }
 .m-count-over { color: var(--m-color-danger); font-weight: 600; }
 .m-radios { display: flex; flex-direction: column; gap: 0; border: 0; padding: 0; margin: 0; }
+.m-radios-inline { flex-flow: row wrap; column-gap: 1.25rem; }   /* a few short choices, side by side */
 .m-radios legend { font-weight: 600; font-size: 0.875rem; padding: 0; }
 .m-quiet { display: flex; flex-direction: column; gap: 0.5rem; }
 .m-quiet li { display: flex; gap: 0.5rem; align-items: flex-start; }

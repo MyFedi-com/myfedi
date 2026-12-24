@@ -807,8 +807,13 @@ class PaymentSettingsForm(FlaskForm):
     save_settings = SubmitField(_l('Save'))
 
 
+# How an offer's title groups it with a tier's others where people sign up (app/payments/tier_choice.py)
+TIER_TITLE = _l('Signing up asks for the tier, period and payment method separately if the titles of a tier\'s offers are '
+                'alike up to the first comma or bracket, as in Gold, monthly (Card).')
+
+
 class OfferForm(FlaskForm):
-    title = StringField(_l('Title'), validators=[DataRequired(), Length(max=255)])
+    title = StringField(_l('Title'), validators=[DataRequired(), Length(max=255)], description=TIER_TITLE)
     price_id = StringField(_l('Stripe price ID'), validators=[DataRequired(), Length(max=255)],
                            render_kw={'placeholder': 'price_...'})
     offer_group = StringField(_l('Group'), validators=[DataRequired(), Length(max=50)], default='plans')
@@ -962,7 +967,7 @@ class BtcpayCredentialsForm(FlaskForm):
 
 
 class BtcpayOfferForm(FlaskForm):
-    title = StringField(_l('Title'), validators=[DataRequired(), Length(max=255)])
+    title = StringField(_l('Title'), validators=[DataRequired(), Length(max=255)], description=TIER_TITLE)
     amount = DecimalField(_l('Amount'), places=None, validators=[DataRequired(), NumberRange(min=0.01, max=1000000)])
     currency = StringField(_l('Currency'), validators=[DataRequired(), Length(min=3, max=3)], render_kw={'placeholder': 'USD'})
     interval = SelectField(_l('What one payment buys'), render_kw={'class': 'form-select'},
@@ -989,7 +994,7 @@ class PaypalCredentialsForm(FlaskForm):
 
 
 class PaypalOfferForm(FlaskForm):
-    title = StringField(_l('Title'), validators=[DataRequired(), Length(max=255)])
+    title = StringField(_l('Title'), validators=[DataRequired(), Length(max=255)], description=TIER_TITLE)
     plan_id = StringField(_l('PayPal plan ID, for a subscription'), validators=[Optional(), Length(max=255)],
                           render_kw={'placeholder': 'P-...'},
                           description=_l('Its price and period are read from PayPal. A plan with a trial, a setup fee or added tax cannot be used.'))

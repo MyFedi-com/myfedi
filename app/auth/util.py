@@ -42,6 +42,7 @@ from app.payments.offers import money
 from app.payments.discounts import discounted, find_discount_code, usable as discount_usable
 from app.payments.gifts import GiftUnavailable, checking_codes, find_gift_code, sold_on, start_gift
 from app.payments.registration import registration_checkout, registration_offer, registration_tiers
+from app.payments.tier_choice import ask_in_groups
 from app.shared.sign_up_blocks import email_blocked, user_email_blocked
 from app.utils import RESERVED_USER_NAMES, record_ip_ban, USER_NAME_CHARSET_RE, blocked_referrers, captcha_enabled, \
     finalize_user_setup, get_request, get_setting, gibberish, \
@@ -240,6 +241,7 @@ def register_on_paid_domain(form):
     referral codes on, a referral code admits with what it gives there (M4, RC10); an empty one means paying."""
     offer = registration_offer()
     tiers = registration_tiers()
+    tier_groups = False
     # An admin's gift or discount code, on any paid domain that sells its tier; a referral code, with referral codes on,
     # on any that takes them (owner 2026-11-20)
     here = current_storefront()
@@ -256,7 +258,10 @@ def register_on_paid_domain(form):
                                          price=money(tier.amount_minor, tier.currency))) for tier in tiers]
         if request.method == 'GET':
             asked = request.args.get('offer', type=int)
-            form.tier.data = asked if any(tier.id == asked for tier in tiers) else offer.id
+            form.tier.data = asked if any(tier.id == asked for tier in tiers) else None
+        tier_groups = ask_in_groups(form, tiers, offer)
+        if request.method == 'GET':
+            form.tier.data = form.tier.data or offer.id
             # a referral link (RC9) or a gift or discount code's link fills the code in
             form.question.data = normalise(request.args.get('ref') or request.args.get('code'))
         if request.method == 'POST' and not onion_proof_refused(form, 'register') and form.validate_on_submit():
@@ -268,13 +273,13 @@ def register_on_paid_domain(form):
                     return process_registration_form(form, gift=gift)
                 if gift is not None:
                     form.question.errors = list(form.question.errors) + [_('That code cannot be used on this site.')]
-                    return render_registration_form(form, paid_offer=offer, tiers=tiers)
+                    return render_registration_form(form, paid_offer=offer, tiers=tiers, tier_groups=tier_groups)
                 if discount is not None:   # taken off the first payment of the tier chosen (plan phase 3 D1)
                     chosen = registration_offer(form.tier.data) if form.tier.data else offer
                     if chosen.id == (form.tier.data or offer.id) and discounted(discount, chosen) is not None:
                         return process_registration_form(form, paid=True, tier=chosen, discount=discount)
                     form.question.errors = list(form.question.errors) + [_('That code cannot be used for this tier.')]
-                    return render_registration_form(form, paid_offer=offer, tiers=tiers)
+                    return render_registration_form(form, paid_offer=offer, tiers=tiers, tier_groups=tier_groups)
                 if referral:
                     # A referral code that gives a discount admits a paying account with it held (plan 2026-11-16 R4,
                     # R5); any other goes the referral path: free, with its gift, or refused if the code is wrong
@@ -289,16 +294,19 @@ def register_on_paid_domain(form):
                                                              referrer=referrer)
                         db.session.rollback()   # referrer_for's row lock
                         form.question.errors = list(form.question.errors) + [_('That code cannot be used for this tier.')]
-                        return render_registration_form(form, paid_offer=offer, tiers=tiers)
+                        return render_registration_form(form, paid_offer=offer, tiers=tiers, tier_groups=tier_groups)
                     return process_registration_form(form)
                 form.question.errors = list(form.question.errors) + [_('Invalid code')]
-                return render_registration_form(form, paid_offer=offer, tiers=tiers)
+                return render_registration_form(form, paid_offer=offer, tiers=tiers, tier_groups=tier_groups)
             chosen = registration_offer(form.tier.data) if form.tier.data else offer
             if chosen.id != (form.tier.data or offer.id):
-                form.tier.errors = list(form.tier.errors) + [_('Choose one of the tiers.')]
+                if tier_groups:
+                    form.tier_name.errors = [_('That tier is not sold for that period with that payment method.')]
+                else:
+                    form.tier.errors = list(form.tier.errors) + [_('Choose one of the tiers.')]
             else:
                 return process_registration_form(form, paid=True, tier=chosen)
-    return render_registration_form(form, paid_offer=offer, tiers=tiers)
+    return render_registration_form(form, paid_offer=offer, tiers=tiers, tier_groups=tier_groups)
 
 
 def process_registration_form(form, paid=False, tier=None, gift=None, discount=None, referrer=None):
@@ -688,7 +696,7 @@ def oauth_client_id(provider):
     return current_app.config[f"{provider.upper()}_OAUTH_CLIENT_ID"]
 
 
-def render_registration_form(form, paid_offer=None, tiers=()):
+def render_registration_form(form, paid_offer=None, tiers=(), tier_groups=False):
     paid = paid_registration(current_storefront())
     registration_open = paid_offer is not None if paid \
         else signup_open_to(current_storefront(), referral_mode_on(g.site))
@@ -699,6 +707,7 @@ def render_registration_form(form, paid_offer=None, tiers=()):
 
     return render_template("auth/register.html", title=_("Register"), form=form, site=g.site,
                            registration_open=registration_open, paid_offer=paid_offer, tiers=tiers,
+                           tier_groups=tier_groups,
                            paid_price=money(paid_offer.amount_minor, paid_offer.currency) if paid_offer else None,
                            onion_proof=prepare_onion_proof(form, 'register'),
                            instance_chooser_enabled=get_setting('enable_instance_chooser', False),

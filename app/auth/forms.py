@@ -69,6 +69,10 @@ class RegistrationForm(FlaskForm):
     terms = BooleanField(_l('I agree to the terms of service & privacy policy (see links in footer)'), validators=[DataRequired()])
     # A paid domain's tiers (paid membership plan M3): filled, and checked, by register_on_paid_domain
     tier = RadioField(_l('Tier'), coerce=int, choices=[], validate_choice=False, validators=[Optional()])
+    # The same choice as three questions, where the tiers allow it (app/payments/tier_choice.py)
+    tier_name = RadioField(_l('Tier'), choices=[], validate_choice=False, validators=[Optional()])
+    tier_period = RadioField(_l('Period'), choices=[], validate_choice=False, validators=[Optional()])
+    tier_method = RadioField(_l('Method'), choices=[], validate_choice=False, validators=[Optional()])
     captcha = CaptchaField(_l('Enter captcha code below'), validators=[DataRequired()])
     timezone = HiddenField(render_kw={'id': 'timezone'})
     # On the onion, as on LoginForm, and wherever the admin picked the proof-of-work for registration (usability A11)
