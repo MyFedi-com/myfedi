@@ -272,9 +272,11 @@ def test_an_image_upload_returns_the_stored_url(app, db_session, api_baseline):
     assert upload.call_args.kwargs['user'].id == user.id
 
 
-def test_an_upload_is_refused_once_the_storage_quota_is_used_up(app, db_session, api_baseline, monkeypatch):
+@pytest.mark.parametrize('endpoint', [post_upload_image, post_upload_community_image, post_upload_user_image])
+def test_an_upload_is_refused_once_the_storage_quota_is_used_up(app, db_session, api_baseline, monkeypatch, endpoint):
     """The storage quota holds here as on the website's media library and the C2S and Mastodon APIs (the Owner,
-    2026-12-23): over it, nothing is stored; the refusal is a bare Exception, which the API answers with 400."""
+    2026-12-23), for the community and account images too (the Owner, 2026-12-24): over it, nothing is stored; the
+    refusal is a bare Exception, which the API answers with 400."""
     user = api_baseline.user1
     monkeypatch.setitem(app.config, 'FILE_UPLOAD_QUOTA', 0)
     db_session.execute(db.text('INSERT INTO "user_file" (file_id, user_id, size) VALUES (:f, :u, 1)'),
@@ -283,7 +285,7 @@ def test_an_upload_is_refused_once_the_storage_quota_is_used_up(app, db_session,
     with app.test_request_context('/'):
         with patch('app.api.alpha.utils.upload.process_upload') as upload:
             with pytest.raises(Exception) as refused:
-                post_upload_image(bearer(user), image_file='FILE')
+                endpoint(bearer(user), image_file='FILE')
     assert type(refused.value) is Exception and str(refused.value) == 'Validation failed: your storage quota is used up'
     upload.assert_not_called()
 
@@ -306,6 +308,9 @@ def test_the_scoped_uploads_name_their_destination(app, db_session, api_baseline
 
     assert result == {'url': 'https://cdn.example/a.png'}
     assert upload.call_args.kwargs['destination'] == destination
+    # counted against the uploader (the Owner, 2026-12-24), on the domain acting
+    assert upload.call_args.kwargs['user'].id == user.id
+    assert upload.call_args.kwargs['owner'] is not None
 
 
 @pytest.mark.parametrize('endpoint', [post_upload_community_image, post_upload_user_image])

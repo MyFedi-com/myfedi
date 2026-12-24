@@ -2,7 +2,7 @@ from app.models import User
 from flask_login import current_user
 
 from app.shared.upload import over_storage_quota, process_upload, process_file_delete
-from app.storefront import storefront_link
+from app.storefront import acting_domain, storefront_link
 from app.utils import ApiAuthError, authorise_api_user
 
 
@@ -31,14 +31,20 @@ def post_upload_image(auth, image_file=None):
 
 
 def post_upload_community_image(auth, image_file=None):
-    authorise_api_user(auth)
-    url = process_upload(image_file, destination='communities')
+    user: User = authorise_api_user(auth, return_type="model")
+    if over_storage_quota(user.id):   # as post_upload_image holds it (a security review, 2026-12-23)
+        raise Exception(QUOTA_REFUSED)
+    # counted against the uploader, in their media library, as their other uploads are (the Owner, 2026-12-24), and
+    # still stored on the domain acting, which the community or account it is for may not be yet
+    url = process_upload(image_file, destination='communities', user=user, owner=acting_domain())
     return {'url': storefront_link(url)}
 
 
 def post_upload_user_image(auth, image_file=None):
-    authorise_api_user(auth)
-    url = process_upload(image_file, destination='users')
+    user: User = authorise_api_user(auth, return_type="model")
+    if over_storage_quota(user.id):   # as post_upload_image holds it (a security review, 2026-12-23)
+        raise Exception(QUOTA_REFUSED)
+    url = process_upload(image_file, destination='users', user=user, owner=acting_domain())   # as the community's
     return {'url': storefront_link(url)}
 
 

@@ -102,10 +102,13 @@ def test_an_upload_no_one_is_named_for_is_the_acting_domains(app, sites):
 
 
 def test_the_api_community_image_upload_is_the_callers_domains(app, sites, monkeypatch):
-    monkeypatch.setattr('app.api.alpha.utils.upload.authorise_api_user', lambda auth: sites.sam.id)
+    monkeypatch.setattr('app.api.alpha.utils.upload.authorise_api_user', lambda auth, return_type=None: sites.sam)
     with request_on(app, sites.shop):
         url = post_upload_community_image('token', an_image())['url']
     assert url.startswith(f'{SHOP_BASE}/static/media/communities/')
+    # counted against the caller, in their media library (the Owner, 2026-12-24), with its stored size
+    counted = db.session.execute(db.text('SELECT size FROM "user_file" WHERE user_id = :u'), {'u': sites.sam.id}).scalars().all()
+    assert len(counted) == 1 and counted[0] > 0
 
 
 def test_a_feeds_upload_is_its_domains(app, sites):

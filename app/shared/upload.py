@@ -59,8 +59,8 @@ def is_refused_upload(exc: Exception) -> bool:
 
 def process_upload(image_file, destination='posts', user: User | None = None, owner=None):
     """Store an uploaded image and return its URL, on the domain of `owner` (an account, a community or a domain,
-    as `owner_base` takes) or else of the uploading `user`, or else of the domain acting (plan C3): the API's community
-    and account image uploads name no one, so they are the caller's."""
+    as `owner_base` takes) or else of the uploading `user`, or else of the domain acting (plan C3). A `user` given is
+    the one the upload is counted against, in their media library and their storage quota."""
     # should have errored earlier if no upload, but just to be paranoid
     if not image_file or image_file.filename == '':
         raise Exception('file not uploaded')
@@ -143,7 +143,9 @@ def process_upload(image_file, destination='posts', user: User | None = None, ow
         s3.close()
         os.unlink(final_place)
 
-    # associate file with uploader. Only provide user_id to this function when the image is not being used for a community icon, user avatar, etc where there is some other way to associate the image with the user.
+    # associate file with uploader: it is listed in their media library and counts towards their storage quota. The
+    # API's community and account images are counted too (the Owner, 2026-12-24); a community or account using one
+    # keeps its own sized copies, so deleting it there leaves them showing
     if user:
         file = File(source_url=url, file_name=os.path.basename(final_place))   # our own upload (wrote_its_source)
         db.session.add(file)
