@@ -1297,7 +1297,8 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   (`write:bookmarks`): a save, logged without addressing so that nobody is served it. `GET` of `bookmarks` with
   `read:bookmarks` lists the saved posts and comments, newest saved first, in pages (spec
   `2026-12-24-c2s-votes-boosts-saves-design.md`). The consent page has labels for `read:bookmarks`,
-  `write:bookmarks`, `write:accounts` and `write:media`.
+  `write:bookmarks`, `write:accounts` and `write:media`. In secure mode the minimal actor document keeps `bookmarks`,
+  and the owner reads it with a Bearer token unsigned, as the other owner reads.
 - **Private messages past a block, and edits of muted ones.** The alpha API's `POST /private_message` and `PUT
   /private_message` now refuse a message or an edit when either person blocked the other ("You cannot message this
   account."), as the web chat does, and an edit needs what sending needs. An edited message no longer notifies a
