@@ -17,7 +17,7 @@ from app.activitypub import actor_lookup as activitypub_actor
 from app.activitypub.entitlement import bearer_read_refused
 from app.activitypub import c2s_media, reader_media
 from app.activitypub.c2s_media import Refused as MediaRefused
-from app.activitypub.person import conversation_url, conversations_url, image_object, notification_url, \
+from app.activitypub.person import bookmarks_url, conversation_url, conversations_url, image_object, notification_url, \
     person_comments_url, person_posts_url
 from app.activitypub.signature import default_context
 from app.activitypub.util import create_activity_of, find_liked_object, find_microblogging_community
@@ -39,7 +39,8 @@ from app.mastodon.paging import Source, Window, page
 from app.mastodon.readable import readable
 from app.bearer import bearer_credentials
 from app.models import ActivityPubLog, ChatMessage, Community, CommunityMember, Conversation, File, Language, Notification, \
-    Post, PostReply, PostReplyVote, PostVote, User, UserBlock, UserFollower, media_of
+    Post, PostBookmark, PostBoost, PostReply, PostReplyBookmark, PostReplyVote, PostVote, User, UserBlock, UserFollower, \
+    media_of
 from app.oauth_scopes import covers
 from app.clock import utcnow
 from app.federation_urls import object_base, owner_domain
@@ -60,7 +61,7 @@ from app.user.profile_images import replace_avatar
 from app.user.profile_text import set_profile_text
 from app.shared.upload import process_file_delete
 from app.storefront import canonicalise_text, current_storefront, domain_base_url
-from app.utils import Authorised, blocked_communities, blocked_or_banned_instances, communities_banned_from, \
+from app.utils import Authorised, blocked_communities, blocked_or_banned_instances, can_downvote, communities_banned_from, \
     ap_datetime, gibberish, html_to_text, is_local_microblogs, markdown_to_html, microblog_content_to_title, site_language_id
 
 PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
@@ -80,8 +81,11 @@ _BLOCKS = ('p', 'div', 'li', 'blockquote', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 
 SCOPES = {'Create': 'write:statuses', 'Delete': 'write:statuses', 'Like': 'write:favourites',
           'Dislike': 'write:favourites', 'Follow': 'write:follows', 'Read': 'write:statuses',
           'Update': 'write:statuses', 'Accept': 'write:statuses', 'Ignore': 'write:statuses',
-          'Block': 'write:blocks', 'Flag': 'write:reports'}
-UNDOABLE = frozenset(('Like', 'Dislike', 'Follow', 'Block'))
+          'Block': 'write:blocks', 'Flag': 'write:reports',
+          # stage 22 (spec 2026-12-24-c2s-votes-boosts-saves-design): a boost as the Mastodon API's reblog, a save as its
+          # bookmark
+          'Announce': 'write:statuses', 'Add': 'write:bookmarks', 'Remove': 'write:bookmarks'}
+UNDOABLE = frozenset(('Like', 'Dislike', 'Follow', 'Block', 'Announce'))
 _DIRECTIONS = {'Like': 'upvote', 'Dislike': 'downvote'}
 
 
@@ -402,6 +406,10 @@ def _undo(activity: dict, undone: dict, owner: User, auth: Authorised) -> dict:
         shared_user.unblock_another_user(person.id, SRC_API, auth)
         return _logged({'type': 'Undo', 'actor': owner.public_url(),
                         'object': {'type': 'Block', 'actor': owner.public_url(), 'object': person.public_url()}})
+    elif undone['type'] == 'Announce':   # B2
+        post = _boosted_post(_url(undone.get('object')), owner)
+        shared_post.unboost_post(post.id, SRC_API, auth)
+        named = post.ap_id
     else:
         row = _seen_object(_url(undone.get('object')), owner)
         if _vote_effect(row, owner) == (1 if undone['type'] == 'Like' else -1):
@@ -791,8 +799,91 @@ def _edited_message(activity: dict, obj: dict, message: ChatMessage, owner: User
     return _logged({'type': 'Update', 'actor': activity['actor'], 'object': note, 'to': to})
 
 
+# ------------------------------------------------------------------------ boosts and saves (C2S stage 22, B1, S1)
+
+
+def _boosted_post(url, owner: User) -> Post:
+    """The post a boost names, if the owner may open it; a comment is refused (B1: posts only, as the website)."""
+    row = _seen_object(url, owner)
+    if not isinstance(row, Post):
+        raise Refused('Only posts can be boosted')
+    return row
+
+
+def _announce(activity: dict, owner: User, auth: Authorised) -> dict:
+    """B1: the owner boosts a post, through the website's own boost, which records it once and federates it."""
+    post = _boosted_post(_url(activity.get('object')), owner)
+    if not shared_post.may_boost(owner, post):
+        raise Refused('This post cannot be boosted', 403)
+    shared_post.boost_post(post.id, SRC_API, auth)
+    return _logged(_served(activity, post.ap_id))
+
+
+def _saved_row(activity: dict, owner: User):
+    if _url(activity.get('target')) != bookmarks_url(owner):
+        raise Refused('unsupported target')
+    return _seen_object(_url(activity.get('object')), owner)
+
+
+def _private(activity: dict, named: str, owner: User) -> dict:
+    """A save as it is logged: type, actor, object and target, with no addressing, so that its id is served to no one
+    (`activities_json` answers 404) and nothing is delivered (S1)."""
+    return _logged({'type': activity['type'], 'actor': activity['actor'], 'object': named,
+                    'target': bookmarks_url(owner)})
+
+
+def _add(activity: dict, owner: User, auth: Authorised) -> dict:
+    """S1: the owner saves a post or comment; a second save changes nothing."""
+    row = _saved_row(activity, owner)
+    if not _is_saved(row, owner):
+        if isinstance(row, Post):
+            shared_post.bookmark_post(row.id, SRC_API, auth)
+        else:
+            shared_reply.bookmark_reply(row.id, SRC_API, auth)
+    return _private(activity, row.ap_id, owner)
+
+
+def _remove(activity: dict, owner: User, auth: Authorised) -> dict:
+    """S1: the owner unsaves a post or comment; one not saved changes nothing."""
+    row = _saved_row(activity, owner)
+    if _is_saved(row, owner):
+        if isinstance(row, Post):
+            shared_post.remove_bookmark_post(row.id, SRC_API, auth)
+        else:
+            shared_reply.remove_bookmark_reply(row.id, SRC_API, auth)
+    return _private(activity, row.ap_id, owner)
+
+
+def _is_saved(row, owner: User) -> bool:
+    if isinstance(row, Post):
+        return db.session.query(PostBookmark.id).filter_by(user_id=owner.id, post_id=row.id).first() is not None
+    return db.session.query(PostReplyBookmark.id).filter_by(user_id=owner.id, post_reply_id=row.id).first() is not None
+
+
+def reader_state(obj, owner: User) -> dict:
+    """What the owner may do with a post or comment they read, and has done (V1, B3, S1): `downvotable`,
+    `downvoted` and `saved`; for a post also `boostable` and `boosted`."""
+    post = obj if isinstance(obj, Post) else obj.post
+    banned = _banned_from(owner)
+    state = {'downvotable': can_downvote(owner, post.community, banned), 'downvoted': _vote_effect(obj, owner) == -1,
+             'saved': _is_saved(obj, owner)}
+    if isinstance(obj, Post):
+        state['boostable'] = shared_post.may_boost(owner, obj)
+        state['boosted'] = db.session.query(PostBoost.id).filter_by(user_id=owner.id, post_id=obj.id).first() is not None
+    return state
+
+
+def _banned_from(owner: User) -> list[int]:
+    """The communities the owner is banned from, read once a request (a page of 50 items asks for each)."""
+    memo = g.setdefault('c2s_banned_from', {})
+    if owner.id not in memo:
+        memo[owner.id] = communities_banned_from(owner.id)
+    return memo[owner.id]
+
+
 _HANDLERS = {'Create': _create, 'Like': _vote, 'Dislike': _vote, 'Follow': _follow, 'Delete': _delete, 'Read': _read,
-             'Update': _update, 'Accept': _accept, 'Ignore': _ignore, 'Block': _block, 'Flag': _flag}
+             'Update': _update, 'Accept': _accept, 'Ignore': _ignore, 'Block': _block, 'Flag': _flag,
+             'Announce': _announce, 'Add': _add, 'Remove': _remove}
 
 
 def _scope_of(activity: dict, owner: User) -> tuple[str, dict | None]:
@@ -942,26 +1033,55 @@ def liked_page(user: User, size: int) -> tuple[list[tuple[datetime, str, int, st
     cursor it continues from (None for the first page); and whether older likes remain. Deleted objects, and comments
     on deleted posts, are left out. Order is (time, kind, row), a post before a comment at the same time; a vote with
     no recorded time counts as the earliest."""
+    rows, cursor, more = _dated_page(_LIKED_KINDS, user, size, lambda row: row.effect > 0)
+    return [(when, kind, row_id, target.ap_id) for when, kind, row_id, target in rows], cursor, more
+
+
+_SAVED_KINDS = ((PostBookmark, PostBookmark.post_id, Post, 'p'), (PostReplyBookmark, PostReplyBookmark.post_reply_id,
+                                                                    PostReply, 'c'))
+
+
+def saved_page(user: User, size: int) -> tuple[list, str | None, str | None]:
+    """One page of the owner's saves (S2), as `liked_page` pages likes: the posts and comments saved, newest first;
+    the cursor it continues from; and the next page's cursor, if older saves remain. A save the owner may no longer
+    open (its post unpublished, hidden here, or in a private community they left) is left out, as the reads leave it
+    out; the next cursor is the last save's on the page, shown or not, so paging still moves on."""
+    rows, cursor, more = _dated_page(_SAVED_KINDS, user, size, None)
+    following = liked_cursor(*rows[-1][:3]) if more else None
+    return [saved for *_, saved in rows if readable(saved, user.id)], cursor, following
+
+
+def _dated_page(kinds, user: User, size: int, condition) -> tuple[list, str | None, bool]:
+    """A keyset page of the owner's rows of `kinds` (each (row model, its object's column, the object's model, a
+    letter)), newest first, with the cursor of L2: (time, kind, row id, object), the cursor continued from, and whether
+    older rows remain. Deleted objects, and comments on deleted posts, are left out; `condition` narrows the rows."""
     found = _LIKED_CURSOR.fullmatch(request.args.get('max_id', ''))
     after = None
     if found is not None:
         after = (_EPOCH + timedelta(microseconds=int(found.group(1))), found.group(2), int(found.group(3)))
     rows = []
-    for vote, object_id, model, kind in _LIKED_KINDS:
-        when = func.coalesce(vote.created_at, _EPOCH)
-        query = (db.session.query(when, vote.id, model.ap_id).join(model, model.id == object_id)
-                 .filter(vote.user_id == user.id, vote.effect > 0, model.deleted.isnot(True)))
+    for row_model, object_id, model, kind in kinds:
+        when = func.coalesce(row_model.created_at, _EPOCH)
+        query = (db.session.query(when, row_model.id, model).join(model, model.id == object_id)
+                 .filter(row_model.user_id == user.id, model.deleted.isnot(True)))
+        if condition is not None:
+            query = query.filter(condition(row_model))
         if model is PostReply:   # nor a comment on a deleted post (L3)
             query = query.join(Post, Post.id == PostReply.post_id).filter(Post.deleted.isnot(True))
         if after is not None:
             at, after_kind, after_id = after
             if kind == after_kind:
-                query = query.filter((when < at) | ((when == at) & (vote.id < after_id)))
+                query = query.filter((when < at) | ((when == at) & (row_model.id < after_id)))
             else:   # 'p' sorts above 'c' at one time
                 query = query.filter(when < at if kind == 'p' else when <= at)
-        rows += [(row[0], kind, row[1], row[2]) for row in query.order_by(when.desc(), vote.id.desc()).limit(size + 1)]
+        rows += [(row[0], kind, row[1], row[2]) for row in query.order_by(when.desc(), row_model.id.desc()).limit(size + 1)]
     rows.sort(key=lambda row: (row[0], row[1] == 'p', row[2]), reverse=True)
     return rows[:size], request.args['max_id'] if after is not None else None, len(rows) > size
+
+
+def saves_reader_refused(user: User):
+    """For a GET of `user`'s saves (S2): as liked_reader_refused, with `read:bookmarks`."""
+    return _owner_reader_refused(user, 'read:bookmarks', 'saves')
 
 
 # ---------------------------------------------------------------------------------------- reading whom one follows

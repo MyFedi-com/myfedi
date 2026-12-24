@@ -35,7 +35,7 @@ from app.activitypub import c2s_media, reader_media
 from app.activitypub.featured_collections import FEATURED_CONTEXT_TERMS
 from app.activitypub.person import c2s_terms, comments_url, communities_url, community_posts_url, \
     person_comments_url, person_posts_url, \
-    blocked_url, conversation_url, conversations_url, directory_url, \
+    blocked_url, bookmarks_url, conversation_url, conversations_url, directory_url, \
     notifications_url, notification_url, person_document, timeline_url, tube_url
 from app.activitypub.entitlement import PRIVATE_HEADERS, actor_document, addressees_of, audience_entitles, bearer_read_refused, signed_requester_actor, \
     without_blind_addressing
@@ -3140,6 +3140,30 @@ def user_liked(actor):
     return resp
 
 
+@bp.route('/u/<actor>/bookmarks', methods=['GET'])
+def user_bookmarks(actor):
+    """The owner reads their saves (C2S stage 22, spec 2026-12-24-c2s-votes-boosts-saves-design S2): the saved posts
+    and comments as the timelines list them, newest saved first, keyset-paged as the liked read."""
+    actor = actor.strip()
+    if not is_activitypub_request():   # D177, as the outbox
+        return redirect(url_for('activitypub.user_profile', actor=actor))
+    user = local_actor_user(actor)
+    if (refused := c2s.saves_reader_refused(user)) is not None:   # as L5
+        return refused
+    address = bookmarks_url(user)
+    context = default_context() + [c2s_terms(user)]
+    if 'page' not in request.args:
+        return _owner_collection({"@context": context, "type": "OrderedCollection", "id": address,
+                                  "first": f"{address}?page=true"})
+    shown, cursor, following = c2s.saved_page(user, OUTBOX_PAGE_SIZE)
+    document = {"@context": context, "type": "OrderedCollectionPage",
+                "id": f"{address}?page=true" + (f"&max_id={cursor}" if cursor is not None else ''),
+                "partOf": address, "orderedItems": [readers_create(saved, user) for saved in shown]}
+    if following is not None:
+        document['next'] = f"{address}?page=true&max_id={following}"
+    return _owner_collection(document)
+
+
 @bp.route('/u/<actor>/notifications', methods=['GET'])
 def user_notifications(actor):
     """The owner reads their notifications (C2S stage 5, spec 2026-12-19-c2s-notifications-read-design): replies,
@@ -3705,6 +3729,7 @@ def readers_create(obj, owner=None) -> dict:
     if owner is not None:
         activity['object']['comments'] = comments_url(owner, obj if isinstance(obj, Post) else obj.post)
         reader_media.for_reader(activity, obj, owner)   # spec 2026-12-21-c2s-media-design M2, M3, M5
+        activity['object'].update(c2s.reader_state(obj, owner))   # spec 2026-12-24-c2s-votes-boosts-saves-design V1, B3, S1
     return activity
 
 

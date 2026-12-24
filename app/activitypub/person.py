@@ -56,7 +56,19 @@ def c2s_terms(user) -> dict:
             # the people the owner blocks, under FEP-c648's own term (spec 2026-12-20-c2s-block-report-design B1)
             'blocked': {'@id': 'https://purl.archive.org/socialweb/blocked#blocked', '@type': '@id'},
             # the website's timelines and Tube's lists (spec 2026-12-21-c2s-timelines-read-design T1)
-            **{term: {'@id': f'c2s:{term}', '@type': '@id'} for term in (*TIMELINE_TERMS, *TUBE_TERMS)}}
+            **{term: {'@id': f'c2s:{term}', '@type': '@id'} for term in (*TIMELINE_TERMS, *TUBE_TERMS)},
+            # the owner's saves, and what the owner may do with an item and has done (spec
+            # 2026-12-24-c2s-votes-boosts-saves-design S2, V1, B3, S1)
+            'bookmarks': {'@id': 'c2s:bookmarks', '@type': '@id'},
+            **{term: {'@id': f'c2s:{term}', '@type': 'xsd:boolean'} for term in READER_STATE_TERMS}}
+
+
+READER_STATE_TERMS = ('downvotable', 'downvoted', 'boostable', 'boosted', 'saved')
+
+
+def bookmarks_url(user) -> str:
+    """The owner's saves (spec 2026-12-24-c2s-votes-boosts-saves-design S2), which an Add or Remove names as `target`."""
+    return f'{user.public_url()}/bookmarks'
 
 
 def notifications_url(user) -> str:
@@ -175,6 +187,7 @@ def person_document(user) -> dict:
     actor['conversations'] = conversations_url(user)   # M1: their direct messages, likewise
     actor['blocked'] = blocked_url(user)   # B1: the people they block (FEP-c648)
     actor['person'] = person_url(user)   # P1: a person as the owner is shown them
+    actor['bookmarks'] = bookmarks_url(user)   # S2: the owner's saves
     actor.update({term: timeline_url(user, name) for term, name in TIMELINE_TERMS.items()})   # T1
     actor.update({term: tube_url(user, name) for term, name in TUBE_TERMS.items()})
     actor['streams'] = [notifications_url(user), communities_url(user), directory_url(user), conversations_url(user)]

@@ -1290,6 +1290,14 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   image post, more a gallery, and a reply carries them in its body; a direct message takes none. The Person
   `Update` takes `icon`, an upload, as the new avatar. Readers' copies of comments list this server's pictures in
   them as `attachment` (spec `2026-12-23-c2s-media-upload-design.md`).
+- **C2S downvotes, boosts and saves.** Every item of the owner's reads says whether the owner may downvote it and
+  did (`downvotable`, `downvoted`), whether a post may be boosted and was (`boostable`, `boosted`), and whether it
+  is saved (`saved`). The outbox takes an `Announce` of a post (`write:statuses`) and its `Undo`, boosting as the
+  website does, and an `Add` or `Remove` of a post or comment with the actor's new `bookmarks` as `target`
+  (`write:bookmarks`): a save, logged without addressing so that nobody is served it. `GET` of `bookmarks` with
+  `read:bookmarks` lists the saved posts and comments, newest saved first, in pages (spec
+  `2026-12-24-c2s-votes-boosts-saves-design.md`). The consent page has labels for `read:bookmarks`,
+  `write:bookmarks`, `write:accounts` and `write:media`.
 - **Private messages past a block, and edits of muted ones.** The alpha API's `POST /private_message` and `PUT
   /private_message` now refuse a message or an edit when either person blocked the other ("You cannot message this
   account."), as the web chat does, and an edit needs what sending needs. An edited message no longer notifies a

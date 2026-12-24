@@ -58,7 +58,7 @@ SCOPE_LABELS = {
     'profile': _l('See your profile'),
     # the granular scopes an ActivityPub client-to-server app asks for (C2S spec 2026-12-18)
     'read:statuses': _l('Read the posts and comments your account can see, and your private messages'),
-    'write:statuses': _l('Write, edit and delete your posts, comments and private messages'),
+    'write:statuses': _l('Write, edit and delete your posts, comments and private messages, and boost posts'),
     'read:favourites': _l('See the posts and comments you have upvoted'),
     'read:notifications': _l('See your notifications'),
     'write:favourites': _l('Upvote and downvote posts and comments, and undo your votes'),
@@ -68,6 +68,11 @@ SCOPE_LABELS = {
     'read:blocks': _l('See the people and servers you have blocked'),
     'write:blocks': _l('Block and unblock people and servers'),
     'write:reports': _l('Report posts, comments, conversations, people and communities'),
+    'write:accounts': _l('Change your profile and your account\'s settings'),
+    'write:media': _l('Upload pictures and other media for your posts and your profile'),
+    # saves (C2S stage 22, spec 2026-12-24-c2s-votes-boosts-saves-design S3)
+    'read:bookmarks': _l('See the posts and comments you have saved'),
+    'write:bookmarks': _l('Save posts and comments, and unsave them'),
     'admin:read': _l('Read moderation and admin data, as far as your role allows'),
     'admin:write': _l('Moderate and administer, as far as your role allows'),
     'security:read': _l("Your account's security settings (not given to apps here)"),

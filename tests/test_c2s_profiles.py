@@ -248,6 +248,7 @@ def test_their_posts_newest_first_in_pages_rendered_as_the_other_reads(world, mo
     expected = create_activity_of(posts[2])
     expected['object']['comments'] = f"{world['me'].public_url()}/posts/{posts[2].id}/comments"
     expected['object']['attributedTo'] = reader_media.person_inline(other, BASE)
+    expected['object'].update(c2s.reader_state(posts[2], world['me']))   # stage 22's V1, B3, S1
     assert items[0] == expected
 
 

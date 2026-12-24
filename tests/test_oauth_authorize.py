@@ -77,7 +77,7 @@ def test_each_scope_is_named_once_with_its_label_when_it_has_one(world):
     page = _signed_in(world).get('/oauth/authorize', query_string=query).get_data(as_text=True)
     assert 'Read the posts and comments your account can see, and your private messages ' \
            '<code>read:statuses</code>' in page
-    assert 'Write, edit and delete your posts, comments and private messages <code>write:statuses</code>' in page
+    assert 'Write, edit and delete your posts, comments and private messages, and boost posts <code>write:statuses</code>' in page
     # unlabelled: its code alone, never the code twice
     assert '<li><code>read:lists</code>' in page
     assert all(page.count(name) == 1 for name in ('read:statuses', 'write:statuses', 'read:lists'))
