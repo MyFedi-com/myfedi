@@ -153,6 +153,22 @@ def test_the_directory_is_written_when_the_verified_account_logs_in(signed_up):
     signed_up['ldap'].assert_called_once_with('second', FREE, PASSWORD)
 
 
+def test_an_api_login_by_name_writes_neither_to_the_directory(signed_up):
+    answers = []
+    with patch('app.shared.auth.sync_user_to_ldap') as ldap:
+        for name in ('first', 'second'):
+            response = signed_up['app'].test_client().post('/api/alpha/user/login',
+                                                           json={'username': name, 'password': PASSWORD})
+            answers.append((response.status_code, response.get_json()['message']))
+        ldap.assert_not_called()
+        made = named('second')
+        made.verified = True
+        db.session.commit()
+        signed_up['app'].test_client().post('/api/alpha/user/login', json={'username': 'second', 'password': PASSWORD})
+        ldap.assert_called_once_with('second', FREE, PASSWORD)
+    assert answers == [(400, 'email_not_verified')] * 2
+
+
 def test_the_api_answers_a_taken_address_as_a_free_one(world):
     answers = []
     for email, name in ((TAKEN, 'first'), (FREE, 'second')):

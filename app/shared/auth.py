@@ -112,7 +112,9 @@ def log_in_with_password(username: str, password: str, totp_code: str | None = N
     db.session.commit()
 
     try:
-        if not paid_registration(user.home_domain()):   # the directory is no way round a domain's fee (plan S11)
+        # the directory is no way round a domain's fee (plan S11), and has no account whose address is still to be
+        # checked: it would tell which sign-ups found theirs taken (app.auth.util.create_new_user)
+        if not paid_registration(user.home_domain()) and not auth_util.requires_email_verification(user):
             sync_user_to_ldap(user.user_name, user.email, password.strip())
     except Exception:
         ...
