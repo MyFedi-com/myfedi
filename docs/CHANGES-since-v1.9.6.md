@@ -2045,9 +2045,9 @@ A passive web scan of a test instance found:
   up.
 - **The profile settings told a member which addresses other accounts have.** Where the site checks email addresses,
   a changed address is now answered the same way for any address, and the account that has it is told by email. An
-  account keeps its address, and stays verified, until the link sent to the new one is opened by the member, signed
-  in. Before, the new address was stored at once and the account had to be verified again, so a mistyped one locked its
-  owner out.
+  account keeps its address, and stays verified, until the member, signed in, opens the link sent to the new one within
+  24 hours and confirms it. Before, the new address was stored at once and the account had to be verified again, so a
+  mistyped one locked its owner out.
 - **`/api/is_ip_banned` and `/api/is_email_banned` told anyone which addresses are banned here.** They are gone. Other
   servers that list this one under "Warn if new account banned from these instances" get a 404, which they read as no
   answer; this server can still ask others.

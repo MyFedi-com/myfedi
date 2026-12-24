@@ -507,7 +507,7 @@ def edit_profile(actor):
         if address_to_check:   # after the commit: a password changed with it is part of the link
             auth_util.request_new_address(current_user, new_address)
             # one answer, whether or not another account has the address
-            flash(_('We have sent an email to %(address)s. Your address changes when you open the link in it.',
+            flash(_('We have sent an email to %(address)s. Your address changes when you open the link in it and confirm, within 24 hours.',
                     address=new_address), 'warning')
 
         # D1047. `request.files['...']` raises `BadRequestKeyError` -- a 400 --

@@ -162,6 +162,10 @@ class ResetPasswordForm(FlaskForm):
     submit = SubmitField(_l('Set password'))
 
 
+class ChangeEmailForm(FlaskForm):
+    submit = SubmitField(_l('Yes, use this address'))
+
+
 class ResendEmailForm(FlaskForm):
     email = EmailField(_l('Email'), validators=[DataRequired(), Email()], render_kw={'autofocus': True})
     submit = SubmitField(_l('Resend verification email'))

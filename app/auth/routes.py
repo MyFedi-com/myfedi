@@ -8,7 +8,7 @@ from sqlalchemy import func
 
 from app.extensions import db, limiter, oauth
 from app.auth import bp
-from app.auth.forms import ADDRESS_REFUSED, LoginForm, RegisterByMastodonForm, RegistrationForm, ResetPasswordForm, \
+from app.auth.forms import ADDRESS_REFUSED, ChangeEmailForm, LoginForm, RegisterByMastodonForm, RegistrationForm, ResetPasswordForm, \
     ResetPasswordRequestForm, ResendEmailForm, TotpLoginForm
 from app.auth.oauth_util import (
     handle_oauth_authorize,
@@ -21,7 +21,8 @@ from app.auth.oauth_util import (
 from app.storefront import current_storefront, paid_registration, signup_open_to
 from app.referral import normalise_code, referral_mode_on
 from app.auth.util import (
-    address_changed,
+    give_new_address,
+    new_address_in,
     oauth_on_this_domain,
     handle_abandoned_open_instance,
     process_login,
@@ -280,15 +281,23 @@ def verify_email(token):
             return redirect(url_for('auth.filter_selection'))
 
 
-@bp.route('/change_email/<token>')
+@bp.route('/change_email/<token>', methods=['GET', 'POST'])
 @login_required
 def change_email(token):
-    """The link sent to a new address (request_new_address). Signed in only: whoever reads mail at a mistyped address
-    can do nothing with it."""
-    if address_changed(current_user, token):
+    """The link sent to a new address (request_new_address). Signed in only, and asked first: whoever reads mail at a
+    mistyped address can do nothing with the link, nor have the member change it by luring them to it."""
+    address = new_address_in(current_user, token)
+    form = ChangeEmailForm()
+    if address is None:
+        flash(_('Email address validation failed.'), 'error')
+    elif form.validate_on_submit():
+        give_new_address(current_user, address)
         flash(_('Thank you for verifying your email address.'))
     else:
-        flash(_('Email address validation failed.'), 'error')
+        return render_template('generic_form.html', form=form, title=_('Change your email address?'),
+                               message=_('Your account %(name)s will use %(address)s from now on. Password resets go '
+                                         'there too, so continue only if this address is yours.',
+                                         name=current_user.user_name, address=address))
     return redirect(url_for('user.edit_profile', actor=current_user.link()))
 
 

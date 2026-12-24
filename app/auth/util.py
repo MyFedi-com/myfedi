@@ -1066,7 +1066,7 @@ def confirm_email(user: User) -> None:
 
 def request_new_address(user: User, address: str) -> None:
     """`user` asks to have `address` instead of theirs. The link that changes it goes to that address, and until it is
-    opened (address_changed) the account keeps the one it has, so a mistyped address locks nobody out. If another
+    opened and confirmed (give_new_address) the account keeps the one it has, so a mistyped address locks nobody out. If another
     account has it, that account's holder is told instead. The caller answers the same either way."""
     holder = user.other_holder_of(address)
     if holder is not None:
@@ -1075,13 +1075,18 @@ def request_new_address(user: User, address: str) -> None:
         send_verification_email(user, new_address=address)
 
 
-def address_changed(user: User, token: str) -> bool:
-    """The link request_new_address sent was opened by `user`, signed in: the address is theirs now. False if the link
-    is not (or no longer) good, or the address was taken or blocked since."""
+def new_address_in(user: User, token: str) -> str | None:
+    """The address the link request_new_address sent may give `user`. None if the link is not (or no longer) good, the
+    account may not use it (banned, or not paid for), or the address was taken or blocked since."""
     address = user.address_from_change_token(token)
-    if address is None or user.registration_pending_since is not None or user.another_account_using_email(address) \
-            or email_blocked(address):
-        return False
+    if address is None or user.banned or user.registration_pending_since is not None \
+            or user.another_account_using_email(address) or email_blocked(address):
+        return None
+    return address
+
+
+def give_new_address(user: User, address: str) -> None:
+    """`address` (new_address_in) is `user`'s now, and verified."""
     user.email = address
     confirm_email(user)
     if not paid_registration(user.home_domain()):
@@ -1089,7 +1094,6 @@ def address_changed(user: User, token: str) -> bool:
             sync_user_to_ldap(user.user_name, user.email, None)
         except Exception as e:
             log_ldap_sync_failure(user.user_name, e)
-    return True
 
 
 def totp_matched(user: User, code: str) -> bool:

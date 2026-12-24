@@ -2896,11 +2896,12 @@ class User(UserMixin, db.Model):
         return User.query.filter(func.lower(User.email) == func.lower(email.strip()), User.id != self.id)\
             .order_by(User.deleted, User.id).first()
 
-    def get_change_email_token(self, address):
+    def get_change_email_token(self, address, expires_in=24 * 60 * 60):
         """For the link that gives this account `address`, sent to that address (app.auth.util.request_new_address).
-        It is spent once the account's address or password changes. As with a sign-up's link, no time limit."""
+        It is good for 24 hours, and spent once the account's address or password changes."""
         return jwt.encode({'change_email': self.id, 'to': address, 'from': self.email,
-                           'pw': self.reset_password_fingerprint()}, current_app.config['SECRET_KEY'], algorithm='HS256')
+                           'pw': self.reset_password_fingerprint(), 'exp': time() + expires_in},
+                          current_app.config['SECRET_KEY'], algorithm='HS256')
 
     def address_from_change_token(self, token):
         """The address a link of get_change_email_token gives this account, or None if it is not (or no longer) one."""

@@ -20,9 +20,11 @@ Sub-project 81, slice B. Six defects, all measured:
 import io
 import json
 import re
+import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import jwt
 import pytest
 
 from app import db
@@ -222,6 +224,10 @@ def change_address(client, token, address, **more):
         [(str(call.args[0]), call.args[1]) for call in flashed.call_args_list]
 
 
+def open_and_confirm(member, link):
+    return member.client.post(link, data={'csrf_token': member.token})
+
+
 def link_in(text):
     return re.search(r'/auth/change_email/\S+', text).group(0)
 
@@ -235,7 +241,8 @@ def member(app, env):
     return SimpleNamespace(client=client, viewer=viewer, other=other, token=csrf(app, client))
 
 
-def test_a_new_address_is_yours_once_its_link_is_opened(app, member):
+def test_a_new_address_is_yours_once_its_link_is_opened_and_confirmed(app, member, monkeypatch):
+    monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # as in production
     viewer = member.viewer
     _response, mails, messages = change_address(member.client, member.token, 'new@example.com')
     db.session.refresh(viewer)
@@ -245,7 +252,14 @@ def test_a_new_address_is_yours_once_its_link_is_opened(app, member):
 
     link = link_in(mails[0][1])
     with patch('app.auth.util.sync_user_to_ldap') as directory:
-        response = member.client.get(link)
+        asked = member.client.get(link)
+        db.session.refresh(viewer)
+        assert asked.status_code == 200 and b'new@example.com' in asked.data
+        assert viewer.email == 'viewer@example.com'   # opened, not confirmed
+        member.client.post(link)   # another site's form, without our token
+        db.session.refresh(viewer)
+        assert viewer.email == 'viewer@example.com' and not directory.called
+        response = open_and_confirm(member, link)
     assert response.headers['Location'] == '/u/viewer/profile'
     db.session.refresh(viewer)
     assert viewer.email == 'new@example.com' and viewer.verified is True
@@ -255,7 +269,7 @@ def test_a_new_address_is_yours_once_its_link_is_opened(app, member):
     viewer.email = 'viewer@example.com'   # a spent link: the token of the account changed, so a second use is judged
     viewer.set_password('another-password-1')   # by the password it was made with
     db.session.commit()
-    member.client.get(link)
+    open_and_confirm(member, link)
     db.session.refresh(viewer)
     assert viewer.email == 'viewer@example.com'
 
@@ -289,7 +303,7 @@ def test_a_link_is_no_good_to_anybody_else_or_once_the_address_is_gone(app, memb
 
     member.other.email = 'NEW@example.com'   # taken between the asking and the opening
     db.session.commit()
-    member.client.get(f'/auth/change_email/{token}')
+    open_and_confirm(member, f'/auth/change_email/{token}')
     db.session.refresh(member.viewer)
     assert member.viewer.email == 'viewer@example.com'
 
@@ -299,10 +313,29 @@ def test_a_link_is_no_good_to_anybody_else_or_once_the_address_is_gone(app, memb
     assert member.viewer.address_from_change_token(token) is None
 
 
+def test_a_link_is_good_for_24_hours(app, member):
+    asked = time.time()
+    token = member.viewer.get_change_email_token('new@example.com')
+    claims = jwt.decode(token, app.config['SECRET_KEY'], algorithms=['HS256'])
+    assert 0 <= claims['exp'] - asked - 24 * 60 * 60 < 60
+    assert member.viewer.address_from_change_token(token) == 'new@example.com'
+    expired = member.viewer.get_change_email_token('new@example.com', expires_in=-1)
+    assert member.viewer.address_from_change_token(expired) is None
+
+
+def test_a_banned_member_does_not_get_a_new_address(app, member):
+    token = member.viewer.get_change_email_token('new@example.com')
+    member.viewer.banned = True
+    db.session.commit()
+    open_and_confirm(member, f'/auth/change_email/{token}')
+    db.session.refresh(member.viewer)
+    assert member.viewer.email == 'viewer@example.com'
+
+
 def test_an_address_blocked_since_is_not_given(app, member):
     token = member.viewer.get_change_email_token('new@example.com')
     with patch('app.auth.util.email_blocked', return_value=True):
-        member.client.get(f'/auth/change_email/{token}')
+        open_and_confirm(member, f'/auth/change_email/{token}')
     db.session.refresh(member.viewer)
     assert member.viewer.email == 'viewer@example.com'
 
@@ -311,7 +344,7 @@ def test_a_directory_that_fails_does_not_stop_the_change(app, member):
     token = member.viewer.get_change_email_token('new@example.com')
     with patch('app.auth.util.sync_user_to_ldap', side_effect=OSError('down')), \
             patch('app.auth.util.log_ldap_sync_failure') as logged:
-        member.client.get(f'/auth/change_email/{token}')
+        open_and_confirm(member, f'/auth/change_email/{token}')
     db.session.refresh(member.viewer)
     assert member.viewer.email == 'new@example.com' and logged.called
 
@@ -320,7 +353,7 @@ def test_a_paid_domains_member_is_not_written_to_the_directory(app, member):
     token = member.viewer.get_change_email_token('new@example.com')
     with patch('app.auth.util.sync_user_to_ldap') as directory, \
             patch('app.auth.util.paid_registration', return_value=True):
-        member.client.get(f'/auth/change_email/{token}')
+        open_and_confirm(member, f'/auth/change_email/{token}')
     db.session.refresh(member.viewer)
     assert member.viewer.email == 'new@example.com' and not directory.called
 
