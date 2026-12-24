@@ -176,6 +176,8 @@ def decision() -> str:
 
 
 ANCIENT = 'ancient-browser'   # the classifier's signal for a browser too far out of date to be anyone's
+# Open to every client, and what password guessers and account scanners ask for: here the classifier may name any signal
+SIGN_IN = frozenset({'auth.login', 'auth.register'})
 
 
 def ancient_elsewhere() -> bool:
@@ -183,18 +185,27 @@ def ancient_elsewhere() -> bool:
     the about page, the APIs and federation, or any request but a GET or HEAD), comes from an ancient browser: one the
     classifier's `/v1/ancient` says no person still runs, which goes to the tarpit there too. Asked only with a
     classifier and a tarpit, of a signed-out client with no pass and no token whose user agent names a browser
-    (`Mozilla/`), so other servers and apps, which name themselves, cost no call. Any failure lets the request
-    through, as a classifier's absence does. A request sent to the tarpit is counted as that verdict."""
+    (`Mozilla/`), so other servers and apps, which name themselves, cost no call. On the sign-in and sign-up pages
+    (`SIGN_IN`) it is asked of every user agent, and any signal it answers with sends the client to the tarpit, not
+    only an ancient browser's. Any failure lets the request through, as a classifier's absence does. A request sent
+    to the tarpit is counted as a verdict with those signals."""
     if not (classifier_configured() and tarpit_url()):
         return False
     if is_onion_request() or passed() or request.headers.get('Authorization'):
         return False
-    if not (request.user_agent.string or '').startswith('Mozilla/'):
+    sign_in = request.endpoint in SIGN_IN
+    if not sign_in and not (request.user_agent.string or '').startswith('Mozilla/'):
         return False
     answer = ask_classifier('ancient')
-    if answer is None or answer.get('ancient') is not True:
+    if answer is None:
         return False
-    usage_stats.record_verdict(Verdict(MALICIOUS, (ANCIENT,)))
+    if answer.get('ancient') is True:
+        signals = (ANCIENT,)
+    else:
+        signals = clean_signals(answer.get('signals')) if sign_in else ()
+    if not signals:
+        return False
+    usage_stats.record_verdict(Verdict(MALICIOUS, signals))
     return True
 
 
@@ -256,6 +267,7 @@ def _payload() -> dict:
     payload.update({field: headers.get(header, '')[:MAX_HEADER] for field, header in CLASSIFIER_HEADERS.items()})
     payload['secure'] = cookie_secure(current_app.config.get('SESSION_COOKIE_SECURE'))
     payload['disallowed'] = robots_disallowed(request.user_agent.string or '', request.path)
+    payload['sign_in'] = request.endpoint in SIGN_IN
     return payload
 
 
@@ -284,12 +296,18 @@ def ask_classifier(action: str) -> dict | None:
     return None
 
 
+def clean_signals(signals) -> tuple[str, ...]:
+    """The well-formed signal names in a classifier's answer, at most MAX_SIGNALS; none when it is not a list."""
+    if not isinstance(signals, list):
+        return ()
+    return tuple(signal for signal in signals if isinstance(signal, str) and SIGNAL.fullmatch(signal))[:MAX_SIGNALS]
+
+
 def classifier_verdict() -> Verdict | None:
     answer = ask_classifier('verdict')
     if answer is None or answer.get('class') not in CLASSES or not isinstance(answer.get('signals'), list):
         return None
-    signals = tuple(signal for signal in answer['signals'] if isinstance(signal, str) and SIGNAL.fullmatch(signal))
-    return Verdict(answer['class'], signals[:MAX_SIGNALS])
+    return Verdict(answer['class'], clean_signals(answer['signals']))
 
 
 def note_challenged():

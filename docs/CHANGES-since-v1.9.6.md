@@ -2610,6 +2610,8 @@ choice, the owner ruled.
   a GET or HEAD asks the classifier's `/v1/ancient` for a signed-out browser user agent (`Mozilla/`) with no pass and
   no token: a browser it calls ancient goes to the tarpit there too (a 303 for a POST), counted as a likely-malicious
   `ancient-browser` verdict. Static files and the hidden link are not asked about; a failure lets the request through.
+  On the sign-in and sign-up pages it is asked of every user agent, and any signal the classifier answers with
+  (`signals`, for a client that does not say what it is, say) sends the client to the tarpit, counted under that signal.
   Protocol: `docs/anoobis-classifier.md`.
 - **The bot challenge guards every page.** It used to guard only the views carrying `check_anoobis` (posts,
   communities, profiles, domains, topics, feeds, the modlog), so crawlers read the home page and its paging, the

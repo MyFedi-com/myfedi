@@ -100,7 +100,8 @@ def test_what_it_is_sent(classifier, on):  # noqa: F811
                                         'sec_ch_ua': '"Chromium";v="153"', 'accept_language': 'en', 'secure': True,
                                         'sec_fetch_site': '', 'sec_fetch_dest': '', 'sec_ch_ua_platform': '',
                                         'sec_ch_ua_mobile': '', 'accept': '', 'accept_encoding': '',
-                                        'disallowed': True}   # robots.txt disallows /modlog
+                                        'disallowed': True,   # robots.txt disallows /modlog
+                                        'sign_in': False}
 
 
 def test_the_consistency_headers_are_sent(classifier, on):  # noqa: F811
@@ -724,6 +725,36 @@ def test_a_current_browser_or_an_odd_answer_gets_the_open_page(classifier, on, r
     assert on.test_client().get('/api/alpha/site', headers={'User-Agent': DESKTOP}).status_code != 302
     assert route.call_count == 1
     assert not redis.hgetall(VERDICTS_KEY.format(hour=hour_bucket(anoobis_now())))
+
+
+NAMELESS = {'ancient': False, 'signals': ['no-name']}
+
+
+@pytest.mark.parametrize('path', ['/auth/login', '/auth/register'])
+@pytest.mark.parametrize('agent', ['Mozilla/5.0', 'SomeClient/1.1', ''])
+def test_any_signal_on_the_sign_in_pages_is_sent_to_the_tarpit(classifier, on, redis, path, agent):  # noqa: F811
+    route = ancient(classifier, NAMELESS)
+    response = on.test_client().get(path, headers={'User-Agent': agent})
+    assert response.status_code == 302 and response.headers['Location'] == '/maze/'
+    assert json.loads(route.calls.last.request.content)['sign_in'] is True
+    counts = redis.hgetall(VERDICTS_KEY.format(hour=hour_bucket(anoobis_now())))
+    assert {(k.decode() if isinstance(k, bytes) else k): int(v) for k, v in counts.items()} == {
+        'class:likely-malicious': 1, 'signal:likely-malicious:no-name': 1}
+
+
+@pytest.mark.parametrize('path', ['/privacy', '/api/alpha/site', '/auth/reset_password_request'])
+def test_signals_are_ignored_on_the_other_open_pages(classifier, on, redis, path):  # noqa: F811
+    route = ancient(classifier, NAMELESS)
+    assert on.test_client().get(path, headers={'User-Agent': DESKTOP}).headers.get('Location') != '/maze/'
+    assert route.call_count == 1 and json.loads(route.calls.last.request.content)['sign_in'] is False
+    assert not redis.hgetall(VERDICTS_KEY.format(hour=hour_bucket(anoobis_now())))
+
+
+@pytest.mark.parametrize('reply', [{'ancient': False}, {'signals': []}, {'signals': 'no-name'}, {'signals': [5, 'Bad Name']}])
+def test_no_usable_signal_gets_the_sign_in_page(classifier, on, reply):  # noqa: F811
+    ancient(classifier, reply)
+    with on.test_request_context('/auth/login', headers={'User-Agent': DESKTOP}):
+        assert not anoobis.ancient_elsewhere()
 
 
 def test_a_classifier_that_fails_lets_the_open_page_through(classifier, on):  # noqa: F811
