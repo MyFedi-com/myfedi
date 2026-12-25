@@ -61,8 +61,8 @@ def test_a_new_notification_of_a_subscribed_person_is_queued_after_the_commit(wo
     with patch.object(delivery, 'queue_push') as queued:
         mine = _notification(world)
         _notification(world, user=world['other'], author=world['me'])   # nobody subscribed
-        _notification(world, kind=NOTIF_BAN)                              # no Mastodon form
-    assert [call.args[0] for call in queued.call_args_list] == [[mine.id]]
+        ban = _notification(world, kind=NOTIF_BAN)   # no Mastodon form: queued too, for a `piefed` subscription (W4)
+    assert [call.args[0] for call in queued.call_args_list] == [[mine.id], [ban.id]]
 
 
 def test_a_rolled_back_notification_is_not_queued(world):

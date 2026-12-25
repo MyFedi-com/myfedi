@@ -185,20 +185,12 @@ def test_replies_mentions_and_followers_are_listed_as_activities(world):
     me, other = world['me'].public_url(), world['other'].public_url()
     notifications = f'{me}/notifications'
     assert items[0] == {'id': f'{notifications}#{request.id}', 'type': 'Follow', 'actor': other, 'object': me,
-                        'published': items[0]['published'], 'unread': True,
-                        'notification': f'{notifications}#{request.id}'}   # stage 8 R1
+                        'published': items[0]['published'], 'unread': True, 'notificationKind': 'follow_request',
+                        'notification': f'{notifications}#{request.id}'}   # stage 8 R1, stage 24 W1
     assert items[1]['id'] == f'{notifications}#{follow.id}' and items[1]['type'] == 'Follow'
     assert [item['id'] for item in items[2:]] == [_created(mentioning_comment), _created(mentioning_post),
                                                   _created(reply), _created(on_post)]
     assert all(item['type'] == 'Create' and item['unread'] is True for item in items[2:])
-
-
-def test_other_kinds_are_not_listed(world):
-    post = make_post(world['community'], world['other'], ap_id='https://test.piefed.local/post/nno')
-    db.session.commit()
-    for kind in (NOTIF_USER, NOTIF_COMMUNITY, NOTIF_BAN, NOTIF_MESSAGE):
-        _notify(world, kind, post_id=post.id)
-    assert _all(world) == []
 
 
 def test_a_read_one_has_no_unread_mark(world):

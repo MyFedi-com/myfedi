@@ -21,7 +21,7 @@ from app.activitypub.person import bookmarks_url, conversation_url, conversation
     person_comments_url, person_posts_url
 from app.activitypub.signature import default_context
 from app.activitypub.util import create_activity_of, find_liked_object, find_microblogging_community
-from app.constants import CONTENT_WARNING_MAX, NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST, NOTIF_MENTION, NOTIF_POST, NOTIF_REPLY, \
+from app.constants import CONTENT_WARNING_MAX, NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST, \
     POST_TYPE_ARTICLE, POST_TYPE_GALLERY, POST_TYPE_LINK, SRC_API, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
 from app.local_only import hidden_here, without_hidden_here, without_local_only_actors
 from app.mastodon.compose import album_of, with_pictures
@@ -30,6 +30,7 @@ from app.mastodon.chats import DirectRefused, conversation_messages, conversatio
 from app.mastodon.direct import mark_read, may_message
 from app.chat import membership
 from app.chat.util import message_attachments, report_conversation, update_message
+from app.mastodon.kinds import KINDS as NOTIFICATION_KIND_NAMES
 from app.mastodon.notifications import shown
 from app.mastodon.errors import failure
 from app.mastodon.instance import MAX_CHARACTERS
@@ -1475,10 +1476,9 @@ def _depth_first(entries: list[dict]):
 # ------------------------------------------------------------------------------------------ reading one's notifications
 
 
-# The kinds the owner's notifications collection lists (spec 2026-12-19-c2s-notifications-read-design N3): a comment
-# on a post they are subscribed to (their own, by default), a reply to a comment of theirs, a mention, a new follower
-# and a follow request. New posts of people or communities they watch, chats, bans and the rest are not listed.
-NOTIFICATION_KINDS = (NOTIF_POST, NOTIF_REPLY, NOTIF_MENTION, NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST)
+# The kinds the owner's notifications collection lists: every kind the website's notifications page lists (spec
+# 2026-12-24-c2s-notification-kinds-design W1, widening stage 5's five: 2026-12-19-c2s-notifications-read-design N3).
+NOTIFICATION_KINDS = tuple(NOTIFICATION_KIND_NAMES)
 FOLLOW_KINDS = (NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST)
 _PG_INT_MAX = 2 ** 31 - 1
 

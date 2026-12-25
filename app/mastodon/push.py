@@ -49,6 +49,8 @@ def _data(body: dict, current: PushSubscription | None) -> tuple[dict, str]:
     asked = data.get('alerts') if isinstance(data.get('alerts'), dict) else {}
     alerts = dict(current.alerts) if current is not None else {name: False for name in ALERTS}
     alerts.update({name: _truthy(asked[name]) for name in ALERTS if name in asked})
+    if 'piefed' in asked:   # every kind the website lists (spec 2026-12-24-c2s-notification-kinds-design W4); kept
+        alerts['piefed'] = _truthy(asked['piefed'])   # only once asked, so Mastodon's apps see their alerts alone
     policy = data.get('policy', current.policy if current is not None else 'all')
     if policy not in POLICIES:
         raise _Refused(f'Validation failed: {policy!r} is not a policy')

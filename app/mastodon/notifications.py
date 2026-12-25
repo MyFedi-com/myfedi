@@ -66,6 +66,10 @@ def shown(rows: list[Notification], viewer_id: int) -> list[tuple]:
     told = []
     for notification, hidden in zip(rows, hidden_notifications(rows)):
         author = db.session.get(User, notification.author_id) if notification.author_id else None
+        if notification.notif_type not in TYPES:   # a kind with no Mastodon form (C2S stage 24, W1): no subject to
+            if not hidden and (author is None or author.id not in muted):   # read; told unless hidden or muted
+                told.append((notification, author, None))
+            continue
         if hidden or author is None or author.deleted or author.id in muted:
             continue
         subject = _subject(notification)

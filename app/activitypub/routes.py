@@ -3,7 +3,7 @@ import copy
 import io
 import re
 import uuid
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import quote, urlencode, urljoin, urlsplit
 
 import werkzeug.exceptions
 from flask import request, current_app, abort, jsonify, json, g, url_for, redirect, make_response, flash
@@ -102,6 +102,7 @@ from app.constants import *
 import app.feed.routes as feed_routes
 from app.feed.util import actor_to_feed
 from app.feed_domains import federating_feed_clause, feed_local_only
+from app.mastodon.kinds import KINDS as NOTIFICATION_KIND_NAMES
 from app.models import User, Community, CommunityJoinRequest, CommunityMember, ActivityPubLog, Post, \
     PostReply, Instance, AllowedInstances, BannedInstances, utcnow, Site, Notification, \
     ChatMessage, Conversation, UserFollower, UserBlock, Poll, PollChoice, Feed, FeedItem, FeedMember, FeedJoinRequest, \
@@ -3232,14 +3233,22 @@ def user_notifications(actor):
 
 def notification_item(user, notification, author, subject) -> dict:
     """One notification as an activity (N4): a new follower or follow request as their Follow of the owner, with the
-    notification's time; a reply or mention as the Create of the comment or post, as the owner's other reads render
-    it. `unread` marks one the owner has not read; `notification` is the row's address, which a Read names (spec
+    notification's time; a reply, a mention or a watched person's, community's or topic's new post as the Create of
+    the comment or post, as the owner's other reads render it; any other kind (a message, a ban, a report, ...) as an
+    Object with the website's text and link (spec 2026-12-24-c2s-notification-kinds-design W2). Each names its kind
+    (W1). `unread` marks one the owner has not read; `notification` is the row's address, which a Read names (spec
     2026-12-20-c2s-notifications-read-state-design R1)."""
     if notification.notif_type in c2s.FOLLOW_KINDS:
         item = {"id": notification_url(user, notification.id), "type": "Follow", "actor": author.public_url(),
                 "object": user.public_url(), "published": ap_datetime(notification.created_at)}
-    else:
+    elif isinstance(subject, (Post, PostReply)):
         item = readers_create(subject, user)
+    else:   # a message, or a kind with no activity of its own (spec 2026-12-24-c2s-notification-kinds-design W2)
+        item = {"id": notification_url(user, notification.id), "type": "Object", "name": notification.title or '',
+                "published": ap_datetime(notification.created_at)}
+        if notification.url:
+            item['url'] = urljoin(f'{domain_base_url(owner_domain(user))}/', notification.url)
+    item['notificationKind'] = NOTIFICATION_KIND_NAMES[notification.notif_type]   # W1
     item['notification'] = notification_url(user, notification.id)
     if not notification.read:
         item['unread'] = True

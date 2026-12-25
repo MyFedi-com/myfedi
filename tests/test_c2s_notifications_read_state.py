@@ -15,6 +15,8 @@ from tests.factories import make_community, make_post, make_post_reply, make_use
 _SERIAL = count()
 AS = 'application/activity+json'
 
+UNNAMED = 998   # a notification type no list names (app.mastodon.kinds.KINDS), so the collection leaves it out
+
 
 @pytest.fixture
 def world(app, api_baseline):
@@ -84,16 +86,17 @@ def test_each_item_names_its_notification_row_and_the_term_is_defined(world):
 
 
 def test_a_read_marks_the_listed_kinds_up_to_its_row_and_sets_the_unread_count(world):
-    older, ban, marker, later = (_notify(world, NOTIF_MENTION), _notify(world, NOTIF_BAN),
-                                 _notify(world, NOTIF_FOLLOW), _notify(world, NOTIF_REPLY))
+    older, ban, unnamed, marker, later = (_notify(world, NOTIF_MENTION), _notify(world, NOTIF_BAN),
+                                          _notify(world, UNNAMED), _notify(world, NOTIF_FOLLOW),
+                                          _notify(world, NOTIF_REPLY))
     theirs_id = _notify(world, NOTIF_REPLY, user=world['other']).id
     response = _read(world, {'id': _address(world, marker.id), 'type': 'Link'})
     assert response.status_code == 201, response.get_data(as_text=True)
-    assert _read_flags(older, marker) == [True, True]
-    assert _read_flags(ban, later) == [False, False]   # another kind, and one after the position
+    assert _read_flags(older, ban, marker) == [True, True, True]   # a ban is listed since stage 24 (W1)
+    assert _read_flags(unnamed, later) == [False, False]   # a kind no list names, and one after the position
     assert db.session.get(Notification, theirs_id).read is False
     assert db.session.get(type(world['me']), world['me'].id).unread_notifications == 2
-    assert [item.get('unread') for item in _items(world)['orderedItems']] == [True, None, None]
+    assert [item.get('unread') for item in _items(world)['orderedItems']] == [True, None, None, None]
 
 
 def test_a_repeated_read_is_answered_the_same_way(world):
@@ -109,7 +112,7 @@ def test_a_repeated_read_is_answered_the_same_way(world):
 @pytest.mark.parametrize('obj', [
     lambda w, n, b: _address(w, n.id, w['other']),            # another account's notifications
     lambda w, n, b: _address(w, n.id + 1000),                 # no such row
-    lambda w, n, b: _address(w, b.id),                        # a kind the collection does not list
+    lambda w, n, b: _address(w, b.id),                        # a kind the collection does not list (no name)
     lambda w, n, b: _address(w, ''),                         # no position
     lambda w, n, b: _address(w, f'{n.id}x'),
     lambda w, n, b: _address(w, '0'),
@@ -120,10 +123,10 @@ def test_a_repeated_read_is_answered_the_same_way(world):
     lambda w, n, b: [_address(w, n.id)],
 ])
 def test_a_read_of_anything_but_the_owners_own_row_is_an_unknown_object(world, obj):
-    notification, ban = _notify(world, NOTIF_REPLY), _notify(world, NOTIF_BAN)
-    response = _read(world, obj(world, notification, ban))
+    notification, unnamed = _notify(world, NOTIF_REPLY), _notify(world, UNNAMED)
+    response = _read(world, obj(world, notification, unnamed))
     assert (response.status_code, response.get_json()) == (422, {'error': 'unknown object'})
-    assert _read_flags(notification, ban) == [False, False]
+    assert _read_flags(notification, unnamed) == [False, False]
 
 
 def test_a_row_of_another_account_is_unknown_even_by_its_own_address(world):

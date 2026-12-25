@@ -1307,6 +1307,16 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   (`type`), among what this server holds, as the website's search does (so not the posts of a community the
   owner is banned from); it fetches nothing from other servers. Secure
   mode's minimal actor document keeps `search` (spec `2026-12-24-c2s-sort-search-design.md`).
+- **C2S notifications of every kind.** The owner's notifications collection now lists every kind the website shows,
+  not only replies, mentions, follows, follow requests and votes: each item names its kind (`notificationKind`:
+  `comment`, `reply`, `mention`, `follow`, `follow_request`, `post_by_person`, `post_in_community`,
+  `post_in_topic`, `message`, `ban`, `unban`, `new_moderator`, `moderation`, `answer`, `reminder`, `report`,
+  `report_escalation`, `registration`, `post_to_approve`, or `other`). A watched person's, community's, topic's or
+  feed's new post is its `Create`; any other kind is an `Object` with the website's text as `name`, its link as
+  an absolute `url`, `published`, `unread` and its read position. The unread count counts what the list lists.
+  A Web Push subscription whose alerts include `piefed: true` is pushed every kind, the payload naming its kind
+  (`piefed_kind`); one without is pushed the Mastodon kinds as before, and the subscription answers name
+  `piefed` only once it was set (spec `2026-12-24-c2s-notification-kinds-design.md`).
 - **Private messages past a block, and edits of muted ones.** The alpha API's `POST /private_message` and `PUT
   /private_message` now refuse a message or an edit when either person blocked the other ("You cannot message this
   account."), as the web chat does, and an edit needs what sending needs. An edited message no longer notifies a

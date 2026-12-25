@@ -45,6 +45,8 @@ def c2s_terms(user) -> dict:
             'comments': {'@id': 'c2s:comments', '@type': '@id'},
             # the notification row an item shows, what a Read names (spec 2026-12-20-c2s-notifications-read-state-design R1)
             'notification': {'@id': 'c2s:notification', '@type': '@id'},
+            # each notification's kind, as the website's page lists it (spec 2026-12-24-c2s-notification-kinds-design W1)
+            'notificationKind': {'@id': 'c2s:notificationKind'},
             # the owner's read of a person (spec 2026-12-23-c2s-profiles-design P1)
             'person': {'@id': 'c2s:person', '@type': '@id'},
             # the owner's direct messages (spec 2026-12-20-c2s-messages-design M1, M3, M5)

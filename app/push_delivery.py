@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from app import webpush
 from app.extensions import celery, db
 import app.mastodon.notifications as notifications_gate   # the list's own gate, shared
-from app.mastodon.kinds import TYPES
+from app.mastodon.kinds import KINDS, TYPES
 from app.models import Notification, OAuthToken, PushSubscription, User, UserFollower
 from app.oauth_server.tokens import usable_token
 from app.storefront import domain_base_url, domain_for_host
@@ -30,7 +30,7 @@ _PENDING = 'push_notification_ids'
 
 @event.listens_for(Session, 'after_flush')
 def _note_new_notifications(session, flush_context):
-    new = [row for row in session.new if isinstance(row, Notification) and row.notif_type in TYPES]
+    new = [row for row in session.new if isinstance(row, Notification) and row.notif_type in KINDS]
     if not new:
         return
     subscribed = set(session.execute(select(PushSubscription.user_id).where(
@@ -70,7 +70,9 @@ def _follows(follower_id: int, followed_id: int) -> bool:
 
 
 def _wanted(subscription: PushSubscription, notification: Notification) -> bool:
-    if not subscription.alerts.get(TYPES[notification.notif_type]):
+    """A subscription that asked for `piefed` wants every kind (spec 2026-12-24-c2s-notification-kinds-design W4);
+    any other, the kinds with a Mastodon name whose alert it set."""
+    if not subscription.alerts.get('piefed') and not subscription.alerts.get(TYPES.get(notification.notif_type)):
         return False
     policy, author_id = subscription.policy, notification.author_id
     if policy == 'none':
@@ -91,11 +93,13 @@ def _clearnet_domain(token: OAuthToken | None):
 
 
 def message(notification: Notification, base: str) -> bytes:
-    """The payload Mastodon's apps read, its icon an absolute URL on `base`, the token's domain."""
+    """The payload Mastodon's apps read, its icon an absolute URL on `base`, the token's domain, and `piefed_kind`,
+    every kind's own name (W4): a kind with no Mastodon name, sent only where `piefed` was asked, goes by it."""
     author = db.session.get(User, notification.author_id) if notification.author_id else None
     icon = (author.avatar_image() or '') if author is not None else ''
     return json.dumps({'access_token': '', 'preferred_locale': 'en', 'notification_id': str(notification.id),
-                       'notification_type': TYPES[notification.notif_type],
+                       'notification_type': TYPES.get(notification.notif_type, KINDS[notification.notif_type]),
+                       'piefed_kind': KINDS[notification.notif_type],
                        'title': author.display_name() if author is not None else '', 'body': notification.title or '',
                        'icon': base + icon if icon.startswith('/') else icon}).encode()
 
@@ -114,7 +118,7 @@ def deliver(notification_ids: list[int]) -> None:
         with patch_db_session(session):
             for notification_id in notification_ids:
                 notification = session.get(Notification, notification_id)
-                if notification is None or notification.notif_type not in TYPES:
+                if notification is None or notification.notif_type not in KINDS:
                     continue
                 by_domain = {}   # each token's own domain decides what may be told there
                 for subscription in session.query(PushSubscription).filter_by(user_id=notification.user_id).all():

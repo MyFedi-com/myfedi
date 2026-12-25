@@ -350,9 +350,9 @@ def test_notifications_say_how_many_unread_ones_their_pages_list(world):
     first = _get(world, f"/u/{world['me'].user_name}/notifications")
     assert first['unreadItems'] == 0 and first['@context'][-1]['unreadItems']['@id'] == 'c2s:unreadItems'
     for kind, read in ((NOTIF_REPLY, False), (NOTIF_MENTION, False), (NOTIF_FOLLOW, False), (NOTIF_REPLY, True),
-                       (NOTIF_USER, False)):   # a bell's new post is not listed, so not counted
+                       (NOTIF_USER, False)):   # a bell's new post is listed too, and so counted (C2S stage 24, W3)
         _notify(world, kind, read)
-    assert _get(world, f"/u/{world['me'].user_name}/notifications")['unreadItems'] == 3
+    assert _get(world, f"/u/{world['me'].user_name}/notifications")['unreadItems'] == 4
 
 
 def test_conversations_say_how_many_have_an_unread_message(world):
