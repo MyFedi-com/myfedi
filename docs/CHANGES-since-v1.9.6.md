@@ -1317,6 +1317,10 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   A Web Push subscription whose alerts include `piefed: true` is pushed every kind, the payload naming its kind
   (`piefed_kind`); one without is pushed the Mastodon kinds as before, and the subscription answers name
   `piefed` only once it was set (spec `2026-12-24-c2s-notification-kinds-design.md`).
+- **C2S notifications embed the follower.** A new follower's or follow request's `Follow` in the owner's
+  notifications collection now embeds its `actor` as a post's author is embedded (`id`, `preferredUsername`, `name`
+  when they have one, `icon`), so an app can name them as Web Push does (spec
+  `2026-12-19-c2s-notifications-read-design.md` N4).
 - **Web Push deliveries are logged.** Each queueing of pushes is logged at INFO with the notification ids, and each
   delivery with what became of the person's subscriptions: sent, failed, forgotten (the push service's 404 or 410),
   or skipped as unusable (a revoked, unusable or onion token), unwanted (its alerts or policy) or hidden on its

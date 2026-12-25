@@ -3233,13 +3233,14 @@ def user_notifications(actor):
 
 def notification_item(user, notification, author, subject) -> dict:
     """One notification as an activity (N4): a new follower or follow request as their Follow of the owner, with the
-    notification's time; a reply, a mention or a watched person's, community's or topic's new post as the Create of
+    notification's time and the follower embedded as a post's author is; a reply, a mention or a watched person's, community's or topic's new post as the Create of
     the comment or post, as the owner's other reads render it; any other kind (a message, a ban, a report, ...) as an
     Object with the website's text and link (spec 2026-12-24-c2s-notification-kinds-design W2). Each names its kind
     (W1). `unread` marks one the owner has not read; `notification` is the row's address, which a Read names (spec
     2026-12-20-c2s-notifications-read-state-design R1)."""
     if notification.notif_type in c2s.FOLLOW_KINDS:
-        item = {"id": notification_url(user, notification.id), "type": "Follow", "actor": author.public_url(),
+        item = {"id": notification_url(user, notification.id), "type": "Follow",
+                "actor": reader_media.person_inline(author, reader_media.reader_base(user)),
                 "object": user.public_url(), "published": ap_datetime(notification.created_at)}
     elif isinstance(subject, (Post, PostReply)):
         item = readers_create(subject, user)

@@ -70,7 +70,8 @@ compacted names (a technical choice made while building, recorded here).
   with their notifications, and its post or comment still readable by the owner. Another person's notifications are
   never listed.
 - **N4, items.** A new follower or follow request is a `Follow` (`id` `<collection>#<notification id>`, `actor` the
-  follower, `object` the owner, `published` the notification's time). A reply or mention is the `Create` of the
+  follower, embedded as a post's author is (stage 4 M3: `id`, `preferredUsername`, `name` when they have one, `icon`;
+  its address alone once deleted; since 2026-12-25, so an app can name them as Web Push does), `object` the owner, `published` the notification's time). A reply or mention is the `Create` of the
   comment or post, rendered as the owner's other reads render it (stage 2 I4). An unread notification's item carries
   `unread: true`; a read one carries no `unread`. A comment both replying and mentioning is one item on its page.
   Reading the collection marks nothing read.

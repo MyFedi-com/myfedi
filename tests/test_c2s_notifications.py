@@ -184,13 +184,22 @@ def test_replies_mentions_and_followers_are_listed_as_activities(world):
     items = _all(world)
     me, other = world['me'].public_url(), world['other'].public_url()
     notifications = f'{me}/notifications'
-    assert items[0] == {'id': f'{notifications}#{request.id}', 'type': 'Follow', 'actor': other, 'object': me,
+    assert items[0]['actor'] == {'type': 'Person', 'id': other, 'preferredUsername': world['other'].user_name}
+    assert items[0] == {'id': f'{notifications}#{request.id}', 'type': 'Follow', 'actor': items[0]['actor'], 'object': me,
                         'published': items[0]['published'], 'unread': True, 'notificationKind': 'follow_request',
                         'notification': f'{notifications}#{request.id}'}   # stage 8 R1, stage 24 W1
     assert items[1]['id'] == f'{notifications}#{follow.id}' and items[1]['type'] == 'Follow'
     assert [item['id'] for item in items[2:]] == [_created(mentioning_comment), _created(mentioning_post),
                                                   _created(reply), _created(on_post)]
     assert all(item['type'] == 'Create' and item['unread'] is True for item in items[2:])
+
+
+def test_a_follower_is_named_as_a_posts_author_is(world):
+    world['other'].title = 'Other Person'
+    db.session.commit()
+    _notify(world, NOTIF_FOLLOW)
+    actor = _all(world)[0]['actor']
+    assert actor['id'] == world['other'].public_url() and actor['name'] == 'Other Person'
 
 
 def test_a_read_one_has_no_unread_mark(world):
