@@ -94,8 +94,11 @@ def _clearnet_domain(token: OAuthToken | None):
 
 def message(notification: Notification, base: str) -> bytes:
     """The payload Mastodon's apps read, its icon an absolute URL on `base`, the token's domain, and `piefed_kind`,
-    every kind's own name (W4): a kind with no Mastodon name, sent only where `piefed` was asked, goes by it."""
-    author = db.session.get(User, notification.author_id) if notification.author_id else None
+    every kind's own name (W4): a kind with no Mastodon name, sent only where `piefed` was asked, goes by it. Such a
+    kind names nobody, as the notifications collection's Object for it does (W2): not the moderator who banned, nor
+    the person who reported."""
+    named = notification.author_id and notification.notif_type in TYPES
+    author = db.session.get(User, notification.author_id) if named else None
     icon = (author.avatar_image() or '') if author is not None else ''
     return json.dumps({'access_token': '', 'preferred_locale': 'en', 'notification_id': str(notification.id),
                        'notification_type': TYPES.get(notification.notif_type, KINDS[notification.notif_type]),

@@ -213,6 +213,13 @@ def test_a_piefed_subscription_is_sent_every_kind_named_by_its_kind(world, subsc
     assert sent[0]['body'] == 'Something happened' and sent[1]['title'] == ''
 
 
+def test_a_kind_with_no_mastodon_form_is_pushed_naming_nobody(world, subscribed):
+    """As the collection's Object for it does: a ban does not name the moderator, a report not who reported."""
+    sent = _payloads(_row(world, NOTIF_BAN), _row(world, NOTIF_REPORT), _row(world, NOTIF_FOLLOW))
+    assert [(body['piefed_kind'], body['title'], body['icon']) for body in sent[:2]] == [('ban', '', ''), ('report', '', '')]
+    assert sent[2]['title'] == world['other'].display_name(), 'a follow still names who followed'
+
+
 def test_a_subscription_without_piefed_is_sent_what_it_was(world, subscribed):
     subscribed.alerts = {'mention': True}
     db.session.commit()
