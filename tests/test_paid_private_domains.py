@@ -25,6 +25,7 @@ from app.storefront import clear_domain_cache
 from app.utils import set_setting
 from tests.schema_history import DomainConfigMigrations
 from tests.factories import grant_permission, make_user, pay_link
+from tests.test_modern_ui import configure
 
 PAID = 'https://paid.example'
 PUBLIC = 'https://public.example'
@@ -389,8 +390,20 @@ class TestAPendingAccount:
         assert 'as soon as the payment is confirmed' in response.get_data(as_text=True)
         assert pending.registration_pending_since is not None
 
-    def test_a_failed_payment_says_how_to_try_again(self, env, pending):
-        assert 'Log in' in env.client.get('/donations/return/failure', base_url=PAID).get_data(as_text=True)
+    @pytest.mark.parametrize('ui', ['modern', 'classic'])
+    def test_leaving_the_payment_page_offers_another_try(self, env, pending, ui):
+        configure(default_ui=ui)
+
+        page = BeautifulSoup(env.client.get('/donations/return/failure', base_url=PAID).data, 'html.parser')
+
+        main = page.find('main', id='m-main') or page.find('main', class_='main_pane')
+        assert main.h1.get_text(strip=True) == 'Payment not completed'
+        said = main.get_text(' ', strip=True)
+        assert 'Your account is saved, but it starts only once it is paid for.' in said
+        assert 'user name and password you just chose' in said and 'within two days' in said
+        assert 'failure' not in said
+        assert [(link.get_text(strip=True), link['href']) for link in main.select('a.m-button, a.btn')] \
+            == [('Log in to try again', '/auth/login')]
 
 
 class TestActivation:

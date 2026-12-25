@@ -339,7 +339,9 @@ class TestCheckout:
 
     def test_a_failed_return_says_so(self, env):
         login(env.client, env.member)
-        assert b'Something went wrong' in env.client.get('/donations/return/failure').data
+        page = env.client.get('/donations/return/failure').get_data(as_text=True)
+        assert 'Payment not completed' in page and 'Nothing has changed on your account.' in page
+        assert 'Log in to try again' not in page   # already in: that is for somebody joining
 
     def test_a_checkout_begun_before_this_release_comes_back(self, env):
         login(env.client, env.member)

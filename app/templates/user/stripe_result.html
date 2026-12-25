@@ -7,17 +7,21 @@
 {% block app_content %}
 <div class="row">
     <main class="col-12 col-lg-8 position-relative main_pane">
-        <h1>{{ _('Payment result') }} - {{ result }}</h1>
+        <h1>{{ _('Payment not completed') if result == 'failure' else _('Payment result') ~ ' - ' ~ result }}</h1>
         {% if joining and result == 'success' %}
             <p>{{ _('Thank you. Your account starts as soon as the payment is confirmed, usually within a minute. If this site asks you to verify your email address, a message is on its way.') }}</p>
         {% elif joining %}
-            <p>{{ _('The payment did not go through, so your account has not started. Log in within two days to try again.') }}</p>
+            <p>{{ _('Your account is saved, but it starts only once it is paid for. To try again, log in within two days with the user name and password you just chose.') }}</p>
         {% elif result == 'success' %}
             <p>{{ _('Thank you for your donation!') }}{% if current_user.is_authenticated %} {{ _('It will appear on your donations page as soon as the payment is confirmed.') }}{% endif %}</p>
         {% else %}
-            <p>{{ _('Something went wrong during the payment process. No changes have been made to your account.') }}</p>
+            <p>{{ _('The payment was not completed. Nothing has changed on your account.') }}</p>
         {% endif %}
-        <p><a href="/" class="btn btn-primary">{{ _('Continue') }}</a></p>
+        {% if joining and result == 'failure' %}
+            <p><a href="{{ url_for('auth.login') }}" class="btn btn-primary">{{ _('Log in to try again') }}</a></p>
+        {% else %}
+            <p><a href="/" class="btn btn-primary">{{ _('Continue') }}</a></p>
+        {% endif %}
 
     </main>
 </div>
