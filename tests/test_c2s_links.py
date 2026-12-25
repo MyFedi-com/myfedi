@@ -268,6 +268,14 @@ def test_the_proxy_is_its_owners_with_read_statuses(world):
     assert response.status_code == 405
 
 
+def test_the_proxy_answers_the_limits_refusal_before_reading_the_body(world, monkeypatch):
+    refusal = ({'error': 'Too many requests'}, 429)
+    monkeypatch.setattr(c2s_proxy, 'limited', lambda owner: refusal)
+    response = _proxy(world, body='')   # a body that would be refused, so the limit is answered first
+    assert (response.status_code, response.get_json()) == (429, {'error': 'Too many requests'})
+    assert world['fetched'] == []
+
+
 @pytest.fixture
 def limited_app(onion_guard_limits_limited_app):
     with onion_guard_limits_limited_app.app_context():
