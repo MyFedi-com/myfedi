@@ -1435,6 +1435,32 @@ def search_page(user: User, kind: str, size: int) -> tuple[list, int, bool]:
     return _numbered(query, size)
 
 
+def tag_reader_refused(user: User):
+    """None when this GET of `user`'s tag read is its owner's, with a Bearer token covering `read:statuses` (spec
+    2026-12-25-c2s-links-design L5, as R3), else the refusal."""
+    if bearer_credentials(request.headers.get('Authorization')) is None:
+        return _invalid_token()
+    refused = _owner_reader_refused(user, 'read:statuses', 'tag')
+    if refused is None:
+        g.oauth_user = user   # the post listing reads the viewer from here
+    return refused
+
+
+def tag_name() -> str:
+    """L5's `name`: without a leading `#` or surrounding spaces, in lower case as tags are kept, cut to its limit."""
+    return request.args.get('name', '').strip().removeprefix('#').strip()[:_SEARCH_LIMIT].lower()
+
+
+def tag_page(user: User, size: int) -> tuple[list, int, bool]:
+    """One page of a tag's posts (L5): those the website's tag page shows the owner, newest first, then by id;
+    nothing for a tag this server does not have, or no name."""
+    name = tag_name()
+    if not name:
+        return [], page_number(), False
+    query = post_listing(user, Restrictions(user.id), Listing(sort='New', tag=name), OFFSET_PAGES).posts
+    return _numbered(query.order_by(None).order_by(desc(Post.posted_at), desc(Post.id)), size)
+
+
 # ------------------------------------------------------------------------------------------ reading a post's comments
 
 

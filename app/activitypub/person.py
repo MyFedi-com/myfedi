@@ -66,10 +66,23 @@ def c2s_terms(user) -> dict:
             'search': {'@id': 'c2s:search', '@type': '@id'},
             'sorts': {'@id': 'c2s:sorts'},
             'defaultSort': {'@id': 'c2s:defaultSort'},
+            # a tag's posts, and the comment an address named (spec 2026-12-25-c2s-links-design L2, L5)
+            'tagPosts': {'@id': 'c2s:tagPosts', '@type': '@id'},
+            'highlight': {'@id': 'c2s:highlight', '@type': '@id'},
             **{term: {'@id': f'c2s:{term}', '@type': 'xsd:boolean'} for term in READER_STATE_TERMS}}
 
 
 READER_STATE_TERMS = ('downvotable', 'downvoted', 'boostable', 'boosted', 'saved')
+
+
+def proxy_url(user) -> str:
+    """The owner's `proxyUrl` (spec 2026-12-25-c2s-links-design L1)."""
+    return f'{user.public_url()}/proxy'
+
+
+def tag_posts_url(user) -> str:
+    """The owner's read of a tag's posts, named by `?name=` (L5)."""
+    return f'{user.public_url()}/tag'
 
 
 def search_url(user) -> str:
@@ -184,7 +197,9 @@ def person_document(user) -> dict:
              'endpoints': {'sharedInbox': f'{base}/inbox', 'oauthAuthorizationEndpoint': f'{base}/oauth/authorize',
                            'oauthTokenEndpoint': f'{base}/oauth/token',
                            # where the owner's client uploads a picture (spec 2026-12-23-c2s-media-upload-design U1)
-                           'uploadMedia': f'{user.public_url()}/media'},
+                           'uploadMedia': f'{user.public_url()}/media',
+                           # where the owner's client opens what an address names (spec 2026-12-25-c2s-links-design L1)
+                           'proxyUrl': proxy_url(user)},
              'published': ap_datetime(user.created),
              'attributionDomains': [domain_authority(home)]}
     actor['@context'].append(featured_collections.FEATURED_CONTEXT_TERMS)
@@ -200,6 +215,7 @@ def person_document(user) -> dict:
     actor['person'] = person_url(user)   # P1: a person as the owner is shown them
     actor['bookmarks'] = bookmarks_url(user)   # S2: the owner's saves
     actor['search'] = search_url(user)   # R3: the owner's search
+    actor['tagPosts'] = tag_posts_url(user)   # L5: a tag's posts
     actor.update({term: timeline_url(user, name) for term, name in TIMELINE_TERMS.items()})   # T1
     actor.update({term: tube_url(user, name) for term, name in TUBE_TERMS.items()})
     actor['streams'] = [notifications_url(user), communities_url(user), directory_url(user), conversations_url(user)]

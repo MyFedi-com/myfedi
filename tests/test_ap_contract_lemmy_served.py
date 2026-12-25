@@ -36,6 +36,7 @@ NOT_HERE = {
     '/u/<actor>/notifications': 'the owner\'s own C2S read, which Lemmy never fetches',
     '/u/<actor>/bookmarks': 'the owner\'s own C2S read, which Lemmy never fetches',
     '/u/<actor>/search': 'the owner\'s own C2S read, which Lemmy never fetches',
+    '/u/<actor>/tag': 'the owner\'s own C2S read, which Lemmy never fetches',
     '/u/<actor>/communities': 'the owner\'s own C2S read, which Lemmy never fetches',
     '/u/<actor>/communities/all': 'the owner\'s own C2S read, which Lemmy never fetches',
     '/u/<actor>/communities/<int:community_id>': 'the owner\'s own C2S read, which Lemmy never fetches',

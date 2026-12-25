@@ -1321,6 +1321,14 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   notifications collection now embeds its `actor` as a post's author is embedded (`id`, `preferredUsername`, `name`
   when they have one, `icon`), so an app can name them as Web Push does (spec
   `2026-12-19-c2s-notifications-read-design.md` N4).
+- **C2S `proxyUrl` and a tag's posts.** The owner's actor names `endpoints.proxyUrl` (`POST /u/<name>/proxy`, a
+  form body with one `https` `id`, the owner's token with `read:statuses`): what the address names, a post, comment,
+  person or community, as the owner's reads show it (a comment as its post's `Create` with `highlight`), from what
+  this server holds or else fetched once from its own server through the guarded fetch; anything the owner may not
+  see, or on a banned server, answers 404 like an address that names nothing. 30 requests a minute per account
+  (429 with `Retry-After`). `tagPosts` (`GET /u/<name>/tag?name=`) lists a hashtag's posts as the website's tag page
+  shows them, newest first in numbered pages. Secure mode's minimal actor document keeps both (spec
+  `2026-12-25-c2s-links-design.md`).
 - **Web Push deliveries are logged.** Each queueing of pushes is logged at INFO with the notification ids, and each
   delivery with what became of the person's subscriptions: sent, failed, forgotten (the push service's 404 or 410),
   or skipped as unusable (a revoked, unusable or onion token), unwanted (its alerts or policy) or hidden on its

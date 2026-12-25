@@ -31,11 +31,11 @@ from app.project_links import project_links
 from app.onion_store import onion_store_optional
 from app.activitypub.actor_lookup import find_actor_by_url
 from app.activitypub import featured_collections
-from app.activitypub import c2s_media, reader_media
+from app.activitypub import c2s_media, c2s_proxy, reader_media
 from app.activitypub.featured_collections import FEATURED_CONTEXT_TERMS
 from app.activitypub.person import c2s_terms, comments_url, communities_url, community_posts_url, \
     person_comments_url, person_posts_url, \
-    blocked_url, bookmarks_url, conversation_url, conversations_url, directory_url, search_url, \
+    blocked_url, bookmarks_url, conversation_url, conversations_url, directory_url, search_url, tag_posts_url, \
     notifications_url, notification_url, person_document, timeline_url, tube_url
 from app.activitypub.entitlement import PRIVATE_HEADERS, actor_document, addressees_of, audience_entitles, bearer_read_refused, signed_requester_actor, \
     without_blind_addressing
@@ -3192,6 +3192,57 @@ def user_search(actor):
     if more:
         document['next'] = f"{address}&page={number + 1}"
     return _owner_collection(document)
+
+
+@bp.route('/u/<actor>/tag', methods=['GET'])
+def user_tag(actor):
+    """The posts with a hashtag, as the website's tag page shows them to the owner (C2S stage 26, spec
+    2026-12-25-c2s-links-design L5), newest first in numbered pages."""
+    actor = actor.strip()
+    if not is_activitypub_request():   # D177: a browser goes to the website's tag page
+        return redirect(url_for('tag.show_tag', tag=c2s.tag_name())) if c2s.tag_name() else abort(404)
+    user = local_actor_user(actor)
+    if (refused := c2s.tag_reader_refused(user)) is not None:
+        return refused
+    address = f"{tag_posts_url(user)}?{urlencode({'name': c2s.tag_name()})}"
+    context = default_context() + [c2s_terms(user)]
+    if 'page' not in request.args:
+        return _owner_collection({"@context": context, "type": "OrderedCollection", "id": address,
+                                  "first": f"{address}&page=1"})
+    rows, number, more = c2s.tag_page(user, OUTBOX_PAGE_SIZE)
+    document = {"@context": context, "type": "OrderedCollectionPage", "id": f"{address}&page={number}",
+                "partOf": address, "orderedItems": [readers_create(row, user) for row in rows]}
+    if more:
+        document['next'] = f"{address}&page={number + 1}"
+    return _owner_collection(document)
+
+
+@bp.route('/u/<actor>/proxy', methods=['POST'])
+@require_oauth()
+def post_user_proxy(actor):
+    """The owner opens what an address names, held here or fetched from its own server (C2S stage 26, spec
+    2026-12-25-c2s-links-design L2-L4): this server's view of it, as the owner's reads show it."""
+    user = local_actor_user(actor.strip())
+    if (refused := c2s_proxy.proxy_refused(user)) is not None:
+        return refused
+    if (refused := c2s_proxy.limited(user)) is not None:
+        return refused
+    url = c2s_proxy.requested_address()
+    if url is None:
+        return jsonify({'error': 'Send one https id'}), 400
+    found = c2s_proxy.resolved(user, url)
+    context = default_context() + [c2s_terms(user)]
+    if isinstance(found, Post):
+        return _owner_collection({"@context": context, **readers_create(found, user)})
+    if isinstance(found, PostReply):
+        activity = readers_create(found.post, user)
+        activity['object']['highlight'] = readers_create(found, user)['object']['id']
+        return _owner_collection({"@context": context, **activity})
+    if isinstance(found, User):
+        return _owner_collection({"@context": context, **c2s.person_item(user, found)})
+    if isinstance(found, Community):
+        return _owner_collection({"@context": context, **community_item(user, found, c2s.is_joined(user, found))})
+    return jsonify({'error': 'not found'}), 404
 
 
 @bp.route('/u/<actor>/notifications', methods=['GET'])

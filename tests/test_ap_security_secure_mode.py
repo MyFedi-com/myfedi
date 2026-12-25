@@ -52,9 +52,10 @@ def test_the_exempt_and_ap_only_lists_are_pinned():
     assert MINIMAL_ACTOR_ENDPOINTS == ('activitypub.user_profile', 'activitypub.community_profile',
                                        'activitypub.feed_profile')
     # ...keeping only these endpoints: the shared inbox, and the OAuth endpoints a C2S client needs (C2S spec §1)
-    # and uploadMedia, where the owner's client sends a picture (C2S stage 20)
+    # and uploadMedia, where the owner's client sends a picture (C2S stage 20), and proxyUrl, where it opens what an
+    # address names (C2S stage 26)
     assert MINIMAL_ACTOR_ENDPOINT_NAMES == ('sharedInbox', 'oauthAuthorizationEndpoint', 'oauthTokenEndpoint',
-                                            'uploadMedia')
+                                            'uploadMedia', 'proxyUrl')
     # alsoKnownAs: account aliases, published so another server will move an account here (Mastodon's Move check
     # fetches the target unsigned first). outbox: Lemmy cannot parse a Person or Group without one
     # followers: its address only, for a C2S client's followers-only post; the collection stays refused unsigned
@@ -62,13 +63,14 @@ def test_the_exempt_and_ap_only_lists_are_pinned():
     # notifications: likewise, where it reads their notifications (C2S stage 5); communities and communityDirectory,
     # where it reads the communities they joined and the ones this server knows (C2S stage 6); conversations, where it
     # reads their direct messages (C2S stage 11); blocked, where it reads whom they block (C2S stage 12); the
-    # timelines and Tube's lists, where it reads those (C2S stage 16); person, where it reads a person (C2S stage 19)
+    # timelines and Tube's lists, where it reads those (C2S stage 16); person, where it reads a person (C2S stage 19);
+    # tagPosts, where it reads a tag's posts (C2S stage 26)
     assert MINIMAL_ACTOR_FIELDS == ('@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'followers',
                                     'following', 'liked', 'notifications', 'communities', 'communityDirectory',
                                     'conversations', 'blocked', 'person', 'followingTimeline', 'localTimeline',
                                     'federatedTimeline', 'communitiesTimeline', 'tubeTrending', 'tubeRecent',
-                                    'tubeSubscriptions', 'tubeLocal', 'bookmarks', 'search', 'publicKey',
-                                    'alsoKnownAs')
+                                    'tubeSubscriptions', 'tubeLocal', 'bookmarks', 'search', 'tagPosts',
+                                    'publicKey', 'alsoKnownAs')
     # read unsigned with a Bearer token, by its owner only (C2S spec §3)
     assert BEARER_READ_ENDPOINTS == ('activitypub.user_outbox', 'activitypub.read_user_inbox', 'activitypub.user_liked',
                                      'activitypub.user_following', 'activitypub.user_notifications',
@@ -79,7 +81,8 @@ def test_the_exempt_and_ap_only_lists_are_pinned():
                                      'activitypub.user_tube', 'activitypub.user_person',
                                      'activitypub.user_person_posts', 'activitypub.user_person_comments',
                                      'activitypub.user_media', 'activitypub.user_upload',
-                                     'activitypub.user_bookmarks', 'activitypub.user_search')
+                                     'activitypub.user_bookmarks', 'activitypub.user_search',
+                                     'activitypub.user_tag')
 
 
 def _refusal(app, path='/post/1', method='GET', accept=AP_ACCEPT, secure=True):
@@ -334,11 +337,12 @@ MINIMAL_ACTOR_KEYS = {'@context', 'id', 'type', 'preferredUsername', 'inbox', 'o
 def _minimal_keys(kind: str) -> set:
     """A person's minimal document also names its liked collection (C2S stage 3), its notifications (stage 5) and its
     community reads (stage 6) its conversations (stage 11), its blocks (stage 12), its timelines and Tube's lists
-    (stage 16), its person read (stage 19), its saves (stage 22), its search (stage 23); a community or feed has none."""
+    (stage 16), its person read (stage 19), its saves (stage 22), its search (stage 23), its tag read (stage 26); a
+    community or feed has none."""
     return MINIMAL_ACTOR_KEYS | ({'liked', 'notifications', 'communities', 'communityDirectory', 'conversations',
                                   'blocked', 'followingTimeline', 'localTimeline', 'federatedTimeline',
                                   'communitiesTimeline', 'tubeTrending', 'tubeRecent', 'tubeSubscriptions',
-                                  'tubeLocal', 'person', 'bookmarks', 'search'}
+                                  'tubeLocal', 'person', 'bookmarks', 'search', 'tagPosts'}
                                  if kind == 'user' else set())
 
 
@@ -373,8 +377,8 @@ def test_an_unsigned_fetch_of_an_actor_gets_a_minimal_document(app, secure_actor
     shared = {'sharedInbox': f'{server}/inbox'}
     oauth = {'oauthAuthorizationEndpoint': f'{server}/oauth/authorize', 'oauthTokenEndpoint': f'{server}/oauth/token'}
     # a person keeps the OAuth endpoints a C2S client signs in with before it has any token (C2S spec §1), and where
-    # it uploads a picture (C2S stage 20)
-    upload = {'uploadMedia': f"{document['id']}/media"}
+    # it uploads a picture (C2S stage 20) and opens what an address names (C2S stage 26)
+    upload = {'uploadMedia': f"{document['id']}/media", 'proxyUrl': f"{document['id']}/proxy"}
     assert document['endpoints'] == (shared | oauth | upload if kind == 'user' else shared)
     assert document['publicKey']['owner'] == document['id']
     assert 'publicKeyPem' in document['publicKey']
@@ -428,7 +432,7 @@ def test_a_minimal_document_omits_endpoints_the_actor_does_not_have(app):
     with app.test_request_context('/u/alice') as context:
         context.request.environ['pyfedi.minimal_actor_document'] = True
         assert actor_document({'id': 'x', 'type': 'Person', 'name': 'n'}) == {'id': 'x', 'type': 'Person'}
-        assert actor_document({'id': 'x', 'endpoints': {'proxyUrl': 'u', 'sharedInbox': ''}}) == {'id': 'x'}
+        assert actor_document({'id': 'x', 'endpoints': {'signClientKey': 'u', 'sharedInbox': ''}}) == {'id': 'x'}
 
 
 # Lemmy (0.19 and 1.0) refuses to parse a Person or Group missing any of these, and so drops every activity whose
