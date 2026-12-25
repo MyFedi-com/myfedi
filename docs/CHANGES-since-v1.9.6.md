@@ -1317,6 +1317,11 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   A Web Push subscription whose alerts include `piefed: true` is pushed every kind, the payload naming its kind
   (`piefed_kind`); one without is pushed the Mastodon kinds as before, and the subscription answers name
   `piefed` only once it was set (spec `2026-12-24-c2s-notification-kinds-design.md`).
+- **Web Push deliveries are logged.** Each queueing of pushes is logged at INFO with the notification ids, and each
+  delivery with what became of the person's subscriptions: sent, failed, forgotten (the push service's 404 or 410),
+  or skipped as unusable (a revoked, unusable or onion token), unwanted (its alerts or policy) or hidden on its
+  domain; or that the notification was not found or its kind is not pushed. Ids and counts only, never a title,
+  body, person or endpoint, so a notification that was never pushed can be traced.
 - **Private messages past a block, and edits of muted ones.** The alpha API's `POST /private_message` and `PUT
   /private_message` now refuse a message or an edit when either person blocked the other ("You cannot message this
   account."), as the web chat does, and an edit needs what sending needs. An edited message no longer notifies a

@@ -1,6 +1,7 @@
 """Web Push delivery (owner ruling 2026-11-09; app/push_delivery.py): a new notification is pushed to its person's
 subscriptions that want it, from a clearnet token alone; a push service's 404 or 410 forgets the subscription."""
 import json
+import logging
 from unittest.mock import patch
 
 import pytest
@@ -213,3 +214,58 @@ def test_an_authors_avatar_is_an_absolute_icon(world):
     with patch.object(delivery.User, 'avatar_image', return_value='/static/media/users/a.png'):
         body = json.loads(_sent(world, _notification(world)).call_args.args[3])
     assert body['icon'].startswith('http') and body['icon'].endswith('/static/media/users/a.png')
+
+
+def _logged(caplog, world, *rows, status=201, send=None):
+    """What `deliver` logged of `rows`, each push answered `status` (or by `send`)."""
+    caplog.clear()
+    with caplog.at_level(logging.INFO), \
+            patch.object(delivery.webpush, 'send', return_value=status, side_effect=send):
+        delivery.deliver([row if isinstance(row, int) else row.id for row in rows])
+    return [r.getMessage() for r in caplog.records if r.getMessage().startswith('web push for notification')]
+
+
+def test_queueing_is_logged_with_the_ids_alone(world, caplog):
+    with caplog.at_level(logging.INFO), patch.object(delivery.push_task, 'delay'):
+        delivery.queue_push([5, 7])
+    assert 'web push queued for notifications [5, 7]' in caplog.text
+
+
+def test_what_became_of_each_subscription_is_logged(world, caplog):
+    row = _notification(world)
+    assert _logged(caplog, world, row) == [f'web push for notification {row.id}: reply, 1 subscriptions: 1 sent']
+    assert _logged(caplog, world, row, send=ConnectionError('down')) == [
+        f'web push for notification {row.id}: reply, 1 subscriptions: 1 failed']
+    follow = _notification(world, kind=NOTIF_FOLLOW)
+    assert _logged(caplog, world, follow) == [
+        f'web push for notification {follow.id}: follow, 1 subscriptions: 1 unwanted']
+    with patch.object(gate, 'hidden_notifications', side_effect=lambda rows: [True for _ in rows]):
+        assert _logged(caplog, world, row) == [
+            f'web push for notification {row.id}: reply, 1 subscriptions: 1 hidden']
+    assert _logged(caplog, world, row, status=410) == [
+        f'web push for notification {row.id}: reply, 1 subscriptions: 1 forgotten']
+    assert _logged(caplog, world, row) == [f'web push for notification {row.id}: reply, 0 subscriptions: none']
+
+
+def test_an_unusable_token_a_missing_notification_and_an_unpushed_kind_are_logged(world, caplog):
+    row = _notification(world)
+    world['token'].revoked_at = utcnow()
+    db.session.commit()
+    assert _logged(caplog, world, row) == [f'web push for notification {row.id}: reply, 1 subscriptions: 1 unusable']
+    unpushed = Notification(title='x', url='/x', user_id=world['me'].id, notif_type=2 ** 15)
+    db.session.add(unpushed)
+    db.session.commit()
+    assert _logged(caplog, world, 2 ** 31 - 1, unpushed) == [
+        f'web push for notification {2 ** 31 - 1}: not found',
+        f'web push for notification {unpushed.id}: kind {2 ** 15} is not pushed']
+
+
+def test_the_log_holds_no_title_body_person_or_endpoint(world, caplog):
+    row = _notification(world)
+    caplog.clear()
+    with caplog.at_level(logging.INFO), patch.object(delivery.webpush, 'send', return_value=201), \
+            patch.object(delivery.push_task, 'delay'):
+        delivery.queue_push([row.id])
+        delivery.deliver([row.id])
+    for secret in ('Someone replied', 'push.example', world['me'].user_name, world['other'].user_name):
+        assert secret not in caplog.text

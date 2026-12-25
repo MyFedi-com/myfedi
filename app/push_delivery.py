@@ -9,7 +9,12 @@ notifications list's own gate passed on the token's domain (hidden there, a mute
 longer readable: app.mastodon.notifications.shown). A push service that answers 404 or 410 has forgotten the subscription, so it is
 forgotten here too. Every message holds only what Mastodon's apps read: the notification's id and type, a title, a
 body and an icon (the token itself is never stored, so `access_token` is empty). Whether a notification is hidden is
-asked as the primary domain asks it: a task serves no request, so it has no storefront of its own."""
+asked as the primary domain asks it: a task serves no request, so it has no storefront of its own.
+
+Every queueing and every delivery is logged at INFO, so a notification that was never pushed can be traced: the ids
+queued, then for each notification what became of each of its person's subscriptions (sent, failed, forgotten, or
+skipped as unusable, unwanted or hidden on its domain), or why there was nothing to send. Ids and counts only: no
+title, body, person or endpoint."""
 import json
 
 from flask import current_app, g
@@ -54,6 +59,7 @@ def _forget_on_rollback(session):
 def queue_push(notification_ids: list[int]) -> None:
     """Always a Celery task, never the work itself: this runs inside the commit that made the notifications, whose
     session can emit no more SQL, and the delivery reads through the session (app.utils.patch_db_session)."""
+    current_app.logger.info('web push queued for notifications %s', notification_ids)
     push_task.delay(notification_ids)
 
 
@@ -121,29 +127,55 @@ def deliver(notification_ids: list[int]) -> None:
         with patch_db_session(session):
             for notification_id in notification_ids:
                 notification = session.get(Notification, notification_id)
-                if notification is None or notification.notif_type not in KINDS:
+                if notification is None:
+                    _log(notification_id, 'not found')
                     continue
-                by_domain = {}   # each token's own domain decides what may be told there
-                for subscription in session.query(PushSubscription).filter_by(user_id=notification.user_id).all():
-                    domain = _clearnet_domain(session.get(OAuthToken, subscription.token_id))
-                    if domain is not None and _wanted(subscription, notification):
-                        by_domain.setdefault(domain.domain, (domain, []))[1].append(subscription)
-                for domain, subscriptions in by_domain.values():
-                    if not _told_on(domain, notification):
-                        continue
-                    base = domain_base_url(domain)
-                    for subscription in subscriptions:
-                        try:
-                            status = webpush.send(subscription.endpoint, subscription.p256dh, subscription.auth,
-                                                  message(notification, base), base)
-                        except Exception:   # one push service down must not keep the rest from theirs
-                            current_app.logger.warning('web push to a subscription failed', exc_info=True)
-                            continue
-                        if status in (404, 410):
-                            session.delete(subscription)
-                            session.commit()
+                if notification.notif_type not in KINDS:
+                    _log(notification_id, f'kind {notification.notif_type} is not pushed')
+                    continue
+                _deliver(session, notification)
     except Exception:
         session.rollback()
         raise
     finally:
         session.close()
+
+
+def _log(notification_id: int, outcome: str) -> None:
+    current_app.logger.info('web push for notification %s: %s', notification_id, outcome)
+
+
+def _deliver(session, notification: Notification) -> None:
+    """Sends `notification` to the subscriptions that want it, and logs what became of each."""
+    counts = dict.fromkeys(('sent', 'failed', 'forgotten', 'unusable', 'unwanted', 'hidden'), 0)
+    by_domain = {}   # each token's own domain decides what may be told there
+    subscriptions = session.query(PushSubscription).filter_by(user_id=notification.user_id).all()
+    for subscription in subscriptions:
+        domain = _clearnet_domain(session.get(OAuthToken, subscription.token_id))
+        if domain is None:
+            counts['unusable'] += 1
+        elif not _wanted(subscription, notification):
+            counts['unwanted'] += 1
+        else:
+            by_domain.setdefault(domain.domain, (domain, []))[1].append(subscription)
+    for domain, wanting in by_domain.values():
+        if not _told_on(domain, notification):
+            counts['hidden'] += len(wanting)
+            continue
+        base = domain_base_url(domain)
+        for subscription in wanting:
+            try:
+                status = webpush.send(subscription.endpoint, subscription.p256dh, subscription.auth,
+                                      message(notification, base), base)
+            except Exception:   # one push service down must not keep the rest from theirs
+                current_app.logger.warning('web push to a subscription failed', exc_info=True)
+                counts['failed'] += 1
+                continue
+            if status in (404, 410):
+                counts['forgotten'] += 1
+                session.delete(subscription)
+                session.commit()
+            else:
+                counts['sent'] += 1
+    told = ', '.join(f'{count} {what}' for what, count in counts.items() if count)
+    _log(notification.id, f'{KINDS[notification.notif_type]}, {len(subscriptions)} subscriptions: {told or "none"}')
