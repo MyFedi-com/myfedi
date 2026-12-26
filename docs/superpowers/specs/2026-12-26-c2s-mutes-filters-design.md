@@ -79,7 +79,9 @@ at least one of the three places); a server is named by its root address, `https
   addressing, so no one is served it. Scope `write:blocks`.
 - **F4, unblocking.** An `Undo` of such a `Block`, embedded or by its id, lifts it: a community the owner blocked is
   found even if banned since; one not in force is lifted already; a server or website never known here is
-  `unknown object`.
+  `unknown object`. A community, server, website or person hidden on the side of the server the request comes to is
+  answered as one never known, by a block (F3), an undo (F4, F5) and the lists (F2) alike, never as this server's
+  own, so that none tells whether a hidden one exists.
 - **F5, muting.** An outbox `Ignore` whose `object` is someone else this server knows and may name mutes them until
   unmuted, their notifications too (§4.5b; admins and staff may be muted, as the Mastodon API allows); `Undo` of it
   unmutes, finding someone muted even if banned since. Scope `write:mutes`, for the `Undo` too. An `Ignore` of

@@ -485,3 +485,62 @@ def test_search_takes_homes_filters_and_tags_and_tube_take_community_posts(world
     db.session.commit()
     assert _items(world, f'/u/{me}/tag?name=zqtag&page=1')[tagged.ap_id]['filtered'] == 'Endings'
     assert _items(world, f'/u/{me}/tube/recent?page=1')[video.ap_id]['filtered'] == 'Endings'
+
+
+# ------------------------------------------------------------------------- hidden here: as never known
+
+
+def _answer(response) -> tuple:
+    return response.status_code, response.get_json()
+
+
+def test_an_undo_of_a_community_hidden_here_answers_as_an_unknown_one(world, monkeypatch):
+    community = world['community']
+    monkeypatch.setattr(c2s_mutes, 'hidden_here', lambda obj, signed_in=None: obj.id == community.id)
+    unknown = _answer(_send(world, {'type': 'Undo', 'object': {'type': 'Block', 'object': 'https://nowhere.example/c/x'}}))
+    hidden = _answer(_send(world, {'type': 'Undo', 'object': {'type': 'Block', 'object': community.public_url()}}))
+    assert hidden == unknown and unknown[0] == 422
+
+
+def test_an_undo_of_a_server_hidden_here_answers_as_an_unknown_one(world, monkeypatch):
+    monkeypatch.setattr(c2s_mutes, 'instance_visible_here', lambda instance_id: instance_id != world['peer'].id)
+    unknown = _answer(_send(world, {'type': 'Undo', 'object': {'type': 'Block', 'object': 'https://nowhere.example/'}}))
+    hidden = _answer(_send(world, {'type': 'Undo', 'object': {'type': 'Block', 'object': 'https://mfpeer.example/'}}))
+    assert hidden == unknown and unknown[0] == 422
+
+
+def test_a_website_hidden_here_answers_as_an_unknown_one_never_as_this_servers_own(world, monkeypatch):
+    monkeypatch.setattr(c2s_mutes, 'host_hidden_here', lambda name: name in ('news.example', 'test.piefed.local'))
+    for kind in ('Block', 'Undo'):
+        def sent(href, kind=kind):
+            link = {'type': 'Link', 'href': href}
+            body = {'type': 'Block', 'object': link} if kind == 'Block' else \
+                {'type': 'Undo', 'object': {'type': 'Block', 'object': link}}
+            return _answer(_send(world, body))
+        unknown = sent('https://nowhere.example/')
+        assert sent('https://news.example/') == sent('https://test.piefed.local/') == unknown and unknown[0] == 422
+    assert DomainBlock.query.count() == 0
+
+
+def test_an_undo_ignore_of_a_person_hidden_here_answers_as_one_of_nobody(world, monkeypatch):
+    monkeypatch.setattr(c2s_mutes, 'visible_person', lambda person: None)
+    nobody = _answer(_send(world, {'type': 'Undo', 'object': {'type': 'Ignore', 'object': 'https://nowhere.example/u/x'}}))
+    hidden = _answer(_send(world, {'type': 'Undo', 'object': {'type': 'Ignore', 'object': world['other'].public_url()}}))
+    assert hidden == nobody and nobody[0] == 422
+
+
+def test_the_lists_leave_out_what_is_hidden_here(world, monkeypatch):
+    me = world['me']
+    make_community_block(me, world['community'])
+    db.session.add_all([InstanceBlock(user_id=me.id, instance_id=world['peer'].id),
+                        DomainBlock(user_id=me.id, domain_id=world['news'].id),
+                        UserMute(muter_id=me.id, muted_id=world['other'].id)])
+    db.session.commit()
+    assert all(_list(world, path) for path in ('blocked/communities', 'blocked/servers', 'blocked/websites', 'muted'))
+    hidden = {world['community'].id, world['other'].id}
+    monkeypatch.setattr(c2s_mutes, 'without_hidden_here',
+                        lambda query, model, signed_in=None: query.filter(model.id.not_in(hidden)))
+    monkeypatch.setattr(c2s_mutes, 'hidden_instance_ids', lambda: frozenset({world['peer'].id}))
+    monkeypatch.setattr(c2s_mutes, 'host_not_hidden_clause', lambda column: column != 'news.example')
+    for path in ('blocked/communities', 'blocked/servers', 'blocked/websites', 'muted'):
+        assert _list(world, path) == [], path

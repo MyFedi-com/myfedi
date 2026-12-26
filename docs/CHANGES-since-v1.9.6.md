@@ -1337,7 +1337,8 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   and comments, `action` warn or hide, `endTime`) makes, replaces or deletes one of the website's keyword filters,
   with its checks (`write:filters`). The actor names `blockedCommunities`, `blockedServers`, `blockedWebsites`,
   `muted` and `filters`, the owner's lists in numbered pages (`read:blocks`, `read:mutes`, `read:filters`; secure
-  mode's minimal document keeps them, and the owner reads them, and each filter, unsigned with the token). The owner's timelines, search, a community's posts, a tag's posts, Tube and a
+  mode's minimal document keeps them, and the owner reads them, and each filter, unsigned with the token). A community, server, website or person hidden on the side of the server the request comes to is answered
+  as one never known, by a block, an undo and the lists alike. The owner's timelines, search, a community's posts, a tag's posts, Tube and a
   thread's comments apply the filters the website applies to that page: a post caught by a "hide completely" filter
   is left out, any other caught item is marked `filtered` with the filter's name (a comment is always marked, as the
   website collapses it). The consent page describes the new scopes, and `read:blocks`/`write:blocks` now name

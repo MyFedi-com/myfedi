@@ -14,7 +14,7 @@ from flask import current_app, request
 from app.activitypub import actor_lookup as activitypub_actor
 from app.constants import SRC_API
 from app.extensions import cache, db
-from app.local_only import hidden_here
+from app.local_only import hidden_here, without_hidden_here
 from app.mastodon.chats import visible_person
 from app.models import Community, CommunityBlock, Domain, DomainBlock, Filter, Instance, InstanceBlock, Post, \
     PostReply, User, UserMute
@@ -22,7 +22,7 @@ from app.shared import community as shared_community
 from app.shared import domain as shared_domain
 from app.shared import site as shared_site
 from app.shared import user as shared_user
-from app.storefront import instance_visible_here
+from app.storefront import hidden_instance_ids, host_hidden_here, host_not_hidden_clause, instance_visible_here
 from app.utils import Authorised, canonical_host, filtered_out_communities, user_filters_home, user_filters_posts, \
     user_filters_replies
 
@@ -132,9 +132,9 @@ def blocks_other(value) -> bool:
 
 def unblocks_other(value, owner: User) -> bool:
     """Whether an undone Block's object names a community, a server or a website (F4): a community the owner blocked
-    may be banned since, and is still theirs to unblock."""
+    may be banned since, and is still theirs to unblock; one hidden here is no more named than one never known."""
     return website_domain(value) is not None or server_root(value) is not None or \
-        isinstance(named_actor(value), Community) or _blocked_community(value, owner) is not None
+        _community(value) is not None or _blocked_community(value, owner) is not None
 
 
 def _blocked_community(value, owner: User) -> Community | None:
@@ -162,6 +162,8 @@ def block(value, owner: User) -> dict:
     is served as names it."""
     auth = Authorised(owner)
     if (name := website_domain(value)) is not None:
+        if host_hidden_here(name):   # a hidden domain answers as one never known, never as this server's own
+            raise _unknown()
         try:
             shared_domain.block_domain(name, SRC_API, auth)
         except Exception as error:
@@ -191,19 +193,19 @@ def unblock(value, owner: User) -> dict | str:
     one not in force is lifted already, but a server or website never known here is unknown."""
     auth = Authorised(owner)
     if (name := website_domain(value)) is not None:
-        if db.session.query(Domain.id).filter(Domain.name == name).first() is None:
+        if host_hidden_here(name) or db.session.query(Domain.id).filter(Domain.name == name).first() is None:
             raise _unknown()
         shared_domain.unblock_domain(name, SRC_API, auth)
         _log('website unblock', owner)
         return _website_item(name)
     if (host := server_root(value)) is not None:
-        server = Instance.query.filter(Instance.domain == host).first()
+        server = _server(host)   # one hidden here answers as one never known
         if server is None:
             raise _unknown()
         shared_site.unblock_remote_instance(server.id, SRC_API, auth)
         _log('server unblock', owner)
         return _server_item(server.domain)
-    community = _blocked_community(value, owner) or named_actor(value)   # unblocks_other found one of them
+    community = _blocked_community(value, owner) or _community(value)   # unblocks_other found one of them
     shared_community.unblock_community(community.id, SRC_API, auth)
     _log('community unblock', owner)
     return community.public_url()
@@ -223,9 +225,8 @@ def mute(value, owner: User) -> str:
 def unmute(value, owner: User) -> str:
     """The mute of the person `value` names, lifted; found among those muted by the address the list gives them."""
     person = _muted_person(value, owner)
-    if person is None:
-        actor = named_actor(value)
-        person = actor if isinstance(actor, User) else None
+    if person is None and names_person(value, owner):   # undoes_mute found one or the other
+        person = named_actor(value)
     if person is None:   # an Ignore of anything else hid a conversation (M9), which is not undone
         raise Refused('unsupported activity', 422)
     shared_user.unmute_user(person.id, SRC_API, Authorised(owner))
@@ -237,13 +238,17 @@ def unmute(value, owner: User) -> str:
 
 
 def _blocked_communities(owner: User):
-    return Community.query.join(CommunityBlock, CommunityBlock.community_id == Community.id) \
+    """The communities the owner blocks, but those hidden here (blocked on another side of the server)."""
+    rows = Community.query.join(CommunityBlock, CommunityBlock.community_id == Community.id) \
         .filter(CommunityBlock.user_id == owner.id)
+    return without_hidden_here(rows, Community, True)
 
 
 def _muted_people(owner: User):
-    return User.query.join(UserMute, UserMute.muted_id == User.id).filter(UserMute.muter_id == owner.id,
+    """The people the owner mutes, but those deleted or hidden here."""
+    rows = User.query.join(UserMute, UserMute.muted_id == User.id).filter(UserMute.muter_id == owner.id,
                                                                          User.deleted.is_(False))
+    return without_hidden_here(rows, User, True)
 
 
 def list_page(owner: User, term: str, number: int, size: int, community_item, person_item) -> tuple[list, bool]:
@@ -257,14 +262,16 @@ def list_page(owner: User, term: str, number: int, size: int, community_item, pe
         draw = community_item
     elif term == 'blockedServers':
         rows = Instance.query.join(InstanceBlock, InstanceBlock.instance_id == Instance.id) \
-            .filter(InstanceBlock.user_id == owner.id) \
+            .filter(InstanceBlock.user_id == owner.id, Instance.id.not_in(hidden_instance_ids())) \
             .order_by(InstanceBlock.created_at.desc().nulls_last(), Instance.id.desc())
-        rows = [row for row in rows.offset(offset).limit(size + 1).all() if instance_visible_here(row.id)]
+        rows = rows.offset(offset).limit(size + 1).all()
         draw = lambda server: _server_item(server.domain)   # noqa: E731
     elif term == 'blockedWebsites':
         rows = Domain.query.join(DomainBlock, DomainBlock.domain_id == Domain.id) \
-            .filter(DomainBlock.user_id == owner.id) \
-            .order_by(DomainBlock.created_at.desc().nulls_last(), Domain.id.desc())
+            .filter(DomainBlock.user_id == owner.id)
+        if (shown := host_not_hidden_clause(Domain.name)) is not None:
+            rows = rows.filter(shown)
+        rows = rows.order_by(DomainBlock.created_at.desc().nulls_last(), Domain.id.desc())
         rows = rows.offset(offset).limit(size + 1).all()
         draw = lambda website: _website_item(website.name)   # noqa: E731
     else:   # muted: an expired mute is no mute (muted_ids)
