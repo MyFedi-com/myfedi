@@ -15,6 +15,8 @@ from app.models import Community, Feed, FeedItem, FeedMember, Topic, User
 from app.utils import Authorised, feed_readable_by, topic_tree
 
 _PG_INT_MAX = 2147483647
+TITLE_MAX = 256     # feed.title's width
+ADDRESS_MAX = 50    # the website's edit form, and feed_machine_name's cap
 
 
 def _keyset_page(query, after: int | None, size: int) -> tuple[list[Feed], int | None, bool]:
@@ -95,10 +97,12 @@ def unsubscribe(feed: Feed, auth: Authorised) -> None:
     shared_feed.leave_feed(feed, SRC_API, auth)
 
 
-def _text(obj: dict, name: str) -> str | None:
+def _text(obj: dict, name: str, most: int | None = None) -> str | None:
     value = obj.get(name)
     if value is not None and not isinstance(value, str):
         raise Refused(f'{name} must be text')
+    if value is not None and most is not None and len(value) > most:
+        raise Refused(f'{name} is longer than {most} characters')
     return value
 
 
@@ -125,7 +129,8 @@ def _handles(communities: list[Community]) -> str:
 def _input(obj: dict, feed: Feed | None, communities: list[Community] | None) -> dict:
     """The shared code's API input for a Create (`feed` None) or an Update of `feed`, from the `Feed` object (G8,
     G9): a field the object leaves out takes the feed's value, or the website's default when making one."""
-    title, address, description = _text(obj, 'name'), _text(obj, 'preferredUsername'), _description(obj)
+    title, address = _text(obj, 'name', TITLE_MAX), _text(obj, 'preferredUsername', ADDRESS_MAX)
+    description = _description(obj)
     public, nsfw, nsfl = _flag(obj, 'public'), _flag(obj, 'sensitive'), _flag(obj, 'nsfl')
     if feed is None:
         if not title or not title.strip():
@@ -153,10 +158,13 @@ def _input(obj: dict, feed: Feed | None, communities: list[Community] | None) ->
 
 
 def _shared(call):
-    """Runs a shared feed write; its refusal (a plain Exception with the reason) answers 400 with nothing kept."""
+    """Runs a shared feed write. Its refusal, a plain Exception with the reason as the alpha API reads it, answers 400
+    with nothing kept; any other error goes on to the outbox's `failure`, a logged 500 that names nothing."""
     try:
         return call()
-    except Exception as error:   # the shared code refuses with plain Exceptions, as the alpha API reads them
+    except Exception as error:
+        if type(error) is not Exception:
+            raise
         db.session.rollback()
         raise Refused(str(error)) from error
 

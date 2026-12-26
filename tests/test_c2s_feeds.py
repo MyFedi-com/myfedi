@@ -7,6 +7,7 @@ import pytest
 
 from app import db
 import app.activitypub.actor as activitypub_actor
+import app.shared.feed as shared_feed
 from app.activitypub.entitlement import BEARER_READ_ENDPOINTS, MINIMAL_ACTOR_FIELDS
 from app.models import CommunityBan, Feed, FeedItem, FeedMember, File, Topic
 from app.oauth_server import tokens
@@ -512,3 +513,33 @@ def test_the_website_s_page_of_a_person_s_feeds_keeps_its_address(writer):
     """The owner's list lives at `feeds/own`: `/u/<name>/feeds` is still the website's page of a person's feeds."""
     page = writer['client'].get(f"/u/{writer['other'].user_name}/feeds", headers={'Accept': 'text/html'})
     assert page.status_code == 200 and 'text/html' in page.content_type
+
+
+@pytest.mark.parametrize('fields, error', [
+    ({'name': 'x' * 257}, 'name is longer than 256 characters'),
+    ({'name': 'fdlong', 'preferredUsername': 'a' * 51}, 'preferredUsername is longer than 50 characters'),
+])
+def test_a_title_or_address_longer_than_the_website_keeps_is_refused(writer, fields, error):
+    community = _community('fdlong1')
+    _refused(_send(writer, {'type': 'Feed', 'communities': [community.public_url()], **fields}), 400, error)
+    assert Feed.query.filter_by(user_id=writer['me'].id).count() == 0
+
+
+def test_the_longest_title_and_address_are_kept(writer):
+    community = _community('fdlong2')
+    _done(_send(writer, {'type': 'Feed', 'name': 't' * 256, 'preferredUsername': 'a' * 50,
+                         'communities': [community.public_url()]}))
+    assert Feed.query.filter_by(title='t' * 256).one().name == 'a' * 50
+
+
+def test_an_error_that_is_no_refusal_is_a_bare_500_with_nothing_kept(writer, monkeypatch):
+    """Only the shared code's own refusals (plain Exceptions) are told; anything else names nothing (a database error
+    would carry its SQL)."""
+    community = _community('fdboom1')
+
+    def broken(*args, **kwargs):
+        raise ValueError('SELECT secret FROM feed')
+    monkeypatch.setattr(shared_feed, 'make_feed', broken)
+    answer = _send(writer, {'type': 'Feed', 'name': 'fdboom', 'communities': [community.public_url()]})
+    assert (answer.status_code, answer.get_json()) == (500, {'error': 'Something went wrong'})
+    assert Feed.query.filter_by(title='fdboom').first() is None

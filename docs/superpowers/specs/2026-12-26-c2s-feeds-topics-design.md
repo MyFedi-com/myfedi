@@ -119,3 +119,12 @@ The website already serves `<actor id>/feeds`: the page of a person's public fee
 that page away. The owner's own list therefore lives at `<actor id>/feeds/own`, beside `feeds/all` and
 `feeds/<id>`, neither of which the website uses. Clients find every address in the actor document (G1), so nothing
 depends on the path.
+
+## Amendment: limits and errors (2026-12-26, security review)
+
+- A title is at most 256 characters, the width of its column. An address is at most 50, as the website's edit form
+  and `feed_machine_name` keep it. A longer one is refused with 400 before anything is written, so the database
+  never sees it.
+- Only the shared code's own refusals are told to the client: plain `Exception`s, as the alpha API reads them, at
+  400. Any other error goes to the outbox's `failure`: a logged 500, "Something went wrong", that names nothing (a
+  database error would carry its SQL).
