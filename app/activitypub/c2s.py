@@ -145,7 +145,7 @@ def as_activity(body: dict, owner: User) -> dict:
     """The activity the body is: a bare object wrapped in a Create (§6.2.1), with its addressing; any `id` or
     `published` the client sent left out, and `actor` the owner (spec §2.2)."""
     _refuse_other_actor(body, 'actor', owner)
-    if body.get('type') in OBJECT_TYPES:
+    if body.get('type') in OBJECT_TYPES or body.get('type') == 'Question':   # a bare poll too (polls spec Q4)
         _refuse_other_actor(body, 'attributedTo', owner)
         activity = {'type': 'Create', 'object': body}
         for field in _ADDRESS_FIELDS:

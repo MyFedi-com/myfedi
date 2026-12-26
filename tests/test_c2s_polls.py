@@ -328,6 +328,13 @@ def test_a_poll_with_text_too_long_is_refused_as_a_post_is(world):
     assert Post.query.count() == before
 
 
+def test_a_bare_question_is_wrapped_in_a_create_and_makes_a_poll_as_an_app_sends_it(world):
+    question = _question(world)
+    answer = _created(_send(world, {'@context': 'https://www.w3.org/ns/activitystreams', **question}))
+    post = _made(answer)
+    assert post.type == POST_TYPE_POLL and post.title == 'Pie or cake?'
+
+
 def test_a_question_needs_write_statuses(world):
     question = _question(world)
     response = _send(world, {'type': 'Create', 'to': question['to'], 'cc': question['cc'], 'object': question},

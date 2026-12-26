@@ -72,7 +72,8 @@ community, as the website makes them; the vote's answer carries the poll as the 
   as the owner now reads it (Q1's terms included).
 - **Q3, no vote after the end.** `vote_for_poll` refuses a poll whose end has passed, for every caller: the website
   says "This poll has ended." and records nothing; the alpha API and C2S refuse as above.
-- **Q4, making a poll.** A `Create` (scope `write:statuses`) of a `Question` addressed to one community, as a post
+- **Q4, making a poll.** A `Create` (scope `write:statuses`) of a `Question`, or a bare `Question`, which the outbox
+  wraps in one as it does a bare post (§6.2.1; added 2026-12-26 after the app's live test sent one), addressed to one community, as a post
   is (P1 of the outbox): `name` the question (required, as a post's title), `content` optional text; `oneOf` for one
   answer or `anyOf` for several (not both), 2 to 15 `Note`s whose `name`s, trimmed, are 1 to 200 characters and all
   different; `duration` one of `PT30M`, `PT1H`, `PT6H`, `PT12H`, `P1D`, `P3D`, `P7D`; `localOnly` optional, `true`
