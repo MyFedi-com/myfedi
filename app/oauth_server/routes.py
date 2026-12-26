@@ -65,8 +65,13 @@ SCOPE_LABELS = {
     'read:follows': _l('See the people, communities and hashtags you follow, your follow requests, and your blocks, '
                        'mutes and private notes on people'),
     'write:follows': _l('Follow and unfollow people and communities'),
-    'read:blocks': _l('See the people and servers you have blocked'),
-    'write:blocks': _l('Block and unblock people and servers'),
+    'read:blocks': _l('See the people, communities, servers and websites you have blocked'),
+    'write:blocks': _l('Block and unblock people, communities, servers and websites'),
+    # mutes and keyword filters (C2S stage 27, spec 2026-12-26-c2s-mutes-filters-design §4.5a)
+    'read:mutes': _l('See the people you have muted'),
+    'write:mutes': _l('Mute and unmute people'),
+    'read:filters': _l('See your keyword filters'),
+    'write:filters': _l('Make, change and delete your keyword filters'),
     'write:reports': _l('Report posts, comments, conversations, people and communities'),
     'write:accounts': _l('Change your profile and your account\'s settings'),
     'write:media': _l('Upload pictures and other media for your posts and your profile'),

@@ -64,12 +64,14 @@ def test_the_exempt_and_ap_only_lists_are_pinned():
     # where it reads the communities they joined and the ones this server knows (C2S stage 6); conversations, where it
     # reads their direct messages (C2S stage 11); blocked, where it reads whom they block (C2S stage 12); the
     # timelines and Tube's lists, where it reads those (C2S stage 16); person, where it reads a person (C2S stage 19);
-    # tagPosts, where it reads a tag's posts (C2S stage 26)
+    # tagPosts, where it reads a tag's posts (C2S stage 26); its blocks of communities, servers and websites, whom it
+    # mutes and its keyword filters (C2S stage 27)
     assert MINIMAL_ACTOR_FIELDS == ('@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'followers',
                                     'following', 'liked', 'notifications', 'communities', 'communityDirectory',
                                     'conversations', 'blocked', 'person', 'followingTimeline', 'localTimeline',
                                     'federatedTimeline', 'communitiesTimeline', 'tubeTrending', 'tubeRecent',
                                     'tubeSubscriptions', 'tubeLocal', 'bookmarks', 'search', 'tagPosts',
+                                    'blockedCommunities', 'blockedServers', 'blockedWebsites', 'muted', 'filters',
                                     'publicKey', 'alsoKnownAs')
     # read unsigned with a Bearer token, by its owner only (C2S spec §3)
     assert BEARER_READ_ENDPOINTS == ('activitypub.user_outbox', 'activitypub.read_user_inbox', 'activitypub.user_liked',
@@ -82,7 +84,7 @@ def test_the_exempt_and_ap_only_lists_are_pinned():
                                      'activitypub.user_person_posts', 'activitypub.user_person_comments',
                                      'activitypub.user_media', 'activitypub.user_upload',
                                      'activitypub.user_bookmarks', 'activitypub.user_search',
-                                     'activitypub.user_tag')
+                                     'activitypub.user_tag', 'activitypub.user_mutes', 'activitypub.user_filter')
 
 
 def _refusal(app, path='/post/1', method='GET', accept=AP_ACCEPT, secure=True):
@@ -337,12 +339,13 @@ MINIMAL_ACTOR_KEYS = {'@context', 'id', 'type', 'preferredUsername', 'inbox', 'o
 def _minimal_keys(kind: str) -> set:
     """A person's minimal document also names its liked collection (C2S stage 3), its notifications (stage 5) and its
     community reads (stage 6) its conversations (stage 11), its blocks (stage 12), its timelines and Tube's lists
-    (stage 16), its person read (stage 19), its saves (stage 22), its search (stage 23), its tag read (stage 26); a
-    community or feed has none."""
+    (stage 16), its person read (stage 19), its saves (stage 22), its search (stage 23), its tag read (stage 26), its
+    blocks, mutes and filters (stage 27); a community or feed has none."""
     return MINIMAL_ACTOR_KEYS | ({'liked', 'notifications', 'communities', 'communityDirectory', 'conversations',
                                   'blocked', 'followingTimeline', 'localTimeline', 'federatedTimeline',
                                   'communitiesTimeline', 'tubeTrending', 'tubeRecent', 'tubeSubscriptions',
-                                  'tubeLocal', 'person', 'bookmarks', 'search', 'tagPosts'}
+                                  'tubeLocal', 'person', 'bookmarks', 'search', 'tagPosts', 'blockedCommunities',
+                                  'blockedServers', 'blockedWebsites', 'muted', 'filters'}
                                  if kind == 'user' else set())
 
 

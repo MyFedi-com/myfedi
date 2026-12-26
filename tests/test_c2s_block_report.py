@@ -156,7 +156,8 @@ def test_a_block_blocks_the_person_once_and_tells_nobody(world):
 def test_who_cannot_be_blocked(world):
     _refused(_send(world, {'type': 'Block', 'object': world['admin'].public_url()}), 403,
              'You cannot block admin or staff')
-    for named in (world['me'].public_url(), world['community'].public_url(), 'https://peer.example/u/nobody', None):
+    # a community is blocked as stage 27 has it (spec 2026-12-26-c2s-mutes-filters-design F3)
+    for named in (world['me'].public_url(), 'https://peer.example/u/nobody', None):
         _refused(_send(world, {'type': 'Block', 'object': named}), 422, 'unknown object')
     assert _blocks(world) == []
 

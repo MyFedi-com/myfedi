@@ -15,7 +15,7 @@ from sqlalchemy import desc, func
 from app.extensions import db
 from app.activitypub import actor_lookup as activitypub_actor
 from app.activitypub.entitlement import bearer_read_refused
-from app.activitypub import c2s_media, reader_media
+from app.activitypub import c2s_media, c2s_mutes, reader_media
 from app.activitypub.c2s_media import Refused as MediaRefused
 from app.activitypub.person import bookmarks_url, conversation_url, conversations_url, image_object, notification_url, \
     person_comments_url, person_posts_url
@@ -87,7 +87,7 @@ SCOPES = {'Create': 'write:statuses', 'Delete': 'write:statuses', 'Like': 'write
           # stage 22 (spec 2026-12-24-c2s-votes-boosts-saves-design): a boost as the Mastodon API's reblog, a save as its
           # bookmark
           'Announce': 'write:statuses', 'Add': 'write:bookmarks', 'Remove': 'write:bookmarks'}
-UNDOABLE = frozenset(('Like', 'Dislike', 'Follow', 'Block', 'Announce'))
+UNDOABLE = frozenset(('Like', 'Dislike', 'Follow', 'Block', 'Announce', 'Ignore'))   # Ignore: a mute's (F5)
 _DIRECTIONS = {'Like': 'upvote', 'Dislike': 'downvote'}
 
 
@@ -251,6 +251,8 @@ def _open_community(actor) -> Community | None:
 
 def _create(activity: dict, owner: User, auth: Authorised) -> dict:
     obj = activity.get('object')
+    if c2s_mutes.is_filter(obj):   # F7: a keyword filter
+        return _logged({'type': 'Create', 'actor': activity['actor'], 'object': c2s_mutes.create_filter(obj, owner)})
     if not isinstance(obj, dict) or obj.get('type') not in OBJECT_TYPES:
         raise Refused('a Create needs a Note, Article or Page')
     text = _text(obj)
@@ -403,6 +405,14 @@ def _undo(activity: dict, undone: dict, owner: User, auth: Authorised) -> dict:
             else:
                 shared_user.unfollow_user(target.id, SRC_API, auth)
         named = target.public_url()
+    elif undone['type'] == 'Ignore':   # F5: only a mute is undone, of someone muted or whom a mute may name
+        return _logged({'type': 'Undo', 'actor': owner.public_url(),
+                        'object': {'type': 'Ignore', 'actor': owner.public_url(),
+                                   'object': c2s_mutes.unmute(undone.get('object'), owner)}})
+    elif undone['type'] == 'Block' and c2s_mutes.unblocks_other(undone.get('object'), owner):   # F4
+        return _logged({'type': 'Undo', 'actor': owner.public_url(),
+                        'object': {'type': 'Block', 'actor': owner.public_url(),
+                                   'object': c2s_mutes.unblock(undone.get('object'), owner)}})
     elif undone['type'] == 'Block':
         person = _blocked_person(_url(undone.get('object')), owner)
         shared_user.unblock_another_user(person.id, SRC_API, auth)
@@ -423,6 +433,8 @@ def _undo(activity: dict, undone: dict, owner: User, auth: Authorised) -> dict:
 
 
 def _delete(activity: dict, owner: User, auth: Authorised) -> dict:
+    if (row := c2s_mutes.own_filter(owner, activity.get('object'))) is not None:   # F7
+        return _logged({'type': 'Delete', 'actor': activity['actor'], 'object': c2s_mutes.delete_filter(row, owner)})
     message = _own_message(_url(activity.get('object')), owner)
     if message is not None:   # M10, as the web and the Mastodon API delete one
         message.deleted = True
@@ -510,7 +522,11 @@ def _accept(activity: dict, owner: User, auth: Authorised) -> dict:
 
 
 def _ignore(activity: dict, owner: User, auth: Authorised) -> dict:
-    """A conversation hidden until its next message (M9)."""
+    """A person muted (spec 2026-12-26-c2s-mutes-filters-design F5), else a conversation hidden until its next message
+    (M9)."""
+    if c2s_mutes.names_person(activity.get('object'), owner):
+        return _logged({'type': 'Ignore', 'actor': activity['actor'],
+                        'object': c2s_mutes.mute(activity.get('object'), owner)})
     return _member_state(activity, owner, hidden=True)
 
 
@@ -536,7 +552,11 @@ def _named_person(url: str | None, owner: User) -> User:
 
 
 def _block(activity: dict, owner: User, auth: Authorised) -> dict:
-    """The person the object names, blocked (B3). Nobody is told of it, as ActivityPub §6.9 asks."""
+    """The person the object names, blocked (B3), or the community, server or website (F3). Nobody is told of it, as
+    ActivityPub §6.9 asks."""
+    if c2s_mutes.blocks_other(activity.get('object')):
+        return _logged({'type': 'Block', 'actor': activity['actor'],
+                        'object': c2s_mutes.block(activity.get('object'), owner)})
     person = _named_person(_url(activity.get('object')), owner)
     try:
         shared_user.block_another_user(person.id, SRC_API, auth)
@@ -671,6 +691,8 @@ def _update(activity: dict, owner: User, auth: Authorised) -> dict:
     obj = activity.get('object')
     if isinstance(obj, dict) and obj.get('type') in PERSON_TYPES:
         return _updated_person(activity, obj, owner)
+    if c2s_mutes.is_filter(obj):   # F7
+        return _logged({'type': 'Update', 'actor': activity['actor'], 'object': c2s_mutes.update_filter(obj, owner)})
     if not isinstance(obj, dict) or obj.get('type') not in OBJECT_TYPES:
         raise Refused('an Update needs a Note, Article or Page')
     _refuse_other_actor(obj, 'attributedTo', owner)
@@ -892,9 +914,17 @@ def _scope_of(activity: dict, owner: User) -> tuple[str, dict | None]:
     kind = activity.get('type')
     if kind == 'Undo':
         undone = _undone(activity, owner)
+        if undone['type'] == 'Ignore' and c2s_mutes.undoes_mute(undone.get('object'), owner):
+            return 'write:mutes', undone   # F5
         return SCOPES[undone['type']], undone
     if kind not in _HANDLERS:
         raise Refused('unsupported activity')
+    obj = activity.get('object')
+    if kind == 'Ignore' and c2s_mutes.names_person(obj, owner):
+        return 'write:mutes', None   # F5, as the Mastodon API's mute
+    if (kind in ('Create', 'Update') and c2s_mutes.is_filter(obj)) or \
+            (kind == 'Delete' and c2s_mutes.own_filter(owner, obj) is not None):
+        return 'write:filters', None   # F7, as the Mastodon API's filters
     if kind == 'Update' and isinstance(activity.get('object'), dict) and activity['object'].get('type') in PERSON_TYPES:
         return 'write:accounts', None   # the owner's profile (P6), as update_credentials
     return SCOPES[kind], None
@@ -930,7 +960,7 @@ def post_outbox(owner: User):
             return insufficient_scope(scope)
         done = _undo(activity, undone, owner, auth) if undone is not None else \
             _HANDLERS[activity['type']](activity, owner, auth)
-    except (Refused, MediaRefused) as refused:
+    except (Refused, MediaRefused, c2s_mutes.Refused) as refused:
         db.session.rollback()
         return jsonify({'error': str(refused)}), refused.status
     except Exception as error:   # a shared action's abort or refusal (app.mastodon.errors)
@@ -956,6 +986,10 @@ def reads_own_outbox(user: User):
         return insufficient_scope('read:statuses')
     record_use(token)
     return True
+
+
+def invalid_token():
+    return _invalid_token()
 
 
 def _invalid_token():
@@ -1007,6 +1041,11 @@ def liked_reader_refused(user: User):
     secure mode's own refusal or 403 for anyone else's, 403 for the owner's without the scope. Without a Bearer the
     route keeps its public count and never calls this."""
     return _owner_reader_refused(user, 'read:favourites', 'likes')
+
+
+def owner_reader_refused(user: User, scope: str, what: str):
+    """None when this read is `user`'s own with `scope`, else the refusal (the owner reads' one check)."""
+    return _owner_reader_refused(user, scope, what)
 
 
 def _owner_reader_refused(user: User, scope: str, what: str):
@@ -1588,6 +1627,11 @@ def messages_page(conversation: Conversation, size: int) -> tuple[list[ChatMessa
         query = query.filter(ChatMessage.id < after)
     rows = query.order_by(ChatMessage.id.desc()).limit(size + 1).all()
     return rows[:size], after, len(rows) > size
+
+
+def participant(person: User, base: str) -> dict:
+    """A person as the owner's lists name them (B2, F2)."""
+    return _participant(person, base)
 
 
 def _participant(person: User, base: str) -> dict:

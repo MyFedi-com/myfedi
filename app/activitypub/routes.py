@@ -31,11 +31,11 @@ from app.project_links import project_links
 from app.onion_store import onion_store_optional
 from app.activitypub.actor_lookup import find_actor_by_url
 from app.activitypub import featured_collections
-from app.activitypub import c2s_media, c2s_proxy, reader_media
+from app.activitypub import c2s_media, c2s_mutes, c2s_proxy, reader_media
 from app.activitypub.featured_collections import FEATURED_CONTEXT_TERMS
 from app.activitypub.person import c2s_terms, comments_url, communities_url, community_posts_url, \
     person_comments_url, person_posts_url, \
-    blocked_url, bookmarks_url, conversation_url, conversations_url, directory_url, search_url, tag_posts_url, \
+    MUTES_TERMS, mutes_url, blocked_url, bookmarks_url, conversation_url, conversations_url, directory_url, search_url, tag_posts_url, \
     notifications_url, notification_url, person_document, timeline_url, tube_url
 from app.activitypub.entitlement import PRIVATE_HEADERS, actor_document, addressees_of, audience_entitles, bearer_read_refused, signed_requester_actor, \
     without_blind_addressing
@@ -3185,8 +3185,7 @@ def user_search(actor):
         return _owner_collection({"@context": context, "type": "OrderedCollection", "id": address,
                                   "first": f"{address}&page=1"})
     rows, number, more = c2s.search_page(user, kind, OUTBOX_PAGE_SIZE)
-    items = [readers_create(row, user) for row in rows] if kind == 'posts' else \
-        [c2s.person_item(user, row) for row in rows]
+    items = _listed(user, 'home', rows) if kind == 'posts' else [c2s.person_item(user, row) for row in rows]
     document = {"@context": context, "type": "OrderedCollectionPage", "id": f"{address}&page={number}",
                 "partOf": address, "orderedItems": items}
     if more:
@@ -3211,7 +3210,7 @@ def user_tag(actor):
                                   "first": f"{address}&page=1"})
     rows, number, more = c2s.tag_page(user, OUTBOX_PAGE_SIZE)
     document = {"@context": context, "type": "OrderedCollectionPage", "id": f"{address}&page={number}",
-                "partOf": address, "orderedItems": [readers_create(row, user) for row in rows]}
+                "partOf": address, "orderedItems": _listed(user, 'posts', rows)}
     if more:
         document['next'] = f"{address}&page={number + 1}"
     return _owner_collection(document)
@@ -3401,10 +3400,16 @@ def user_community_posts(actor, community_id):
     rows, cursor, more = c2s.community_posts_page(user, community, OUTBOX_PAGE_SIZE)
     document = {"@context": context, "type": "OrderedCollectionPage",
                 "id": f"{address}?page=true" + (f"&max_id={cursor}" if cursor is not None else ''),
-                "partOf": address, "orderedItems": [readers_create(row, user) for row in rows]}
+                "partOf": address, "orderedItems": _listed(user, 'posts', rows)}
     if more:
         document['next'] = f"{address}?page=true&max_id={status_id(rows[-1])}"
     return _owner_collection(document)
+
+
+def _listed(user, place: str, rows: list) -> list[dict]:
+    """`rows` as an owner read lists them, as the owner's keyword filters for `place` show them (spec
+    2026-12-26-c2s-mutes-filters-design F8)."""
+    return c2s_mutes.screened(user, place, rows, [readers_create(row, user) for row in rows])
 
 
 def _sorted_posts(context: list, address: str, sort: str, community=None):
@@ -3417,7 +3422,8 @@ def _sorted_posts(context: list, address: str, sort: str, community=None):
     rows, number, more = c2s.sorted_posts_page(sort, OUTBOX_PAGE_SIZE, community)
     user = g.oauth_user
     document = {"@context": context, "type": "OrderedCollectionPage", "id": f"{sorted_address}&page={number}",
-                "partOf": sorted_address, "orderedItems": [readers_create(row, user) for row in rows]}
+                "partOf": sorted_address,
+                "orderedItems": _listed(user, 'posts' if community is not None else 'home', rows)}
     if more:
         document['next'] = f"{sorted_address}&page={number + 1}"
     return _owner_collection(document)
@@ -3551,11 +3557,12 @@ def user_timeline(actor, collection):
         return _owner_collection(collection_document)
     if collection == 'communities':
         rows, cursor, more = c2s.joined_posts_page(user, OUTBOX_PAGE_SIZE)
-        items = [readers_create(row, user) for row in rows]
+        items = _listed(user, 'home', rows)
         older = status_id(rows[-1]) if more else None
-    else:
+    else:   # the website's timelines take the home feed's filters, as its front page
         entries, cursor, older = c2s.timeline_page(user, collection, OUTBOX_PAGE_SIZE)
-        items = [timeline_item(user, address, entry) for entry in entries]
+        items = c2s_mutes.screened(user, 'home', [entry.reply or entry.post for entry in entries],
+                                   [timeline_item(user, address, entry) for entry in entries])
     document = {"@context": context, "type": "OrderedCollectionPage",
                 "id": f"{address}?page=true" + (f"&max_id={cursor}" if cursor is not None else ''),
                 "partOf": address, "orderedItems": items}
@@ -3582,6 +3589,7 @@ def user_tube(actor, collection):
     items = [readers_create(post, user) for post in posts]
     for post, item in zip(posts, items):
         item['object'].update(c2s.watch_details(user, post))
+    items = c2s_mutes.screened(user, 'posts', posts, items)
     document = {"@context": context, "type": "OrderedCollectionPage", "id": f"{address}?page={number}",
                 "partOf": address, "orderedItems": items}
     if more:
@@ -3614,7 +3622,7 @@ def user_post_comments(actor, post_id):
                     "sorts": list(c2s.COMMENT_SORTS), "defaultSort": c2s.default_comment_sort(user)}   # R4
     else:
         document = paged_outbox(address, len(thread),
-                                lambda offset, limit: [readers_create(row, user) for row in thread[offset:offset + limit]],
+                                lambda offset, limit: _listed(user, 'comments', thread[offset:offset + limit]),
                                 extra)
     document['@context'] = default_context() + [c2s_terms(user)]
     return _owner_collection(document)
@@ -3673,6 +3681,64 @@ def user_blocked(actor):
     if more:
         document['next'] = f"{address}?page=true&max_id={last}"
     return _owner_collection(document)
+
+
+# F2, F6: each list's term, and the scope that reads it (spec 2026-12-26-c2s-mutes-filters-design §4.5a)
+_MUTES_SCOPES = {'blockedCommunities': 'read:blocks', 'blockedServers': 'read:blocks', 'blockedWebsites': 'read:blocks',
+                 'muted': 'read:mutes', 'filters': 'read:filters'}
+_MUTES_PATHS = {path.removeprefix('blocked/'): term for term, path in MUTES_TERMS.items()}
+_MUTES_LAST_PAGE = 1000
+
+
+@bp.route('/u/<actor>/blocked/<any(communities, servers, websites):mutes_list>', methods=['GET'])
+@bp.route('/u/<actor>/<any(muted, filters):mutes_list>', methods=['GET'])
+def user_mutes(actor, mutes_list):
+    """The owner's blocks of communities, servers or websites, the people they mute, or their keyword filters (C2S
+    stage 27, spec 2026-12-26-c2s-mutes-filters-design F2, F6), for them alone, the latest first, in numbered pages."""
+    actor = actor.strip()
+    if not is_activitypub_request():   # a browser goes to the website's own page
+        return redirect(url_for('user.user_settings_filters'))
+    user = local_actor_user(actor)
+    term = _MUTES_PATHS[mutes_list]
+    if bearer_credentials(request.headers.get('Authorization')) is None:
+        return c2s.invalid_token()
+    if (refused := c2s.owner_reader_refused(user, _MUTES_SCOPES[term], 'blocks, mutes and filters')) is not None:
+        return refused
+    address = mutes_url(user, term)
+    context = default_context() + [c2s_terms(user)]
+    if 'page' not in request.args:
+        return _owner_collection({"@context": context, "type": "OrderedCollection", "id": address,
+                                  "first": f"{address}?page=1"})
+    number = c2s_mutes.requested_page(_MUTES_LAST_PAGE)
+    if term == 'filters':
+        items, more = c2s_mutes.filters_page(user, number, OUTBOX_PAGE_SIZE)
+    else:
+        base = reader_media.reader_base(user)
+        items, more = c2s_mutes.list_page(user, term, number, OUTBOX_PAGE_SIZE,
+                                          lambda community: community_item(user, community, c2s.is_joined(user, community)),
+                                          lambda person: c2s.participant(person, base))
+    document = {"@context": context, "type": "OrderedCollectionPage", "id": f"{address}?page={number}",
+                "partOf": address, "orderedItems": items}
+    if more and number < _MUTES_LAST_PAGE:
+        document['next'] = f"{address}?page={number + 1}"
+    return _owner_collection(document)
+
+
+@bp.route('/u/<actor>/filters/<int:filter_id>', methods=['GET'])
+def user_filter(actor, filter_id):
+    """One of the owner's keyword filters (F6), for them alone; 404 for any other."""
+    actor = actor.strip()
+    if not is_activitypub_request():
+        return redirect(url_for('user.user_settings_filters'))
+    user = local_actor_user(actor)
+    if bearer_credentials(request.headers.get('Authorization')) is None:
+        return c2s.invalid_token()
+    if (refused := c2s.owner_reader_refused(user, 'read:filters', 'blocks, mutes and filters')) is not None:
+        return refused
+    row = c2s_mutes.own_filter(user, f'{mutes_url(user, "filters")}/{filter_id}')
+    if row is None:
+        abort(404)
+    return _owner_collection({"@context": default_context() + [c2s_terms(user)], **c2s_mutes.filter_item(user, row)})
 
 
 @bp.route('/u/<actor>/conversations/<int:conversation_id>', methods=['GET'])

@@ -106,8 +106,8 @@ def test_the_vote_and_follow_scopes_are_labelled(world):
 def test_the_block_and_report_scopes_are_labelled(world):
     query = _query(world, scope='read:blocks write:blocks write:reports')
     page = _signed_in(world).get('/oauth/authorize', query_string=query).get_data(as_text=True)
-    assert 'See the people and servers you have blocked <code>read:blocks</code>' in page
-    assert 'Block and unblock people and servers <code>write:blocks</code>' in page
+    assert 'See the people, communities, servers and websites you have blocked <code>read:blocks</code>' in page
+    assert 'Block and unblock people, communities, servers and websites <code>write:blocks</code>' in page
     assert 'Report posts, comments, conversations, people and communities <code>write:reports</code>' in page
 
 
@@ -116,8 +116,18 @@ def test_every_scope_a_client_to_server_app_needs_has_a_label():
     from app.activitypub.c2s import SCOPES
     from app.oauth_server.routes import SCOPE_LABELS
     needed = set(SCOPES.values()) | {'read:statuses', 'read:favourites', 'read:follows', 'read:notifications',
-                                    'read:blocks'}
+                                    'read:blocks', 'read:mutes', 'write:mutes', 'read:filters', 'write:filters'}
     assert needed - set(SCOPE_LABELS) == set()
+
+
+def test_the_mute_and_filter_scopes_are_labelled(world):
+    """C2S stage 27 (spec 2026-12-26-c2s-mutes-filters-design §4.5a): an app asking for them says what they do."""
+    query = _query(world, scope='read:mutes write:mutes read:filters write:filters')
+    page = _signed_in(world).get('/oauth/authorize', query_string=query).get_data(as_text=True)
+    assert 'See the people you have muted <code>read:mutes</code>' in page
+    assert 'Mute and unmute people <code>write:mutes</code>' in page
+    assert 'See your keyword filters <code>read:filters</code>' in page
+    assert 'Make, change and delete your keyword filters <code>write:filters</code>' in page
 
 
 @pytest.mark.parametrize('overrides', [{'client_id': 'nobody'}, {'client_id': None},

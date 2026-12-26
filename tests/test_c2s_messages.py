@@ -339,7 +339,9 @@ def test_accept_and_ignore_change_the_owners_side_only(world):
 @pytest.mark.parametrize('kind', ['Accept', 'Ignore'])
 def test_neither_takes_anything_else(world, kind):
     theirs = make_conversation(world['other'], world['third'])
-    for named in (f'{_base(world)}/{theirs.id}', f'{_base(world)}/', world['other'].public_url(), None):
+    # an Ignore of a person mutes them (C2S stage 27, spec 2026-12-26-c2s-mutes-filters-design F5)
+    people = (world['other'].public_url(),) if kind == 'Accept' else ()
+    for named in (f'{_base(world)}/{theirs.id}', f'{_base(world)}/', *people, None):
         _unknown(_send(world, {'type': kind, 'object': named}))
     conversation, _ = _talk(world)
     address = f'{_base(world)}/{conversation.id}'

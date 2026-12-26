@@ -16,23 +16,24 @@ citations stay true as files change.
 
 ### Client-to-server API (§6)
 
-Stage 1 is implemented (spec `docs/superpowers/specs/2026-12-18-c2s-api-design.md`). A person's actor names
+Stage 1 is implemented (spec `docs/superpowers/specs/2026-12-18-c2s-api-design.md`), and the later stages (to stage
+27, 2026-12-26, each with its spec in `docs/superpowers/specs/`) build on it. A person's actor names
 `oauthAuthorizationEndpoint` and `oauthTokenEndpoint` (the OAuth server the Mastodon client API uses; a client
-registers through `app_registration_endpoint` in `/.well-known/oauth-authorization-server`). `POST /u/<name>/outbox`
-takes Create (Note, Article, Page: a post, a comment or a direct message), Like, Dislike, Follow, Undo and Delete, with
-a bearer token whose Mastodon scope covers the activity; the owner's `GET` of their outbox with a token adds their
-followers-only microblog posts. What stays a gap:
+registers through `app_registration_endpoint` in `/.well-known/oauth-authorization-server`), `uploadMedia` and
+`proxyUrl`, and the owner's own reads (their inbox, notifications, communities, timelines, conversations, blocks,
+mutes, filters and more). `POST /u/<name>/outbox` takes Create, Update, Delete, Like, Dislike, Announce, Follow,
+Accept, Ignore, Read, Block, Flag, Add, Remove and Undo, with a bearer token whose Mastodon scope covers the activity.
+What stays a gap:
 
-- Every inbox route (`/inbox`, `/site_inbox`, `/actor/inbox`, `/u/`, `/c/`, `/f/` and `/b/<actor>/inbox`) is
-  POST-only. The owner cannot read their inbox over ActivityPub: PieFed keeps no per-recipient inbox.
-- Outbox POST does not take Update, Announce, Add, Remove, Block, Flag or any other type (422 `unsupported
-  activity`), nor a poll, nor the deletion of a direct message.
+- Of the inbox routes, only a person's own `GET /u/<name>/inbox` with their token reads anything; `/inbox`,
+  `/site_inbox`, `/actor/inbox` and the `/c/`, `/f/` and `/b/<actor>/inbox` routes are POST-only.
+- Outbox POST takes no poll, and no activity type outside those above (422 `unsupported activity`).
 - A community, feed, blocklist or the instance actor has no writable outbox.
-- None of these exist: `uploadMedia`, `proxyUrl`, `provideClientKey` or `signClientKey`.
+- Neither `provideClientKey` nor `signClientKey` exists.
 - Of the SWICG Basic Profile's OAuth parts, Client ID Metadata Documents and `activitypub_actor_id` are done; its scope
   URIs, RFC 9457 error bodies, refresh tokens for public clients and FEP-d8c2 client ids are not.
-- An object, community or person an activity names must already be known here: the server never fetches one for a
-  client.
+- An object, community or person an activity names must already be known here: the server fetches one for a client
+  only through `proxyUrl` (spec `2026-12-25-c2s-links-design.md`).
 - HTML `content` without a Markdown or plain-text `source` keeps its text and paragraphs only.
 
 The `activitypub-testing` outbox-POST rows of the conformance baseline below were recorded before stage 1 and still

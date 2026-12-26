@@ -69,7 +69,22 @@ def c2s_terms(user) -> dict:
             # a tag's posts, and the comment an address named (spec 2026-12-25-c2s-links-design L2, L5)
             'tagPosts': {'@id': 'c2s:tagPosts', '@type': '@id'},
             'highlight': {'@id': 'c2s:highlight', '@type': '@id'},
-            **{term: {'@id': f'c2s:{term}', '@type': 'xsd:boolean'} for term in READER_STATE_TERMS}}
+            **{term: {'@id': f'c2s:{term}', '@type': 'xsd:boolean'} for term in READER_STATE_TERMS},
+            # the owner's blocks of communities, servers and websites, mutes and keyword filters, and the filter an
+            # item is marked by (spec 2026-12-26-c2s-mutes-filters-design F1, F6, F8)
+            **{term: {'@id': f'c2s:{term}', '@type': '@id'} for term in MUTES_TERMS},
+            'Filter': 'c2s:Filter', 'keywords': {'@id': 'c2s:keywords'}, 'places': {'@id': 'c2s:places'},
+            'action': {'@id': 'c2s:action'}, 'filtered': {'@id': 'c2s:filtered'}}
+
+
+# F1: the actor's names for the owner's lists of blocks, mutes and filters, and the path of each under the actor
+MUTES_TERMS = {'blockedCommunities': 'blocked/communities', 'blockedServers': 'blocked/servers',
+               'blockedWebsites': 'blocked/websites', 'muted': 'muted', 'filters': 'filters'}
+
+
+def mutes_url(user, term: str) -> str:
+    """One of the owner's lists of blocks, mutes or filters (F1, F2, F6)."""
+    return f'{user.public_url()}/{MUTES_TERMS[term]}'
 
 
 READER_STATE_TERMS = ('downvotable', 'downvoted', 'boostable', 'boosted', 'saved')
@@ -216,6 +231,7 @@ def person_document(user) -> dict:
     actor['bookmarks'] = bookmarks_url(user)   # S2: the owner's saves
     actor['search'] = search_url(user)   # R3: the owner's search
     actor['tagPosts'] = tag_posts_url(user)   # L5: a tag's posts
+    actor.update({term: mutes_url(user, term) for term in MUTES_TERMS})   # F1: blocks, mutes and filters
     actor.update({term: timeline_url(user, name) for term, name in TIMELINE_TERMS.items()})   # T1
     actor.update({term: tube_url(user, name) for term, name in TUBE_TERMS.items()})
     actor['streams'] = [notifications_url(user), communities_url(user), directory_url(user), conversations_url(user)]

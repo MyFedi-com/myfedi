@@ -346,11 +346,14 @@ MINIMAL_ACTOR_ENDPOINTS = ('activitypub.user_profile', 'activitypub.community_pr
 # community reads (C2S stage 6, spec 2026-12-20-c2s-communities-read-design K1): their addresses only.
 # The timelines and Tube's lists likewise (spec 2026-12-21-c2s-timelines-read-design T1).
 # And person, the owner's read of a person (C2S stage 19, spec 2026-12-23-c2s-profiles-design P1): its address only.
+# And the owner's lists of blocks, mutes and filters (C2S stage 27, spec 2026-12-26-c2s-mutes-filters-design F1):
+# their addresses only.
 MINIMAL_ACTOR_FIELDS = ('@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'followers', 'following',
                         'liked', 'notifications', 'communities', 'communityDirectory', 'conversations', 'blocked', 'person',
                         'followingTimeline', 'localTimeline', 'federatedTimeline', 'communitiesTimeline',
                         'tubeTrending', 'tubeRecent', 'tubeSubscriptions', 'tubeLocal', 'bookmarks', 'search',
-                        'tagPosts', 'publicKey', 'alsoKnownAs')
+                        'tagPosts', 'blockedCommunities', 'blockedServers', 'blockedWebsites', 'muted', 'filters',
+                        'publicKey', 'alsoKnownAs')
 # The endpoints a minimal document keeps: the shared inbox, and the OAuth endpoints a C2S client needs before it has
 # a token (C2S spec 2026-12-18 §1); all name the domain, none the actor. And uploadMedia, where the owner's client
 # sends a picture (C2S stage 20, spec 2026-12-23-c2s-media-upload-design U1): its address only. And proxyUrl and
@@ -374,7 +377,8 @@ BEARER_READ_ENDPOINTS = ('activitypub.user_outbox', 'activitypub.read_user_inbox
                          'activitypub.user_media', 'activitypub.user_upload',
                          'activitypub.user_bookmarks',   # the saves (stage 22, S2)
                          'activitypub.user_search',   # search (stage 23, R3)
-                         'activitypub.user_tag')   # a tag's posts (stage 26, L5)
+                         'activitypub.user_tag',   # a tag's posts (stage 26, L5)
+                         'activitypub.user_mutes', 'activitypub.user_filter')   # blocks, mutes, filters (stage 27, F6)
 
 # Set in the WSGI environ, which is per request (g is not, while a test keeps an app context pushed).
 _MINIMAL_ACTOR_FLAG = 'pyfedi.minimal_actor_document'

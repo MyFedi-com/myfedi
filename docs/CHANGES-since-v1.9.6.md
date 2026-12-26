@@ -1329,6 +1329,19 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   (429 with `Retry-After`). `tagPosts` (`GET /u/<name>/tag?name=`) lists a hashtag's posts as the website's tag page
   shows them, newest first in numbered pages. Secure mode's minimal actor document keeps both (spec
   `2026-12-25-c2s-links-design.md`).
+- **C2S blocks of communities, servers and websites, mutes and keyword filters.** The owner's outbox takes a
+  `Block` of a community (its address), a server (its root address, `https://host/`) or a website (a `Link` whose
+  `href` is on it), as the website's blocks, never delivered, and its `Undo`; an `Ignore` of a person mutes them
+  until unmuted, their notifications too, and its `Undo` unmutes (`write:mutes`; an `Ignore` of anything else still
+  hides a conversation); a `Create`, `Update` or `Delete` of a `Filter` (`name`, `keywords`, `places` of home, posts
+  and comments, `action` warn or hide, `endTime`) makes, replaces or deletes one of the website's keyword filters,
+  with its checks (`write:filters`). The actor names `blockedCommunities`, `blockedServers`, `blockedWebsites`,
+  `muted` and `filters`, the owner's lists in numbered pages (`read:blocks`, `read:mutes`, `read:filters`; secure
+  mode's minimal document keeps them, and the owner reads them, and each filter, unsigned with the token). The owner's timelines, search, a community's posts, a tag's posts, Tube and a
+  thread's comments apply the filters the website applies to that page: a post caught by a "hide completely" filter
+  is left out, any other caught item is marked `filtered` with the filter's name (a comment is always marked, as the
+  website collapses it). The consent page describes the new scopes, and `read:blocks`/`write:blocks` now name
+  communities and websites too (spec `2026-12-26-c2s-mutes-filters-design.md`).
 - **Web Push deliveries are logged.** Each queueing of pushes is logged at INFO with the notification ids, and each
   delivery with what became of the person's subscriptions: sent, failed, forgotten (the push service's 404 or 410),
   or skipped as unusable (a revoked, unusable or onion token), unwanted (its alerts or policy) or hidden on its

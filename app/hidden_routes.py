@@ -144,6 +144,7 @@ NON_OBJECT_ARGUMENTS = {
     'signed': ('/tokens/preview/',),
     'tag': None, 'tag_id': None, 'topic_id': None, 'topic_path': None, 'topic_name': None, 'flair_id': None,
     'emoji_id': None, 'filter_id': None, 'rss_feed_id': None,   # an RssFeed: its community_id is gated
+    'mutes_list': ('/u/',),   # which of the owner's own C2S lists of blocks, mutes and filters (C2S stage 27)
     'image_id': None, 'file_id': None, 'passkey_id': None,
     'fid': ('/post_image/',),   # a File, as file_id: a teaser's image measured in the browser
     # v1.9.3's second factors: the signed-in person's own authenticator app or trusted device (anyone else's is
