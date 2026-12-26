@@ -496,16 +496,21 @@ def spelled(value) -> bytes:
     return str(value[0] if isinstance(value, list) else value).encode()
 
 
-def test_a_hidden_id_answers_as_one_nobody_holds_on_every_endpoint(app, walk, subtests):
+PARTS = 4   # the cases in this many tests, every PARTS-th in each: the whole walk took 28 s of the 60 s timeout, and
+            # timed out in a 6-worker run
+
+
+@pytest.mark.parametrize('part', range(PARTS))
+def test_a_hidden_id_answers_as_one_nobody_holds_on_every_endpoint(app, walk, subtests, part):
     """Byte for byte, but for the id or name itself where an answer spells it back, as the admin and as a user; the
-    world is built once (N7). A hidden or missing id writes nothing, so no case changes the next. A fresh visible row
+    world is built once per part (N7), the cases split over PARTS parts. A hidden or missing id writes nothing, so no case changes the next. A fresh visible row
     of the same kind answers differently from the missing one, for one of the viewers at least, so each case reaches
     its lookup (N6)."""
     # without ONE_OF_OPTIONAL's field: each case sends the one it names, and a second one would be looked up too
     routes = {(method, path): {name: value for parameter in parameters
                                for name, value in minimal_payload(parameter['schema'], one_of=False).items()}
               for method, path, parameters in documented_routes(app)}
-    for key in sorted(CASES):
+    for key in sorted(CASES)[part::PARTS]:
         method, path, field = key
         kind, also = CASES[key]
         with subtests.test(msg=f'{method} {path} {field}'):
