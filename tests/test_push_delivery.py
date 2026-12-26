@@ -247,6 +247,22 @@ def test_what_became_of_each_subscription_is_logged(world, caplog):
     assert _logged(caplog, world, row) == [f'web push for notification {row.id}: reply, 0 subscriptions: none']
 
 
+@pytest.mark.parametrize('status', [429, 507, 500, 400])
+def test_a_push_service_that_refuses_is_logged_as_refused_with_its_status_not_as_sent(world, caplog, status):
+    # a status other than 2xx is no delivery: a rate limit (429), ntfy's topic with no listener (507), an error
+    row = _notification(world)
+    assert _logged(caplog, world, row, status=status) == [
+        f'web push for notification {row.id}: reply, 1 subscriptions: 1 refused (HTTP {status})']
+    assert db.session.query(PushSubscription).count() == 1, 'a refusal forgets nothing: only 404 and 410 do'
+
+
+def test_each_accepting_status_is_sent(world, caplog):
+    row = _notification(world)
+    for status in (200, 201, 202):
+        assert _logged(caplog, world, row, status=status) == [
+            f'web push for notification {row.id}: reply, 1 subscriptions: 1 sent']
+
+
 def test_an_unusable_token_a_missing_notification_and_an_unpushed_kind_are_logged(world, caplog):
     row = _notification(world)
     world['token'].revoked_at = utcnow()

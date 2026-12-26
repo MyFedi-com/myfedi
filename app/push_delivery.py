@@ -147,7 +147,8 @@ def _log(notification_id: int, outcome: str) -> None:
 
 def _deliver(session, notification: Notification) -> None:
     """Sends `notification` to the subscriptions that want it, and logs what became of each."""
-    counts = dict.fromkeys(('sent', 'failed', 'forgotten', 'unusable', 'unwanted', 'hidden'), 0)
+    counts = dict.fromkeys(('sent', 'refused', 'failed', 'forgotten', 'unusable', 'unwanted', 'hidden'), 0)
+    refusals = []   # the statuses of the push services that took no delivery: a rate limit, an error
     by_domain = {}   # each token's own domain decides what may be told there
     subscriptions = session.query(PushSubscription).filter_by(user_id=notification.user_id).all()
     for subscription in subscriptions:
@@ -175,7 +176,11 @@ def _deliver(session, notification: Notification) -> None:
                 counts['forgotten'] += 1
                 session.delete(subscription)
                 session.commit()
-            else:
+            elif 200 <= status < 300:
                 counts['sent'] += 1
-    told = ', '.join(f'{count} {what}' for what, count in counts.items() if count)
+            else:   # no delivery, so not logged as one (RFC 8030 §5: a push service accepts with 201)
+                counts['refused'] += 1
+                refusals.append(status)
+    statuses = f" (HTTP {', '.join(str(status) for status in sorted(set(refusals)))})" if refusals else ''
+    told = ', '.join(f'{count} {what}{statuses if what == "refused" else ""}' for what, count in counts.items() if count)
     _log(notification.id, f'{KINDS[notification.notif_type]}, {len(subscriptions)} subscriptions: {told or "none"}')

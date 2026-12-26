@@ -1344,8 +1344,9 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   website collapses it). The consent page describes the new scopes, and `read:blocks`/`write:blocks` now name
   communities and websites too (spec `2026-12-26-c2s-mutes-filters-design.md`).
 - **Web Push deliveries are logged.** Each queueing of pushes is logged at INFO with the notification ids, and each
-  delivery with what became of the person's subscriptions: sent, failed, forgotten (the push service's 404 or 410),
-  or skipped as unusable (a revoked, unusable or onion token), unwanted (its alerts or policy) or hidden on its
+  delivery with what became of the person's subscriptions: sent (the push service answered 2xx), refused (any other
+  answer but 404 and 410, with its statuses, such as a rate limit's 429: until 2026-12-26 these were logged as sent),
+  failed (no answer), forgotten (the push service's 404 or 410), or skipped as unusable (a revoked, unusable or onion token), unwanted (its alerts or policy) or hidden on its
   domain; or that the notification was not found or its kind is not pushed. Ids and counts only, never a title,
   body, person or endpoint, so a notification that was never pushed can be traced.
 - **Private messages past a block, and edits of muted ones.** The alpha API's `POST /private_message` and `PUT
