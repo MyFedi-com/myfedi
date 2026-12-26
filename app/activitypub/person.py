@@ -74,7 +74,10 @@ def c2s_terms(user) -> dict:
             # item is marked by (spec 2026-12-26-c2s-mutes-filters-design F1, F6, F8)
             **{term: {'@id': f'c2s:{term}', '@type': '@id'} for term in MUTES_TERMS},
             'Filter': 'c2s:Filter', 'keywords': {'@id': 'c2s:keywords'}, 'places': {'@id': 'c2s:places'},
-            'action': {'@id': 'c2s:action'}, 'filtered': {'@id': 'c2s:filtered'}}
+            'action': {'@id': 'c2s:action'}, 'filtered': {'@id': 'c2s:filtered'},
+            # the owner's state on a poll they read (spec 2026-12-26-c2s-polls-design Q1)
+            'votable': {'@id': 'c2s:votable', '@type': 'xsd:boolean'},
+            'localOnly': {'@id': 'c2s:localOnly', '@type': 'xsd:boolean'}, 'voted': {'@id': 'c2s:voted'}}
 
 
 # F1: the actor's names for the owner's lists of blocks, mutes and filters, and the path of each under the actor

@@ -838,7 +838,7 @@ def read_user_inbox(actor):
 @require_oauth()
 def post_outbox(actor):
     """The C2S outbox POST (spec 2026-12-18-c2s-api-design §2): the token's person's own outbox, else 403."""
-    return c2s.post_outbox(local_actor_user(actor))
+    return c2s.post_outbox(local_actor_user(actor), readers_create)
 
 
 @bp.route('/u/<actor>/featured', methods=['GET'])

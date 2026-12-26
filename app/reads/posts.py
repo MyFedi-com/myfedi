@@ -9,7 +9,7 @@ The two alpha listings disagreed before they were merged (W0.1 step 2). Each dis
 and each caller passes its own, so neither changed; the owner rules on them later (the plan's W0.1 section lists
 them). Paging stays with the caller: an offset page, a keyset bookmark and the boosted window are its business.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 
 from sqlalchemy import and_, asc, desc, exists, or_, select, text
@@ -68,7 +68,8 @@ class Spelling:
     raw_sql: bool                   # build the raw-SQL fast path where the request allows it
     languages_in_query: bool        # the viewer's read languages filter the query (the fast path always has them)
     hides_hidden_posts: bool        # the posts the viewer hid are left out (not while searching)
-    hides_polls_and_events: bool    # polls and events are left out
+    hides_polls: bool               # polls are left out
+    hides_events: bool              # events are left out
     hides_read_when_searching: bool  # hide_read_posts holds for a search too
     new_sorts_by_prefix: bool       # any sort starting 'New' is New, not only 'New'
     active_needs_replies: bool      # Active lists only posts with a reply
@@ -76,14 +77,18 @@ class Spelling:
 
 
 OFFSET_PAGES = Spelling(raw_sql=True, languages_in_query=False, hides_hidden_posts=True,
-                        hides_polls_and_events=False, hides_read_when_searching=False, new_sorts_by_prefix=True,
+                        hides_polls=False, hides_events=False, hides_read_when_searching=False, new_sorts_by_prefix=True,
                         active_needs_replies=False, keyset_tiebreaks=False)
 """get_post_list's."""
 
 KEYSET_PAGES = Spelling(raw_sql=False, languages_in_query=True, hides_hidden_posts=False,
-                        hides_polls_and_events=True, hides_read_when_searching=True, new_sorts_by_prefix=False,
+                        hides_polls=False, hides_events=True, hides_read_when_searching=True, new_sorts_by_prefix=False,
                         active_needs_replies=True, keyset_tiebreaks=True)
-"""get_post_list2's."""
+"""get_post_list2's, but listing polls: the C2S reads, the Mastodon API's timelines and the website's lists all
+show them (the Owner, 2026-12-26; spec 2026-12-26-c2s-polls-design). Events are still left out."""
+
+ALPHA_KEYSET_PAGES = replace(KEYSET_PAGES, hides_polls=True)
+"""get_post_list2's own: its clients show no polls, so they stay out of it."""
 
 
 TOP_WINDOWS = {'Top': timedelta(days=1), 'TopDay': timedelta(days=1), 'TopHour': timedelta(hours=1),
@@ -187,8 +192,10 @@ def post_listing(user: User | None, restrictions: Restrictions, listing: Listing
         b.order(desc(Post.instance_sticky), 'instance_sticky DESC', tiebreak=False)
         sticky_columns += (Post.instance_sticky,)
     boosted = _sort(b, listing.sort)
-    if spelling.hides_polls_and_events:   # change when polls and events are supported
-        b.posts = b.posts.filter(Post.type != POST_TYPE_POLL).filter(Post.type != POST_TYPE_EVENT)
+    if spelling.hides_polls:
+        b.posts = b.posts.filter(Post.type != POST_TYPE_POLL)
+    if spelling.hides_events:   # change when events are supported
+        b.posts = b.posts.filter(Post.type != POST_TYPE_EVENT)
     fast = RawListing(tuple(b.criteria), b.parameters, tuple(b.order_sql)) if spelling.raw_sql and b.fast else None
     return PostListing(b.posts, boosted, sticky_columns, content_filters, read_post_ids, fast)
 

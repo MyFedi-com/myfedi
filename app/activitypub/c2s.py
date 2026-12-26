@@ -15,14 +15,14 @@ from sqlalchemy import desc, func
 from app.extensions import db
 from app.activitypub import actor_lookup as activitypub_actor
 from app.activitypub.entitlement import bearer_read_refused
-from app.activitypub import c2s_media, c2s_mutes, reader_media
+from app.activitypub import c2s_media, c2s_mutes, c2s_polls, reader_media
 from app.activitypub.c2s_media import Refused as MediaRefused
 from app.activitypub.person import bookmarks_url, conversation_url, conversations_url, image_object, notification_url, \
     person_comments_url, person_posts_url
 from app.activitypub.signature import default_context
 from app.activitypub.util import create_activity_of, find_liked_object, find_microblogging_community
 from app.constants import CONTENT_WARNING_MAX, NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST, \
-    POST_TYPE_ARTICLE, POST_TYPE_GALLERY, POST_TYPE_LINK, SRC_API, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
+    POST_TYPE_ARTICLE, POST_TYPE_GALLERY, POST_TYPE_LINK, POST_TYPE_POLL, SRC_API, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
 from app.local_only import hidden_here, without_hidden_here, without_local_only_actors
 from app.mastodon.compose import album_of, with_pictures
 from app.mastodon.chats import DirectRefused, conversation_messages, conversations_after, member_conversation, \
@@ -253,6 +253,12 @@ def _create(activity: dict, owner: User, auth: Authorised) -> dict:
     obj = activity.get('object')
     if c2s_mutes.is_filter(obj):   # F7: a keyword filter
         return _logged({'type': 'Create', 'actor': activity['actor'], 'object': c2s_mutes.create_filter(obj, owner)})
+    if isinstance(obj, dict) and obj.get('type') == 'Question':   # Q4 of the polls spec
+        return _create_poll(activity, obj, owner, auth)
+    if c2s_polls.looks_like_vote(obj):   # Q2: a vote, if it answers a poll; else a comment, as before
+        parent = _seen_object(_url(obj.get('inReplyTo')), owner)
+        if c2s_polls.is_poll(parent):
+            return _poll_vote(activity, obj, parent, owner, auth)
     if not isinstance(obj, dict) or obj.get('type') not in OBJECT_TYPES:
         raise Refused('a Create needs a Note, Article or Page')
     text = _text(obj)
@@ -886,7 +892,8 @@ def _is_saved(row, owner: User) -> bool:
 
 def reader_state(obj, owner: User) -> dict:
     """What the owner may do with a post or comment they read, and has done (V1, B3, S1): `downvotable`,
-    `downvoted` and `saved`; for a post also `boostable` and `boosted`."""
+    `downvoted` and `saved`; for a post also `boostable` and `boosted`, and for a poll `voted`, `votable` and
+    `localOnly` (Q1 of the polls spec)."""
     post = obj if isinstance(obj, Post) else obj.post
     banned = _banned_from(owner)
     state = {'downvotable': can_downvote(owner, post.community, banned), 'downvoted': _vote_effect(obj, owner) == -1,
@@ -894,7 +901,42 @@ def reader_state(obj, owner: User) -> dict:
     if isinstance(obj, Post):
         state['boostable'] = shared_post.may_boost(owner, obj)
         state['boosted'] = db.session.query(PostBoost.id).filter_by(user_id=owner.id, post_id=obj.id).first() is not None
+        state.update(c2s_polls.poll_state(obj, owner))   # Q1 of the polls spec
     return state
+
+
+def _create_poll(activity: dict, obj: dict, owner: User, auth: Authorised) -> dict:
+    """Q4 of the polls spec: a `Question` to one community makes a poll post through the shared post, as the website's
+    and the Mastodon API's do; its choices, duration and localOnly read by c2s_polls.poll_input."""
+    if _link(obj) is not None or obj.get('attachment') or obj.get('image'):
+        raise c2s_polls.Refused('A poll has no link or pictures', 400)
+    recipients = addressees(activity, obj)
+    followers = owner.followers_url()
+    others = [url for url in recipients if url not in _PUBLIC_NAMES and url != followers]
+    community = _open_community(known_actor(others[0])) if len(others) == 1 and followers not in recipients else None
+    if community is None:
+        raise c2s_polls.Refused('A poll goes to a community', 400)
+    if not isinstance(obj.get('name'), str) or not obj['name'].strip():
+        raise c2s_polls.Refused("Validation failed: Title can't be blank", 400)
+    text = _text(obj)
+    if len(text) > MAX_CHARACTERS:
+        raise Refused(f'Validation failed: Text is longer than {MAX_CHARACTERS} characters')
+    fields = {'title': _title(obj, text), 'body': text, 'url': None, 'nsfw': obj.get('sensitive') is True,
+              'language_id': _language_id(obj), 'notify_author': True, 'ai_generated': False,
+              'visibility': VISIBILITY_PUBLIC, 'content_warning': _warning(obj, None),
+              'poll': c2s_polls.poll_input(obj)}
+    _uid, row = shared_post.make_post(fields, community, POST_TYPE_POLL, SRC_API, auth)
+    return _created(row)
+
+
+def _poll_vote(activity: dict, obj: dict, post: Post, owner: User, auth: Authorised) -> dict:
+    """Q2 of the polls spec: the owner's vote, logged without addressing (served to no one; the shared vote federates
+    it); its `result` the poll, which post_outbox renders as the owner now reads it."""
+    c2s_polls.vote(post, obj['name'], owner, auth)
+    logged = _logged({'type': 'Create', 'actor': activity['actor'],
+                      'object': {'type': 'Note', 'attributedTo': owner.public_url(), 'name': obj['name'],
+                                 'inReplyTo': post.ap_id}})
+    return {**logged, 'result': post}
 
 
 def _banned_from(owner: User) -> list[int]:
@@ -941,10 +983,11 @@ def _answer(activity: dict):
     return response
 
 
-def post_outbox(owner: User):
+def post_outbox(owner: User, render):
     """An activity from the owner's client (spec §2), to the outbox of `owner` (routes.post_outbox finds them, and
     require_oauth has checked the token): checked, carried out through the shared actions, answered 201 with its id
-    in `Location`."""
+    in `Location`. `render` is routes.readers_create, which draws a vote's `result`, the poll as the owner now reads
+    it (Q2 of the polls spec); passed down, as routes imports this module."""
     if owner.id != g.oauth_user.id:
         return jsonify({'error': 'This outbox is not yours'}), 403
     if request.mimetype not in MEDIA_TYPES:
@@ -960,11 +1003,13 @@ def post_outbox(owner: User):
             return insufficient_scope(scope)
         done = _undo(activity, undone, owner, auth) if undone is not None else \
             _HANDLERS[activity['type']](activity, owner, auth)
-    except (Refused, MediaRefused, c2s_mutes.Refused) as refused:
+    except (Refused, MediaRefused, c2s_mutes.Refused, c2s_polls.Refused) as refused:
         db.session.rollback()
         return jsonify({'error': str(refused)}), refused.status
     except Exception as error:   # a shared action's abort or refusal (app.mastodon.errors)
         return failure(error)
+    if isinstance(done.get('result'), Post):
+        done['result'] = render(done['result'], owner)['object']
     return _answer(done)
 
 

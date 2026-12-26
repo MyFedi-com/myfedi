@@ -145,3 +145,14 @@ def test_a_reader_signed_out_is_told_no_votes_of_theirs_and_a_poll_post_without_
     db.session.delete(db.session.get(Poll, post.id))
     db.session.commit()
     assert _send(world, 'get', f'/api/v1/statuses/{ids.status_id(post)}').get_json()['poll'] is None
+
+
+def test_a_poll_is_listed_in_a_timeline_with_its_poll(world):
+    """The Owner (2026-12-26, C2S stage 28): the shared keyset listing lists polls, so a Mastodon app's timelines
+    show them too; it used to leave every poll out."""
+    post = _made(_send(world, 'post', '/api/v1/statuses', json={
+        'status': 'Pie or cake? !pollcooking@test.piefed.local',
+        'poll': {'options': ['Pie', 'Cake'], 'expires_in': 3600, 'multiple': False}}))
+    listed = _send(world, 'get', '/api/v1/timelines/public', token=world['theirs']).get_json()
+    shown = [status for status in listed if status['id'] == ids.status_id(post)]
+    assert len(shown) == 1 and [option['title'] for option in shown[0]['poll']['options']] == ['Pie', 'Cake']

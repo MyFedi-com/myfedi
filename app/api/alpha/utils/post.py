@@ -426,7 +426,7 @@ def get_post_list2(auth, data, user_id=None, search_type='Posts') -> dict:
         # No guard here: refuse_private_community refuses a malformed `community_name` before this is reached
         # (when no community_id is named instead), and ('', '') simply matches nothing.
         named_community = and_(Community.name == name, Community.ap_domain == ap_domain)
-    built = reads_posts.post_listing(user if user_id else None, restrictions, listing, reads_posts.KEYSET_PAGES, named_community)
+    built = reads_posts.post_listing(user if user_id else None, restrictions, listing, reads_posts.ALPHA_KEYSET_PAGES, named_community)
     content_filters = built.content_filters
     u_rp_ids = built.read_post_ids
     posts = built.posts

@@ -1799,6 +1799,13 @@ def vote_for_poll(post_id, votes, src, auth=None):
         votes = [votes]
 
     poll = db.session.get(Poll, post_id) or abort(404)
+    # C2S stage 28 Q3 (spec 2026-12-26-c2s-polls-design): a poll that has ended takes no vote, from any caller. Only
+    # the Mastodon API's route checked; the website hides its form, but its route and the alpha API took a late vote.
+    if poll.end_poll is not None and poll.end_poll <= utcnow():
+        if src == SRC_API:
+            raise Exception('The poll has ended')
+        flash(_('This poll has ended.'), 'error')
+        return False
     # PERM-2: voting in a poll is allowed exactly when replying to its post is
     if not can_create_post_reply(user, db.session.get(Post, post_id).community):
         msg = 'You are not allowed to vote in this poll.'

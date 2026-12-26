@@ -17,7 +17,7 @@ taken in this round. Six defects, all measured:
 * the three translate routes hand back the text they translate, and send it to
   the configured endpoint, without asking whose community it is (D1124).
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 from urllib.parse import parse_qs, urlsplit
@@ -603,6 +603,27 @@ def test_a_poll_vote_for_an_unknown_choice_is_not_reported_as_cast(app, env):
     messages = ' '.join(str(call.args[0]) for call in flashed.call_args_list)
     assert 'Vote has been cast' not in messages
     assert PollChoiceVote.query.count() == 0
+
+
+def test_a_poll_vote_after_the_end_is_refused_and_records_nothing(app, env):
+    """C2S stage 28 Q3 (spec 2026-12-26-c2s-polls-design). The form is hidden once a poll ends, but the route took
+    a late POST: `vote_for_poll` checked no end, so the vote was counted and federated after the poll had closed."""
+    anon, community, post, mod, author, outsider = env
+    poll = a_poll(post)
+    poll.end_poll = utcnow().replace(microsecond=0) - timedelta(minutes=1)
+    db.session.commit()
+    choice = PollChoice.query.filter_by(choice_text='yes').one()
+    client = as_user(app, outsider)
+    token = csrf(app, client)
+
+    with patch('app.post.routes.flash') as route_flash, patch('app.shared.post.flash') as shared_flash, \
+            patch('app.shared.post.task_selector') as federated:
+        response = client.post(f'/poll/{post.id}/vote', data={'poll_choice': str(choice.id), 'csrf_token': token})
+
+    assert response.status_code == 302
+    assert [str(call.args[0]) for call in shared_flash.call_args_list] == ['This poll has ended.']
+    assert 'Vote has been cast' not in ' '.join(str(call.args[0]) for call in route_flash.call_args_list)
+    assert PollChoiceVote.query.count() == 0 and not federated.called
 
 
 def test_voting_in_a_poll_that_does_not_exist(app, env):

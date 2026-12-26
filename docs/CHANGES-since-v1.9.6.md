@@ -1343,6 +1343,18 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   is left out, any other caught item is marked `filtered` with the filter's name (a comment is always marked, as the
   website collapses it). The consent page describes the new scopes, and `read:blocks`/`write:blocks` now name
   communities and websites too (spec `2026-12-26-c2s-mutes-filters-design.md`).
+- **C2S polls.** Each poll an owner reads carries `voted` (the choices they voted for), `votable` and `localOnly`.
+  The outbox takes a vote as FEP-9967 has it, a `Create` of a `Note` with `name` (a choice) and `inReplyTo` (the
+  poll) and no `content`, one per choice in a poll of several answers, through the shared vote, answered with the
+  poll as the owner now reads it as `result`; and a `Create` of a `Question` to one community makes a poll with the
+  website's limits (2 to 15 choices of up to 200 characters, `oneOf` or `anyOf`, `duration` one of its seven,
+  `localOnly`). Both under `write:statuses` (spec `2026-12-26-c2s-polls-design.md`).
+- **Polls are listed, and close for every caller.** The shared keyset listing lists polls, so the C2S reads, a
+  Mastodon app's timelines and the website's lists show them; only the alpha API's `get_post_list2` still leaves
+  them out, and events stay out (the Owner, 2026-12-26). A poll that has ended takes no vote from the website's
+  route or the alpha API either: it says "This poll has ended." (only the Mastodon API's route checked before). A
+  poll's `votersCount` counts people: its votes in a poll of one answer, the people who voted in a local poll of
+  several, and none for a remote poll of several, whose voters are not known here.
 - **Web Push deliveries are logged.** Each queueing of pushes is logged at INFO with the notification ids, and each
   delivery with what became of the person's subscriptions: sent (the push service answered 2xx), refused (any other
   answer but 404 and 410, with its statuses, such as a rate limit's 429: until 2026-12-26 these were logged as sent),

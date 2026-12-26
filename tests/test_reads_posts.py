@@ -15,7 +15,7 @@ from app import db
 from app.constants import POST_TYPE_EVENT, POST_TYPE_POLL
 from app.models import Community, Language, Post, PostBookmark, Topic, utcnow
 from app.reads import posts as posts_module
-from app.reads.posts import KEYSET_PAGES, OFFSET_PAGES, TOP_WINDOWS, Listing, fast_post_ids, post_listing
+from app.reads.posts import ALPHA_KEYSET_PAGES, KEYSET_PAGES, OFFSET_PAGES, TOP_WINDOWS, Listing, fast_post_ids, post_listing
 from tests.factories import (hide_post, make_community, make_community_member, make_domain, make_feed_item,
                              make_local_feed, make_post, make_post_vote, make_user, mark_post_read)
 
@@ -468,14 +468,17 @@ class TestSorts:
         assert sorted(fast_listed(built)) == ['first', 'second', 'third']
 
 
-@pytest.mark.parametrize('spelling', SPELLINGS, ids=SPELLING_IDS)
-def test_divergence_polls_and_events(world, spelling):
-    """get_post_list lists polls and events; get_post_list2 leaves them out until it supports them."""
+@pytest.mark.parametrize('spelling, shown', [(OFFSET_PAGES, ['first', 'second', 'third']),
+                                             (KEYSET_PAGES, ['first', 'third']), (ALPHA_KEYSET_PAGES, ['third'])],
+                         ids=['offset', 'keyset', 'alpha keyset'])
+def test_divergence_polls_and_events(world, spelling, shown):
+    """get_post_list lists polls and events; get_post_list2 leaves both out, as its clients show neither; the other
+    keyset lists (the C2S reads, the Mastodon API's timelines, the website's) list polls but not events (the Owner,
+    2026-12-26)."""
     world.posts['first'].type = POST_TYPE_POLL
     world.posts['second'].type = POST_TYPE_EVENT
     db.session.commit()
-    built = build(Listing(sort='New'), spelling=spelling)
-    assert listed(built) == (['third'] if spelling.hides_polls_and_events else ['first', 'second', 'third'])
+    assert listed(build(Listing(sort='New'), spelling=spelling)) == shown
 
 
 def test_content_filters_come_with_the_scope(world, monkeypatch):

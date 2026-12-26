@@ -52,7 +52,7 @@ from app.shared.tasks.people import queue_link_check   # modern UI P8
 from app.shared.media import queue_video_thumbnail   # spec 2026-12-12
 from app.models import User, Post, Community, File, PostReply, Instance, ThreadMute, utcnow, vote_lock, PostVote, \
     PostReplyVote, ActivityPubLog, Notification, Site, CommunityMember, InstanceRole, Report, Conversation, \
-    Language, Poll, PollChoice, CommunityBan, CommunityJoinRequest, NotificationSubscription, Licence, \
+    Language, Poll, PollChoice, PollChoiceVote, CommunityBan, CommunityJoinRequest, NotificationSubscription, Licence, \
     UserExtraField, Feed, FeedMember, FeedItem, CommunityFlair, UserFlair, Event, InstanceBan, Emoji, UserFollower, \
     QuoteAuthorization, Relay, storable_alt_text, parse_ap_timestamp, parse_ap_published, image_url_from, \
     video_preview, markdown_source, _as_text, _as_int, _as_float, _as_dict, _as_url, property_value_fields, \
@@ -466,7 +466,15 @@ def post_to_page(post: Post):
                 })
             activity_data[mode] = choices
             activity_data['endTime'] = ap_datetime(poll.end_poll)
-            activity_data['votersCount'] = poll.total_votes()
+            if poll.end_poll <= utcnow():  # ended: when (FEP-9967; spec 2026-12-26-c2s-polls-design Q7)
+                activity_data['closed'] = ap_datetime(poll.end_poll)
+            # the number of people (FEP-9967; spec 2026-12-26-c2s-polls-design Q5): in a poll of one answer its votes;
+            # in a local poll of several, the people its vote rows name; a remote one's voters are not known here
+            if poll.mode == 'single':
+                activity_data['votersCount'] = poll.total_votes()
+            elif post.is_local():
+                activity_data['votersCount'] = db.session.query(PollChoiceVote.user_id).filter(
+                    PollChoiceVote.post_id == post.id).distinct().count()
     elif post.type == POST_TYPE_EVENT:
         # D1338, the same shape as D1337 one branch up and reachable the same two
         # ways: a post typed EVENT with no `event` row was `AttributeError:
