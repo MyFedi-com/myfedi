@@ -15,9 +15,10 @@ from sqlalchemy import desc, func
 from app.extensions import db
 from app.activitypub import actor_lookup as activitypub_actor
 from app.activitypub.entitlement import bearer_read_refused
-from app.activitypub import c2s_media, c2s_mutes, c2s_polls, reader_media
+from app.activitypub import c2s_feeds, c2s_media, c2s_mutes, c2s_polls, reader_media
 from app.activitypub.c2s_media import Refused as MediaRefused
-from app.activitypub.person import bookmarks_url, conversation_url, conversations_url, image_object, notification_url, \
+from app.activitypub.person import bookmarks_url, conversation_url, conversations_url, feed_posts_url, image_object, \
+    notification_url, \
     person_comments_url, person_posts_url
 from app.activitypub.signature import default_context
 from app.activitypub.util import create_activity_of, find_liked_object, find_microblogging_community
@@ -39,7 +40,8 @@ from app.mastodon.ids import bound, kind_of, posted
 from app.mastodon.paging import Source, Window, page
 from app.mastodon.readable import readable
 from app.bearer import bearer_credentials
-from app.models import ActivityPubLog, ChatMessage, Community, CommunityMember, Conversation, File, Language, Notification, \
+from app.models import ActivityPubLog, ChatMessage, Community, CommunityMember, Conversation, Feed, File, Language, \
+    Notification, \
     Post, PostBookmark, PostBoost, PostReply, PostReplyBookmark, PostReplyVote, PostVote, User, UserBlock, UserFollower, \
     media_of
 from app.oauth_scopes import covers
@@ -145,7 +147,7 @@ def as_activity(body: dict, owner: User) -> dict:
     """The activity the body is: a bare object wrapped in a Create (§6.2.1), with its addressing; any `id` or
     `published` the client sent left out, and `actor` the owner (spec §2.2)."""
     _refuse_other_actor(body, 'actor', owner)
-    if body.get('type') in OBJECT_TYPES or body.get('type') == 'Question':   # a bare poll too (polls spec Q4)
+    if body.get('type') in OBJECT_TYPES or body.get('type') in ('Question', 'Feed'):   # a bare poll (Q4) or feed (G8)
         _refuse_other_actor(body, 'attributedTo', owner)
         activity = {'type': 'Create', 'object': body}
         for field in _ADDRESS_FIELDS:
@@ -232,6 +234,39 @@ def known_actor(url: str):
     return found if isinstance(found, (User, Community)) else None
 
 
+def _feed_named(url, owner: User) -> Feed | None:
+    """The feed `url` names, if known here and the owner may read it (spec 2026-12-26-c2s-feeds-topics-design G7-G11);
+    never fetched."""
+    if not isinstance(url, str) or not activitypub_actor.validate_remote_actor(url):
+        return None
+    found = activitypub_actor.find_actor_by_url(url, feed_only=True)
+    return c2s_feeds.seen_feed(owner, found.id) if isinstance(found, Feed) else None
+
+
+def _feed_communities(obj: dict, owner: User) -> list[Community] | None:
+    """A `Feed` object's `communities` (G8, G9): each one the owner may see, by id or as an object with one; None when
+    the object names none."""
+    named = obj.get('communities')
+    if named is None:
+        return None
+    if not isinstance(named, list):
+        raise Refused('communities must be a list', 400)
+    found = []
+    for item in named:
+        community = known_actor(_url(item)) if isinstance(_url(item), str) else None
+        community = seen_community(owner, community.id) if isinstance(community, Community) else None
+        if community is None:
+            raise _unknown()
+        found.append(community)
+    return found
+
+
+def _feed_result(feed: Feed, owner: User) -> dict:
+    """The feed a write made or changed, as its logged activity names it (G8, G9)."""
+    return {'type': 'Feed', 'id': feed.public_url(), 'name': feed.title, 'preferredUsername': feed.name,
+            'url': feed.local_url(), 'posts': feed_posts_url(owner, feed)}
+
+
 def _seen_object(url, viewer: User):
     """The post or comment `url` names, if known here and the viewer may open it."""
     row = find_liked_object(url) if isinstance(url, str) else None
@@ -253,6 +288,9 @@ def _create(activity: dict, owner: User, auth: Authorised) -> dict:
     obj = activity.get('object')
     if c2s_mutes.is_filter(obj):   # F7: a keyword filter
         return _logged({'type': 'Create', 'actor': activity['actor'], 'object': c2s_mutes.create_filter(obj, owner)})
+    if isinstance(obj, dict) and obj.get('type') == 'Feed':   # G8 of the feeds spec
+        feed = c2s_feeds.make(obj, owner, _feed_communities(obj, owner), auth)
+        return _logged({'type': 'Create', 'actor': activity['actor'], 'object': _feed_result(feed, owner)})
     if isinstance(obj, dict) and obj.get('type') == 'Question':   # Q4 of the polls spec
         return _create_poll(activity, obj, owner, auth)
     if c2s_polls.looks_like_vote(obj):   # Q2: a vote, if it answers a poll; else a comment, as before
@@ -379,6 +417,9 @@ def _follow_target(url, owner: User):
 
 
 def _follow(activity: dict, owner: User, auth: Authorised) -> dict:
+    if (feed := _feed_named(_url(activity.get('object')), owner)) is not None:   # G7 of the feeds spec
+        c2s_feeds.subscribe(feed, owner)
+        return _logged(_served(activity, feed.public_url()))
     target = _follow_target(_url(activity.get('object')), owner)
     if not _membership(owner, target):
         if isinstance(target, Community):
@@ -403,7 +444,10 @@ def _undone(activity: dict, owner: User) -> dict:
 
 
 def _undo(activity: dict, undone: dict, owner: User, auth: Authorised) -> dict:
-    if undone['type'] == 'Follow':
+    if undone['type'] == 'Follow' and (feed := _feed_named(_url(undone.get('object')), owner)) is not None:   # G7
+        c2s_feeds.unsubscribe(feed, auth)
+        named = feed.public_url()
+    elif undone['type'] == 'Follow':
         target = _follow_target(_url(undone.get('object')), owner)
         if _membership(owner, target):
             if isinstance(target, Community):
@@ -441,6 +485,10 @@ def _undo(activity: dict, undone: dict, owner: User, auth: Authorised) -> dict:
 def _delete(activity: dict, owner: User, auth: Authorised) -> dict:
     if (row := c2s_mutes.own_filter(owner, activity.get('object'))) is not None:   # F7
         return _logged({'type': 'Delete', 'actor': activity['actor'], 'object': c2s_mutes.delete_filter(row, owner)})
+    if (feed := _feed_named(_url(activity.get('object')), owner)) is not None:   # G10 of the feeds spec
+        named = feed.public_url()
+        c2s_feeds.delete(feed, owner, auth)
+        return _logged({'type': 'Delete', 'actor': activity['actor'], 'object': named})
     message = _own_message(_url(activity.get('object')), owner)
     if message is not None:   # M10, as the web and the Mastodon API delete one
         message.deleted = True
@@ -697,6 +745,12 @@ def _update(activity: dict, owner: User, auth: Authorised) -> dict:
     obj = activity.get('object')
     if isinstance(obj, dict) and obj.get('type') in PERSON_TYPES:
         return _updated_person(activity, obj, owner)
+    if isinstance(obj, dict) and obj.get('type') == 'Feed':   # G9 of the feeds spec
+        feed = _feed_named(_url(obj.get('id')), owner)
+        if feed is None:
+            raise _unknown()
+        feed = c2s_feeds.edit(obj, feed, owner, _feed_communities(obj, owner), auth)
+        return _logged({'type': 'Update', 'actor': activity['actor'], 'object': _feed_result(feed, owner)})
     if c2s_mutes.is_filter(obj):   # F7
         return _logged({'type': 'Update', 'actor': activity['actor'], 'object': c2s_mutes.update_filter(obj, owner)})
     if not isinstance(obj, dict) or obj.get('type') not in OBJECT_TYPES:
@@ -862,8 +916,27 @@ def _private(activity: dict, named: str, owner: User) -> dict:
                     'target': bookmarks_url(owner)})
 
 
+def _filled(activity: dict, owner: User) -> dict | None:
+    """G11 of the feeds spec: an Add or Remove whose target is a feed puts the community it names into the feed or
+    takes it out, logged with no addressing; None when the target is not a feed."""
+    if _url(activity.get('target')) == bookmarks_url(owner):
+        return None
+    feed = _feed_named(_url(activity.get('target')), owner)
+    if feed is None:
+        return None
+    community = known_actor(_url(activity.get('object'))) if isinstance(_url(activity.get('object')), str) else None
+    community = seen_community(owner, community.id) if isinstance(community, Community) else None
+    if community is None:
+        raise _unknown()
+    c2s_feeds.fill(feed, community, owner, activity['type'] == 'Add')
+    return _logged({'type': activity['type'], 'actor': activity['actor'], 'object': community.public_url(),
+                    'target': feed.public_url()})
+
+
 def _add(activity: dict, owner: User, auth: Authorised) -> dict:
     """S1: the owner saves a post or comment; a second save changes nothing."""
+    if (filled := _filled(activity, owner)) is not None:
+        return filled
     row = _saved_row(activity, owner)
     if not _is_saved(row, owner):
         if isinstance(row, Post):
@@ -875,6 +948,8 @@ def _add(activity: dict, owner: User, auth: Authorised) -> dict:
 
 def _remove(activity: dict, owner: User, auth: Authorised) -> dict:
     """S1: the owner unsaves a post or comment; one not saved changes nothing."""
+    if (filled := _filled(activity, owner)) is not None:
+        return filled
     row = _saved_row(activity, owner)
     if _is_saved(row, owner):
         if isinstance(row, Post):
@@ -969,6 +1044,8 @@ def _scope_of(activity: dict, owner: User) -> tuple[str, dict | None]:
         return 'write:filters', None   # F7, as the Mastodon API's filters
     if kind == 'Update' and isinstance(activity.get('object'), dict) and activity['object'].get('type') in PERSON_TYPES:
         return 'write:accounts', None   # the owner's profile (P6), as update_credentials
+    if kind in ('Add', 'Remove') and _url(activity.get('target')) != bookmarks_url(owner):
+        return 'write:statuses', None   # G11: filling a feed, as the owner's other writes of their own things
     return SCOPES[kind], None
 
 
@@ -1003,7 +1080,7 @@ def post_outbox(owner: User, render):
             return insufficient_scope(scope)
         done = _undo(activity, undone, owner, auth) if undone is not None else \
             _HANDLERS[activity['type']](activity, owner, auth)
-    except (Refused, MediaRefused, c2s_mutes.Refused, c2s_polls.Refused) as refused:
+    except (Refused, MediaRefused, c2s_mutes.Refused, c2s_polls.Refused, c2s_feeds.Refused) as refused:
         db.session.rollback()
         return jsonify({'error': str(refused)}), refused.status
     except Exception as error:   # a shared action's abort or refusal (app.mastodon.errors)
@@ -1394,6 +1471,33 @@ def person_comments_page(user: User, person: User, size: int) -> tuple[list, str
     listing = CommentListing(person_id=person.id, profile_privacy=True)
     replies = comment_listing(user.id, Restrictions(user.id), listing).replies.filter(PostReply.deleted == False)  # noqa: E712
     return _posts_page(user, [Source(replies, PostReply)], size)   # a deleted one is no placeholder here, as the profile
+
+
+def feeds_reader_refused(user: User, scope: str):
+    """None when this GET of one of `user`'s feed or topic reads is its owner's, with a Bearer token covering `scope`
+    (spec 2026-12-26-c2s-feeds-topics-design G12: `read:follows` for the lists and the topic tree, `read:statuses` for
+    posts), else the refusal, as K6's."""
+    if bearer_credentials(request.headers.get('Authorization')) is None:
+        return _invalid_token()
+    refused = _owner_reader_refused(user, scope, 'feeds')
+    if refused is None:
+        g.oauth_user = user   # the post sources read the viewer from here, as communities_reader_refused
+    return refused
+
+
+def feed_posts_page(user: User, feed_id: int, size: int) -> tuple[list, str | None, bool]:
+    """One page of a feed's posts as the owner is shown them (G4), as community_posts_page."""
+    return _posts_page(user, timelines.feed_sources(feed_id), size)
+
+
+def topic_posts_page(user: User, topic_id: int, size: int) -> tuple[list, str | None, bool]:
+    """One page of a topic's posts as the owner is shown them (G6), as community_posts_page."""
+    return _posts_page(user, timelines.topic_sources(topic_id), size)
+
+
+def page_after() -> int | None:
+    """The `max_id` a keyset list continues after (K3, G3), or None."""
+    return _int_arg('max_id')
 
 
 def _posts_page(user: User, sources: list, size: int) -> tuple[list, str | None, bool]:

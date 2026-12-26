@@ -230,6 +230,17 @@ def community_sources(community_id: int) -> list[Source]:
     return _without_muted([Source(_posts(Listing(sort='', community_id=community_id, ignore_sticky=True)), Post)])
 
 
+def feed_sources(feed_id: int) -> list[Source]:
+    """A feed's posts as the viewer is shown them (the caller checked they may read it): the C2S read of a feed's
+    posts (spec 2026-12-26-c2s-feeds-topics-design G4)."""
+    return _without_muted([Source(_posts(Listing(sort='', feed_id=feed_id, ignore_sticky=True)), Post)])
+
+
+def topic_sources(topic_id: int) -> list[Source]:
+    """A topic's posts as the viewer is shown them, its sub-topics' too when it says so (G6)."""
+    return _without_muted([Source(_posts(Listing(sort='', topic_id=topic_id, ignore_sticky=True)), Post)])
+
+
 def list_sources(list_id: int) -> list[Source] | None:
     """The list's statuses, or None when it is not one of the viewer's lists."""
     if joined(g.oauth_user.id, list_id) is None:

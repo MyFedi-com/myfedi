@@ -1349,6 +1349,16 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   poll as the owner now reads it as `result`; and a `Create` of a `Question` to one community makes a poll with the
   website's limits (2 to 15 choices of up to 200 characters, `oneOf` or `anyOf`, `duration` one of its seven,
   `localOnly`). Both under `write:statuses` (spec `2026-12-26-c2s-polls-design.md`).
+- **C2S feeds and topics.** The owner's actor names `feeds` (the feeds they made or subscribed to),
+  `feedDirectory` (the public feeds of the domain they read) and `topics` (the website's topic tree, each node an
+  `OrderedCollection` with its communities and `children`); each feed is a `Feed` with its communities, `subscribed`,
+  `owned`, `public`, `sensitive` and `nsfl`, and a feed's or a topic's `posts` page lists its posts as the website's
+  feed and topic pages do. The outbox subscribes to a feed with a `Follow` (`join_feed`, as the website's Subscribe;
+  `Undo` leaves), makes one with a `Create` of a `Feed` (or a bare `Feed`) through `make_feed`, edits it with an
+  `Update` (fields left out keep their value), deletes the owner's own with a `Delete`, and puts a community into a
+  feed or takes it out with an `Add` or `Remove` whose `target` is the feed. Follow under `write:follows`, the rest
+  under `write:statuses`; secure mode's minimal actor keeps the three addresses (spec
+  `2026-12-26-c2s-feeds-topics-design.md`).
 - **Polls are listed, and close for every caller.** The shared keyset listing lists polls, so the C2S reads, a
   Mastodon app's timelines and the website's lists show them; only the alpha API's `get_post_list2` still leaves
   them out, and events stay out (the Owner, 2026-12-26). A poll that has ended takes no vote from the website's

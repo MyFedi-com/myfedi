@@ -77,7 +77,11 @@ def c2s_terms(user) -> dict:
             'action': {'@id': 'c2s:action'}, 'filtered': {'@id': 'c2s:filtered'},
             # the owner's state on a poll they read (spec 2026-12-26-c2s-polls-design Q1)
             'votable': {'@id': 'c2s:votable', '@type': 'xsd:boolean'},
-            'localOnly': {'@id': 'c2s:localOnly', '@type': 'xsd:boolean'}, 'voted': {'@id': 'c2s:voted'}}
+            'localOnly': {'@id': 'c2s:localOnly', '@type': 'xsd:boolean'}, 'voted': {'@id': 'c2s:voted'},
+            # the owner's feeds and topics (spec 2026-12-26-c2s-feeds-topics-design G1, G2, G5)
+            'feeds': {'@id': 'c2s:feeds', '@type': '@id'}, 'feedDirectory': {'@id': 'c2s:feedDirectory', '@type': '@id'},
+            'topics': {'@id': 'c2s:topics', '@type': '@id'}, 'Feed': 'c2s:Feed', 'children': {'@id': 'c2s:children'},
+            **{term: {'@id': f'c2s:{term}', '@type': 'xsd:boolean'} for term in ('subscribed', 'owned', 'public', 'nsfl')}}
 
 
 # F1: the actor's names for the owner's lists of blocks, mutes and filters, and the path of each under the actor
@@ -131,6 +135,31 @@ def communities_url(user) -> str:
 def directory_url(user) -> str:
     """The communities this server knows, for the owner (K1, K4)."""
     return f'{user.public_url()}/communities/all'
+
+
+def feeds_url(user) -> str:
+    """The feeds the owner made or subscribed to (spec 2026-12-26-c2s-feeds-topics-design G1, G3)."""
+    return f'{user.public_url()}/feeds/own'
+
+
+def feed_directory_url(user) -> str:
+    """The feeds this server lists, for the owner (G1, G3)."""
+    return f'{user.public_url()}/feeds/all'
+
+
+def feed_posts_url(user, feed) -> str:
+    """A feed's posts as the owner is shown them (G2, G4)."""
+    return f'{user.public_url()}/feeds/{feed.id}'
+
+
+def topics_url(user) -> str:
+    """The topic tree (G1, G5)."""
+    return f'{user.public_url()}/topics'
+
+
+def topic_posts_url(user, topic) -> str:
+    """A topic's posts as the owner is shown them (G5, G6)."""
+    return f'{user.public_url()}/topics/{topic.id}'
 
 
 def community_posts_url(user, community) -> str:
@@ -237,7 +266,11 @@ def person_document(user) -> dict:
     actor.update({term: mutes_url(user, term) for term in MUTES_TERMS})   # F1: blocks, mutes and filters
     actor.update({term: timeline_url(user, name) for term, name in TIMELINE_TERMS.items()})   # T1
     actor.update({term: tube_url(user, name) for term, name in TUBE_TERMS.items()})
-    actor['streams'] = [notifications_url(user), communities_url(user), directory_url(user), conversations_url(user)]
+    actor['feeds'] = feeds_url(user)   # G1: the owner's feeds and topics
+    actor['feedDirectory'] = feed_directory_url(user)
+    actor['topics'] = topics_url(user)
+    actor['streams'] = [notifications_url(user), communities_url(user), directory_url(user), conversations_url(user),
+                        feeds_url(user), feed_directory_url(user), topics_url(user)]
     if user.also_known_as:
         # Account migration: Mastodon moves an account only to one that names it here (a back-reference)
         actor['alsoKnownAs'] = list(user.also_known_as)

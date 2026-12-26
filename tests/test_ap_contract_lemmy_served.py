@@ -43,6 +43,11 @@ NOT_HERE = {
     '/u/<actor>/filters/<int:filter_id>': 'the owner\'s own C2S read, which Lemmy never fetches',
     '/u/<actor>/communities': 'the owner\'s own C2S read, which Lemmy never fetches',
     '/u/<actor>/communities/all': 'the owner\'s own C2S read, which Lemmy never fetches',
+    '/u/<actor>/feeds/own': 'the owner\'s own C2S read, which Lemmy never fetches',
+    '/u/<actor>/feeds/all': 'the owner\'s own C2S read, which Lemmy never fetches',
+    '/u/<actor>/feeds/<int:feed_id>': 'the owner\'s own C2S read, which Lemmy never fetches',
+    '/u/<actor>/topics': 'the owner\'s own C2S read, which Lemmy never fetches',
+    '/u/<actor>/topics/<int:topic_id>': 'the owner\'s own C2S read, which Lemmy never fetches',
     '/u/<actor>/communities/<int:community_id>': 'the owner\'s own C2S read, which Lemmy never fetches',
     '/u/<actor>/posts/<int:post_id>/comments': 'the owner\'s own C2S read, which Lemmy never fetches',
     '/u/<actor>/timelines/<any(following, local, federated, communities):collection>':

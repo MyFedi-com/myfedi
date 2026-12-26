@@ -31,12 +31,13 @@ from app.project_links import project_links
 from app.onion_store import onion_store_optional
 from app.activitypub.actor_lookup import find_actor_by_url
 from app.activitypub import featured_collections
-from app.activitypub import c2s_media, c2s_mutes, c2s_proxy, reader_media
+from app.activitypub import c2s_feeds, c2s_media, c2s_mutes, c2s_proxy, reader_media
 from app.activitypub.featured_collections import FEATURED_CONTEXT_TERMS
 from app.activitypub.person import c2s_terms, comments_url, communities_url, community_posts_url, \
     person_comments_url, person_posts_url, \
     MUTES_TERMS, mutes_url, blocked_url, bookmarks_url, conversation_url, conversations_url, directory_url, search_url, tag_posts_url, \
-    notifications_url, notification_url, person_document, timeline_url, tube_url
+    notifications_url, notification_url, person_document, timeline_url, tube_url, feeds_url, feed_directory_url, \
+    feed_posts_url, topics_url, topic_posts_url
 from app.activitypub.entitlement import PRIVATE_HEADERS, actor_document, addressees_of, audience_entitles, bearer_read_refused, signed_requester_actor, \
     without_blind_addressing
 from app.activitypub.signature import POST_REQUIRED, HttpSignature, publish_async_posts, signed_at, VerificationError, VerificationFormatError, default_context, LDSignature, \
@@ -118,6 +119,7 @@ import app.shared.user as shared_user   # the module: app.shared.user reaches th
 # The module, not the names: app.shared.tasks.pages reaches this file through
 # app.activitypub.signature before they are defined (import cycle: shared.tasks.pages)
 import app.shared.tasks.pages as shared_pages
+import app.shared.feed as shared_feed   # the module, as app.reads.posts imports it
 # The module, not the name: app.user.routes reaches this file through
 # app.activitypub.signature before show_profile is defined (import cycle: user.routes)
 import app.user.routes as user_routes
@@ -3404,6 +3406,132 @@ def user_community_posts(actor, community_id):
     if more:
         document['next'] = f"{address}?page=true&max_id={status_id(rows[-1])}"
     return _owner_collection(document)
+
+
+def _shown_communities(user, query) -> list:
+    """The communities of `query` the owner may see (K4's gates), for a feed's or a topic's `communities` (G2, G5)."""
+    return c2s.visible_communities(user).filter(Community.id.in_(query)).all()
+
+
+def feed_item(user, feed) -> dict:
+    """A feed as an owner read lists it (spec 2026-12-26-c2s-feeds-topics-design G2)."""
+    ids = c2s_feeds.feed_community_ids(feed)
+    shown = {community.id: community for community in _shown_communities(user, ids)}
+    item = {"type": "Feed", "id": feed.public_url(), "preferredUsername": feed.name,
+            "name": feed.title or feed.name, "url": feed.local_url(), "sensitive": bool(feed.nsfw or feed.nsfl),
+            "nsfl": bool(feed.nsfl), "public": bool(feed.public), "posts": feed_posts_url(user, feed),
+            "subscribed": c2s_feeds.is_subscribed(user, feed), "owned": shared_feed.may_edit_feed(feed, user.id),
+            "communities": [community_item(user, shown[i], c2s.is_joined(user, shown[i])) for i in ids if i in shown]}
+    if feed.description_html:
+        item['summary'] = feed.description_html
+    if (icon := reader_media.reader_image(feed.icon if feed.icon_id is not None else None,
+                                          reader_media.reader_base(user))) is not None:
+        item['icon'] = icon
+    return item
+
+
+def _topic_item(user, node: dict) -> dict:
+    """A topic of the tree (G5): its posts' address, name, machine name, communities and sub-topics."""
+    topic = node['topic']
+    communities = sorted(_shown_communities(user, db.session.query(Community.id).filter(Community.topic_id == topic.id)),
+                         key=lambda community: ((community.title or community.name).lower(), community.id))
+    return {"type": "OrderedCollection", "id": topic_posts_url(user, topic), "name": topic.name,
+            "preferredUsername": topic.machine_name,
+            "communities": [community_item(user, community, c2s.is_joined(user, community)) for community in communities],
+            "children": [_topic_item(user, child) for child in node['children']]}
+
+
+def _feed_read(actor, scope: str):
+    """The owner of a feed or topic read, or the redirect or refusal answering in their place (G12)."""
+    actor = actor.strip()
+    if not is_activitypub_request():   # D177, as the outbox
+        return redirect(url_for('activitypub.user_profile', actor=actor)), False
+    user = local_actor_user(actor)
+    if (refused := c2s.feeds_reader_refused(user, scope)) is not None:
+        return refused, False
+    return user, True
+
+
+def _feed_list(actor, address_of, page_of):
+    user, ok = _feed_read(actor, 'read:follows')
+    if not ok:
+        return user
+    address = address_of(user)
+    context = default_context() + [c2s_terms(user)]
+    if 'page' not in request.args:
+        return _owner_collection({"@context": context, "type": "OrderedCollection", "id": address,
+                                  "first": f"{address}?page=true"})
+    rows, cursor, more = page_of(user, c2s.page_after(), OUTBOX_PAGE_SIZE)
+    document = {"@context": context, "type": "OrderedCollectionPage",
+                "id": f"{address}?page=true" + (f"&max_id={cursor}" if cursor is not None else ''),
+                "partOf": address, "orderedItems": [feed_item(user, feed) for feed in rows]}
+    if more:
+        document['next'] = f"{address}?page=true&max_id={rows[-1].id}"
+    return _owner_collection(document)
+
+
+@bp.route('/u/<actor>/feeds/own', methods=['GET'])
+def user_feeds(actor):
+    """The feeds the owner made or subscribed to (G3), by title."""
+    return _feed_list(actor, feeds_url, c2s_feeds.own_feeds_page)
+
+
+@bp.route('/u/<actor>/feeds/all', methods=['GET'])
+def user_feed_directory(actor):
+    """The feeds this server lists for the owner (G3), by title."""
+    return _feed_list(actor, feed_directory_url, c2s_feeds.feed_directory_page)
+
+
+def _posts_collection(user, address: str, page_of):
+    """K5's collection of posts, or its page, for a feed's or a topic's posts (G4, G6)."""
+    context = default_context() + [c2s_terms(user)]
+    if 'page' not in request.args:
+        return _owner_collection({"@context": context, "type": "OrderedCollection", "id": address,
+                                  "first": f"{address}?page=true"})
+    rows, cursor, more = page_of()
+    document = {"@context": context, "type": "OrderedCollectionPage",
+                "id": f"{address}?page=true" + (f"&max_id={cursor}" if cursor is not None else ''),
+                "partOf": address, "orderedItems": _listed(user, 'posts', rows)}
+    if more:
+        document['next'] = f"{address}?page=true&max_id={status_id(rows[-1])}"
+    return _owner_collection(document)
+
+
+@bp.route('/u/<actor>/feeds/<int:feed_id>', methods=['GET'])
+def user_feed_posts(actor, feed_id):
+    """A feed's posts as the owner is shown them (G4), newest first; 404 for one they may not read."""
+    user, ok = _feed_read(actor, 'read:statuses')
+    if not ok:
+        return user
+    feed = c2s_feeds.seen_feed(user, feed_id)
+    if feed is None:
+        abort(404)
+    return _posts_collection(user, feed_posts_url(user, feed),
+                             lambda: c2s.feed_posts_page(user, feed.id, OUTBOX_PAGE_SIZE))
+
+
+@bp.route('/u/<actor>/topics', methods=['GET'])
+def user_topics(actor):
+    """The topic tree (G5), one page."""
+    user, ok = _feed_read(actor, 'read:follows')
+    if not ok:
+        return user
+    return _owner_collection({"@context": default_context() + [c2s_terms(user)], "type": "OrderedCollection",
+                              "id": topics_url(user),
+                              "orderedItems": [_topic_item(user, node) for node in c2s_feeds.topics()]})
+
+
+@bp.route('/u/<actor>/topics/<int:topic_id>', methods=['GET'])
+def user_topic_posts(actor, topic_id):
+    """A topic's posts as the owner is shown them (G6), newest first; 404 for an id that names none."""
+    user, ok = _feed_read(actor, 'read:statuses')
+    if not ok:
+        return user
+    topic = c2s_feeds.seen_topic(topic_id)
+    if topic is None:
+        abort(404)
+    return _posts_collection(user, topic_posts_url(user, topic),
+                             lambda: c2s.topic_posts_page(user, topic.id, OUTBOX_PAGE_SIZE))
 
 
 def _listed(user, place: str, rows: list) -> list[dict]:
