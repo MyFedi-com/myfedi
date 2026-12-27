@@ -13,7 +13,7 @@ import pytest
 import app.activitypub.actor as activitypub_actor
 from app import db
 from app.constants import POST_TYPE_EVENT
-from app.models import Event, Instance, Post, utcnow
+from app.models import Domain, Event, Instance, Post, utcnow
 from app.oauth_server import tokens
 from app.shared.post_fields import tags_from_string_old
 from tests.factories import make_community, make_community_flair, make_community_member, make_flair_block, make_post, \
@@ -368,6 +368,26 @@ def test_an_event_the_websites_form_would_refuse_is_refused_and_not_made(world, 
 ])
 def test_an_event_in_person_needs_its_whole_place(world, location, error):
     _refused(_create(world, _event(world, isOnline=False, onlineLink=None, location=location)), error)
+
+
+@pytest.mark.parametrize('overrides', [
+    {'onlineLink': 'https://banned.example/meet'},
+    {'attachment': [{'type': 'Link', 'href': 'https://banned.example/info', 'name': 'More info'}]},
+])
+def test_an_event_link_to_a_banned_domain_is_refused_as_the_websites_form_refuses_it(world, overrides):
+    db.session.add(Domain(name='banned.example', banned=True))
+    db.session.commit()
+    before = Post.query.count()
+    _refused(_create(world, _event(world, **overrides)), 'Links to banned.example are not allowed.')
+    assert Post.query.count() == before
+    post = _made(world, _event(world))
+    _refused(_update(world, post, _event(world, to=None, cc=None, **overrides)),
+             'Links to banned.example are not allowed.')
+
+
+def test_an_event_link_that_cannot_be_understood_is_refused(world):
+    _refused(_create(world, _event(world, onlineLink='https://[broken/meet')),
+             'This URL could not be understood. Please check it and try again.')
 
 
 def test_attendees_left_null_mean_no_limit(world):
