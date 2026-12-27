@@ -249,6 +249,16 @@ class TestEditingAnInstance:
         assert instance.popular is True
         assert instance.inbox == 'https://remote.test/other'
 
+    @pytest.mark.parametrize('ticked, kept', [({}, False), ({'dormant': 'y'}, True)])
+    def test_waking_an_instance_clears_its_wait(self, env, ticked, kept):
+        env.remote.dormant = True
+        env.remote.start_trying_again = utcnow()
+        db.session.commit()
+        client = client_for(env, 'manage remote instances')
+        post(client, f'/admin/instance/{env.remote.id}/edit', **self.payload(env, **ticked))
+        db.session.expire_all()
+        assert (db.session.get(Instance, env.remote.id).start_trying_again is not None) is kept
+
     def test_somebody_with_another_permission_may_not(self, env):
         client = client_for(env, 'edit cms pages')
         response = post(client, f'/admin/instance/{env.remote.id}/edit',

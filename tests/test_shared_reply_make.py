@@ -25,7 +25,7 @@ def _seed_for_reply(*, private=True, community_name='replies'):
 
     Unused communities and a post are made first so that the community, post and author ids differ; with equal ids, code
     that passed the wrong one would still work. A private community keeps the eager federation tasks from sending
-    anything.
+    anything, and both users are its members, or they could not comment there.
     """
     instance = make_instance('local.example', software='piefed')
     author = make_user(instance, 'author', local=True)
@@ -35,6 +35,9 @@ def _seed_for_reply(*, private=True, community_name='replies'):
     community = make_community(community_name)
     community.private = private
     db.session.commit()
+    if private:
+        make_community_member(author, community)
+        make_community_member(actor, community)
     make_post(community, author, 'https://local.example/burner')
     post = make_post(community, author, 'https://local.example/p/1')
     reply = make_post_reply(post, author)

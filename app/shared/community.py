@@ -35,7 +35,7 @@ from app.user.utils import search_for_user
 from app.storefront import current_storefront, primary_storefront, delete_memoized_everywhere, domain_authority, \
     domain_base_url, federating_base, instance_id_of, link_on, storefront_url
 from app.storefront_links import canonicalise_text
-from app.utils import authorise_api_user, blocked_communities, shorten_string, markdown_to_html, instance_banned, \
+from app.utils import invitation_needed, authorise_api_user, blocked_communities, shorten_string, markdown_to_html, instance_banned, \
     community_membership, joined_communities, moderating_communities, is_image_url, communities_banned_from, \
     piefed_markdown_to_lemmy_markdown, community_moderators, add_to_modlog, get_recipient_language, \
     moderating_communities_ids, moderating_communities_ids_all_users, gibberish, favorite_communities, \
@@ -57,6 +57,8 @@ def join_community(community_id: int, src, auth=None, user_id=None):
     community = db.session.get(Community, community_id)
     if community is not None and community.is_gone():   # a Group deleted on its home server takes no new members
         raise Exception('This community was deleted on its home server')
+    if community is not None and invitation_needed(db.session.get(User, user_id), community):
+        raise Exception('You need an invitation to join this community')
 
     send_async = not (current_app.debug or src == SRC_WEB)  # False if using a browser
 
@@ -72,6 +74,7 @@ def join_community(community_id: int, src, auth=None, user_id=None):
         # the join task clears these too, but an asynchronous one may run before the row above, and a read between the
         # two would cache the list without this community
         cache.delete_memoized(joined_communities, user_id)
+        cache.delete_memoized(community_membership_private, user_id)
 
     if src == SRC_API:
         return user_id

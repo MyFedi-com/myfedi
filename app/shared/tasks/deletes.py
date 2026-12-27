@@ -134,6 +134,17 @@ def _video_create(post) -> dict:
             '@context': default_context()}
 
 
+def _in_name_of(author: User, activity: dict) -> dict:
+    """`activity`, a moderator's Delete of `author`'s post or reply or the Undo of one, as if the author had sent it, for
+    servers that take a Delete only from the author. The moderator's reason is left out."""
+    renamed = dict(activity, id=activity_id(activity['type'].lower(), author), actor=author.public_url(),
+                   cc=list(activity['cc']))
+    renamed.pop('summary', None)
+    if activity['type'] == 'Undo':
+        renamed['object'] = _in_name_of(author, activity['object'])
+    return renamed
+
+
 def delete_object(user_id, object, is_post=False, is_restore=False, reason=None, session=None):
     if object is None:
         return
@@ -159,7 +170,14 @@ def delete_object(user_id, object, is_post=False, is_restore=False, reason=None,
     # return now though, if there aren't any
     if not is_post and community.local_only:
         return
-    followers = session.query(UserFollower).filter_by(local_user_id=user.id, is_inward=True).all()   # who follow the author: they are the cc below
+    # A post went to its author's followers, so its removal does too, in the author's name whoever removed it. A remote
+    # author's Delete is their own server's to send, and a deleted account signs nothing.
+    follower_sender = user
+    if is_post and object.user_id != user.id:
+        author = object.author
+        follower_sender = author if author.is_local() and not author.deleted else None
+    followers = [] if follower_sender is None else \
+        session.query(UserFollower).filter_by(local_user_id=follower_sender.id, is_inward=True).all()
     if not followers and community.local_only:
         return
 
@@ -257,10 +275,8 @@ def delete_object(user_id, object, is_post=False, is_restore=False, reason=None,
             author = None
         authors_delete = None
         if author is not None and not is_restore:
-            authors_delete = dict(delete, actor=author.public_url(), **{'@context': default_context()})
-            if author.id != user.id:
-                authors_delete['id'] = activity_id('delete', author)
-                authors_delete.pop('summary', None)
+            authors_delete = dict(delete if author.id == user.id else _in_name_of(author, delete),
+                                  **{'@context': default_context()})
         for instance in community.following_instances():
             if instance.inbox and instance.online() and not user.has_blocked_instance(instance.id) and not instance_banned(instance.domain):
                 if instance.software in MICROBLOG_APPS and not is_restore and not isinstance(object, Community):
@@ -303,6 +319,8 @@ def delete_object(user_id, object, is_post=False, is_restore=False, reason=None,
                 domains_sent_to.append(instance.domain)
     elif is_post and followers and not reason:
         payload = undo if is_restore else delete
+        if follower_sender.id != user.id:
+            payload = _in_name_of(follower_sender, payload)
         for follower in followers:
             # remote_user_id is nullable, and SQLAlchemy warns about get() with a NULL primary key.
             user_details = (session.get(User, follower.remote_user_id)
@@ -310,11 +328,12 @@ def delete_object(user_id, object, is_post=False, is_restore=False, reason=None,
             if user_details:
                 payload['cc'].append(user_details.public_url())
         instances = session.query(Instance).join(User, User.instance_id == Instance.id).join(UserFollower, UserFollower.remote_user_id == User.id)
-        instances = instances.filter(UserFollower.local_user_id == user.id, UserFollower.is_inward == True)   # who follow the author, not who the author follows
+        instances = instances.filter(UserFollower.local_user_id == follower_sender.id, UserFollower.is_inward == True)   # who follow the author, not who the author follows
         instances = instances.filter(Instance.gone_forever == False, Instance.dormant == False, Instance.id.not_in(hosted_instance_ids()))
         for instance in instances:
             if instance.inbox and instance.domain not in domains_sent_to:
-                send_post_request(instance.inbox, payload, user.private_key, user.public_url() + '#main-key')
+                send_post_request(instance.inbox, payload, follower_sender.private_key,
+                                  follower_sender.public_url() + '#main-key')
 
     # remove any notifications about deleted posts
     if is_post:

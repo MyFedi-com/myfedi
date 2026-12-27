@@ -68,7 +68,7 @@ from app.user.utils import unsubscribe_from_community, search_for_user, _get_use
 from app.ui_actions import fragment_or_back, to_user
 from app.page_meta import page_description, profile_context
 from app.utils import recipients_for
-from app.utils import instance_allowed, instance_banned, actor_contains_blocked_words
+from app.utils import instance_allowed, instance_banned, invitation_needed, actor_contains_blocked_words
 from app.storefront import is_hosted_server
 from urllib.parse import urlsplit
 from app.utils import etag_stamp, feed_open_to_clause, quoted_etag
@@ -1696,8 +1696,8 @@ def import_settings_task(user_id, redis_key):
                                     send_post_request(community.ap_inbox_url, follow, user.private_key,
                                                       user.public_url() + '#main-key')
                             else:  # for local communities, joining is instant
-                                banned = user_banned_from_community(user.id, community.id)
-                                if not banned:
+                                if not user_banned_from_community(user.id, community.id) and \
+                                        not invitation_needed(user, community):
                                     existing_member = session.query(CommunityMember).filter_by(user_id=user.id,
                                                                                       community_id=community.id).first()
                                     if not existing_member:

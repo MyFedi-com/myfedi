@@ -214,3 +214,26 @@ class TestTheInvariant:
         awaken_dormant_instance(instance)
         assert holds()
         assert instance.dormant is True
+
+    def test_wake_clears_every_trace_of_the_dormancy(self, instance):
+        instance.dormant = True
+        instance.gone_forever = True
+        instance.failures = 9
+        instance.start_trying_again = utcnow() - timedelta(days=30)
+
+        instance.wake()
+
+        assert instance.online() is True
+        assert instance.failures == 0
+        assert instance.start_trying_again is None
+
+    def test_a_wait_left_from_an_earlier_dormancy_does_not_survive_into_the_next(self, instance):
+        """Rows stored before waking cleared the wait may still hold one, on an instance that is awake."""
+        instance.start_trying_again = utcnow() - timedelta(days=30)
+        db.session.commit()
+
+        instance.update_dormant_gone()
+        db.session.commit()
+
+        assert instance.dormant is True
+        assert give_up_query_matches(instance) is False

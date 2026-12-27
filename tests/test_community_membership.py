@@ -10,13 +10,14 @@ from flask import render_template
 
 import pytest
 
+from cachelib import SimpleCache
 from flask_login import login_user
 
 from app import cache, db
 from app.auth.onboarding import join_topic
 from app.models import (Community, CommunityBan, CommunityJoinRequest,
                         CommunityMember, InstanceBan, Topic, User, utcnow)
-from app.utils import user_banned_from_community
+from app.utils import can_create_post_reply, user_banned_from_community
 from tests.factories import (make_community, make_community_member,
                              make_instance, make_user)
 
@@ -169,6 +170,134 @@ def test_an_unbanned_user_joins(app, world):
     assert _is_member(community, joiner)
     db.session.expire_all()
     assert db.session.get(Community, community.id).subscriptions_count == 1
+
+
+@pytest.mark.parametrize('way', ['web', 'api'])
+def test_a_new_member_of_a_private_community_may_comment_at_once(app, world, monkeypatch, way):
+    """The list of someone's private communities is cached, and was read before they joined."""
+    from app.community.subscribe import do_subscribe
+    from app.shared.community import join_community
+
+    community, joiner, _founder = world
+    community.private = True
+    joiner.verified = True
+    joiner.private_key = 'a key'   # only its presence is checked
+    db.session.commit()
+    monkeypatch.setitem(app.extensions['cache'], cache, SimpleCache())
+    assert can_create_post_reply(joiner, community) is False
+
+    if way == 'web':
+        with patch('app.community.routes.flash'):
+            do_subscribe(community.name, joiner.id)
+    else:
+        monkeypatch.setattr('app.shared.community.task_selector', lambda *args, **kwargs: True)
+        join_community(community.id, None, user_id=joiner.id)
+
+    db.session.expire_all()
+    assert can_create_post_reply(joiner, community) is True
+
+
+def _by_invitation_only(community):
+    community.private = True
+    community.invitations = 3   # INVITE_MODS_ONLY
+    db.session.commit()
+
+
+@pytest.mark.parametrize('private, invitations, joins', [
+    (True, 2, False), (True, 3, False), (True, 4, False), (True, 0, True), (True, None, True), (False, 3, True)])
+def test_joining_a_private_community_takes_an_invitation_when_its_settings_say_so(app, world, private, invitations,
+                                                                                 joins):
+    """Its address is enough to ask to join it, so the request itself must be refused."""
+    community, joiner, _founder = world
+    community.private = private
+    community.invitations = invitations
+    joiner.verified = True
+    joiner.private_key = 'a key'   # an approved account; only its presence is checked
+    db.session.commit()
+    client = app.test_client()
+    login(client, joiner)
+    token = csrf(app, client)
+
+    response = client.post(f'/community/{community.name}/subscribe', data={'csrf_token': token})
+
+    assert response.status_code == 302
+    assert bool(_is_member(community, joiner)) is joins
+    with client.session_transaction() as session:
+        flashes = [str(message) for _category, message in session.get('_flashes', [])]
+    assert ('You need an invitation to join this community.' in flashes) is not joins
+
+
+def test_the_join_button_is_not_swapped_for_leave_without_an_invitation(app, world):
+    community, joiner, _founder = world
+    _by_invitation_only(community)
+    joiner.verified = True
+    joiner.private_key = 'a key'   # an approved account; only its presence is checked
+    db.session.commit()
+    client = app.test_client()
+    login(client, joiner)
+    token = csrf(app, client)
+
+    response = client.post(f'/community/{community.name}/subscribe', data={'csrf_token': token},
+                           headers={'HX-Request': 'true'})
+
+    assert response.status_code == 403
+    assert not _is_member(community, joiner)
+
+
+@pytest.mark.parametrize('via_feed', [False, True])
+def test_a_feed_passes_over_a_community_that_takes_an_invitation_without_a_word(app, world, via_feed):
+    """The member followed the feed and never asked for that community."""
+    from app.community.subscribe import do_subscribe
+
+    community, joiner, _founder = world
+    _by_invitation_only(community)
+
+    with app.test_request_context(), patch('app.community.subscribe.flash') as flash:
+        login_user(joiner)
+        do_subscribe(community.name, joiner.id, joined_via_feed=via_feed)
+
+    assert flash.called is not via_feed
+    assert not _is_member(community, joiner)
+
+
+def test_an_admin_of_all_communities_joins_without_an_invitation(app, world):
+    from app.community.subscribe import do_subscribe
+
+    community, _joiner, founder = world
+    _by_invitation_only(community)
+
+    do_subscribe(community.name, founder.id)
+
+    assert _is_member(community, founder)
+
+
+def test_another_persons_invitation_does_not_count(app, world):
+    from app.community.subscribe import do_subscribe
+
+    community, joiner, _founder = world
+    _by_invitation_only(community)
+    _invitation(community, make_user(instance(), 'invited', local=True))
+    _invitation(make_community('elsewhere'), joiner)
+
+    do_subscribe(community.name, joiner.id)
+
+    assert not _is_member(community, joiner)
+
+
+@pytest.mark.parametrize('invited', [False, True])
+def test_the_api_takes_an_invitation_too(app, world, invited):
+    from app.shared.community import join_community
+
+    community, joiner, _founder = world
+    _by_invitation_only(community)
+    if invited:
+        _invitation(community, joiner)
+        join_community(community.id, None, user_id=joiner.id)
+    else:
+        with pytest.raises(Exception, match='You need an invitation to join this community'):
+            join_community(community.id, None, user_id=joiner.id)
+
+    assert bool(_is_member(community, joiner)) is invited
 
 
 def test_joining_twice_does_not_add_a_second_membership(app, world):
@@ -490,6 +619,7 @@ def test_accepting_an_invitation_joins_and_consumes_it(app, world):
     from app.models import CommunityInvitation
 
     community, joiner, founder = world
+    community.private = True
     community.invitations = 2  # INVITE_MEMBERS_ONLY
     db.session.commit()
     _invitation(community, joiner)

@@ -1103,6 +1103,23 @@ def test_importing_a_community_you_are_banned_from_does_not_join_it(app, env):
                                            community_id=community.id).count() == 0
 
 
+def test_importing_a_community_that_takes_an_invitation_does_not_join_it(app, env):
+    """The member supplies the file, so it can name any community."""
+    from app.models import CommunityMember
+
+    _client, viewer, _other = env
+    community = make_community('general')
+    community.private = True
+    community.invitations = 2  # INVITE_MEMBERS_ONLY
+    db.session.commit()
+
+    run_import_with(app, viewer,
+                    {'followed_communities': [community.ap_profile_id]},
+                    lambda *a, **k: community)
+
+    assert CommunityMember.query.filter_by(user_id=viewer.id, community_id=community.id).count() == 0
+
+
 def test_importing_a_community_you_already_belong_to_changes_nothing(app, env):
     from app.models import CommunityMember
 

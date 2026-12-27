@@ -2,8 +2,8 @@
 Undo of one), and the batch that deletes posts with a blocked image.
 
 A local community announces the Delete to its followers' instances and signs it, but microblog servers such as Mastodon
-get the author's own. A remote community is sent the user's own. A post's Delete also goes to the followers of
-whoever deletes it, unless a reason is given, as for a moderator's removal. A private message's goes to its recipient.
+get the author's own. A remote community is sent the user's own. A post's Delete also goes to its author's followers,
+in the author's name whoever deleted it, unless a reason is given. A private message's goes to its recipient.
 
 A delivery that fails is not raised: `post_request` stores an `ActivityPubLog` row for every attempt, even one with no
 inbox or to a route that isn't mocked. So a test that something was not sent counts those rows.
@@ -896,3 +896,88 @@ def test_a_delete_reaches_the_authors_remote_followers_and_never_who_the_author_
     assert _sent_activity(community_follower)['type'] == 'Announce'   # the community's followers still get it
     assert {str(call.request.url) for call in lenient_http.calls} == {
         'https://fan.example/inbox', 'https://community-fan.example/inbox'}
+
+
+def _moderator_with_a_follower(s):
+    """A local moderator of the community, whose own follower is on an instance with no mocked route."""
+    moderator = make_user(s.instance, 'moderator', local=True, with_keys=True)
+    make_community_member(moderator, s.community, is_moderator=True)
+    home = make_instance('modfan.example', software='lemmy')
+    home.inbox = 'https://modfan.example/inbox'
+    make_follow(moderator, make_user(home, 'modfan'), is_inward=True)
+    db.session.commit()
+    return moderator
+
+
+@pytest.mark.parametrize('local_community', [True, False])
+def test_a_moderators_removal_reaches_the_authors_followers_in_the_authors_name(db_session, http_mock, local_community):
+    """The moderator's followers never had the post, and a server deletes a post only at its author's word. The log
+    rows would show a delivery to the moderator's follower.
+    """
+    s = _seed(local_community=local_community, with_keys=True)
+    _make_deliverable(s)
+    if not local_community:
+        http_mock.post(PEER_INBOX).respond(200, json={})
+    fan_route, _inst, fan = _personal_follower(s, http_mock)
+    moderator = _moderator_with_a_follower(s)
+
+    delete_post(None, moderator.id, s.post.id)
+
+    sent = _sent_activity(fan_route)
+    assert (sent['type'], sent['actor']) == ('Delete', s.user.public_url())
+    assert sent['object']['id'] == s.post.public_url()
+    assert fan.public_url() in sent['cc']
+    assert _key_id_of(fan_route) == s.user.public_url() + '#main-key'
+    assert db.session.query(ActivityPubLog).count() == (1 if local_community else 2)
+
+
+def test_a_moderators_restore_reaches_the_authors_followers_in_the_authors_name(db_session, http_mock):
+    """Both the Undo and the Delete inside it are the author's, or a server would refuse the pair."""
+    s = _seed(with_keys=True)
+    _make_deliverable(s)
+    fan_route, _inst, _fan = _personal_follower(s, http_mock)
+    moderator = _moderator_with_a_follower(s)
+
+    restore_post(None, moderator.id, s.post.id)
+
+    sent = _sent_activity(fan_route)
+    assert (sent['type'], sent['object']['type']) == ('Undo', 'Delete')
+    assert sent['actor'] == sent['object']['actor'] == s.user.public_url()
+    assert _key_id_of(fan_route) == s.user.public_url() + '#main-key'
+    assert db.session.query(ActivityPubLog).count() == 1
+
+
+@pytest.mark.parametrize('case', ['remote', 'deleted'])
+def test_a_removal_is_not_sent_for_an_author_who_cannot_sign_it(db_session, http_mock, case):
+    """A remote author's Delete is their own server's to send, and a deleted account sends nothing. The community is
+    still told, which is the one log row.
+    """
+    s = _seed(local_community=False, with_keys=True)
+    peer = _make_deliverable(s)
+    community_route = http_mock.post(PEER_INBOX).respond(200, json={})
+    _personal_follower_without_a_mocked_route(s)
+    moderator = _moderator_with_a_follower(s)
+    if case == 'remote':
+        s.post.user_id = make_user(peer, 'remoteauthor').id
+    else:
+        s.user.deleted = True
+    db.session.commit()
+
+    delete_post(None, moderator.id, s.post.id)
+
+    assert len(community_route.calls) == 1
+    assert db.session.query(ActivityPubLog).count() == 1
+
+
+def test_a_moderators_removal_in_a_local_only_community_reaches_the_authors_followers(db_session, http_mock):
+    s = _seed(with_keys=True)
+    _make_deliverable(s)
+    fan_route, _inst, _fan = _personal_follower(s, http_mock)
+    moderator = make_user(s.instance, 'moderator', local=True, with_keys=True)   # nobody follows this one
+    s.community.local_only = True
+    db.session.commit()
+
+    delete_post(None, moderator.id, s.post.id)
+
+    assert _sent_activity(fan_route)['actor'] == s.user.public_url()
+    assert db.session.query(ActivityPubLog).count() == 1

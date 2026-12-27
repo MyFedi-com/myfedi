@@ -29,7 +29,7 @@ from app.shared.post import make_post
 from app.shared.reply import make_reply
 from app.shared.tasks.users import check_user_application
 from app.utils import set_setting
-from tests.factories import bearer, make_post as make_post_row, make_site, make_user
+from tests.factories import bearer, make_community_member, make_post as make_post_row, make_site, make_user
 from tests.test_onion_marker import REGISTRATION, ONION, PROXY, onion_context, proxy_ip, registration_env
 from tests.test_shared_post_edit import _api_input
 from tests.test_shared_tasks_users import _lowest_randint, _no_sleep, _recording_client, _seed
@@ -70,6 +70,7 @@ def a_post(user):
 
 
 def a_reply(user):
+    make_community_member(user, WORLD['post'].community)   # a private one, which only members may comment in
     make_reply({'body': f'reply number {next(REPLY_NUMBERS)}', 'notify_author': False, 'language_id': None, 'distinguished': False},
                WORLD['post'], None, SRC_API, auth=bearer(user))
 

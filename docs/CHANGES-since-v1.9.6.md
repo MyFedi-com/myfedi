@@ -2148,6 +2148,19 @@ A passive web scan of a test instance found:
   lives on one domain.
 - **A picture address that cannot be parsed stopped a purge.** A remote account whose avatar was at an address such as
   `https://[abc/x.png` could not be purged: the error left its content up. Such an address now names no file of ours.
+- **A member of this site could comment and vote in a private community they had not joined**, if they knew a post's
+  address. Comments and poll votes now need the membership that posts already did, and a ban from the community's whole
+  server refuses them at once.
+- **A private community whose settings ask for an invitation could be joined without one** by sending the join request
+  directly, through an app, a feed or a settings import. Joining now takes an invitation there, except for an admin of
+  all communities; one set to "Anyone can join" stays open, and nobody who is a member already loses that.
+- **A working server could be marked gone for good.** A server that had been offline and came back kept the date its old
+  wait ended, so the next time it went offline the health check took it for one that had been away for more than five
+  days, and nothing was sent to it until it contacted this one. Coming back now clears that date, and so does the first
+  step of a new outage.
+- **A moderator's removal of a post, when no reason was given, was sent to the moderator's followers**, not to the
+  author's, whose servers kept the post. It now goes to the author's followers' servers in the author's name, and so
+  does undoing it. A remote author's own server tells their followers.
 
 ## 4. Other fixes by area
 

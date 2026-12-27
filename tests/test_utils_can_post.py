@@ -8,6 +8,7 @@ User 1 always counts as an admin and passes most checks, so many tests first mak
 """
 from datetime import timedelta
 
+import pytest
 from flask import g
 
 from app import db
@@ -650,3 +651,62 @@ class TestCanCreatePostReplyCommunityBan:
         community = make_community('replyland20')
         ban_user_from_community(user, community)
         assert can_create_post_reply(user, community) is False
+
+    def test_an_instance_ban_missing_from_the_cached_community_list_is_refused(self, app, db_session, monkeypatch):
+        """`communities_banned_from` is cached for a day, so a new ban of the whole instance may not be in it yet."""
+        make_instance('test.piefed.local', software='piefed')  # id 1: user's instance
+        remote = make_instance('replycommunityinstance.example')  # id 2: community's instance
+        make_user(None, 'filler2', local=True)  # occupies id 1, off is_admin()'s path
+        user = make_user(None, 'replyinstancebanned', local=True, with_keys=True)
+        community = make_community('replyland21')
+        community.instance_id = remote.id
+        db.session.commit()
+        make_instance_ban(user, remote)
+        monkeypatch.setattr('app.utils.communities_banned_from', lambda user_id: [])
+        assert can_create_post_reply(user, community) is False
+
+
+class TestCanCreatePostReplyPrivateCommunity:
+    """Only members may comment in a private community, or vote in its polls, which asks the same permission. An
+    outsider can still name a post there, by its address.
+    """
+
+    @staticmethod
+    def _world(remote):
+        """A private community and an account that is neither its owner nor an admin."""
+        make_instance('test.piefed.local', software='piefed')  # id 1
+        make_user(None, 'filler', local=True)  # occupies id 1, off is_admin()'s path
+        if remote:
+            home = make_instance('replyoutsider.example')
+            user = make_user(home, 'replier')
+            user.ap_domain = home.domain
+        else:
+            user = make_user(None, 'replier', local=True, with_keys=True)
+        community = make_community('replyprivate')
+        community.private = True
+        db.session.commit()
+        return user, community
+
+    @pytest.mark.parametrize('remote', [False, True])
+    def test_a_non_member_is_refused(self, app, db_session, remote):
+        user, community = self._world(remote)
+        assert can_create_post_reply(user, community) is False
+
+    @pytest.mark.parametrize('remote', [False, True])
+    def test_a_member_is_allowed(self, app, db_session, remote):
+        user, community = self._world(remote)
+        make_community_member(user, community)
+        assert can_create_post_reply(user, community) is True
+
+    def test_a_moderator_is_allowed(self, app, db_session):
+        user, community = self._world(True)
+        make_community_member(user, community, is_moderator=True)
+        assert can_create_post_reply(user, community) is True
+
+    def test_a_podcast_may_reply_in_the_community_it_owns(self, app, db_session):
+        """It may post there without being a member, so it may answer there too."""
+        user, community = self._world(True)
+        user.ap_profile_id = community.ap_profile_id = 'https://replyoutsider.example/@podcast'
+        community.user_id = user.id
+        db.session.commit()
+        assert can_create_post_reply(user, community) is True

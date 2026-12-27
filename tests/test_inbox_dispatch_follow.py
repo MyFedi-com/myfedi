@@ -7,15 +7,16 @@ because the peer matches on those.
 """
 
 import pytest
+from cachelib import SimpleCache
 from flask import current_app
 
-from app import db
+from app import cache, db
 from app.activitypub import routes as activitypub_routes
 from app.activitypub.signature import RsaKeys
-from app.constants import NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST
-from app.models import ActivityPubLog, AllowedInstances, BannedInstances, CommunityMember, \
+from app.constants import INVITE_MEMBERS_ONLY, NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST
+from app.models import ActivityPubLog, AllowedInstances, BannedInstances, CommunityInvitation, CommunityMember, \
     FeedMember, Notification, UserFollower, utcnow
-from app.utils import get_setting, instance_banned, set_setting
+from app.utils import can_create_post_reply, get_setting, instance_banned, set_setting
 from tests.factories import ban_user_from_community, inbox_activity, make_community, \
     make_community_member, make_feed, make_follow, make_instance, make_instance_block, \
     make_site, make_user, make_user_block
@@ -148,6 +149,42 @@ def test_a_follow_of_a_local_community_creates_membership_and_accepts(app, db_se
     log = ActivityPubLog.query.one()
     assert log.activity_type == 'Follow'
     assert log.result == 'success'
+
+
+@pytest.mark.parametrize('invited', [False, True])
+def test_a_follow_of_a_community_that_takes_an_invitation(app, db_session, monkeypatch, invited):
+    """A private community is normally local-only too, which refuses every Follow; this one is not."""
+    monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
+    sends = record_sends(monkeypatch)
+    follower, community = _seed_follow_of_local_community()
+    community.private = True
+    community.invitations = INVITE_MEMBERS_ONLY
+    if invited:
+        db.session.add(CommunityInvitation(community_id=community.id, user_id=follower.id))
+    db.session.commit()
+
+    dispatch(inbox_activity(follower, activity_type='Follow', object_uri=community.ap_profile_id))
+
+    assert [body['type'] for _uri, body, _key in sends] == ['Accept' if invited else 'Reject']
+    assert CommunityMember.query.count() == invited
+    if not invited:
+        assert ActivityPubLog.query.one().exception_message == 'Joining takes an invitation'
+
+
+def test_a_new_member_of_a_private_community_may_comment_at_once(app, db_session, monkeypatch):
+    """The list of someone's private communities is cached, and was read before they joined."""
+    monkeypatch.setitem(app.extensions['cache'], cache, SimpleCache())
+    record_sends(monkeypatch)
+    follower, community = _seed_follow_of_local_community()
+    community.private = True
+    follower.ap_domain = 'peer.example'
+    db.session.commit()
+    assert can_create_post_reply(follower, community) is False
+
+    dispatch(inbox_activity(follower, activity_type='Follow', object_uri=community.ap_profile_id))
+
+    db.session.expire_all()
+    assert can_create_post_reply(follower, community) is True
 
 
 def test_a_follow_from_an_existing_member_re_sends_the_accept(

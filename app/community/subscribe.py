@@ -11,8 +11,8 @@ from app.extensions import cache, celery, db
 from app.federation_urls import activity_id
 from app.local_names import local_named, split_local_name
 from app.models import Community, CommunityJoinRequest, CommunityMember, User
-from app.utils import community_link_markup, community_membership, get_task_session, joined_communities, \
-    patch_db_session, user_banned_from_community
+from app.utils import community_link_markup, community_membership, community_membership_private, get_task_session, \
+    invitation_needed, joined_communities, patch_db_session, user_banned_from_community
 
 
 # The task keeps this name so that one queued before an update still runs after it.
@@ -21,7 +21,7 @@ def do_subscribe(actor, user_id, admin_preload=False, joined_via_feed=False):
     """Joins `user_id` to the community `actor` names: at once for a local one, else a Follow is sent and the join stays
     pending until its server accepts. The subscribe route, the admin preload form and feed subscriptions call it,
     directly or as a Celery task. With `admin_preload` the outcome comes back as a dict instead of being flashed, and a
-    banned user is not answered with a 401."""
+    banned user is not answered with a 401. A community that takes an invitation the user lacks is not joined."""
     actor = actor.strip()
     local = split_local_name(actor)  # before the app context below, which hides the request's storefront
     with current_app.app_context():
@@ -53,6 +53,13 @@ def do_subscribe(actor, user_id, admin_preload=False, joined_via_feed=False):
                         else:
                             pre_load_message['user_banned'] = True
                             return pre_load_message
+                    if invitation_needed(user, community):   # a feed passes over it without a word
+                        if admin_preload:
+                            pre_load_message['status'] = 'invitation needed'
+                            return pre_load_message
+                        if not joined_via_feed and current_user and current_user.is_authenticated and current_user.id == user_id:
+                            flash(_('You need an invitation to join this community.'), 'warning')
+                        return
                     if community_membership(user, community) != SUBSCRIPTION_MEMBER and community_membership(user, community) != SUBSCRIPTION_PENDING:
                         existing_membership = CommunityMember.query.filter_by(user_id=user.id, community_id=community.id).first()
                         if not existing_membership:
@@ -89,6 +96,7 @@ def do_subscribe(actor, user_id, admin_preload=False, joined_via_feed=False):
                             pre_load_message['status'] = 'already subscribed, or subscription pending'
 
                     cache.delete_memoized(community_membership, user, community)
+                    cache.delete_memoized(community_membership_private, user.id)
                     cache.delete_memoized(joined_communities, user.id)
                     if admin_preload:
                         return pre_load_message

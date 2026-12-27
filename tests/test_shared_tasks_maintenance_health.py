@@ -305,6 +305,7 @@ class TestMonitorHealthyInstances:
         instance = _seed_instance('healthy.example')
         instance.nodeinfo_href = 'https://healthy.example/nodeinfo/2.0'
         instance.failures = 4
+        instance.start_trying_again = utcnow() - timedelta(days=30)   # left from an earlier dormancy
         db.session.commit()
 
         monitor_healthy_instances()
@@ -315,6 +316,7 @@ class TestMonitorHealthyInstances:
         assert reloaded.version == '1.2.3'
         assert reloaded.failures == 0
         assert reloaded.dormant is False
+        assert reloaded.start_trying_again is None
 
     def test_a_non_200_node_response_drops_the_href_and_counts_a_failure(self, db_session, monkeypatch):
         """Without an address, the next run looks for it again."""
@@ -705,6 +707,7 @@ class TestCheckInstanceHealthRecheck:
         db.session.expire_all()
         reloaded = db.session.query(Instance).filter_by(domain='back.example').first()
         assert reloaded.dormant is False
+        assert reloaded.start_trying_again is None
         assert reloaded.software == 'piefed'
         assert reloaded.version == '1.2.3'
         assert reloaded.failures == 0
@@ -752,6 +755,7 @@ class TestCheckInstanceHealthRecheck:
         reloaded = db.session.query(Instance).filter_by(domain='found.example').first()
         assert reloaded.nodeinfo_href == 'https://found.example/nodeinfo/2.0'
         assert reloaded.dormant is False
+        assert reloaded.start_trying_again is None
 
     def test_discovery_matches_the_https_schema_2_0_variant(self, db_session, monkeypatch):
         monkeypatch.setattr(

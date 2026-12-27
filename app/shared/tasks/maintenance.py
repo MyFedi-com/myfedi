@@ -645,8 +645,7 @@ def check_instance_health():
                                 if 'software' in node_json:
                                     instance.software = node_json['software']['name'].lower()[:50]
                                     instance.version = node_json['software']['version'][:50]
-                                    instance.failures = 0
-                                    instance.dormant = False
+                                    instance.wake()
                                     current_app.logger.info(f"Dormant instance {instance.domain} is back online")
                             finally:
                                 node.close()
@@ -667,8 +666,7 @@ def check_instance_health():
                                         'http://nodeinfo.diaspora.software/ns/schema/2.1'
                                     ]:
                                         instance.nodeinfo_href = links['href']
-                                        instance.failures = 0
-                                        instance.dormant = False
+                                        instance.wake()
                                         current_app.logger.info(f"Dormant instance {instance.domain} is back online")
                                         break
                             finally:
@@ -755,9 +753,7 @@ def monitor_healthy_instances():
                                 'http://nodeinfo.diaspora.software/ns/schema/2.1'
                             ]:
                                 instance.nodeinfo_href = links['href']
-                                instance.failures = 0
-                                instance.dormant = False
-                                instance.gone_forever = False
+                                instance.wake()
                                 matched = True
                                 break
                         if not matched:
@@ -786,9 +782,7 @@ def monitor_healthy_instances():
                             users = ((node_json.get('usage') or {}).get('users') or {}) if isinstance(node_json, dict) else {}
                             instance.active_1mo = users.get('activeMonth') if isinstance(users.get('activeMonth'), int) else instance.active_1mo
                             instance.active_6mo = users.get('activeHalfyear') if isinstance(users.get('activeHalfyear'), int) else instance.active_6mo
-                            instance.failures = 0
-                            instance.dormant = False
-                            instance.gone_forever = False
+                            instance.wake()
                     elif node.status_code >= 300:
                         instance.nodeinfo_href = None
                         instance.failures += 1

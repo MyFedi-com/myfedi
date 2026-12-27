@@ -1111,8 +1111,10 @@ def subscribe(actor):
     if actor_to_community(actor) is None and (instance := microblog_server_view(actor)) is not None:
         join_server_view(current_user.id, instance)
         return server_view_button_response(actor, joined=True, htmx=htmx)
-    do_subscribe(actor, current_user.id, admin_preload=htmx)
+    outcome = do_subscribe(actor, current_user.id, admin_preload=htmx)
     if htmx:
+        if outcome.get('status') == 'invitation needed':
+            abort(403)   # htmx then leaves the Join button as it is
         if request.form.get('reply') == 'text':   # a post teaser's Join link is swapped for a word, not a button
             return _('Joined')
         community = actor_to_community(actor)

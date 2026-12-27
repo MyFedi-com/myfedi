@@ -500,6 +500,20 @@ def test_poll_vote_from_a_user_who_may_not_reply_is_refused(app, db_session, mon
     assert row.exception_message == 'Not allowed to vote in this poll'
 
 
+def test_an_outsiders_poll_vote_in_a_private_community_is_refused(app, db_session, monkeypatch):
+    monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
+    voter, post, _choice = _seed_poll_scenario()
+    post.community.private = True
+    db.session.commit()
+
+    request_json = {'id': 'https://peer.example/activities/1', 'object': post.ap_id, 'choice_text': 'yes'}
+
+    process_poll_vote(voter, True, request_json, False)
+
+    assert PollChoiceVote.query.count() == 0
+    assert ActivityPubLog.query.one().exception_message == 'Not allowed to vote in this poll'
+
+
 def test_a_poll_vote_without_choice_text_is_refused(app, db_session, monkeypatch):
     """`choice_text` comes from the peer and may be missing."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)

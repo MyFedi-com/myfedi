@@ -2889,6 +2889,8 @@ def admin_instance_edit(instance_id):
         shared_admin.set_instance_silenced(instance, form.silenced.data, form.trusted.data)
         instance.dormant = form.dormant.data
         instance.gone_forever = form.gone_forever.data
+        if instance.online():
+            instance.start_trying_again = None   # as Instance.wake; the failure count stays
         instance.trusted = form.trusted.data
         instance.posting_warning = sanitise_posting_warning(form.posting_warning.data)
         instance.popular = form.popular.data

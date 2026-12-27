@@ -132,7 +132,7 @@ from app.utils import banned_ip_addresses, user_banned_from_community, gibberish
     orjson_response, moderating_communities, joined_communities, moderating_communities_ids, \
     moderating_communities_ids_all_users, publish_sse_event, blocked_users, block_honey_pot, instance_allowed, \
     requestor_domain, markdown_to_html, allowlist_html, blocklist_membership, activity_is_type, admin_required, \
-    login_required
+    login_required, community_membership_private, invitation_needed
 from app.media_ranges import accepted_media_ranges
 from app.url_checks import url_host
 from app.capped_fetch import FETCH_MAX_BYTES
@@ -1096,9 +1096,7 @@ def shared_inbox():
         if actor.instance_id and (actor.instance.last_seen is None or
                                   actor.instance.last_seen.replace(second=0, microsecond=0) != now_minute):
             actor.instance.last_seen = utcnow()
-            actor.instance.dormant = False
-            actor.instance.gone_forever = False
-            actor.instance.failures = 0
+            actor.instance.wake()
         # the address is the audit trail, so it is written whenever it changes, not held to the minute above; a bounced
         # activity blanks it
         if actor.instance_id and not request.environ.get(PARKED_RERUN_ENVIRON):   # a re-run has no sender address
@@ -1536,6 +1534,9 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                             if user_banned:
                                 log_incoming_ap(id, APLOG_FOLLOW, APLOG_FAILURE, saved_json, 'Remote user has been banned')
                                 reject_follow = True
+                            elif invitation_needed(user, community):
+                                log_incoming_ap(id, APLOG_FOLLOW, APLOG_FAILURE, saved_json, 'Joining takes an invitation')
+                                reject_follow = True
                         if reject_follow:
                             # send reject message to deny the follow
                             reject = {"@context": default_context(), "actor": community.public_url(),
@@ -1555,6 +1556,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                                 user.last_seen = utcnow()
                                 session.commit()
                                 cache.delete_memoized(community_membership, user, community)
+                                cache.delete_memoized(community_membership_private, user.id)
                                 community.invalidate_following_instances()
                                 mark_accepted(core_activity, announced)   # an Undo may release it
                             # send accept message to acknowledge the follow - again, if they are already a member, as a

@@ -45,6 +45,7 @@ def test_a_successful_delivery_updates_instance_bookkeeping(app, signing_peer, m
     instance.last_seen = utcnow().replace(year=2000)
     instance.dormant = True
     instance.gone_forever = True
+    instance.start_trying_again = utcnow().replace(year=2000)
     instance.failures = 3
     instance.ip_address = 'stale-sentinel'
     db.session.commit()
@@ -58,6 +59,7 @@ def test_a_successful_delivery_updates_instance_bookkeeping(app, signing_peer, m
     assert instance.last_seen >= before
     assert instance.dormant is False
     assert instance.gone_forever is False
+    assert instance.start_trying_again is None, 'the next dormancy would be taken for the end of this one'
     assert instance.failures == 0
     # the test client's default REMOTE_ADDR
     assert instance.ip_address == '127.0.0.1'

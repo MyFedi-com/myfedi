@@ -397,14 +397,14 @@ def make_admin(user: User) -> User:
 
 
 def make_community_member(user: User, community: Community, is_moderator: bool = False) -> CommunityMember:
-    member = CommunityMember(
-        user_id=user.id,
-        community_id=community.id,
-        is_moderator=is_moderator,
-        is_owner=False,
-        is_banned=False,
-    )
-    db.session.add(member)
+    """Make `user` a member of `community`, or give the membership they have already the role asked for."""
+    member = CommunityMember.query.filter_by(user_id=user.id, community_id=community.id).first()
+    if member is None:
+        member = CommunityMember(user_id=user.id, community_id=community.id)
+        db.session.add(member)
+    member.is_moderator = is_moderator
+    member.is_owner = False
+    member.is_banned = False
     db.session.commit()
     return member
 
@@ -954,8 +954,8 @@ def seed_post_context(*, private=True, community_name='interactions'):
     """One instance, one site, one community, an author, a voter and a post.
 
     Call it before any other row is made: make_community's instance is the one with id 1. `private=True` makes the
-    federation tasks return at their first guard, so no test sends anything. The author and the voter are local, or
-    authorise_api_user would refuse their tokens.
+    federation tasks return at their first guard, so no test sends anything; the author and the voter are its members,
+    or they could not comment or vote in polls there. Both are local, or authorise_api_user would refuse their tokens.
     """
     instance = make_instance('local.example', software='piefed')
     site = make_site()
@@ -964,6 +964,9 @@ def seed_post_context(*, private=True, community_name='interactions'):
     community = make_community(community_name)
     community.private = private
     db.session.commit()
+    if private:
+        make_community_member(author, community)
+        make_community_member(voter, community)
     post = make_post(community, author, 'https://local.example/p/1')
     return SimpleNamespace(instance=instance, site=site, author=author,
                            voter=voter, community=community, post=post)

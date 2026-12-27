@@ -486,10 +486,23 @@ class Instance(db.Model):
                                   {'instance_id': self.id}).scalar()
 
     def update_dormant_gone(self):
+        """Call after counting a failed request in `failures`: makes the instance dormant, or gone forever if it was
+        dormant already. A new dormancy starts with no wait, as one left from an earlier dormancy would make maintenance
+        mark the instance gone forever at once."""
         if self.failures > 7 and self.dormant == True:
             self.gone_forever = True
         elif self.failures > 2 and self.dormant == False:
             self.dormant = True
+            self.start_trying_again = None
+
+    def wake(self):
+        """Call when the instance has shown that it is alive, by sending to us or answering a health check, so that
+        deliveries to it resume. Clears the whole record of its dormancy, `start_trying_again` too. The caller
+        commits."""
+        self.dormant = False
+        self.gone_forever = False
+        self.failures = 0
+        self.start_trying_again = None
 
     def can_gallery(self):
         return self.software != 'lemmy'

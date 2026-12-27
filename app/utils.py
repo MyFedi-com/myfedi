@@ -85,7 +85,7 @@ from app.models import blocked_instances, blocked_users, blocklist_membership, r
 from app.models import SETTING_COLUMNS, emoji_filter_patterns, CronJobLog, Settings, default_config, Domain, Instance, \
     BannedInstances, User, Community, DomainBlock, IpBan, IP_BAN_FROM_BAN, Site, Post, utcnow, Filter, \
     CommunityMember, InstanceBlock, CommunityBan, Topic, Language, File, ModLog, CommunityBlock, Feed, FeedMember, \
-    CommunityFlair, CommunityJoinRequest, Notification, UserNote, PostReply, PostReplyBookmark, AllowedInstances, \
+    CommunityFlair, CommunityInvitation, CommunityJoinRequest, Notification, UserNote, PostReply, PostReplyBookmark, AllowedInstances, \
     InstanceBan, Tag, Emoji, UserExtraField, RevokedToken, CommunityFavorite, UserFollower, CommunityFlairBlock, Role, \
     RolePermission, ServerViewMember
 from app.tables.email_blocks import user_email_refused
@@ -3137,6 +3137,24 @@ def may_take_back_vote(user, vote, content) -> bool:
     return vote.effect == 0 or can_downvote(user, content.community)
 
 
+def invitation_needed(user, community: Community) -> bool:
+    """Whether `user` must be invited before joining `community` and has not been. Ask it wherever someone joins of
+    their own accord. Only a private community has a joining process, and an admin of all communities joins freely."""
+    if not community.private or (community.invitations or 0) <= INVITE_APPLY:
+        return False
+    if user_access('administer all communities', user.id, on=community):
+        return False
+    return db.session.query(CommunityInvitation).filter_by(community_id=community.id, user_id=user.id).first() is None
+
+
+def owns_podcast_twin(user, community: Community) -> bool:
+    """Whether `user` is a Castopod podcast and `community` its Community twin (same ap_profile_id). The permission
+    checks let it into its own twin, even a private or restricted one. Inline because app.discovery.podcast imports this
+    module."""
+    return community.user_id == user.id and not user.is_local() and bool(user.ap_profile_id) and \
+        community.ap_profile_id == user.ap_profile_id
+
+
 def can_create_post(user, content: Community) -> bool:
     if content is None:
         return False
@@ -3147,11 +3165,8 @@ def can_create_post(user, content: Community) -> bool:
     if user.ban_posts and not user.is_local():
         return False
 
-    # A Castopod podcast owns its Community twin (same ap_profile_id), so it posts there even when the twin is
-    # restricted_to_mods or private, and is exempt from the new-account cap (its backfill brings up to 50 episodes at
-    # once). Inline because app.discovery.podcast imports this module.
-    is_podcast_owner = content.user_id == user.id and not user.is_local() and bool(user.ap_profile_id) and \
-        content.ap_profile_id == user.ap_profile_id
+    # also exempt from the new-account cap below: its backfill brings up to 50 episodes at once
+    is_podcast_owner = owns_podcast_twin(user, content)
 
     if user.is_local():
         if not user.verified or user.private_key is None:
@@ -3194,6 +3209,9 @@ def can_create_post(user, content: Community) -> bool:
 
 
 def can_create_post_reply(user, content: Community) -> bool:
+    """Whether `user` may comment in the community `content`, or vote in its polls. Asked for every comment and poll
+    vote, from the site, the APIs, other servers and backfill, before anything is stored. Unlike can_create_post it has
+    no limit for new accounts and ignores `restricted_to_mods`."""
     if user is None or content is None or user.banned:
         return False
 
@@ -3222,7 +3240,15 @@ def can_create_post_reply(user, content: Community) -> bool:
     if content.local_only and not user.is_local():
         return False
 
+    # Members only, as in can_create_post: an outsider can still name a post here, by its address
+    if content.private and not owns_podcast_twin(user, content) and \
+            content.id not in community_membership_private(user.id):
+        return False
+
     if content.id in communities_banned_from(user.id):
+        return False
+
+    if content.instance_id in banned_instances(user.id):
         return False
 
     return True
