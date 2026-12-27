@@ -16,12 +16,12 @@ from sqlalchemy import func
 
 from app.extensions import db
 from app.activitypub import actor_lookup as activitypub_actor
-from app.activitypub import c2s_feeds, c2s_media, c2s_mutes, c2s_polls
+from app.activitypub import c2s_feeds, c2s_flair_events, c2s_media, c2s_mutes, c2s_polls
 from app.activitypub.c2s_refusal import Refused
 from app.activitypub.person import bookmarks_url, conversations_url, feed_posts_url, notification_url
 from app.activitypub.signature import default_context
 from app.activitypub.util import create_activity_of, find_liked_object, find_microblogging_community
-from app.constants import CONTENT_WARNING_MAX, POST_TYPE_ARTICLE, POST_TYPE_GALLERY, POST_TYPE_LINK, POST_TYPE_POLL, \
+from app.constants import CONTENT_WARNING_MAX, POST_TYPE_ARTICLE, POST_TYPE_EVENT, POST_TYPE_GALLERY, POST_TYPE_LINK, POST_TYPE_POLL, \
     SRC_API, VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
 from app.local_only import hidden_here
 from app.mastodon.compose import album_of, with_pictures
@@ -281,8 +281,8 @@ def _draft(obj: dict, owner: User) -> _Draft:
 
 
 def _create(activity: dict, owner: User, auth: Authorised) -> dict:
-    """A filter, feed, poll or vote made, by the object's shape; else a reply, a post (addressed to a community, Public
-    or the owner's followers) or a direct message."""
+    """A filter, feed, poll, event or vote made, by the object's shape; else a reply, a post (addressed to a community,
+    Public or the owner's followers) or a direct message."""
     obj = activity.get('object')
     if c2s_mutes.is_filter(obj):
         return _logged({'type': 'Create', 'actor': activity['actor'], 'object': c2s_mutes.create_filter(obj, owner)})
@@ -291,6 +291,8 @@ def _create(activity: dict, owner: User, auth: Authorised) -> dict:
         return _logged({'type': 'Create', 'actor': activity['actor'], 'object': _feed_result(feed, owner)})
     if isinstance(obj, dict) and obj.get('type') == 'Question':
         return _create_poll(activity, obj, owner, auth)
+    if c2s_flair_events.is_event(obj):
+        return _create_event(activity, obj, owner, auth)
     if c2s_polls.looks_like_vote(obj):
         parent = _seen_object(_url(obj.get('inReplyTo')), owner)
         if c2s_polls.is_poll(parent):
@@ -327,14 +329,15 @@ def _create_reply(obj: dict, draft: _Draft, owner: User, auth: Authorised) -> di
 
 
 def _create_post(obj: dict, draft: _Draft, community: Community, visibility: str, auth: Authorised) -> dict:
-    """A post in `community`: one picture makes an image post, as the Mastodon API's statuses do, and more a gallery.
-    Refused when it has nothing to take a title from."""
+    """A post in `community`, with the community's flairs its `tag` names: one picture makes an image post, as the
+    Mastodon API's statuses do, and more a gallery. Refused when it has nothing to take a title from."""
     named = isinstance(obj.get('name'), str) and obj['name'].strip() != ''
     if not named and not draft.text.strip() and not draft.files:
         raise Refused("Validation failed: Title can't be blank")
     fields = {'title': _title(obj, draft.text), 'body': draft.text, 'url': draft.link,
               'nsfw': obj.get('sensitive') is True, 'language_id': draft.language_id, 'notify_author': True,
               'ai_generated': False, 'visibility': visibility, 'content_warning': draft.warning}
+    fields['flair_id'] = [flair.id for flair in c2s_flair_events.named_flairs(obj, community) or []]
     kind, album = POST_TYPE_LINK if draft.link else POST_TYPE_ARTICLE, None
     if len(draft.files) == 1:
         kind = POST_TYPE_LINK
@@ -776,8 +779,8 @@ def _update(activity: dict, owner: User, auth: Authorised) -> dict:
         return _logged({'type': 'Update', 'actor': activity['actor'], 'object': _feed_result(feed, owner)})
     if c2s_mutes.is_filter(obj):
         return _logged({'type': 'Update', 'actor': activity['actor'], 'object': c2s_mutes.update_filter(obj, owner)})
-    if not isinstance(obj, dict) or obj.get('type') not in OBJECT_TYPES:
-        raise Refused('an Update needs a Note, Article or Page')
+    if not isinstance(obj, dict) or (obj.get('type') not in OBJECT_TYPES and not c2s_flair_events.is_event(obj)):
+        raise Refused('an Update needs a Note, Article, Page or Event')
     _refuse_other_actor(obj, 'attributedTo', owner)
     named = _url(obj.get('id'))
     message = _own_message(named, owner)
@@ -808,8 +811,16 @@ def _edit_reply(obj: dict, row: PostReply, warning: str | None, auth: Authorised
 
 
 def _edit_post(obj: dict, row: Post, warning: str | None, auth: Authorised) -> None:
-    """Edits a post through the shared action, keeping what the object does not name. An article may gain a link and so
-    become a link post, but no post may lose its link."""
+    """Edits a post through the shared action, keeping what the object does not name: its flair unless `tag` names
+    flairs (F4), and always its hashtags, which the shared action would otherwise clear. An article may gain a link and
+    so become a link post, but no post may lose its link. An event post takes an `Event` (F5) or a `Page`, which keeps
+    its event; any other post refuses an `Event`."""
+    flairs = c2s_flair_events.named_flairs(obj, row.community)
+    kept = {'flair_id': [flair.id for flair in (row.flair if flairs is None else flairs)],
+            'tags': ', '.join(tag.name for tag in row.tags)}
+    if c2s_flair_events.is_event(obj):
+        _edit_event(obj, row, warning, kept, auth)
+        return
     link = _edited_link(obj, row.url)
     if link != row.url and row.type not in (POST_TYPE_ARTICLE, POST_TYPE_LINK):
         raise Refused("Validation failed: This post's link can't be changed")
@@ -826,8 +837,25 @@ def _edit_post(obj: dict, row: Post, warning: str | None, auth: Authorised) -> N
     nsfw = obj['sensitive'] is True if 'sensitive' in obj else row.nsfw
     shared_post.edit_post({'title': title, 'body': text, 'url': link, 'nsfw': nsfw,
                            'ai_generated': row.ai_generated, 'notify_author': row.notify_author,
-                           'language_id': _edited_language(obj, row.language_id), 'content_warning': warning},
+                           'language_id': _edited_language(obj, row.language_id), 'content_warning': warning, **kept},
                           row, kind, SRC_API, auth=auth)
+
+
+def _edit_event(obj: dict, row: Post, warning: str | None, kept: dict, auth: Authorised) -> None:
+    """Edits an event post with an `Event` object (F5): its fields replace the event's, checked as a new one's; its
+    banner and its flair and hashtags (`kept`) stay unless named. Refused for a post that is not an event."""
+    if row.type != POST_TYPE_EVENT:
+        raise Refused('This post is not an event', 400)
+    if c2s_flair_events.other_link(obj):
+        raise Refused('An event has no link but its more information link', 400)
+    event = c2s_flair_events.event_input(obj, row.community)
+    text = _edited_text(obj, row.body or '')
+    shared_post.edit_post({'title': _edited_title(obj, row, text), 'body': text, 'url': None,
+                           'nsfw': obj['sensitive'] is True if 'sensitive' in obj else row.nsfw,
+                           'ai_generated': row.ai_generated, 'notify_author': row.notify_author,
+                           'language_id': _edited_language(obj, row.language_id), 'content_warning': warning,
+                           'event': event, **kept},
+                          row, POST_TYPE_EVENT, SRC_API, auth=auth)
 
 
 def _edited_title(obj: dict, row: Post, text: str) -> str:
@@ -1042,8 +1070,45 @@ def _create_poll(activity: dict, obj: dict, owner: User, auth: Authorised) -> di
     fields = {'title': _title(obj, text), 'body': text, 'url': None, 'nsfw': obj.get('sensitive') is True,
               'language_id': _language_id(obj), 'notify_author': True, 'ai_generated': False,
               'visibility': VISIBILITY_PUBLIC, 'content_warning': _warning(obj, None),
-              'poll': c2s_polls.poll_input(obj)}
+              'poll': c2s_polls.poll_input(obj),
+              'flair_id': [flair.id for flair in c2s_flair_events.named_flairs(obj, community) or []]}
     _uid, row = shared_post.make_post(fields, community, POST_TYPE_POLL, SRC_API, auth)
+    return _created(row)
+
+
+def _event_community(activity: dict, obj: dict, owner: User) -> Community:
+    """The one community an event or poll is addressed to, else refused: neither goes to followers alone."""
+    recipients = addressees(activity, obj)
+    followers = owner.followers_url()
+    others = [url for url in recipients if url not in _PUBLIC_NAMES and url != followers]
+    community = _open_community(known_actor(others[0])) if len(others) == 1 and followers not in recipients else None
+    if community is None:
+        raise Refused('An event goes to a community', 400)
+    return community
+
+
+def _create_event(activity: dict, obj: dict, owner: User, auth: Authorised) -> dict:
+    """An `Event` to one community makes an event post through the shared post, as the website's event form does
+    (F5): its fields read by c2s_flair_events.event_input, at most one picture as its banner, no link but its 'More
+    info' one, and the community's flairs its `tag` names."""
+    community = _event_community(activity, obj, owner)
+    if c2s_flair_events.other_link(obj):
+        raise Refused('An event has no link but its more information link', 400)
+    if not isinstance(obj.get('name'), str) or not obj['name'].strip():
+        raise Refused("Validation failed: Title can't be blank", 400)
+    text = _text(obj)
+    if len(text) > MAX_CHARACTERS:
+        raise Refused(f'Validation failed: Text is longer than {MAX_CHARACTERS} characters')
+    files = c2s_media.pictures(obj, owner)
+    if len(files) > 1:
+        raise Refused('An event has one picture, its banner', 400)
+    fields = {'title': _title(obj, text), 'body': text, 'url': files[0].source_url if files else None,
+              'image_alt_text': files[0].alt_text or '' if files else '', 'nsfw': obj.get('sensitive') is True,
+              'language_id': _language_id(obj), 'notify_author': True, 'ai_generated': False,
+              'visibility': VISIBILITY_PUBLIC, 'content_warning': _warning(obj, None),
+              'event': c2s_flair_events.event_input(obj, community),
+              'flair_id': [flair.id for flair in c2s_flair_events.named_flairs(obj, community) or []]}
+    _uid, row = shared_post.make_post(fields, community, POST_TYPE_EVENT, SRC_API, auth)
     return _created(row)
 
 

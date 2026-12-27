@@ -87,6 +87,9 @@ KEYSET_PAGES = Spelling(raw_sql=False, languages_in_query=True, hides_hidden_pos
 show them (the Owner, 2026-12-26; spec 2026-12-26-c2s-polls-design). Events are still left out."""
 
 ALPHA_KEYSET_PAGES = replace(KEYSET_PAGES, hides_polls=True)
+# The C2S API's reads of a community, feed, topic or the joined communities list event posts, as the website's pages
+# do; the Mastodon API's keep KEYSET_PAGES, as its clients have no event
+C2S_KEYSET_PAGES = replace(KEYSET_PAGES, hides_events=False)
 """get_post_list2's own: its clients show no polls, so they stay out of it."""
 
 
