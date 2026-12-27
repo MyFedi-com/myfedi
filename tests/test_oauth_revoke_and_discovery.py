@@ -77,6 +77,7 @@ def test_the_metadata_says_where_everything_is(app, api_baseline):
     body = response.get_json()
     base = app.config['SERVER_URL']
     assert body['issuer'] == base + '/'
+    assert body['authorization_response_iss_parameter_supported'] is True
     assert body['authorization_endpoint'] == base + '/oauth/authorize'
     assert body['token_endpoint'] == base + '/oauth/token'
     assert body['revocation_endpoint'] == base + '/oauth/revoke'

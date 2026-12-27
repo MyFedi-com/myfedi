@@ -1,6 +1,7 @@
 """The OAuth 2 endpoints client apps call (spec docs/superpowers/specs/2026-11-07-mastodon-client-api-design.md §3.1)."""
 from urllib.parse import parse_qs, urlsplit
 
+from authlib.common.urls import add_params_to_uri
 from authlib.oauth2 import OAuth2Error
 from flask import abort, jsonify, make_response, redirect, request, url_for
 from flask_babel import lazy_gettext as _l
@@ -116,6 +117,18 @@ def _registered_redirect(uri: str | None) -> bool:
     return registered is not None and registered.check_redirect_uri(uri)
 
 
+def _issuer() -> str:
+    """This authorization server's name, of the domain asked (RFC 8414 §2)."""
+    return domain_base_url(current_storefront()) + '/'
+
+
+def _naming_issuer(response):
+    """The answer sent to the app, with `iss` saying which server gave it (RFC 9207). Without it, a server that sends
+    the person on to this one's consent page is sent the code by the app, which cannot tell (RFC 9700 §4.4)."""
+    response.headers['Location'] = add_params_to_uri(response.headers['Location'], [('iss', _issuer())])
+    return response
+
+
 @bp.route('/oauth/authorize', methods=['GET', 'POST'])
 @login_required(csrf=True)
 def authorize():
@@ -125,14 +138,14 @@ def authorize():
         grant = server.get_consent_grant(end_user=current_user)
     except OAuth2Error as error:
         if _registered_redirect(error.redirect_uri):
-            return server.handle_error_response(None, error)
+            return _naming_issuer(server.handle_error_response(None, error))
         status = 503 if isinstance(error, TemporarilyUnavailable) else 400   # a client's document, not fetched now
         return _page('oauth/error.html', status, error=error.description or error.error)
     if request.method == 'POST':
         allowed = 'approve' in request.form
         response = server.create_authorization_response(grant_user=current_user if allowed else None, grant=grant)
         if grant.redirect_uri != OOB:
-            return response
+            return _naming_issuer(response)
         code = parse_qs(urlsplit(response.headers['Location']).query).get('code', [None])[0]
         return _page('oauth/oob.html', code=code, app=grant.client)
     withheld = not admin_scopes.may_hold(current_user)   # admin scopes asked by someone not holding their role
@@ -162,7 +175,8 @@ def authorization_server_metadata():
     """RFC 8414, as Mastodon 4.3+ publishes it, for the domain asked."""
     base = domain_base_url(current_storefront())
     return jsonify({
-        'issuer': base + '/',
+        'issuer': _issuer(),
+        'authorization_response_iss_parameter_supported': True,   # RFC 9207
         'authorization_endpoint': base + url_for('oauth_server.authorize'),
         'token_endpoint': base + url_for('oauth_server.issue_token'),
         'revocation_endpoint': base + url_for('oauth_server.revoke_token'),
