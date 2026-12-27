@@ -135,12 +135,13 @@ def test_a_dressed_feed_has_its_summary_icon_and_sensitivity_and_another_s_feed_
     icon = File(file_path='/static/media/feeds/fd.png')
     db.session.add(icon)
     db.session.commit()
-    dressed = _feed('fddressed', owner=world['other'], description_html='<p>About</p>', nsfl=True, icon_id=icon.id)
+    dressed = _feed('fddressed', owner=world['other'], description='About', description_html='<p>About</p>', nsfl=True, icon_id=icon.id)
     make_feed_member(world['me'], dressed)
     item = next(item for item in _all(world, 'feeds/own', world['follows']) if item['preferredUsername'] == 'fddressed')
     assert item['summary'] == '<p>About</p>' and item['icon']['type'] == 'Image'
+    assert item['source'] == {'content': 'About', 'mediaType': 'text/markdown'}
     assert item['icon']['url'].endswith('fd.png')
-    assert item['sensitive'] is True and item['nsfl'] is True and item['public'] is True
+    assert item['sensitive'] is False and item['nsfl'] is True and item['public'] is True   # NSFW alone, as G8 writes it
     assert item['subscribed'] is True and item['owned'] is False and item['communities'] == []
 
 
@@ -151,6 +152,7 @@ def test_an_untitled_feed_is_named_by_its_name(world):
     db.session.commit()
     again = next(item for item in _all(world, 'feeds/own', world['follows']) if item['preferredUsername'] == 'fduntitled')
     assert feed['name'] == 'fduntitled' and again['name'] == 'fduntitled'
+    assert 'summary' not in feed and 'source' not in feed
 
 
 # ------------------------------------------------------------------------------------------------------------- G3
@@ -543,3 +545,9 @@ def test_an_error_that_is_no_refusal_is_a_bare_500_with_nothing_kept(writer, mon
     answer = _send(writer, {'type': 'Feed', 'name': 'fdboom', 'communities': [community.public_url()]})
     assert (answer.status_code, answer.get_json()) == (500, {'error': 'Something went wrong'})
     assert Feed.query.filter_by(title='fdboom').first() is None
+
+
+def test_an_nsfw_feed_reads_sensitive_and_not_nsfl(world):
+    _feed('fdnsfw', owner=world['me'], nsfw=True)
+    item = next(item for item in _all(world, 'feeds/own', world['follows']) if item['preferredUsername'] == 'fdnsfw')
+    assert (item['sensitive'], item['nsfl']) == (True, False)

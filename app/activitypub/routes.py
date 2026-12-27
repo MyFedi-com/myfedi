@@ -3418,12 +3418,14 @@ def feed_item(user, feed) -> dict:
     ids = c2s_feeds.feed_community_ids(feed)
     shown = {community.id: community for community in _shown_communities(user, ids)}
     item = {"type": "Feed", "id": feed.public_url(), "preferredUsername": feed.name,
-            "name": feed.title or feed.name, "url": feed.local_url(), "sensitive": bool(feed.nsfw or feed.nsfl),
+            "name": feed.title or feed.name, "url": feed.local_url(), "sensitive": bool(feed.nsfw),
             "nsfl": bool(feed.nsfl), "public": bool(feed.public), "posts": feed_posts_url(user, feed),
             "subscribed": c2s_feeds.is_subscribed(user, feed), "owned": shared_feed.may_edit_feed(feed, user.id),
             "communities": [community_item(user, shown[i], c2s.is_joined(user, shown[i])) for i in ids if i in shown]}
     if feed.description_html:
         item['summary'] = feed.description_html
+    if feed.description:   # the Markdown an editor starts from, as a post's source (G2)
+        item['source'] = {'content': feed.description, 'mediaType': 'text/markdown'}
     if (icon := reader_media.reader_image(feed.icon if feed.icon_id is not None else None,
                                           reader_media.reader_base(user))) is not None:
         item['icon'] = icon

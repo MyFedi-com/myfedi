@@ -62,7 +62,7 @@ and filling a feed (the scope the outbox's other writes of the owner's own objec
   (PieFed's S2S documents use the name without defining it); `communities` is K1's.
 - **G2, a feed as an item.** A `Feed` object: `id` (its actor id, as S2S names it), `preferredUsername` (its name),
   `name` (its title), `summary` (its description as HTML, when it has one), `icon` (when it has one), `url` (its
-  page), `sensitive` (NSFW or NSFL), `nsfl`, `public`, `posts` (G4's address for it), `subscribed` and `owned`
+  page), `sensitive` (NSFW, as G8 writes it), `nsfl`, `public`, `posts` (G4's address for it), `subscribed` and `owned`
   (the owner made it, or may edit it by `may_edit_feed`), and `communities` (K1's term), the `Group` items (K2's
   shape) of its communities the owner may see (K4's gates).
 - **G3, the lists.** `feeds`: every feed the owner made or subscribed to (the alpha API's `mine_only` lists only
@@ -128,3 +128,12 @@ depends on the path.
 - Only the shared code's own refusals are told to the client: plain `Exception`s, as the alpha API reads them, at
   400. Any other error goes to the outbox's `failure`: a logged 500, "Something went wrong", that names nothing (a
   database error would carry its SQL).
+
+## Amendment: the description's Markdown (2026-12-26, the app's feed form)
+
+A feed item with a description carries `source` (`{"content": <the Markdown>, "mediaType": "text/markdown"}`) beside
+`summary` (the HTML), as a post does, so that an editor starts from what was written rather than from the HTML.
+
+`sensitive` is the feed's NSFW alone, the field G8 and G9 write, and `nsfl` its NSFL. It was NSFW or NSFL, but then an
+editor could not tell the two apart: a feed marked NSFL only would show NSFW too, and saving could set it. A client
+labels a feed sensitive when either is true.
