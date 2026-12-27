@@ -1,6 +1,7 @@
 """What a signed-in person does to a video in PeerTube's API: rate it (a like is an upvote, a dislike a downvote),
-comment on it, reply to a comment and delete their own. Each runs through the shared function the web and the alpha API
-use. PeerTube's rating is a state, not a toggle, so each acts only when something changes."""
+comment on it, reply to a comment, delete their own comment, and report it by PeerTube's older route. Each runs through
+the shared function the web and the alpha API use. PeerTube's rating is a state, not a toggle, so a rating that changes
+nothing casts no vote."""
 from flask import g, jsonify, request
 
 from app.extensions import db

@@ -1,6 +1,7 @@
-"""The NNTP connection handler (app/nntp/nntpserver.py) refuses or handles every malformed client line cleanly.
+"""The NNTP connection handler (app/nntp/nntpserver.py) refuses or handles malformed client lines cleanly, and its
+replies keep their framing whatever a title, author or body holds.
 
-Except for the helper functions' own tests, each test drives the production PieFedNNTPConnectionHandler over the fuzz
+Except for the helper functions' own tests, the tests drive the production PieFedNNTPConnectionHandler over the fuzz
 harness's fake socket and in-memory stub server (tests/fuzz/targets/nntp.py). So a handler that raises, keeps reading a
 closed connection, looks up articles past its group or buffers without bound fails here exactly as it fails the
 nntp_handler fuzz target.

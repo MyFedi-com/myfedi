@@ -1,6 +1,5 @@
 """ActivityPub relay support (docs/superpowers/specs/2026-10-08-activitypub-relays-design.md): the states and styles of
-a relay, and the context marking what one delivered. Imports nothing from app.models, so models.py can import the
-context at the top."""
+a relay, and the context marking what one delivered. Imports nothing from the app, so any module can import it."""
 from contextlib import contextmanager
 from contextvars import ContextVar
 

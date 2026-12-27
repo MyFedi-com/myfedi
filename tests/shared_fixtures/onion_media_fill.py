@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_onion_media_fill.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: a stand-in for the remote web and a media proxy directory with free disk space, for tests of
+fetching remote media for the onion.
+"""
 import socket
 
 import httpx

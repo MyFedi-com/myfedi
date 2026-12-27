@@ -2,7 +2,8 @@
 order of its sidebars' boxes.
 
 A domain's branding is part of its configuration (app.domain_config): a sister domain's `DomainConfig` row holds only
-what it sets, and every field it leaves NULL or blank is the default domain's.
+what it sets, and a field it leaves NULL or blank is the default domain's, except the sized copies and dark version of
+a logo it has replaced.
 
 On the onion storefront nothing in a page may load from another host, as that would show the visitor's activity to it.
 So this file also finds off-site references in custom CSS and HTML, read as a browser reads them, and removes them

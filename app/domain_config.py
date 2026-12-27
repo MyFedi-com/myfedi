@@ -1,13 +1,10 @@
 """Each domain's configuration: the site is multitenant, each domain it answers on a tenant
 (docs/superpowers/specs/2026-11-20-multitenant-domain-config-design.md).
 
-A domain's `DomainConfig` row holds what it sets. The default domain's row (the one with no `site_domain_id`) holds
-every value; a sister domain's NULL, or '' in a text column, is the default domain's value. `effective` resolves that,
-once per domain, and `site_view` lays it over `Site`'s instance-wide columns as the request's `g.site`, so code reading
-`g.site.<name>` reads the value of the domain the request is on.
-
-The default domain is the primary domain until the admin chooses another: `make_default` moves the rows so that the
-chosen domain's row is the one with no domain.
+A domain's `DomainConfig` row holds what it sets. A value a sister domain leaves NULL or '' is the default domain's,
+except the versions of a logo it has set itself. `effective` resolves that and `site_view` lays it over `Site`'s
+instance-wide columns as the request's `g.site`. The default domain is the primary domain until the admin chooses
+another (`make_default`).
 """
 from __future__ import annotations
 

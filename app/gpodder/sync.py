@@ -1,8 +1,7 @@
 """gpodder sync's devices and subscriptions. A device is made by its first call. The subscriptions are the person's, one
-list every device of theirs reads and writes, as a gpodder.net sync group holding all of them, of at most
-MAX_SUBSCRIPTIONS, with as many removals kept for since to report. A URL that is a community's own feed here
-(/community/<actor>/feed on a host this site answers) joins it, through the shared join with its checks and federation,
-and its removal leaves it; a refusal of either is logged and the URL kept, so syncing never fails for it.
+list every device of theirs reads and writes, of at most MAX_SUBSCRIPTIONS, with as many removals kept to report. A URL
+that is a community's own feed here joins it, through the shared join with its checks and federation, and its removal
+leaves it; a refusal of either is logged and the URL kept, so syncing never fails for it.
 
 Times are whole seconds. A pull answers what changed at or after `since`, and the time it began: a repeat is harmless, a
 change missed is not.

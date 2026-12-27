@@ -1,8 +1,10 @@
-"""Two unauthenticated ActivityPub endpoints: `/quote_boost_auth` and `/activitypub/externalInteraction`.
+"""Two ActivityPub endpoints that ask for no signature outside secure mode: `/quote_boost_auth` and
+`/activitypub/externalInteraction`.
 
 `/quote_boost_auth` is the `result` URL of a FEP-044f `Accept`, which a peer dereferences to check that a quote was
 authorised. Its stamp is `<quoted id>;<quoting id>`, and anyone can make one up. So it answers only for a quote that
-`process_quote_boost` accepted and recorded, of a public post or reply by a local author. Everything else is a 404.
+`process_quote_boost` accepted and recorded, of a public or unlisted post or reply by a local author. Everything else is
+a 404.
 """
 import pytest
 from flask import g

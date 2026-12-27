@@ -2,8 +2,8 @@
 key (RFC 8292), sent to the push service the app chose. Built on `cryptography` and PyJWT, and sent through the app's
 own outbound checks, so a subscription's endpoint can never reach an address the server's own fetches may not.
 
-The VAPID key pair is made once and kept in the settings table (`vapid_private_key`); its public half is what
-/api/v2/instance and every subscription answer as `server_key`.
+The VAPID key pair is made once and kept in the settings table (`vapid_private_key`); its public half is
+`vapid.public_key` in /api/v2/instance and `server_key` in every subscription.
 """
 import base64
 import os

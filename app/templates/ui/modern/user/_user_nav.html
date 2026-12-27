@@ -1,5 +1,5 @@
 {#- The settings pages' navigation, included by _settings_page.html, edit_settings.html and edit_profile.html: a nav of
-    links with aria-current, a sub-page (a block form, an app's password, an authenticator) marking the page it belongs
+    links with aria-current. The block forms, a new app password and the authenticator pages mark the page they belong
     to. Pages the site or the member cannot use are left out. -#}
 {% from 'ui/modern/_components/layout.html' import tabs with context %}
 {%- set pages = [('/user/settings', _('Settings'), request.path == '/user/settings'),

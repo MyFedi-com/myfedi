@@ -1,11 +1,9 @@
 """Notifications in PeerTube's API. Only these kinds are listed, as the official app fails the whole list on one unknown
 type:
-
 - a new post by someone or in somewhere the person follows, when it is a video: 1 NEW_VIDEO_FROM_SUBSCRIPTION;
-- a comment on their post or a reply to their comment, on a video: 2 NEW_COMMENT_ON_MY_VIDEO;
+- a comment on a post, or a reply to a comment, whose replies they are told of, on a video: 2 NEW_COMMENT_ON_MY_VIDEO;
 - a mention of them in a comment on a video: 11 COMMENT_MENTION;
 - a new follower: 10 NEW_FOLLOW.
-
 What a person may be told of is app.mastodon.notifications.shown's rule.
 """
 from flask import g, jsonify, request

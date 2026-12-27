@@ -1,5 +1,5 @@
-{#- Subscription (payments.subscription): the membership, card, code and payments, each form coming back to this page.
-    -#}
+{#- Subscription (payments.subscription): the membership, card, code and payments. The cancel and code forms come back
+    to this page; the card's goes to the payment provider's portal. -#}
 {% extends 'ui/modern/user/_settings_page.html' %}
 {% from 'ui/modern/_components/settings.html' import section, send, token with context %}
 {% from 'ui/modern/_components/form.html' import field, errors_summary with context %}

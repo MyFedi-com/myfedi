@@ -1,5 +1,5 @@
-"""A Person's `followers` and `following` collections, which are count-only: a real `totalItems` and an empty
-`orderedItems`, so no follower or followed account is disclosed.
+"""A Person's `followers` and `following` collections, which are count-only to others: a real `totalItems`, unless the
+user hides it, and an empty `orderedItems`, so no follower or followed account is disclosed.
 
 The follow table stores both directions under one pair of columns. A remote follower of a local user is an inward row
 (local_user_id = the followed user); a local follower is the follower's own outward row (remote_user_id = the followed

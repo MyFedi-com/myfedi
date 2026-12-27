@@ -1,5 +1,5 @@
-"""The sort orders and `top_*` windows of get_deduped_post_ids, post_ids_to_models and instance_sticky_posts in
-app/utils.py. Each function has its own chain of sorts.
+"""The sort orders of get_deduped_post_ids, post_ids_to_models and instance_sticky_posts in app/utils.py, and the
+`top_*` windows of the first. Each function has its own chain of sorts.
 
 The tests set the ranking columns directly, to values whose right order is the reverse of insertion order.
 `make_post_vote` only inserts a row and moves none of them.

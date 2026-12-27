@@ -1,5 +1,6 @@
-"""Signing up with an address that already has an account. Where the site checks addresses by email, the answer is the
-same as for any other sign-up, and only the address's holder is told, by email.
+"""Signing up with an address that already has an account. Where the site checks addresses by email and charges no
+fee, the answer is the same as for any other sign-up, and the address's holder is told by email. Elsewhere the form
+refuses the address.
 """
 from unittest.mock import patch
 

@@ -2,11 +2,12 @@
 terms, the servers it knows, its weekly activity, and its translator's language pairs.
 
 - extended_description: the CMS page at /about where there is one, else the domain's own about text.
-- privacy_policy: the CMS page at /privacy where there is one, else the page PieFed ships. This and the terms are open
-  on a private instance, as their web pages are; a CMS page for members only is answered to a signed-in person alone.
+- privacy_policy: the CMS page at /privacy where there is one, else the page PieFed ships. These two and the terms are
+  open on a private instance, as their web pages are; a CMS page for members only is answered to a signed-in person
+  alone.
 - terms_of_service: the site's terms URL, 404 where none is set. PieFed keeps no dated versions, so the one there is
   is the only one a date finds.
-- peers: the domains of the servers this one has met and not lost, as Lemmy's federated_instances lists them.
+- peers: the domains of the servers this one has met, but for those lost, banned, hidden here or hosted here.
 - activity: twelve weeks of local statuses, sign-ups and logins. PieFed keeps only when an account was last seen, so
   an earlier week leaves out whoever came back since.
 - translation_languages: the translator's (TRANSLATE_ENDPOINT) pairs; none when none is set up.

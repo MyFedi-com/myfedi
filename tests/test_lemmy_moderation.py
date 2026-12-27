@@ -1,6 +1,6 @@
 """A moderator's and an admin's part of Lemmy's API: the counts the Jerboa app asks for on every start, the report
-queues, removing, locking and featuring, vote lists, bans and the modlog. The requests go through the alpha API's
-handlers and their permission checks, and answer in Lemmy 0.19.11's model.
+queues, removing, locking and featuring, vote lists, bans and the modlog. Most requests go through the alpha API's
+handlers and their permission checks; they answer in Lemmy 0.19.11's model.
 """
 import uuid
 from datetime import datetime, timedelta, timezone

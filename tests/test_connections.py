@@ -1,8 +1,7 @@
 """Connected accounts: the framework every service plugs into, which sends a member's post to their accounts elsewhere.
 
-The service here is tests/connections_fake.py's. Each of its calls is an HTTP request that respx answers, so these
-tests run the real paths, from the post routes through dispatch and tokens down to app.connections.http. A call with no
-route set fails the test.
+The service here is tests/connections_fake.py's. Each of its calls is an HTTP request that respx answers, so most of
+these tests run the real paths, from the post routes through dispatch and tokens down to app.connections.http.
 """
 import gzip
 import os

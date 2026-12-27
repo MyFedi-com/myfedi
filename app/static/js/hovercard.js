@@ -1,7 +1,7 @@
 /**
- * Person hover cards on modern pages. Each name carries an empty `.m-hovercard` that htmx fills from the person's
- * preview the first time the pointer rests on the name, and CSS shows it while the pointer is over the name or the
- * card (where the device can hover). This module only makes it dismissible (WCAG 1.4.13).
+ * Person hover cards on modern pages. A person's name carries an empty `.m-hovercard` (none in low bandwidth mode) that
+ * htmx fills from the person's preview the first time the pointer rests on the name, and CSS shows it while the pointer
+ * is over the name or the card (where the device can hover). This module only makes it dismissible (WCAG 1.4.13).
  */
 
 /** Hides every card, and returns how many there were. */

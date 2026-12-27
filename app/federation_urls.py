@@ -1,11 +1,10 @@
-"""The URLs a federating domain names what it federates by, and the key its instance actor signs with.
+"""The URLs a federating domain names what it federates by, the row such a URL names, and the key its instance actor
+signs with.
 
-Each federating domain is a separate ActivityPub server. What a row federates is named on its owner's domain, never on
-the storefront the request came in on: a Celery task has no request, and a primary-domain user's post read on a sister
-domain is still the primary domain's. Nothing a sister domain federates names the primary domain.
-
-For the primary domain every helper returns the string built from SERVER_URL, and its instance actor signs with Site row
-1's key.
+Each federating domain is a separate ActivityPub server. What a row federates is named on its owner's domain, not on the
+storefront the request came in on: a Celery task has no request, and a primary-domain user's post read on a sister
+domain is still the primary domain's. A remote author's post is named on its local community's domain, and what no
+federating domain of ours owns on the primary domain's.
 """
 from __future__ import annotations
 

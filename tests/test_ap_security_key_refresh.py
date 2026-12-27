@@ -1,4 +1,6 @@
-"""On a failed verification: one signed refetch of the signer's key, rate-limited, then one retry."""
+"""On a failed verification that a new key could cure, with a keyId on the signer's own host: one signed refetch of the
+signer's key, rate-limited, then one retry.
+"""
 import json
 import time
 

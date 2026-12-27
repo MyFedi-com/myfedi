@@ -1,9 +1,10 @@
 """The plain-form token editor's conversions: a token set as form values, and posted form values as a token set.
 
 The form is plain HTML, so it works without scripts: a colour input per role and scheme, behind "Set colours" (a set
-that sets colours sets them all), a select per font, a number per numeric token, a checkbox for motion. A blank field
-leaves its token unset, so the layers beneath decide it. The set made here goes through `app.tokens.sets`, which
-validates it as it would any other: nothing in this module is trusted to have done so.
+that sets colours sets them all), a select per font, a number per numeric token, a checkbox for motion, and the banner
+image with its alt text and focus. A blank field leaves its token unset, so the layers beneath decide it. The set made
+here goes through `app.tokens.sets`, which validates it as it would any other: nothing in this module is trusted to have
+done so.
 """
 from __future__ import annotations
 

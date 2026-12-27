@@ -1,12 +1,12 @@
 """`new_instance_profile_task` in `app/activitypub/util.py`: what this instance learns about a domain it has just heard
 of.
 
-The task asks for the domain's actor document, then `/api/v3/site` for its admins, then `/.well-known/nodeinfo` for its
-software. Every answer is the remote instance's own and may have any shape. Anything the task raised would leave the
-rest of the Instance row unfilled.
+The task asks for the domain's actor document, then, if that answered, `/api/v3/site` for its admins, then
+`/.well-known/nodeinfo` for its software. Every answer is the remote instance's own and may have any shape. Anything the
+task raised would leave the rest of the Instance row unfilled.
 
-The admins an instance names are not filtered by domain. A role gives power only over the naming instance's own
-communities, so naming an actor elsewhere gives away only its own authority.
+The admins an instance names are not filtered by domain. To an actor elsewhere, a role gives power only over the naming
+instance's own communities, so naming one gives away only its own authority.
 """
 from unittest.mock import patch
 

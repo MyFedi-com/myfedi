@@ -1,7 +1,7 @@
 """app/chat/routes.py: reading, writing and starting conversations, the ban view, blocking an instance, reporting,
 leaving and deleting, message requests, mute and pictures.
 
-Most tests replace render_template and assert the template and its arguments instead of the page.
+Most tests replace render_template, and those about a page's content read the arguments it was given.
 """
 from datetime import timedelta
 

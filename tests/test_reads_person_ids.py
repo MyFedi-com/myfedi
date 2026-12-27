@@ -1,5 +1,5 @@
-"""The post and comment listings by a set of authors, as a Mastodon home timeline reads them. Each author's posts are
-listed as on their profile: followers-only ones to their followers alone.
+"""The post and comment listings by a set of authors, as a Mastodon home timeline reads them. An author's followers-only
+posts and comments are listed to their followers, not to other people.
 """
 from itertools import count
 

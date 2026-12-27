@@ -1,7 +1,7 @@
 """Signing up and in through an OAuth provider: app/auth/oauth_util.py, and the Mastodon callback in app/auth/routes.py,
 which has to ask for an email address because Mastodon gives none.
 
-Most tests replace `get_token_and_user_info`, which makes every network call to a provider.
+The callback tests replace `get_token_and_user_info`, which exchanges the code for a token and reads the account.
 """
 from unittest.mock import MagicMock, patch
 

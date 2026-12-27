@@ -1,5 +1,5 @@
-"""Creating a post or a reply lives in app/shared/new_content.py, not on the models, which keeps app/models.py free of
-the modules that import it.
+"""Creating a post or a reply lives in app/shared/new_content.py, not on the models, which keeps most of the app out of
+an import cycle with app/models.py. A task that moved keeps the name it is queued under.
 """
 import pytest
 

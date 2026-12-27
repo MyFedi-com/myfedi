@@ -1,6 +1,6 @@
 /**
- * Bulk actions in the admin lists (app/templates/admin/_bulk.html): the "Select all on this page" box. Without
- * scripts each row's box still works alone.
+ * The select-all box of the admin's bulk actions, in both UIs: its lists (app/templates/admin/_bulk.html) and the posts
+ * to purge with a blocked image. Without scripts each row's box still works alone.
  */
 
 /**

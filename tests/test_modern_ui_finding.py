@@ -1,5 +1,6 @@
-"""Finding things in the modern UI: the directories of communities, topics, feeds, servers, linked sites and hashtags,
-and the pages under them. Each is a modern page that offers every action, field and link classic's does."""
+"""Finding things in the modern UI: the directories of communities, topics, feeds, servers, linked sites and
+hashtags, and the pages under them. Each is a modern page; most are compared with classic's actions, fields and
+links."""
 from urllib.parse import parse_qs, urlsplit
 
 import pytest

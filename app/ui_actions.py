@@ -5,9 +5,9 @@ each of those buttons in a real form, so with scripts off the browser posts the 
 shown that bare fragment as a page. `fragment_or_back` sends it back to the page it came from instead.
 
 Opt-in: the modern form carries a hidden `FIELD`, and only a POST with that field and without `HX-Request` is sent back.
-htmx submits the field too, with its header, and gets the fragment; classic pages and every other client never send the
-field. Only the answer's shape changes, never what the route decides, and a redirect or an error from the route passes
-through as it is. The way back is `back()`, which follows the Referer only when it is on this site.
+htmx submits the field too, with its header, and gets the fragment, as does a request without the field. Only the
+answer's shape changes, never what the route decides, and a redirect or an error from the route passes through as it is.
+The way back is `back()`, which follows the Referer only when it is on this site.
 """
 from __future__ import annotations
 

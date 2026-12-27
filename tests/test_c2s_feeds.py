@@ -1,5 +1,6 @@
-"""Feeds and topics through the C2S API. The owner of a token lists their own feeds and the server's, reads a feed's or
-a topic's posts, and reads the topic tree. Through the outbox they make, edit, delete, fill, follow and leave feeds.
+"""Feeds and topics through the C2S API. The owner of a token lists the feeds they made or follow and the public ones,
+reads a feed's or a topic's posts, and reads the topic tree. Through the outbox they make, edit, delete, fill, follow
+and leave feeds.
 """
 import json
 from itertools import count

@@ -1,8 +1,8 @@
 """`add_post` (app/community/routes.py), the new-post page: who may use it, how each post type's form is filled in,
 cross-posting, uploads, polls, and what happens when `make_post` fails.
 
-`community_add_post_poster` (tests/conftest.py) gives a signed-in client, a CSRF token, a community, its author and
-English. Most tests patch `render_template` and read the form it was given.
+`community_add_post_poster` (tests/shared_fixtures/community_add_post.py) gives a signed-in client, a CSRF token, a
+community, its author and English. Most tests patch `render_template`, and many read the form it was given.
 """
 import io
 from unittest.mock import patch

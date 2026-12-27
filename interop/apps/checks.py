@@ -1,6 +1,6 @@
-"""What a step did, read back from PieFed's database: a step passes only when PieFed has its result, not when the app
-says it is done. Each check waits (bounded) for the row an app's request makes, since an app's call can land a moment
-after its screen changes, and some go through Celery.
+"""What a step did, read back from PieFed's database, so a step that writes passes when PieFed has its result, not when
+the app says it is done. The checks wait (bounded) for what an app's request changes, since an app's call can land a
+moment after its screen changes, and some go through Celery.
 
 The apps-runner reaches PieFed's Postgres over the stack's network (stack_state.DSN), as the snapshot does."""
 import psycopg

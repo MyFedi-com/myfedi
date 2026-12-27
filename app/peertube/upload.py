@@ -1,13 +1,8 @@
-"""Uploading a video in PeerTube's API: the resumable upload PeerTube's own app uses, then the video's
-details, and deleting it. Who may upload where is the web's rule (app.shared.media.can_upload_media); the post is made
-by app.shared.video_uploads, through make_post.
-
-    POST /api/v1/videos/upload-resumable        start: {filename, name, channelId}, X-Upload-Content-Length -> 201
-    PUT  /api/v1/videos/upload-resumable?upload_id=  a part (Content-Range) -> 308 with what is held, or 200 at the end
-    DELETE /api/v1/videos/upload-resumable?upload_id=  cancel -> 204
-    PUT  /api/v1/videos/<id>                     the details (JSON), or a thumbnail (multipart) -> 204
-    DELETE /api/v1/videos/<id>                   -> 204
-"""
+"""Uploading a video in PeerTube's API, changing its details and chapters, and deleting it. A file arrives by the
+resumable upload PeerTube's own app uses (UPLOAD_PATH: POST starts it, PUT sends a part, DELETE cancels) or whole in
+one POST. Who may upload where is the web's rule (app.shared.media.can_upload_media); the post is made by
+app.shared.video_uploads, through make_post. Also the lists the upload form offers: privacies, categories, licences
+and languages."""
 import re
 
 from flask import g, jsonify, make_response, request

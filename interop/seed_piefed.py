@@ -1,9 +1,9 @@
-# Seed the harness PieFed: site setup, users admin (the site's admin: made first, user 1, and granted the Admin role, so
-# alice is an ordinary member, as most of an instance's are, and apps show her what they show one), alice, dora (test_loops' first Follow; the client-app harness's other member) and
-# finn and gus (the client-app harness's: alice follows finn, and the apps block and mute gus), the local microblogs community, alice's feed conf-feed, alice's video_channel
-# community vc1, and the media upload communities vc_media (video_channel) and pod_media (podcast), which alice
-# moderates, with video and audio uploads open to users. Also the public hosted domain tube.test (piefed.test is private),
-# with tess and her video_channel community tube, for apps that browse with no account (NewPipe). Idempotent.
+# Seed the harness PieFed. Idempotent. On piefed.test: users admin (user 1, with the Admin role, so that alice is an
+# ordinary member and apps show her what they show one), alice, dora, finn and gus; the microblogs community; alice's
+# communities vc1 and vc_media (video_channel) and pod_media (podcast); alice's feed conf-feed; dora's feed and a topic
+# for the client apps. On tube.test, a public hosted domain (piefed.test is private) for apps that browse with no
+# account (NewPipe): tess and her video_channel communities tube and tube_more. Video and audio uploads are open to
+# users, and videos get HLS.
 from datetime import timedelta
 
 from app import db

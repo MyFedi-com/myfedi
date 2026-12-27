@@ -9,9 +9,11 @@ username, a name and a password.
   rules, its address counted as checked. A token is issued only for an account that may sign in at once
   (`tokens.usable_user`), otherwise the answer is Pixelfed's `account_created_token_failed`. Without a client, one of
   the person's own is registered and answered with the token.
+- /api/v1.1/auth/iarpfc and invite/admin/*: whether sign-up is open, and the checks of a referral code used as an
+  invite.
 
-404, as a Pixelfed with it off, where the web's form takes no sign-ups (`signup_code.offered`), and to someone signed
-in.
+The first two are 404, as a Pixelfed with it off, where in-app sign-up is not offered (`signup_code.offered`), and to
+someone signed in.
 """
 import time
 

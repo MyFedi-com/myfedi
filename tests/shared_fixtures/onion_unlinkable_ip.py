@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_onion_unlinkable_ip.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: a primary-domain community and a post in another, private one, for tests that nothing stored links
+an onion visitor to an address.
+"""
 import pytest
 from flask import g
 

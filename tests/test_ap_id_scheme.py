@@ -1,6 +1,6 @@
 """The object id of an incoming Create is stored as `ap_id`, so it must be an http(s) url.
 
-The sender chooses it, and it is rendered as a link ("view on remote instance"), used as the key that finds
+The sender chooses it, and it is rendered as a link to the original, used as the key that finds
 the row for a later Update or Delete, and fetched. `ensure_domains_match` refuses a bad one only when the
 Create comes straight from its author; an Announce skips that check, so `create_post` and `create_post_reply`
 refuse it themselves, and so does the comment backfill.

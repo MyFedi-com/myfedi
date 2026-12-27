@@ -1,5 +1,5 @@
-{#- Rendered without base.html: a rate limiter answers in front of the work, often to a flood, and the page must not
-    cost a database round trip or depend on a session the request never got to use. -#}
+{#- Rendered without base.html: a rate limiter answers in front of the work, often to a flood, so the page leaves
+    out what the layout reads from the database. Its language is still the reader's (app.extensions.get_locale). -#}
 <!doctype html>
 <html lang="{{ lang }}">
 <head>

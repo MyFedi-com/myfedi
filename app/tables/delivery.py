@@ -1,4 +1,4 @@
-"""Counts of errors and of deliveries to other servers, and the alerts they raised."""
+"""Counts of errors and of deliveries to other servers, and the alerts failing deliveries raised."""
 from __future__ import annotations
 
 from app.clock import utcnow

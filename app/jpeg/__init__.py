@@ -1,14 +1,9 @@
 """A JPEG of one of our own uploads, converted on first request for software that takes nothing else.
 
-Pixelfed takes only JPEG, PNG and GIF attachments by default and drops a whole post for one attachment it cannot take
-(Helpers.php:164-190 at v0.15.2), so an outbound attachment of a WebP, AVIF or HEIC upload names the JPEG at
-/media/jpeg/<file id>.jpg (app/jpeg/views.py) instead of the original. Receivers that take the original show the
-same picture either way.
-
-Only a file in our own media folders or our own bucket is converted (`_ours`), so the route reads nothing but our own
-public files and is no proxy for a URL a peer names. Not `File.wrote_its_source`: an app uploads through /upload/image
-and then posts the URL, and that post's File has no file_name. SVG is not converted (there is no rasteriser here), so
-an SVG post image still goes out as itself.
+Pixelfed takes only JPEG, PNG and GIF attachments by default and drops a whole post for one it cannot take, so an
+outbound attachment of another image type names the JPEG at /media/jpeg/<file id>.jpg (app/jpeg/views.py) instead of the
+original. Only a file in our own media folders or our own bucket is converted, so the route is no proxy for a URL a peer
+names. SVG is not converted.
 """
 from app.models import File
 from app.media_paths import s3_key_from_url

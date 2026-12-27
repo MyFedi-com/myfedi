@@ -1,10 +1,10 @@
 """Onion abuse limits: rate-limit buckets, the cookie round trip, and the login delay.
 
 Every onion visitor shares the Tor container's address, so onion rate limits are keyed by session, and by account for
-the API. A session id only counts once the browser has sent it back: every cookieless or unauthenticated onion client
-shares the one `onion-anon` bucket per endpoint. A cookieless request to one of the web routes in
-ONION_SESSION_ENDPOINTS is sent round once to pick up a session cookie, and failed onion logins slow that account down.
-Clearnet is unchanged throughout.
+the API. A session id only counts once the browser has sent it back: a web client that brought none, and an API client
+without a valid token, share the one `onion-anon` bucket per endpoint. A cookieless request to one of the web routes in
+ONION_SESSION_ENDPOINTS is sent round once to pick up a session cookie, and failed onion logins slow further attempts at
+that name and account down. Clearnet is unchanged throughout.
 
 The rate limiter is off for the suite. A test that needs it takes the `limits` fixture, an app of its own with it on.
 """

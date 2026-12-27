@@ -1,5 +1,5 @@
 """app.admin.settings_form: one settings form, shown and saved for the default domain or for a sister domain, where a
-setting left as the default domain's is stored as NULL."""
+setting left as the default domain's is stored as NULL (a text field as an empty string)."""
 from types import SimpleNamespace
 
 import pytest

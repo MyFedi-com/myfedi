@@ -1,5 +1,6 @@
-"""The Live view of the microblogs community: new posts arrive without a reload, as in Mastodon's Live Feeds. Decides
-which pages are live, names the feeds they listen on, and wakes them when a post or reply is stored."""
+"""The live feeds of the microblogs community, the home page and the sidebar: new posts arrive without a reload. Decides
+which pages are live, names the feeds they listen on, and wakes them when a post or reply is stored. It also resolves
+the per-server views of the microblogs community."""
 from datetime import timedelta
 
 from flask import current_app, has_app_context

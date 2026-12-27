@@ -1,5 +1,5 @@
-"""The instance actor (/actor) as the follower of proactively synced channels and podcasts. A Follow from /actor puts no
-user in the community: Accept and Reject only change the discovery_sync row."""
+"""The instance actor (/actor) as the follower of proactively synced channels, podcasts and Pixelfed people. A Follow
+from /actor puts no user in a community: its Accept or Reject changes only the sync row."""
 import uuid
 from datetime import timedelta
 

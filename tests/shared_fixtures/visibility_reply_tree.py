@@ -1,4 +1,4 @@
-"""Fixtures from tests/test_visibility_reply_tree.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: CSRF protection turned on, which the post page needs in order to render."""
 import pytest
 
 

@@ -1,11 +1,11 @@
-"""The token stylesheets and the schema.
+"""The token routes: the stylesheets of stored sets and of the shipped classic counterparts, uploaded fonts and images,
+the customizer's previews and the schema. The token set API (app.tokens.api) registers on the same blueprint.
 
-`GET /tokens/<kind>/<owner_id>.css?v=<version>`: a stored set compiled into its cascade layer. The version in the URL is
-the cache key: the current one is cached for good; any other value (or none) redirects to the current one, so an old
-link never serves stale colours and a guessed one learns nothing new.
+`GET /tokens/<kind>/<owner_id>.css?v=<version>` is a stored set compiled into its cascade layer. The version is the
+cache key: the current one is cached for good, and any other value (or none) redirects to it.
 
-Who may load a set is app.tokens.access's to decide, and every refusal is the same 404, so a probe cannot tell "no such
-owner" from "not for you".
+Who may load a set is app.tokens.access's to decide (its editors may also load uploads not yet published), and every
+refusal is the same 404, so a probe cannot tell "no such owner" from "not for you".
 """
 from __future__ import annotations
 

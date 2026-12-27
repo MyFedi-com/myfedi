@@ -1,8 +1,8 @@
-"""Secrets sealed in the database under Fernet keys that live only in the environment.
+"""Secrets sealed, for the database or a session, under Fernet keys that live only in the environment.
 
 A keyring is named by its config key, whose value is one or more Fernet keys, newest first and comma separated, so a
 key can be rotated: the newest seals, and any of them opens. A missing or malformed key means the keyring is off.
-Nothing here logs a value or puts one in an exception, so a report of a failure cannot carry a secret.
+Nothing here logs a value or puts one in an exception.
 """
 import json
 

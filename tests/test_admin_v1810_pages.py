@@ -1,5 +1,5 @@
-"""Admin screens that came with upstream's v1.8.10: the approval queue, the liabilities filter, contacting a peer's
-admins, the emoji url filter, and the vote-manipulation and posting-pattern pages."""
+"""Admin screens: the approval queue, the liabilities filter, contacting a peer's admins, the emoji url filter, and the
+vote-manipulation and posting-pattern pages."""
 from types import SimpleNamespace
 
 import pytest

@@ -1,10 +1,7 @@
-"""Which app a service call uses.
-
-An app is the service's developer app: a Meta app (`facebook`, which also serves Instagram through Facebook), an
+"""Which developer app a service call uses: a Meta app (`facebook`, which also serves Instagram through Facebook), an
 Instagram Login app (`instagram`), a Google client (`youtube`) or a Bluesky key (`bluesky`). A domain may have its own,
-sealed in `connection_app`; otherwise the instance's from the environment is used. Each call runs in one domain's
-context (`for_domain`): the member's home domain, at Connect and afterwards, and the services read their app through
-`current(kind)`.
+sealed in `connection_app`; otherwise the instance's from the environment is used. The services read theirs through
+`current(kind)`, for the domain that `for_domain` sets: a member's home domain at Connect, in dispatch and in upkeep.
 """
 from contextlib import contextmanager
 from contextvars import ContextVar

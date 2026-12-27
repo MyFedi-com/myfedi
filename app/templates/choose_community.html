@@ -1,4 +1,5 @@
-{# Where to post (main.choose_community_page): the quick microblog form, then the communities the member joined. -#}
+{# Where to post (choose_community_page in app/main/routes.py): the quick microblog form, for a member who may post
+   there, then the member's favorite, moderated and joined communities. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

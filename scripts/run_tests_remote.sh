@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# run_tests.sh on another machine's podman, for when this one hasn't the memory. Arguments go straight to pytest.
+# run_tests.sh on another machine's podman, for when this one hasn't the memory. Arguments go to run_tests.sh.
 #
 #   ./scripts/run_tests_remote.sh tests/test_foo.py -v
 #   PYTEST_WORKERS=7 ./scripts/run_tests_remote.sh --cov=app --cov-branch --cov-report=json:coverage.json
@@ -7,9 +7,9 @@
 # REMOTE_PODMAN names a connection from `podman system connection list`. Its user must have this checkout's path free,
 # since compose.test.yaml's bind mount is resolved on that machine: the copy there is replaced on every run, and removed
 # after it. Only what git tracks or would track goes across, never an ignored file that may hold a real secret, plus
-# .env.test. This .git stays here, with its config, stashes and history: the copy gets an index of its own, for the tests
-# that ask git which files there are. So a test or gate that reads commits runs here, not there. coverage.json comes back
-# if the run wrote one, and so does any file it wrote under tests/golden or tests/fuzz/corpus.
+# .env.test. This .git stays here, with its config, stashes and history: the copy gets an index of its own, for the
+# tests that ask git which files there are. So a test or gate that reads commits runs here, not there. coverage.json
+# comes back if the run wrote one, and so does any file it wrote under tests/golden or tests/fuzz/corpus.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

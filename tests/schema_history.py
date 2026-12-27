@@ -1,4 +1,5 @@
-"""Helpers for migration tests that run an older migration on the schema it was written for."""
+"""Helpers for the tests of older migrations: loading one, and either putting back the schema it was written for or
+fitting its SQL to today's."""
 import importlib.util
 from pathlib import Path
 

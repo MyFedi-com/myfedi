@@ -1,7 +1,5 @@
-"""Named, versioned workarounds for peer software.
-
-Matchers dispatch on object shape, never on `software` or host. Only this registry may read `Instance.software` and
-`version`; each entry records what it covers, why it exists and when it was observed, so it can be retired.
+"""Named, versioned workarounds for peer software. Each entry records what it covers, why it exists and when it was
+observed, so it can be retired; a matcher decides whether a peer's object needs it.
 """
 from __future__ import annotations
 

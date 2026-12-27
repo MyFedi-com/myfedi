@@ -3,7 +3,7 @@ block reaches:
 
 - a block may not shut out an account they could not act on (an admin, a role holder, the first account);
 - an address is matched in one normal form, its domain in punycode, on both sides;
-- a block stops an account's live web session and its tokens, as a ban does;
+- an e-mail block stops an account's live web session and its tokens, as a ban does;
 - they remove only the IP blocks a blocklist made; one made by a user ban needs the ban permission.
 """
 from types import SimpleNamespace

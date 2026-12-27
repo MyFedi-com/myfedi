@@ -3,7 +3,8 @@ on each timeline: app.timeline_live.
 
 These are modern pages only. A classic viewer, or a script that is not a modern page's (`ui.modern_page`), is sent to
 the classic page closest to each: Following to the home page's Subscribed tab, Local and Federated to the microblogs
-community. A visitor asking for Following is sent to Local.
+community, the composer to the classic one; a post sent from one is a 400. A visitor asking for Following is sent to
+Local.
 """
 from __future__ import annotations
 

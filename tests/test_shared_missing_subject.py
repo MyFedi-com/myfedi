@@ -1,6 +1,6 @@
-"""What the shared post and reply actions do with an id nobody holds: they answer 404 instead of failing on `None`,
-except vote_for_reply for an API caller, which raises NoResultFound. Some callers resolve the id first, but the
-functions in app/shared/post.py and app/shared/reply.py must not depend on that.
+"""What the shared post and reply actions do with an id nobody holds. The ones tested here answer 404 instead of failing
+on `None`, except vote_for_reply for an API caller, which raises NoResultFound. Some callers resolve the id first, but
+the functions in app/shared/post.py and app/shared/reply.py must not depend on that.
 """
 import pytest
 from flask import g

@@ -1,7 +1,7 @@
 """Post listings: the posts a viewer is shown for one listing request, as an ordered query.
 
-One builder, `post_listing`, for every client API. Each filter is stated once, with its raw-SQL spelling beside it, so
-the alpha API's raw-SQL fast path and the query cannot drift apart.
+One builder, `post_listing`, for the client APIs and the website's timelines and Tube. A filter the alpha API's raw-SQL
+fast path needs is written with its SQL spelling beside it, so the two stay equal.
 
 Alpha's `get_post_list` (offset pages) and `get_post_list2` (keyset pages) disagree in places. Each disagreement is a
 field of `Spelling`. Paging stays with the caller.

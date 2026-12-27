@@ -7,8 +7,8 @@ names and no worker can serve a stale compiled template. Inside an override, `ex
 plain template name to the same theme's override, else its base theme's shipped one, else the app's (`join_path`,
 installed on the app's environment by `install`).
 
-Templates run with the app's full context: only holders of `manage theme code` may write them. Nothing here sandboxes
-them, by design.
+Templates run with the app's full context and nothing here sandboxes them, by design: on the web, writing or importing
+them takes `manage theme code`.
 """
 import io
 import json

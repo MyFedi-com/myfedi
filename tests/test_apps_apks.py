@@ -1,4 +1,6 @@
-"""Resolving and caching the client-app harness's APKs (interop/apps/apks.py), against canned F-Droid and GitHub."""
+"""Resolving and caching the client-app harness's APKs (interop/apps/apks.py), against canned F-Droid and GitHub, and
+patching an APK's manifest so that its native libraries are extracted.
+"""
 import struct
 
 import httpx

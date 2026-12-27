@@ -1,10 +1,12 @@
 """One gate in front of every view on a storefront that requires login to browse.
 
-A logged-out request is refused unless its endpoint is listed here. Denying by default is the point: a decorator on each
+A logged-out request is refused unless its endpoint is listed here or `refuse_logged_out` finds another reason to let it
+in (a view's own gate, an API token, a page other servers read). Denying by default is the point: a decorator on each
 route would leave open every route somebody forgot, with nothing to tell it from one meant to be open. A new route is
 private until somebody lists it.
 
-An ActivityPub Accept header opens nothing outside the federation endpoints: anybody can send that header.
+An ActivityPub Accept header opens nothing outside the federation endpoints and the two pages in AP_DOCUMENTS: anybody
+can send that header.
 
 The same module holds the gate for a member whose subscription has lapsed (`refuse_lapsed`).
 """

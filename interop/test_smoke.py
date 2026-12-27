@@ -1,4 +1,5 @@
-"""The harness itself works: TLS, DNS, webfinger and a federated follow both ways."""
+"""The harness itself works: TLS, DNS and webfinger between the servers, Mastodon's and PeerTube's members following
+PieFed's alice, and Castopod's podcast served."""
 import ssl
 
 import httpx

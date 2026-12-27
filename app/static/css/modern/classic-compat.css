@@ -1,5 +1,6 @@
 /* Compatibility-shell pages only (ui/modern/compat_base.html): Bootstrap and the classic stylesheet in the bottom
-   layer, so modern chrome and tokens always win over them. Their own rules still lay out the classic page's content.
+   layer, so modern chrome and tokens win over all but their !important rules. Their own rules still lay out the
+   classic page's content.
    Then a few token-coloured touches inside the content, so unported pages carry the theme's colours. */
 @import url("/bootstrap/static/css/bootstrap.min.css") layer(classic);
 @import url("/static/styles.css") layer(classic);

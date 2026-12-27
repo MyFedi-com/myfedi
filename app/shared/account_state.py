@@ -1,19 +1,10 @@
-"""An admin's states short of a ban, and warnings (Mastodon's admin `disable`, `silence`, `sensitive` and their
-reverses, and warnings). One write for the admin's edit page and every API.
+"""An admin's states short of a ban, and warnings, for the admin's edit page and the admin APIs.
 
-- **disabled** (`User.login_disabled`): no sign-in of any kind. The web login and every API login refuse it, every
-  token it holds stops acting (`app.oauth_server.tokens.usable_user`, `app.utils.authorise_api_user`) and its web
-  session ends (`app.models.load_user`). Its content stays. Only a local account signs in, so only one is disabled.
-- **silenced**: PieFed's "Ban posts" and "Ban comments" of the admin's edit page, both on. Silencing sets both; lifting
-  it clears both.
-- **sensitized** (`User.sensitized`): every post the account makes here, or that arrives from it, is marked sensitive
-  (NSFW), as its community's flag marks it.
-- **warnings** (`AccountWarning`): what an admin did and why, kept for the account's admins and shown to a local
-  account on its own warnings page, with a notification.
-
-Who may: the person administers the account as the users page lets them (`app.shared.admin.may_administer`:
-'administer all users' on its home domain; only an admin acts on an admin), and never on themselves or the first
-account (as a ban's rule).
+- disabled (`User.login_disabled`): a local account may not sign in; its tokens and web session stop. Its content stays.
+- silenced: "Ban posts" and "Ban comments" of the admin's edit page, both on (that page sets each by itself).
+- sensitized (`User.sensitized`): posts it makes here, or that arrive from it, are marked NSFW.
+- warnings (`AccountWarning`): what an admin did and why, shown to a local account with a notification.
+A state is never changed on oneself or the first account. The caller checks that the actor administers the account.
 """
 from flask_babel import _
 

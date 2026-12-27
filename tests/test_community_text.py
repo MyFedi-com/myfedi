@@ -1,6 +1,6 @@
 """A community's wiki pages, title, description and rules are for its own moderators. Instance roles, the built-in
-Admin included, cannot change them, except a wiki page open to every member, but keep the administrative settings and
-removal. For an abandoned community, an admin appoints a moderator first.
+Admin included, cannot change them, except a wiki page whose setting lets other accounts edit it, but keep the
+administrative settings and removal. For an abandoned community, an admin appoints a moderator first.
 """
 import pytest
 from flask import g, session

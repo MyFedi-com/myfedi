@@ -1,8 +1,9 @@
 """The three refresh tasks, for a user, a community and a feed: fetching the actor document, applying it, and reading
 the collections it names (moderators, followers, featured, owners, following).
 
-The tasks are called directly. `http_mock` fails a test that leaves a registered route unused, and any request to an
-unregistered one, so where a test registers no route, that no fetch happened is part of what it proves.
+The tasks are called directly. `http_mock` fails a test that leaves a registered route unused, and a collection fetched
+without a route. The task swallows an error from the fetch of the actor document, so a test that this fetch did not
+happen watches `get_request` instead.
 
 The legacy flair loop is tested in tests/test_ap_refresh_community_profile.py. PEER must not end in `.local`, because
 get_request refuses such hosts.

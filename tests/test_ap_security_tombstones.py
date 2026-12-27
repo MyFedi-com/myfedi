@@ -1,4 +1,6 @@
-"""A deleted local user answers 410 Tombstone. A ban, which can be undone, stays a 404."""
+"""A deleted local user answers an ActivityPub request with a 410 Tombstone, and a browser with a 404. A ban, which can
+be undone, is a 404.
+"""
 from app import db
 from tests.factories import make_community, make_instance, make_user
 from tests.test_actor_profiles import seed_actors

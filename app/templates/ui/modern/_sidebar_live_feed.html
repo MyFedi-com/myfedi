@@ -1,5 +1,5 @@
-{#- The sidebar's live feed box, for signed-in readers only. Included by index.html and community/community.html, and by
-    the classic side panes. static/js/live_feed.js fills it and keeps it current. -#}
+{#- The sidebar's live feed box, for signed-in readers only. Included by index.html and community/community.html.
+    static/js/live_feed.js fills it and keeps it current. -#}
 {% from 'ui/modern/_components/layout.html' import side_card with context -%}
 {% if current_user.is_authenticated -%}
 {% call side_card(_('Live feed'), 'live_feed_card') %}

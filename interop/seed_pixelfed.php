@@ -1,6 +1,6 @@
 <?php
-// Seed the harness Pixelfed (run.sh pipes this into `php artisan tinker`): OAuth keys, the instance actor, a personal
-// access client, user erin, and erin's API token on the last line as TOKEN=<token>. Safe to repeat.
+// Seed the harness Pixelfed (run.sh runs this with `php artisan tinker --execute`): OAuth keys, the instance actor, a
+// personal access client, user erin, and erin's API token on the last line as TOKEN=<token>. Safe to repeat.
 if (! file_exists(storage_path('oauth-private.key'))) {
     Artisan::call('passport:keys');
 }

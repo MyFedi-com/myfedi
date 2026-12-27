@@ -5,8 +5,8 @@
  *
  * - Back on a post opened at the top, a "Continue where you left off" button scrolls to where the reader was. It
  *   never scrolls by itself, and goes once used or once the reader scrolls.
- * - Comments posted since the last visit are marked New, and a line above the comments says how many, with a link
- *   to the first. Comments htmx brings in later are marked against the same visit. The first visit marks nothing.
+ * - Others' comments posted since the last visit are marked New, and a line above the comments says how many, with a
+ *   link to the first. Comments htmx brings in later are marked against the same visit. The first visit marks nothing.
  */
 
 export const KEY = 'm-reading';

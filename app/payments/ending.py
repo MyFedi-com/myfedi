@@ -1,5 +1,5 @@
-"""When a cancelled subscription ends: at the end of its current subscription month, counted from its start, or when
-what was paid for runs out if that is sooner. The exception is a whole refund, which ends it at once (`end_now`)."""
+"""When a subscription its member cancels here ends: at the end of its current subscription month, counted from its
+start, or when what was paid for runs out if that is sooner. A whole refund ends one at once (`end_now`)."""
 import calendar
 from datetime import datetime
 

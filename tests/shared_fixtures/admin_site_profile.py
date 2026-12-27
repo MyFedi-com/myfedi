@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_admin_site_profile.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: a logged-in client, with its CSRF token, for the settings admin that tests of the site settings
+pages use.
+"""
 import pytest
 
 from tests.test_admin_site_profile import _seed, _settings_admin, csrf, login

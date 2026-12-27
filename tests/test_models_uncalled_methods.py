@@ -1,5 +1,6 @@
-"""Model methods that little or nothing in the app calls, so a query in one could break unnoticed; methods that must
-stay removed; and a scan for model code that reads an attribute its class does not have.
+"""Model methods that nothing in the app calls, so a query in one could break unnoticed, with `PostReply.has_replies`
+beside its uncalled twin; methods that must stay removed; and a scan for model code that reads an attribute its class
+does not have.
 """
 import pytest
 from flask import g

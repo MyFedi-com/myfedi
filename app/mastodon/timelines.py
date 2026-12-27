@@ -1,7 +1,8 @@
-"""Mastodon's timelines, a status and its thread. Every list comes from the shared read layer (app.reads), so the
-viewer's blocks, memberships and visibility apply as in the alpha API.
+"""Mastodon's timelines, a status and its thread. The lists come from the shared read layer (app.reads), so the viewer's
+blocks, memberships and visibility apply as in the alpha API; a profile's pinned posts from app.profiles.
 
-- public: the posts of the communities shown in All; `local` this domain's communities, `remote` the others.
+- public: the posts of the communities shown in All; `local` the local feed's communities, `remote` the posts from other
+  servers.
 - home: the posts and comments of the people the viewer follows, and their own, as far as each local author's
   microblog feed setting carries them (app.microblog_feed); and the posts of the hashtags they follow.
 - list/:id: a community the viewer joined is a list; its timeline is the community's posts.
@@ -148,8 +149,8 @@ def tag_timeline(tag):
 @bp.route('/api/v1/timelines/link')
 @require_oauth('read:statuses', optional=True)
 def link_timeline():
-    """The posts linking the URL `url` that All shows (Mastodon lists a trending link's statuses; PieFed computes no
-    trends, so any link's)."""
+    """The posts linking the URL `url` that All shows. Mastodon answers this for a trending link only; here any link
+    will do."""
     url = request.args.get('url', '').strip()
     if not url:
         return jsonify({'error': 'Validation failed: url is missing'}), 422

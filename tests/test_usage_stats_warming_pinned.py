@@ -1,7 +1,7 @@
 """tests/conftest.py pins usage_stats' module-level clock so that keep_window_warm counts as just run in every test.
 
-Unpinned, it would fire on the first recorded visit after WARM_EVERY_SECONDS in a worker, and a test whose Redis double
-has no `touch` would fail only then. tests/test_usage_stats.py exercises it on purpose.
+Unpinned, it would fire on a worker's first recorded visit and again after every WARM_EVERY_SECONDS, and a test whose
+Redis double has no `touch` would fail only then. tests/test_usage_stats.py exercises it on purpose.
 """
 from app import usage_stats
 

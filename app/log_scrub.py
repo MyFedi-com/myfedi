@@ -3,8 +3,9 @@
 `OnionScrubFilter` rewrites the record itself, so every handler that sees it -- the journal and the `ERRORS_TO` mail,
 which leaves the server through the mail provider -- sees the same scrubbed record. In a request that is an onion
 request, the message becomes the exception class name (or `error on an onion request`), the arguments go, and the
-traceback keeps only its frames: file, line, function, no source line and no exception message. Anything else passes
-unchanged, so clearnet output and Celery workers (no request, no onion context) are untouched.
+traceback keeps only its frames: file, line, function, no source line and no exception message. A record marked
+`onion_safe` passes unchanged, and so does anything outside an onion request, so clearnet output and Celery workers (no
+request, no onion context) are untouched.
 """
 import logging
 import traceback

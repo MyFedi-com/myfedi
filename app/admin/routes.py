@@ -2128,7 +2128,6 @@ def admin_referrals():
     free.
     """
     scope = scope_for('administer all users')
-    """Who referred whom (spec 2026-10-31 RC13), newest first; `?by=<user name>` narrows it to one referrer."""
     page = request.args.get('page', 1, type=int)
     referrer_name = request.args.get('by', '').strip()
     referrer = aliased(User)

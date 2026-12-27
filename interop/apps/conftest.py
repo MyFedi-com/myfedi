@@ -1,11 +1,12 @@
-"""The client-app harness's PieFed world, made through PieFed's own API on the fresh PieFed each run starts with
-(run.sh's fresh_piefed): dora's community `apps` with a post every app must show and a photo, which alice (the account
-every app logs in as) has joined; tess's video on tube.test; the podcast episode in pod_media.
+"""The client-app harness's PieFed world, made through PieFed's API, its web forms and its database on the fresh PieFed
+each run starts with (run.sh's fresh_piefed): among the rest, dora's community `apps`, with a post the apps must show,
+which alice (the account the apps log in as) has joined; dora's photo; tess's video on tube.test; the podcast episode
+in pod_media.
 
 Every test starts from the same state and leaves nothing behind. Once the world is made,
 `baseline` snapshots PieFed (stack_state.py); `clean_state`, around every test, restores it before the test and again in
-its teardown, and checks the restore. On the emulator, `device` takes away after each test every app installed since
-the session began, Chrome's data and the media a driver pushed."""
+its teardown, and checks the restore. On the emulator, `device` takes away, before and after each test, every app
+installed since the session began, Chrome's data and the media a driver pushed."""
 import os
 import re
 import xml.etree.ElementTree as ET

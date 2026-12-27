@@ -1,8 +1,8 @@
-"""The JSON APIs and the script configuration follow the storefront, the domain a request came in on.
+"""The alpha API and the pages' script configuration follow the storefront, the domain a request came in on.
 
 Identifiers that a client may federate or compare (`ap_id`, `actor_id`) stay on the canonical origin. Addresses that a
-client shows or fetches (media, the site icon, the OpenAPI server) and the notification stream follow the host the
-request named.
+client shows or fetches (media, the site icon, the OpenAPI server), and the notification stream when this site serves it
+itself, follow the host the request named.
 """
 import io
 import logging

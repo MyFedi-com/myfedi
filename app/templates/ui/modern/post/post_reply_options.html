@@ -1,6 +1,6 @@
-{#- A comment's More menu (post.post_reply_options): classic post/post_reply_options.html's items and who sees each, as
-    links and forms (ui/modern/_components/menu.html). A fragment for htmx, a page without scripts; translate, the AI
-    check and markdown source are in the fragment alone. -#}
+{#- A comment's More menu (post.post_reply_options): classic post/post_reply_options.html's items, with Choose answer
+    and Translate added, as links and forms (ui/modern/_components/menu.html). A fragment for htmx, a page without
+    scripts; translate, the AI check and markdown source are in the fragment alone. -#}
 {% extends 'ui/modern/_fragment.html' if request.headers.get('HX-Request') else 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/menu.html' import link, act, swap, page_head, group with context %}
 {% block app_content %}

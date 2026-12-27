@@ -1,8 +1,8 @@
 """What a visitor sees follows the storefront their request named, the domain it came in on.
 
 Pages, media URLs and RSS feeds use the storefront's origin. ActivityPub ids and the JSON a peer reads stay on the
-canonical SERVER_URL. A background job has no request and uses the primary storefront, and so does mail to someone other
-than the requester. A password reset uses the account's home domain.
+canonical SERVER_URL. Outside a request the primary storefront is used. Mail to one account names that account's home
+domain; mail to several admins, or to an address without an account, names the primary one.
 """
 import json
 from datetime import timedelta

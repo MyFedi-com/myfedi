@@ -1,7 +1,7 @@
 """The inbox dispatcher's Lock and Delete arms, and `record_moderation`, which other dispatcher tests import.
 
-A Lock closes a post, or a comment and every reply under it. A Delete names a feed, content or a private message. Its
-object is a bare id (Lemmy) or a dict (kbin); only a dict of type Feed is a feed's deletion.
+A Lock closes a post, or a comment and every reply under it. The Deletes here name a feed, content or a private
+message. The object is a bare id (Lemmy) or a dict (kbin); only a dict of type Feed is a feed's deletion.
 """
 
 from sqlalchemy import event, inspect as sa_inspect

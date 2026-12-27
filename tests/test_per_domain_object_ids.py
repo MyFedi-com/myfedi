@@ -3,7 +3,7 @@
 shop.example federates beside the primary domain (the test app's SERVER_NAME). A post's or comment's id is on its
 author's home domain, whatever community it is in; an activity's id is on its actor's domain. The send paths run here
 with no request, as Celery runs them, so nothing can come from the storefront. An ActivityPub fetch on one of our
-domains for another one's object is the 404 of an unknown object, so no fetch shows the two are one server.
+domains for another one's object is the 404 of an unknown object, so the fetch doesn't show that the two are one server.
 """
 import json
 import re

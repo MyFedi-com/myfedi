@@ -4,8 +4,8 @@ against Lemmy.
 
     python3 -m interop.mbin_rules > tests/fixtures/ap_contracts/mbin.json
 
-Mbin is PHP: nothing declares the shapes it reads, so each rule below was read from the handler that applies it and
-names the line. Paths are under Mbin's `src/` at tag v1.11.2 (commit be5e1710); AH is
+Mbin is PHP: nothing declares the shapes it reads, so the rules below were read from the handlers that apply them and
+name the lines. Paths are under Mbin's `src/` at tag v1.11.2 (commit be5e1710); AH is
 MessageHandler/ActivityPub/Inbox/ActivityHandler.php, APM Service/ActivityPubManager.php, I/ the other inbox handlers.
 
 What a rule means, in production (Symfony's `php_errors.throw` is off there, so a missing key reads as null with a

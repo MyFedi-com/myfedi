@@ -2,7 +2,7 @@
 `public_key_pem`, and refresh_user_profile_task and actor_json_to_model, which use them.
 
 A peer can put anything in either key. A refresh that raises is rolled back whole, so the actor's name, bio and key
-would never be updated again."""
+would not be updated while the peer sends it."""
 import pytest
 
 from app import db

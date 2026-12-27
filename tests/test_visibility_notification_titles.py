@@ -1,5 +1,5 @@
-"""A notification, subscription name or page title made from a post's title or a reply's body names a neutral "a
-followers-only post" to a recipient who may not view that object.
+"""A notification, subscription name or page title made from a post's title names a neutral "a followers-only post" to a
+recipient who may not view the post, and carries no body of a parent comment they may not view.
 """
 import contextlib
 from datetime import timedelta

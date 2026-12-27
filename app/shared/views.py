@@ -5,8 +5,8 @@ shorter video.
 Inflation: only a signed-in viewer is counted (an account, not an address, is what a window is kept for, so nobody
 signed out writes anything), never the video's own author, and once a window however often the app reports. Privacy:
 what a window keeps is a keyed digest of the video and the viewer (HMAC-SHA-256 under the app's secret key), expiring
-with it, so neither is in it and nothing lists who watched what; the count is all that is stored. A post's count is
-its views here: other servers' views are not taken, and none are sent.
+with it, so neither is in it; the count is all this module stores. A post's count is its views here: other servers'
+views are not taken, and none are sent.
 """
 import hashlib
 import hmac

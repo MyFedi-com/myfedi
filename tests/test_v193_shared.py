@@ -1,5 +1,5 @@
-"""v1.9.3 in app/shared: the API refusing an unknown downvote mode for a new community, `delete_rss_feed_post` (the
-retention sweep's way to delete the feed bot's own posts without a modlog entry), the sweep's choice of it, and the
+"""Smaller rules in app/shared: the API refusing an unknown downvote mode for a new community, `delete_rss_feed_post`
+(the retention sweep's way to delete the feed bot's own posts without a modlog entry), the sweep's choice of it, and the
 archive sweep passing over an S3 failure.
 """
 import contextlib

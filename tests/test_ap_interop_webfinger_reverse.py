@@ -1,8 +1,9 @@
 """The WebFinger reverse check on a looked-up handle, and JSON host-meta.
 
-A handle resolves through WebFinger to an actor document, which names its own canonical handle:
-`preferredUsername@<host of its id>`. If the two differ, one capped lookup of the canonical handle must resolve to the
-same actor id, and the actor is stored under that handle. Anything else is refused and logged.
+A handle resolves through WebFinger to an actor document, which names its own canonical handle: `preferredUsername@<host
+of its id>`. If the two differ, one capped lookup of the canonical handle must resolve to the same actor id, and the
+actor is stored under that handle, from a copy fetched from its own host. A lookup that fails or names another actor is
+refused and logged.
 
 The peer chooses preferredUsername, so it must be a plain name, and the canonical host must pass the same ban list or
 allowlist as the looked-up one.

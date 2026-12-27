@@ -1,8 +1,8 @@
 """Remote media on an onion page loads through the onion.
 
-The onion response rewrite points every remote media URL (`src`, `srcset`, `poster`, `data-*`, `style` url(...), and a
-link to a media file) at the signed proxy, so the visitor's browser asks only the onion. A remote embed becomes a
-placeholder and a plain link. Clearnet pages are unchanged.
+The onion response rewrite points remote media URLs (`src`, `srcset`, `poster`, `data-*`, `style` url(...), and a link
+to a media file) at the signed proxy and hides what the proxy cannot fetch, so the visitor's browser asks only the
+onion. A remote embed becomes a placeholder and a plain link. Clearnet pages are unchanged.
 """
 from unittest.mock import patch
 

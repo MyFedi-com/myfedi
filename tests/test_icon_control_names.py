@@ -1,11 +1,13 @@
 r"""Icon-only links and buttons have a name, and icon glyphs are not read out (WCAG 4.1.2, 1.1.1).
 
-Icons are a font: each `.fe-*::before` puts one private-use character on the page. Browsers expose that character as
-text, so without a name of its own an icon-only link is named with an unpronounceable symbol. The rules:
+The classic interface's icons are a font: each `.fe-*::before` puts one private-use character on the page. Browsers
+expose that character as text, so without a name of its own an icon-only link is named with an unpronounceable symbol.
+The rules:
 
   * every glyph's `content` has an empty alternative text, `content: "\\e91e" / ""`, after the plain declaration,
     which a browser without the syntax keeps;
-  * every link or button whose content is only icons carries `aria-label` (or is hidden as a duplicate);
+  * every link or button whose content is only icons has a name, from `aria-label`, `aria-labelledby`, visually hidden
+    text or an image's `alt` (or is hidden as a duplicate);
   * links inside the teasers' `aria-hidden` thumbnails are out of the tab order, and a thumbnail that holds the
     teaser's only link to the article is not hidden.
 """

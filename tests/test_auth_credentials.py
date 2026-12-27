@@ -1,5 +1,5 @@
-"""The login form, the password-reset link and the email-verification link: the parts of app/auth/routes.py anyone can
-reach without an account. Several tests check that an answer does not reveal whether an account exists.
+"""Logging in and out, the password-reset link and the email-verification link (app/auth/routes.py). Several tests check
+that an answer does not reveal whether an account exists.
 """
 from unittest.mock import patch
 

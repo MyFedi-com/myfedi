@@ -1,8 +1,8 @@
 """An actor whose `endpoints` is a URI naming a document, which ActivityPub allows, instead of an inline object.
 
-shared_inbox_of fetches the document only on the actor's own host, once and capped in size, and uses its `sharedInbox`
-only when that is on the actor's host too, or on a listed hosted-blog platform. Any failure is None, and every caller
-falls back to the actor's own inbox.
+shared_inbox_of fetches the document only on the actor's own host, capped in size, and uses its `sharedInbox` only when
+that is on the actor's host too, or on a listed hosted-blog platform. Any failure is None, and an actor being created
+then gets its own inbox.
 
 Cases that must not fetch register no route: block_outbound_http (tests/conftest.py) refuses any unmocked request, so
 a fetch there fails the test.

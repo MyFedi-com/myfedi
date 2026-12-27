@@ -1,6 +1,6 @@
-"""What counts as a video or podcast community: one predicate for the Videos & Podcasts feed, the post search filter and
-the community browse filter, so the three cannot drift. Imports only models, so the feed and search modules can use it
-without a cycle."""
+"""What counts as a video or podcast community, in the form each reader needs, from the same software names: the Videos
+& Podcasts feed, the post search filter, the community browse filter and the platform badge. It imports nothing of the
+feed and search modules, so both can use it without a cycle."""
 from sqlalchemy import and_, func, or_, select
 
 from app.constants import COMMUNITY_KIND_PODCAST, COMMUNITY_KIND_VIDEO_CHANNEL

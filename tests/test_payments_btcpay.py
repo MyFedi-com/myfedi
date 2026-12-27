@@ -1,5 +1,5 @@
-"""BTCPay Server: invoices, webhooks, prepaid periods, reminders and the admin's forms. The HTTP answers copy a real
-server's; tests/test_payments_btcpay_regtest.py runs against one.
+"""BTCPay Server: invoices, webhooks, prepaid periods, reminders and the admin's forms. The server's HTTP answers are
+mocked; tests/test_payments_btcpay_regtest.py runs against a real one.
 """
 import hashlib
 import hmac

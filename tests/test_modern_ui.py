@@ -1,8 +1,8 @@
 """The modern UI's foundations: which UI a request gets, the template step and the compatibility shell, the chrome,
 switching, scores, and the settings pages.
 
-The classic UI is the default everywhere and must not change: the golden page tests guard that, and here a page with the
-modern UI off is checked to carry none of the modern markup.
+The classic UI is the default unless a domain's settings say otherwise, and must not change: the golden page tests guard
+that, and here a page with the modern UI off is checked to carry none of the modern markup.
 """
 import json
 import re

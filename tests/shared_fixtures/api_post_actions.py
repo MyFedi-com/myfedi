@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_api_post_actions.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: a post with its author, a moderator of its community and a member of neither, for tests of the
+API's post actions.
+"""
 import pytest
 from flask import g
 

@@ -1,5 +1,5 @@
-"""v1.9.3 and the fork around feeds: a feed's url may not take a local blocklist's name, subscribe_feed's
-notification toggle on both arms, and the join and leave paths' remaining branches.
+"""Feeds: a feed's url may not take a local blocklist's name, subscribe_feed's
+notification toggle on both arms, and branches of the join and leave paths.
 """
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch

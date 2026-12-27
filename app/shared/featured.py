@@ -1,11 +1,10 @@
 """A person's followed hashtags, featured hashtags and featured accounts: Mastodon's followed tags, featured tags and
-endorsements (account pins), kept on this server. A followed tag's posts join the person's Mastodon home timeline (and
-their web home, when they ask for it); the featured ones are shown on their profile, and federate both ways as the
-actor's `featuredTags` and `endorsements` (app.activitypub.featured_collections).
+endorsements (account pins). A followed tag's posts join the person's Mastodon home timeline (and their web home, when
+they ask for it); the featured ones are shown on their profile, and federate both ways as the actor's `featuredTags` and
+`endorsements` (app.activitypub.featured_collections).
 
-Only a hashtag PieFed already knows (one some post has carried), and not one an admin banned, is followed or featured:
-none is made up from a name. An account is featured only while the person follows it, as Mastodon requires and as its
-unfollow drops it; an endorsement whose follow has gone is not shown.
+Callers pass a hashtag already known here: none is made up from a name, and a banned one is not listed. A local person
+features only an account they follow, and one whose follow has gone is not shown.
 """
 from sqlalchemy import and_, func
 

@@ -1,4 +1,4 @@
-"""RFC 9421 HTTP Message Signatures and RFC 9530 Content-Digest: the subset the fediverse uses.
+"""RFC 9421 HTTP Message Signatures and RFC 9530 Content-Digest: the subset this server signs with and accepts.
 app.activitypub.signature is the caller.
 
 Signing covers "@method" "@target-uri" "@authority", plus "content-digest" when there is a body, with rsa-v1_5-sha256.

@@ -1,7 +1,7 @@
 """/admin/roles: making, changing and deleting roles, and granting them.
 
 Every page is Admin's alone and every change is a POST with CSRF. The rules themselves are in app/roles.py; these routes
-turn forms into its calls and its refusals into form errors.
+turn forms into its calls and its refusals into form errors or flashed messages.
 """
 from datetime import datetime, time
 

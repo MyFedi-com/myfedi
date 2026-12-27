@@ -1,8 +1,8 @@
-"""Where a passkey login sends the visitor, and what its endpoints answer to a malformed body.
+"""Where a passkey login sends the visitor, and what the login and registration endpoints answer to a malformed body.
 
 The login page copies its `?next=` into the posted `redirect`, and `app/static/js/scripts.js` assigns the answer's
-`redirectTo` to `location.href`. An unchecked value would send the visitor to another site, or run `javascript:` in
-this site's origin just after they logged in.
+`redirectTo` to `location.href`. An unchecked value would send the visitor to another site, or run `javascript:` in this
+site's origin just after they logged in.
 
 `is_safe_redirect_target` is the one check for such targets, so the route's answers are also compared with it.
 """

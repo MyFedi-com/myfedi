@@ -1,7 +1,7 @@
-"""Lemmy 1.0's types (lemmy-js-client 1.0), made from /api/alpha's dicts. A v4 type that is a v3 type renamed is made
-from v3's shape (app.lemmy.shapes). Lemmy 1.0 leaves out what it has no value for, so every answer goes through `clean`;
-what Lemmy requires and PieFed lacks gets the value that says "not here". tests/lemmy_v4_contract.py checks each against
-the client's types."""
+"""Lemmy 1.0's types (lemmy-js-client 1.0), mostly from /api/alpha's dicts. A v4 type that is a v3 type renamed is made
+from v3's shape (app.lemmy.shapes). Lemmy 1.0 leaves out what it has no value for, so answers go through `clean`;
+what Lemmy requires and PieFed lacks gets the value that says "not here". The tests check answers against the
+client's types (tests/lemmy_v4_contract.py)."""
 from flask import request
 from sqlalchemy import select
 

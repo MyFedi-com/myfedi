@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_custom_themes_admin.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: two domains with a custom theme each, one actor who may edit branding on the onion only and one who
+may on every domain.
+"""
 import pytest
 
 from app import db

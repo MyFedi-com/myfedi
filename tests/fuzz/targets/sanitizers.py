@@ -1,7 +1,7 @@
 """Property checks for the sanitizers of remote HTML, SVG and feed text.
 
-"It did not crash" would pass a sanitizer that returned its input, so each check asserts a security property. Markup
-properties are asserted on a parsed tree: "javascript:" or " onload=" may legally survive as inert text, which a
+"It did not crash" would pass a sanitizer that returned its input, so each check asserts a property of the output.
+Markup properties are asserted on a parsed tree: "javascript:" or " onload=" may legally survive as inert text, which a
 substring check would report. A refusal (ValueError, for SVG) is a success.
 
 app.utils.sanitize_svg is not a target: all its input handling is sanitize_svg_bytes, and the rest is covered by

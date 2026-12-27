@@ -1,8 +1,8 @@
 """Validating a token set: types and bounds for every token, then WCAG contrast for every pair.
 
-`parse(data)` never raises, whatever JSON it is given: it returns the set in a normalised form and a list of named
-failures. Nothing from the input survives except numbers this module checked and names it looked up, so the compiler
-(app.tokens.compile) never sees a string an author wrote.
+`parse(data)` returns the set in a normalised form, or none, and a list of named failures. Of the input only numbers
+this module checked, names it looked up and a banner's alt text survive; the compiler (app.tokens.compile) uses no
+string an author wrote.
 
 Contrast is the WCAG 2.x relative-luminance ratio, computed by coloraide (`wcag21`) on the colour as it is served: each
 component rounded to 8 bits, as the compiled stylesheet's hex has it. A pair passes when its unrounded ratio is at least

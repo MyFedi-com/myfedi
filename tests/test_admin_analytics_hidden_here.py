@@ -1,4 +1,4 @@
-"""The admin analytics that name accounts from raw SQL: /admin/votes (vote targeting and namesakes),
+"""Admin analytics that name accounts from raw SQL: /admin/votes (vote targeting and namesakes),
 /admin/votes_for_noone, /admin/serial_downvoters, /admin/high_posts_per_day, /admin/no_link_diversity, and an
 account's /u/<actor>/voting_patterns (the accounts it votes on and is voted on by).
 

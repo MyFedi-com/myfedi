@@ -1,4 +1,5 @@
-"""Uploaded video and audio: who may upload, how big, what type, and the media record."""
+"""Uploaded video and audio: who may upload, how big, what type, the media record and a podcast's episode fields; and
+which linked videos need a thumbnail made here."""
 import os
 import re
 import shutil

@@ -1,13 +1,10 @@
-"""What is trending: the posts, hashtags and links of the past week that the most people took up, computed from the
-posts anyone may read here (Mastodon's `trends` and its admin `trends`).
+"""What is trending in the past week, for Mastodon's `trends` and its admin `trends` and for Microblog mode.
 
-Every count starts from the week's posts as the All listing shows them to the person asking (`app.reads.posts`), so a
-trend never names something that person could not open. PieFed has no trend review: an admin bans a hashtag
-(Tag.banned) to keep it off the list.
-
+Counts start from the week's posts as the All listing shows them to the person asking (`app.reads.posts`), with the
+local microblogs added for Microblog mode's hashtags, so a trend never names something that person could not open. An
+admin bans a hashtag (Tag.banned) to keep it off the list.
 - statuses: the week's posts by score;
-- tags: the hashtags carried by the most distinct authors of the week's posts, then by most uses;
-- links: the URLs posted by the most distinct authors in the week, then by most posts.
+- tags, links: the hashtags and URLs the most distinct authors posted, then those with the most posts.
 """
 import calendar
 from datetime import timedelta

@@ -1,5 +1,6 @@
 """Shared fixtures and session set-up for the whole suite: a database and Redis databases per xdist worker, the app and
-its clean-up between tests, no outbound HTTP, no leftover files in the static tree, and which worker runs which test.
+its clean-up between tests, no outbound httpx requests, no leftover files in the static tree, and which worker runs
+which test.
 
 The order at the top matters: the resolver and the environment are set before anything imports the app.
 """

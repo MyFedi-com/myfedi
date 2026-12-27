@@ -1,8 +1,8 @@
 """app/email.py: what the account, approval, topic suggestion and other mails it writes say, which of the two paths it
 takes (an SMTP server or Amazon SES, decided by which config key is set), and the small SMTP class.
 
-Nothing here talks to a real server. `smtplib.SMTP` and `boto3.client` are patched, and what is asserted is the message
-that would have gone out.
+Nothing here talks to a real server. `smtplib` and `boto3.client`, or the function above them, are patched, and
+what is asserted is the call that would have been made and the message it carries.
 """
 import re
 import ssl

@@ -1,4 +1,5 @@
-"""Filling a newly found community with its moderators and its latest posts."""
+"""Fills a community with its moderators and its latest posts when it is first found, and reads its newest posts again
+when discovery polls it."""
 from flask import current_app
 from sqlalchemy import desc, text
 # not psycopg2's, which SQLAlchemy never raises

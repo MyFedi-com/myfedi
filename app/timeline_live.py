@@ -4,8 +4,8 @@ reload.
 Nothing here is a second Live. Following is the home page's Subscribed tab Live (main.home_live_posts), This server and
 Federated are the microblogs community's (community.live_posts_fragment): their availability rules, fragment routes, SSE
 feed keys and live_feed.js. A modern timeline asks those routes with `?timeline=<tab>` and the modern page header; they
-then answer with the tab's own entries, the posts they found filtered through the tab's query (app.reads.timeline.live).
-Any other request gets the classic fragment.
+then answer with the tab's own entries: This server and Federated filter the posts the route found through the tab's
+query (app.reads.timeline.live), Following runs its own, for replies too. Any other request gets the classic fragment.
 """
 from __future__ import annotations
 

@@ -1,9 +1,9 @@
 """A video uploaded in parts (PeerTube's resumable upload): its rules, where its parts are kept, and the post it
 becomes.
 
-The parts are kept on the media volume, which the web process writes and the maintenance clears, under a name of 160
-random bits that nothing shows. The post is made through make_post, as the web's form makes a video post, once the
-details come: its visibility is fixed when it is made, and the app sends it after the last byte.
+The parts are kept on the media volume, or in VIDEO_UPLOAD_PARTIALS when that is set, under a name of 160 random bits
+that nothing shows. The post is made through make_post, as the web's form makes a video post, once every byte and the
+details are here, as its visibility is fixed when it is made.
 """
 import contextlib
 import os

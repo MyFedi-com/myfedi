@@ -1,13 +1,14 @@
 """Mastodon's notifications (v1). PieFed's that have a Mastodon form:
 
 - a new post by a person or community the viewer follows, or in a topic or feed they watch: `status`;
-- a reply to their post or comment, and a mention of them: `mention`, with the reply or mentioning status;
+- a comment under a post or comment they are subscribed to, and a mention of them: `mention`, with the reply or
+  mentioning status;
 - a chat message to them: `mention`, with the message as a direct status (app.mastodon.chats);
 - a new follower: `follow`; a follow request: `follow_request`.
 
 The rest are not listed, nor is one about something the viewer may no longer read. Pages are cut by notification id
-(`max_id`, `since_id`, `min_id`) and named in a Link header. PieFed reports Mastodon 4.3 and API level 2, so most apps
-ask for app.mastodon.grouped instead.
+(`max_id`, `since_id`, `min_id`) and named in a Link header. PieFed reports Mastodon 4.3 and API level 2, so an app
+may ask for app.mastodon.grouped instead.
 """
 from flask import g, jsonify, request
 

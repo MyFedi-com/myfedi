@@ -1,9 +1,8 @@
-"""`awaken_dormant_instance`, called when something arrives from an instance we had stopped delivering to. It first
-makes the instance wait, longer the more failures it had, and wakes it when something arrives after the wait.
+"""`awaken_dormant_instance`, called for each instance a community's announce is about to go to. The first call for a
+dormant one starts a wait, longer the more failures it had, and a call after the wait wakes it.
 
-`start_trying_again` is when that wait ends, and must be empty whenever the instance is awake. A value left over would
-end the next wait at once, and the maintenance task would mark the instance gone forever, which it does five days after
-that time.
+`start_trying_again` is when that wait ends, and waking must clear it. A value left over would end the next
+wait at once, and the maintenance task would mark the instance gone forever, which it does five days after that time.
 """
 from datetime import timedelta
 

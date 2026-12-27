@@ -1,5 +1,6 @@
 """Pixelfed's older chat API, /api/v1.1/direct/thread* and the same under /api/pixelfed/v1. A thread is the
-conversation with one person; every operation is the conversations API's, in Pixelfed's older shapes.
+conversation with one person. It uses the conversations API's helpers and the web chat's own send, and answers in
+Pixelfed's older shapes.
 """
 import io
 from unittest.mock import patch

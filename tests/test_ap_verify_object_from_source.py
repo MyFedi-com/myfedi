@@ -7,8 +7,8 @@ It compares hosts twice: guard 1, before the fetch, sets the object URI's host a
 against the host of the document's `attributedTo`. A test of guard 1 registers no route, and `block_outbound_http`
 turns any request into an error, so a passing test proves that nothing was fetched.
 
-A 401 is retried once with a signature, for which a test needs the key that `seed_signing_site` creates; there is no
-Site row otherwise.
+A 401 is retried with a signature, in the other format too if that is refused, for which a test needs the key that
+`seed_signing_site` creates; there is no Site row otherwise.
 """
 from unittest.mock import Mock
 

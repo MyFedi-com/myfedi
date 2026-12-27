@@ -1,10 +1,10 @@
 """What a moderator does to a post, in app/shared/post.py: lock, move, feature, remove and restore it. Hiding a post,
 which anyone may do for themselves, is here too.
 
-All but hiding ask `can_mod_post`: a moderator of the community, or a holder of the site-wide permission. A refused
-lock, move or feature raises for the API but returns quietly on the web, so the refusal tests check the post, the
-modlog or the federated calls as well. Removing and restoring raise for both, and take a Redis lock that the
-`redis_double` fixture cannot serve, so the real test Redis is used.
+All but hiding ask `can_mod_post`: a moderator of the community, or someone a role gives the action's permission there.
+Without it, a lock, move or feature raises for the API but returns quietly on the web, so the web's refusal tests check
+the post. Removing and restoring raise for both, and take a Redis lock that the `redis_double` fixture cannot serve, so
+the real test Redis is used.
 """
 
 import pytest

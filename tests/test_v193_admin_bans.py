@@ -1,4 +1,4 @@
-"""Upstream v1.9.3's admin additions: the mass ban and auto ban pages and their helpers, resetting a member's password,
+"""Admin pages: the mass ban and auto ban pages and their helpers, resetting a member's password,
 the votes-without-posting page, and the old silent voters report (emailed, or a weekly page).
 """
 from types import SimpleNamespace

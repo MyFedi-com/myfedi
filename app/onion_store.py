@@ -1,11 +1,11 @@
 """Onion state lives in a RAM-only Redis.
 
-The main Redis (`CACHE_REDIS_URL`) persists to disk, so nothing an onion request does may write a key there, or change
-one's value or TTL. Its state goes to `app.onion_redis_client` (`ONION_REDIS_URL`) instead, a Redis run with no
-persistence and no volume, so a reboot forgets it.
+The main Redis (`CACHE_REDIS_URL`) persists to disk, so the state kept for an onion request is never written there. It
+goes to `app.onion_redis_client` (`ONION_REDIS_URL`) instead, which the operator must run with no persistence and no
+volume, so that a reboot forgets it. (A task the request queues still goes to the Celery broker.)
 
-- `request_redis()` is the store for state a request writes on behalf of its visitor (vote quota, AI-detection tally,
-  feed cache, captcha, settings import). `read_other_store` reads the other one.
+- `request_redis()` is the store for state a request writes on behalf of its visitor, such as the vote quota, the
+  AI-detection tally, the feed cache and a settings import. `read_other_store` reads the other one.
 - `OnionRoutedStorage` is the rate limiter's storage, which routes buckets the same way.
 - When the onion store is down, an onion action that needs it answers a 503 (`onion_store_needed`); browsing does not
   need it (`onion_store_optional`), and onion rate limits are counted in this process's memory.

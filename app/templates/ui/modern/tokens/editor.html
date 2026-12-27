@@ -1,7 +1,7 @@
-{#- The plain-form token editor (app/theme_routes.py): one page for a community's, a profile's, a person's own and a
-    domain's set. Plain forms, no script: colour inputs per role and scheme, fonts, numbers, motion; Save draft and
-    Publish; discard, remove, and each kept version with Restore. The server checks everything again; failures are
-    listed first, each naming the colours that fail. -#}
+{#- The plain-form token editor (app/theme_routes.py): one page for a community's, a profile's, a person's own, a
+    domain's and a custom theme's set. Plain forms, no script: colour inputs per role and scheme, fonts, numbers,
+    motion, the banner and uploads; Save draft and Publish; discard, remove, and the kept versions with Restore. The
+    server checks everything again; failures are listed first. -#}
 {% extends 'ui/modern/base.html' %}
 {# The CSRF token each of this page's forms carries. -#}
 {% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}

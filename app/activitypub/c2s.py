@@ -3,8 +3,8 @@ later C2S specs): the activities a person's client posts to their outbox with an
 reading half is app.activitypub.c2s_reading; `reader_state`, which marks what the owner has done with an item they read,
 is here with the actions it reports.
 
-Every write runs through the shared action the web and the other APIs use, as the token's person. Nothing named in an
-activity is ever fetched: an object, community or person must already be known here.
+Posts, comments, votes, follows, blocks and reports go through the shared actions the web and the other APIs use, as the
+token's person. The object, community or person an activity names is never fetched: it must already be known here.
 """
 import json
 import re

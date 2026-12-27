@@ -2,7 +2,7 @@
 
 Front page (0) is the Joined feed; Quiet (1) is the Quiet view instead; Saved (2) is neither, so the community is only
 on its own page and in the Communities list. Membership, federation, notifications and moderation are the same at every
-level, and the API and RSS feeds ignore it.
+level. The ActivityPub client API's joined feed follows the front page too; the other APIs and RSS feeds ignore it.
 """
 from __future__ import annotations
 

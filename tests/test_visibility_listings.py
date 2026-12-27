@@ -2,7 +2,7 @@
 may see.
 
 Most listings are read as the follower and as the stranger: a follower may open a followers-only post by its permalink,
-but only the followed-author source offers it.
+but of these surfaces only the followed-author source offers it.
 """
 import json
 import re

@@ -1,4 +1,4 @@
-"""An incoming Update of an actor refreshes the stored one from the pushed document at once, without a fetch.
+"""An incoming Update of an actor refreshes the stored one from the pushed document, without fetching the actor again.
 
 A Person, Service, Application or Podcast document is taken only from the actor it describes, when that is a known
 remote user and the Update was not merely Announced. A Group document must describe the community the activity is for,

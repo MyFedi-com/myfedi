@@ -1,5 +1,5 @@
 """gpodder sync's devices and subscriptions: one list of feed URLs per person, read and written by all their devices. A
-URL that is a community's own feed here joins it, and its removal leaves it.
+URL that is a community's own feed here joins it, if the person may join, and its removal leaves it.
 """
 import base64
 from datetime import timedelta

@@ -1,7 +1,7 @@
 """Referral-code registration.
 
-While `Site.registration_mode` is 'ReferralCode', an account is created only from a signup carrying a valid code, and is
-approved without the application queue. A user's code is `uuid5(NS, f"{user_name}:{nonce}")` with `NS =
+While `Site.registration_mode` is 'ReferralCode', signing up needs a valid code (a paid domain also takes payment or a
+gift code) and skips the application queue. A user's code is `uuid5(NS, f"{user_name}:{nonce}")` with `NS =
 uuid5(NAMESPACE_DNS, SERVER_NAME)`: the random per-user nonce is what makes it unguessable (a bare `uuid5(NS,
 user_name)` can be computed by anyone), and regenerating replaces the nonce, which revokes the old code.
 """

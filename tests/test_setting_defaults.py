@@ -1,8 +1,9 @@
-"""`get_setting(name, default)` returns the caller's default when the setting has no row, so on an instance that never
-saved it, two callers with different defaults are two behaviours for one setting.
+"""`get_setting(name, default)` returns the caller's default when the setting has no value, so on an instance that never
+saved it, two callers with different defaults are two behaviours for one setting. A per-domain setting
+(SETTING_COLUMNS in app/models.py) starts with a value of its own instead.
 
 The first tests compare the defaults of the calls in app/ that name their setting literally. The class then follows one
-setting, `captcha_enabled`, on a database with no row for it: an admin page pre-filled with the wrong default would show
+per-domain setting, `captcha_enabled`, that nobody has saved: an admin page pre-filled with the wrong default would show
 the captcha as off, and saving the page for any other reason would turn it off.
 """
 import ast

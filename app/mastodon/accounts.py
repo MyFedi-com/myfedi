@@ -1,6 +1,6 @@
 """A person's own account from a Mastodon app beyond update_credentials (app.mastodon.routes): signing up, the emailed
 check sent again, the profile, private notes on others, the accounts featured on it, and OpenID Connect's userinfo. Each
-runs through what the web's pages run, with their checks."""
+write runs through what the web's pages run, with their checks."""
 import time
 
 from flask import g, jsonify, request

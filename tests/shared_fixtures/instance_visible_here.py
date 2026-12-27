@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_instance_visible_here.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: three hosted domains and a remote peer, for tests of which instances a page may name on the domain
+it is read on.
+"""
 from types import SimpleNamespace
 
 import pytest

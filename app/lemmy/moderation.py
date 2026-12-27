@@ -1,7 +1,7 @@
-"""A moderator's and an admin's part of Lemmy's API: the report counts Jerboa asks for on every start, the report
-queues, removing, locking and featuring, the vote lists, bans and the modlog. Each goes through alpha's handler, so
-app/shared's checks, modlog and federation, and alpha's permission test for the same request (a community's moderators,
-or a holder of the role that reaches it)."""
+"""A moderator's and an admin's part of Lemmy's API: the report counts, the report queues,
+removing, locking and featuring, the vote lists, bans and the modlog. Most go through alpha's handlers, with their
+permission checks (a community's moderators, or a holder of the role that reaches it), modlog and federation; the
+report counts and the list of banned people are read here."""
 from datetime import datetime, timezone
 
 from flask import jsonify

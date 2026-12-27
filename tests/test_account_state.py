@@ -1,6 +1,6 @@
 """An admin's states short of a ban, and warnings (app.shared.account_state): Mastodon's admin `disable`, `silence`,
-`sensitive`, their reverses and warnings, the admin's edit page, and each state's effect wherever PieFed signs someone
-in or takes a post."""
+`sensitive`, their reverses and warnings, the admin's edit and warn pages, and what a state does: a disabled account's
+logins, sessions and tokens stop, and a sensitized account's posts are marked."""
 from types import SimpleNamespace
 from unittest.mock import patch
 

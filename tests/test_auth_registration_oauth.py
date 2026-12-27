@@ -1,5 +1,5 @@
 """The registration route, connecting an OAuth provider to an account, and starting a login with one
-(app/auth/routes.py). Sign-ups through a provider are in tests/test_auth_oauth_signup.py.
+(app/auth/routes.py). tests/test_auth_oauth_signup.py has more on signing up through a provider.
 """
 from pathlib import Path
 from unittest.mock import patch

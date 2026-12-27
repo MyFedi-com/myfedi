@@ -1,4 +1,4 @@
-"""Fixtures from tests/test_admin_reports.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: user 1 logged in to the admin pages, on a site with a local instance and a remote one."""
 import pytest
 from flask import g
 

@@ -1,5 +1,5 @@
-"""No stylesheet the app ships fetches from another host, so that an onion site serves everything itself. Also checks
-that the hacker_bbs theme's fonts are the released files, with their licences.
+"""No stylesheet of a theme or among the static files fetches from another host, so that an onion site serves everything
+itself. Also checks that the hacker_bbs themes' fonts are the released files, with their licences.
 """
 import hashlib
 import os

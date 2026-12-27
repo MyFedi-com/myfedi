@@ -1,6 +1,6 @@
 """Posts in Lemmy 1.0's API: reading, listing, writing, voting, saving, hiding and moderating them, and the person's own
 lists of what they saved, liked, read and hid. Each is over v3's functions or alpha's handlers, so a listing is what
-alpha's is for the same person and every write goes through app/shared."""
+alpha's is for the same person; the lists of what they read and hid are app.reads.inbox's."""
 from flask import request
 from marshmallow import EXCLUDE
 

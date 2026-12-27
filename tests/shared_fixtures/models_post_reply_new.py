@@ -1,4 +1,4 @@
-"""Fixtures from tests/test_models_post_reply_new.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: a post and a member to reply to it, with the site's comment filters off."""
 import pytest
 from flask import g
 

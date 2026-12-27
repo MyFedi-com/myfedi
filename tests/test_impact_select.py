@@ -1,4 +1,4 @@
-"""tests/impact_select.py: which test modules a change selects. Every case is a small real git repository with a map
+"""tests/impact_select.py: which test modules a change selects. Most cases are a small real git repository with a map
 written by hand, since what matters is what a given diff and a given recording select together.
 """
 import json

@@ -1,5 +1,5 @@
 """POST /oauth/revoke ends a token (RFC 7009); GET /.well-known/oauth-authorization-server says where everything is (RFC
-8414), which Mastodon 4.3+ apps read.
+8414).
 """
 from base64 import b64encode
 

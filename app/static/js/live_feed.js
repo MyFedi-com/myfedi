@@ -1,7 +1,7 @@
 /**
- * Live view of a feed: new posts arrive without a reload. It runs the /c/microblogs feed, the sidebar's box of short
- * titles (config.compact), and Microblog mode's timelines over their own list, marked data-live-feed, whose entries
- * are its items (data-live-item, config.itemClass).
+ * Live view of a feed: new posts arrive without a reload. It runs the home, tag and microblogs community feeds
+ * (#live_feed), the sidebar's box of short titles (config.compact), and Microblog mode's timelines over their own list,
+ * marked data-live-feed, whose entries are its items (data-live-item, config.itemClass).
  *
  * Every browser dependency is passed in, so tests/js/live_feed.test.mjs drives all of it under node with fakes. Only
  * the bootstrap at the bottom touches real globals.

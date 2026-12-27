@@ -1,5 +1,5 @@
-"""The settings pages in the modern UI: every tab is a modern page in the same full-width frame, and each offers every
-action and every field classic's does, in every state it can be in."""
+"""The settings pages in the modern UI: every tab is a modern page in the same full-width frame, and each offers
+every action and every field classic's does, in the states tested."""
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from urllib.parse import urlsplit

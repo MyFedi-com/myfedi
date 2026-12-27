@@ -1,12 +1,12 @@
 """Property checks for URL readers, redirects and request-derived hosts.
 
-Each function here decides something about a URL a peer, a feed or a visitor chose: whether it may be stored, whose
-host it names, whether a redirect or a fetch is safe. The checks compare that with whatwg_reading(), an independent
-reading of the WHATWG URL Standard. Refusing a URL a browser would accept fails closed and is no finding; accepting
-one whose host a browser or httpx reads differently is.
+Most functions here decide something about a URL a peer, a feed or a visitor chose: whether it may be stored, whose host
+it names, whether a redirect or a fetch is safe. The checks compare that with an independent reading: whatwg_reading()
+for a browser's, rfc3986_authority() for the plain authority, httpx's own for a fetch. Refusing a URL a browser would
+accept fails closed and is no finding; accepting one whose host a browser or httpx reads differently is.
 
-No database and no network: settings, instance lookups, DNS answers, actor lookups and nodeinfo documents are swapped
-for ones the input chooses. Multi-argument inputs use signatures._fields.
+No database and no network: the redirect policy, instance lookups, DNS answers and nodeinfo documents are swapped for
+ones the input chooses, and actor lookups find nobody. Multi-argument inputs use signatures._fields.
 """
 
 import ipaddress

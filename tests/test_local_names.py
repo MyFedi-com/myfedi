@@ -1,5 +1,5 @@
-"""app/local_names.py, the one place that turns a local name or handle into its domain's row, and a row into the name
-its links use.
+"""app/local_names.py: from a local name or handle to the domain it is on and that domain's row, and from a row to the
+name a path needs for it.
 """
 import pytest
 

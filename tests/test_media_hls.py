@@ -1,6 +1,6 @@
 """Videos offered as HLS streams too, which is off by default. While the admin offers HLS, a ready video upload gains
-HLS copies once its renditions are made: each MP4 it has is repackaged, not encoded again, into one fragmented MP4 and
-its playlist, under `<name>_hls/` beside it with a master playlist, on disk or in the bucket.
+HLS copies once its renditions are made: each MP4 whose codecs HLS can carry is repackaged, not encoded again, into one
+fragmented MP4 and its playlist, under `<name>_hls/` beside it with a master playlist, on disk or in the bucket.
 
 The tests run the real ffmpeg on the 1 s fixtures, from a private static tree.
 """

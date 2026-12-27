@@ -1,8 +1,8 @@
 """The `/onion_media` route and the Celery fill.
 
-The route answers from the disk cache with an `X-Accel-Redirect` that Caddy serves. On a miss an image is filled in
-the request, at most two at once (a Redis semaphore), and video, audio and images beyond the two are queued to the
-`onion_media` Celery queue with a 503. The fill itself is stubbed, so no test reaches the network;
+The route answers from the disk cache with an `X-Accel-Redirect` that Caddy serves. On a miss an image is filled in the
+request, at most two at once (a Redis semaphore), and video, audio and images beyond the two, or whose host is busy, are
+queued to the `onion_media` Celery queue with a 503. The fill itself is stubbed, so no test reaches the network;
 tests/test_onion_media_fill.py covers it. An onion request is one from Caddy's address with the onion marker.
 """
 import hashlib

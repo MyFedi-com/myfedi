@@ -1,4 +1,5 @@
-"""Replays every committed fuzz input, so that a finding stays fixed. The fuzzing itself is random and runs on demand
+"""Replays the committed fuzz inputs, so that a finding stays fixed; those of the routes targets are replayed by
+tests/test_fuzz_routes_corpus.py. The fuzzing itself is random and runs on demand
 (tests/README.md); nothing here imports atheris.
 
 The cases come from tests.fuzz.targets.REGISTRY; tests/test_fuzz_registry.py fails a target that has no corpus. A

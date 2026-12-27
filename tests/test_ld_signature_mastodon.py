@@ -1,10 +1,9 @@
 """LDSignature against a signature Mastodon really made. The other LD-signature tests sign with our own
 `create_signature`, so a verifier that disagrees with Mastodon about what is hashed would still pass them.
 
-The document below is a public Delete a bot account sent, which Mastodon's own algorithm (Ruby json-ld) also verifies.
-Mastodon hashes every key of the signature section except type, id and signatureValue, so its `expires` is signed too.
-The rest covers expiry, the limit on nesting, sections JSON-LD cannot expand, and a Create shaped like Mastodon's but
-signed here.
+The document below is a Delete with the signature Mastodon gave it. Mastodon hashes every key of the signature section
+except type, id and signatureValue, so its `expires` is signed too. The rest covers expiry, the limit on nesting,
+sections JSON-LD cannot expand, and a Create shaped like Mastodon's but signed here.
 """
 import copy
 import json

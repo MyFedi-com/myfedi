@@ -1,7 +1,8 @@
 """`flask resend-outage` and app/outage_resend.py: after an outage of outbound federation, find what local members
 posted, commented, voted and followed in the window, and queue each again through the task that first sent it.
 
-A refused delivery is not retried, so without this the window's activity would stay on this instance only.
+A delivery refused with a 4xx other than 429 is not retried, so without this the window's activity would never reach
+the peers that refused it.
 """
 import itertools
 from datetime import datetime, timedelta

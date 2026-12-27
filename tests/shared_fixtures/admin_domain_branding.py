@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_admin_domain_branding.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixtures: three domains (the primary one, a clearnet sister, an onion) for tests of per-domain admin pages,
+with an admin who is not user 1 and an empty media directory.
+"""
 import pytest
 from flask import current_app
 

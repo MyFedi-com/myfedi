@@ -1,6 +1,6 @@
 """A person's own records from PeerTube's app: one subscription, their sessions (the OAuth tokens they hold on this
-domain, revoked as the web's settings page revokes an app), their votes on videos, and a person's followers as the
-Mastodon API lists them, with that person's privacy setting."""
+domain, each revoked by itself), their votes on videos, and a person's followers as the Mastodon API lists them, with
+that person's privacy setting."""
 from flask import g, jsonify, request
 from sqlalchemy import desc
 

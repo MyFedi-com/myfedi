@@ -1,7 +1,8 @@
 """`remote_object_to_json` (app/activitypub/fetch.py): the JSON object at a url as a dict, or None for anything else.
 
-A 401 is answered with one signed fetch, using the instance actor's key, which `seed_signing_site` provides. Each
-fetch is capped in size and time, follows no redirect, and is tried once more after a transport error.
+A 401 is answered with a signed fetch, and one more in the other signature format if that is refused too. The key is the
+instance actor's, which `seed_signing_site` provides. Each fetch is capped in size and time, follows no redirect, and is
+tried once more after a transport error.
 
 `no_real_sleeping` removes the pause before that second try.
 """

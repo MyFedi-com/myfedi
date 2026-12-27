@@ -1,8 +1,11 @@
-"""The one place that writes the ledger, subscriptions and the Donor label, from an adapter's neutral events.
+"""Writes the ledger, subscriptions and the Donor label from an adapter's neutral events, and ends, cancels and sends
+reminders of subscriptions. Gifts, reward periods and complimentary membership add their own subscription rows
+(gifts.py, rewards.py, app/complimentary.py).
 
 A provider's event is applied in one transaction with a record that it was applied, so a repeated webhook does nothing.
 A row's reference is unique per provider, so two events about one payment, such as a checkout and its first invoice,
-make one row. A provider is told to cancel only after that transaction commits.
+make one row. What an event ends is cancelled at its provider only after that transaction commits; a member's own
+cancellation asks the provider first.
 """
 from datetime import datetime, timedelta
 

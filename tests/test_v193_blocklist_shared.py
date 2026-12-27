@@ -1,4 +1,4 @@
-"""v1.9.3's federated blocklists: app/shared/blocklist.py, the code behind the web views, the alpha API and the inbox.
+"""Federated blocklists: app/shared/blocklist.py, the code behind the web views, the alpha API and the inbox.
 
 Each local subscriber of a list gets a UserBlock (`blocked_via_blocklist`) for the accounts on it, except one that holds
 a permission grant. Blocks a member made by hand are never touched. Remote lists are refreshed from their /following

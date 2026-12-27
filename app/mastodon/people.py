@@ -2,8 +2,9 @@
 familiar followers, featured tags and accounts (endorsements).
 
 Followers are shown as the person's profile setting says (app.profile_privacy: a list, a count or nothing), familiar
-followers too, and are those user_followers_count counts. Whom a person follows has no setting, and PieFed's ActivityPub
-collection answers only its count, so it is listed to the person and their staff alone."""
+followers too, and leave out the banned, the deleted and whoever the person blocked. Whom a person follows has no
+setting, and PieFed's ActivityPub collection answers others only its count, so it is listed to the person and their
+staff alone."""
 from urllib.parse import urlencode
 
 from flask import g, jsonify, request

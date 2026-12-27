@@ -1,5 +1,5 @@
 """The filters of the /communities page: bans, blocks, blocked instances, keyword filters, low quality, NSFW and NSFL,
-and the local, remote and subscribed selectors. /health2 runs a copy of them.
+and the local, remote and subscribed selectors. /health2 runs a copy of some of them.
 
 A filter that stopped filtering would still answer 200, so most tests name a community that must be listed and one that
 must not.

@@ -1,8 +1,8 @@
 # TLS termination and routing for PieFed's clearnet and onion sites. Used by compose.prod.yaml.
 # Caddy obtains and renews the Let's Encrypt certificate automatically; there is no
 # certbot and no renewal cron. Certificates and the ACME account key live in the
-# caddy_data volume: losing that volume forces re-issuance and can trip Let's
-# Encrypt rate limits (5 certs per domain per week).
+# caddy_data volume: losing that volume forces re-issuance, which Let's Encrypt
+# rate-limits.
 {
 	# Let's Encrypt sends expiry and problem notices here. Set ACME_EMAIL in the caddy container's environment.
 	email {$ACME_EMAIL}

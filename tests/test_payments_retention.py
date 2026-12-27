@@ -1,4 +1,6 @@
-"""app.payments.retention: past the retention period, a settled payment keeps its amounts and loses its account."""
+"""app.payments.retention: past the retention period, a settled payment keeps its amounts and loses its account, unless
+it still pays for an active subscription or holds up a Donor label.
+"""
 from datetime import timedelta
 from unittest.mock import MagicMock
 

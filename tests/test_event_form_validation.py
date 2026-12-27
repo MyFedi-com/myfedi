@@ -1,8 +1,9 @@
 """`CreateEventForm.validate`: what an event submission is refused for.
 
-* A start or end in the past, or in the wrong order. They are compared in UTC, after being read in the event's timezone.
+* A start or end in the past, read in the event's timezone and compared in UTC, or a start after the end.
 * An online event without a link, or a physical one without an address, a city and a country.
-* A banner over 10 MB, the cap for an uploaded post image too, or any banner in a local community that takes no images.
+* A banner over 10 MB, the cap for an uploaded post image too, or any banner in a local community when the site takes no
+  images there.
 
 The form is bound inside a request context rather than sent to a route, because only the refusal is under test.
 """

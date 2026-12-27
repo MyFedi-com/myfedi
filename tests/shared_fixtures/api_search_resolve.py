@@ -1,4 +1,4 @@
-"""Fixtures from tests/test_api_search_resolve.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: a user, community, post and reply to look up by their URLs on this instance."""
 import pytest
 from flask import g
 

@@ -1,6 +1,6 @@
-"""An account's IP address, and the country found from it, are cleared a year after they were recorded, as the privacy
-policy says. The date is set whenever the address is stored, and a daily task clears old ones. A banned account keeps
-its address while it is banned.
+"""An account's IP address, and the country found from it, are cleared a year after they were recorded. The date is set
+when a real address is stored (not the stand-in for an onion visitor), and a daily task clears old ones. A banned
+account keeps its address while it is banned.
 """
 import importlib.util
 from datetime import timedelta

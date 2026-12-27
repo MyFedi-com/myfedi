@@ -1,8 +1,8 @@
-"""Nothing by, for or about local-only content leaves the server. Local-only is an account or community of a hosted
+"""No activity by, for or about local-only content leaves the server. Local-only is an account or community of a hosted
 domain whose `federates` is off (here `abc.onion`), and any post or comment stamped `local_only`.
 
-The tests of sending watch HTTP itself, through a respx route that answers every outbound request. So "nothing was
-sent" means that no request reached httpx, not that a function returned early.
+The tests of sending watch HTTP itself, through a respx route that answers every outbound request. So "nothing was sent"
+means that no request reached httpx, not that a function returned early.
 """
 import json
 import socket

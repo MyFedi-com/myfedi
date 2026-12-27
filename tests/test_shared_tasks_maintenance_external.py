@@ -1,9 +1,7 @@
-"""The scheduled tasks that reach beyond the database: `delete_from_s3`, `clean_up_tmp`,
-`add_remote_community_from_post`, `add_remote_communities` and `refresh_instance_chooser`.
+"""Background work that reaches beyond the database: `delete_from_s3`, `clean_up_tmp`, `add_remote_communities` with its
+helper `add_remote_community_from_post`, and `refresh_instance_chooser`.
 
-Helpers of other modules are replaced by recorders in the task's own module, so the tests check what was handed over.
-
-To simulate a failed connection, a test replaces `get_request` as a whole.
+Most tests replace the helpers of other modules by recorders, and check what was handed over.
 
 `clean_up_tmp` is given a scratch directory, so that no test touches the real `app/static/tmp`.
 """

@@ -15,16 +15,18 @@ library's type, and its NodeInfo with lemmy_routes' in src/scheduled_tasks.rs); 
 
 Kept, per type, is what serde_json does with a document, the way serde's derive reads the attributes:
 - a struct's fields under their JSON names (`rename_all`, `rename`, `alias`); a field is required unless it is an
-  Option without `deserialize_with`, or has `default` (or its struct has), or is `flatten`ed; a helper named in `deserialize_with` is kept
-  as `with` (`one_or_many`, `one`, `skip_error`, `not_present`), since it changes the shapes accepted;
+  Option without `deserialize_with`, or has `default` (or its struct has), or is `flatten`ed; a helper named in
+  `deserialize_with` is kept as `with` (`one_or_many`, `one`, `skip_error`, `not_present`), since it changes the shapes
+  accepted;
 - a tuple struct of one field (or `transparent`) as its inner type;
 - an enum's variants: unit ones as the strings they read (`rename`, `rename_all`), `untagged` ones as the type each
   variant holds, tried in order; the kinds crate's `kind!(PersonType, Person)` is an enum of one unit variant;
 - generic parameters, for the checker to bind (`IdOrNestedObject<T>`).
 Unknown fields are ignored by serde unless `deny_unknown_fields`, which is kept. `objects` maps each `impl Object` (and
 `impl Collection`) to its `type Kind`: the document a server fetches for an `ObjectId<ApubPerson>`. `#[cfg(test)]`
-modules are skipped. Anything else (a manual `impl Deserialize`, an externally tagged enum with data) stops the read
-with an error rather than guess."""
+modules are skipped, and so is a type that does not derive Deserialize. A construct the contract cannot express (an
+externally tagged enum with data, an unknown `deserialize_with` helper) stops the read with an error rather than a
+guess."""
 import json
 import os
 import re

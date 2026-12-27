@@ -1,5 +1,6 @@
 """Defuses Markdown that would take the renderer quadratic time, before it is rendered: anybody can post, so a crafted
-text must not hold a worker. `neutralise_quadratic_markdown` is the entry point. Each limit below matches one slow spot
+text must not hold a worker. app/utils.py calls
+`limit_quote_depth` and `neutralise_quadratic_markdown`. Each limit below matches one slow spot
 in markdown2, and is set well past what ordinary text reaches; re-check them when markdown2 is upgraded.
 """
 from __future__ import annotations

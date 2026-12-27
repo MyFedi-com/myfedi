@@ -1,7 +1,7 @@
 """PayPal's REST API: Subscriptions v1 for what recurs, Orders v2 for a one-off. Never offered on the onion.
 
-**Not run against PayPal.** Its API docs confirm the calls, but not the fields inside a webhook's payload, so a payload
-of another shape grants nothing, and a sandbox run is owed before anybody is charged.
+**Tested only against mocks, never against PayPal.** The fields inside a webhook's payload are therefore unconfirmed,
+and a payload of another shape grants nothing: run it against the sandbox before anybody is charged.
 
 A subscription starts on its first completed payment, not on being approved: an approval isn't money, and the amount can
 only be checked against a payment. A browser coming back from PayPal does nothing: an order is captured when the webhook

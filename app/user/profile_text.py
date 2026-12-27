@@ -1,5 +1,5 @@
-"""A person's display name and bio as an app sets them: the Mastodon API's update_credentials and PeerTube's PUT
-users/me make the same change the profile page makes."""
+"""A person's display name and bio as the Mastodon, Pixelfed, PeerTube and ActivityPub client APIs set them, and whether
+search engines may index them, which the settings page sets here too."""
 import app.api.alpha.views as alpha_views
 from sqlalchemy import text
 

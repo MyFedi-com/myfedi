@@ -2,7 +2,7 @@
 shown to everyone. The backfill makes replies without going through `create_post_reply`, so it needs that refusal
 itself.
 
-The real task runs. The network, actor lookup and post creation are replaced.
+The task is called with the network, actor lookup and post creation replaced.
 """
 from app import db
 from tests.factories import make_community, make_instance, make_post, make_site, make_user

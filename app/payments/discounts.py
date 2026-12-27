@@ -1,5 +1,6 @@
-"""Discount codes: percent or an amount off a first payment. A use is reserved at checkout with the price expected, so
-the payment at that price is no mismatch (core._paid) and max_uses holds; a reservation left a day unpaid frees its use.
+"""Discount codes: percent or an amount off one payment, once per account. A use is reserved at checkout with the price
+expected, so the payment at that price is no mismatch (core._paid), and counts towards max_uses; a reservation left a
+day unpaid no longer counts.
 """
 from datetime import timedelta
 

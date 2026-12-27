@@ -1,10 +1,10 @@
 """Rewrites the links in a page for the storefront it is served on, and keeps an onion page's media from loading from
 any other host.
 
-`rewrite_response_for_storefront` does this to every response as it leaves; `canonicalise_links` and `canonicalise_text`
-do the reverse to content about to be stored or federated, so the onion host never leaves this site. Hosts are read as a
-browser reads them (`browser_host`), as a spelling we missed would still be loaded. Where a check fails, the element is
-hidden.
+`rewrite_response_for_storefront` does this to the HTML pages of every storefront but the primary; `canonicalise_links`
+and `canonicalise_text` do the reverse to content about to be stored or federated, so that it does not name the onion
+host. The media checks read a host as a browser reads it (`browser_host`), as a spelling we missed would still be
+loaded; an element whose check fails is hidden.
 """
 from __future__ import annotations
 

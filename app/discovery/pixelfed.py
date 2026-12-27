@@ -1,5 +1,5 @@
-"""Pixelfed people: up to MAX_PAGES pages of each host's landing directory, which lists only public accounts marked
-`is_suggestable`. A 404 means the host's admin has the directory off; that host is skipped.
+"""Pixelfed people: up to MAX_PAGES pages of each active host's landing directory. A host that answers without a
+directory is skipped.
 
 Two sources of hosts, each refreshed and capped on its own: `pixelfed.org`, the servers listed at /servers, where one
 filed under Adult has its people marked NSFW; and `fedidb`, FediDB's Pixelfed hosts without those (all of them if the

@@ -1,4 +1,4 @@
-"""Which inbox to deliver an actor's activities to, and which shared inboxes to trust."""
+"""Which inbox a remote actor's or server's mail goes to, and which hosts' inboxes are trusted for it."""
 from __future__ import annotations
 
 from flask import current_app

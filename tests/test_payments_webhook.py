@@ -1,4 +1,4 @@
-"""The webhook routes end to end, through a real signature. How each event is read is in
+"""Stripe's webhook routes end to end, through a real signature, with Stripe's API patched. How each event is read is in
 test_payments_stripe_adapter.py.
 """
 import hashlib

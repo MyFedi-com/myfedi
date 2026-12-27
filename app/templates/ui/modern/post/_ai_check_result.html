@@ -1,5 +1,6 @@
 {#- The AI detector's verdicts, the answer to a More menu's check (post.post_check_ai, post.post_reply_check_ai). The
-    route has checked the verdicts; every word from the detector is escaped here. Takes `verdicts` and `blocked`. -#}
+    route has checked the verdicts; every word from the detector is escaped here. Takes `verdicts`, `blocked` and, for a
+    post, `post`. -#}
 {%- set labels = {'Post': _('Post'), 'Link': _('Link')} -%}
 {%- if blocked %}<p class="m-notice m-notice-info">{{ _('The AI detector would not check this.') }}</p>
 {%- else %}{% for v in verdicts %}

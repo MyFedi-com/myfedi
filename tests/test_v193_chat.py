@@ -1,4 +1,4 @@
-"""v1.9.3's private-message warnings (`pm_warnings`), shown where a conversation is read and where a new message is
+"""Private-message warnings (`pm_warnings`), shown where a conversation is read and where a new message is
 written, and the summary a remote Flag carries for a chat report with no description.
 """
 from types import SimpleNamespace

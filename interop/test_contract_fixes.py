@@ -5,8 +5,7 @@
 - a report of a Mastodon status files a Mastodon report against its author, with the reason as the comment;
 - a report of a PeerTube video files a PeerTube abuse report with the reason.
 
-bob follows the community, so the comment comes to him as the community's boost. Its author is the admin, whom bob
-does not follow, so nothing reaches him by another way."""
+bob follows the community, so the comment comes to him as the community's boost."""
 import os
 import uuid
 

@@ -1,4 +1,4 @@
-"""Fixtures from tests/test_post_replies.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: a post in a local community, with its author logged in, a moderator, and an outsider."""
 import pytest
 
 from app import db

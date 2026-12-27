@@ -1,5 +1,5 @@
-"""BTCPay prices are fixed once a day, at midnight UTC: the arithmetic, which day's rate holds, and invoices made and
-settled in bitcoin.
+"""The bitcoin rate BTCPay prices use, fixed once a UTC day: the arithmetic, which day's rate holds, and invoices made
+and settled in bitcoin.
 """
 import json
 from datetime import date, datetime

@@ -1,9 +1,9 @@
 """Records what each test module runs and reads: the map tests/impact_select.py chooses a change's tests from.
 
 Loaded with `-p tests.impact_recorder`, with IMPACT_DIR naming the directory to write to; without IMPACT_DIR it does
-nothing. Every process writes its own `<pid>.jsonl`, one line per bucket. A bucket is a test module's path, OUTSIDE
-(imports and everything else no test asked for) or SESSION (session-scoped fixtures, which every module relies on but
-only the first one to ask sets up). A line holds:
+nothing. Every process writes its own `<pid>.jsonl`, one line per bucket and a last one of the tests collected, finished
+and failed. A bucket is a test module's path, OUTSIDE (imports and everything else no test asked for) or SESSION
+(session-scoped fixtures, which every module relies on but only the first one to ask sets up). A line holds:
 
 - code: the functions that started, as [file, qualified name]. A compiled Jinja template is such a function too, under
   its template's file name, so includes, parents and macros are in here.
@@ -18,8 +18,8 @@ A worker runs many modules, and what is memoised for one is not run again for th
 this repository's code, Jinja's compiled templates, and linecache, are emptied at every change of module: any module may
 be a worker's first, so no test can rely on a warm one.
 
-Left out, as whichever module happens to be there gets it: this file, annotations (Python evaluates a function's once, for
-whoever asks first), and all that comes after the last test.
+Left out, as whichever module happens to be there gets it: this file, annotations (Python evaluates a function's once,
+for whoever asks first), and all that comes after the last test.
 
 What opens files, lists directories and starts programs is wrapped, wherever a loaded module keeps it. sys.addaudithook
 would see those too, but Python calls such a hook for every audited event, `id()` among them, and SQLAlchemy calls that

@@ -1,8 +1,8 @@
 """Mastodon's paging: `max_id`, `since_id` and `min_id` bound a page, `limit` sizes it (20, at most 40), and a `Link`
 header names the next and previous pages, without which some apps show no second page.
 
-A timeline may draw on posts and comments both. Each source is ordered by (posted_at, table, row id), which the
-posted_at index serves, and is cut at the bounds; the page is the top of the sources merged. Ids follow that order to
+A timeline may draw on posts and comments both. Each source is ordered by (posted_at, table, row id) and
+is cut at the bounds; the page is the top of the sources merged. Ids follow that order to
 the second (app.mastodon.ids)."""
 from dataclasses import dataclass
 from urllib.parse import urlencode

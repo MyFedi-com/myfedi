@@ -1,8 +1,8 @@
-"""Public endpoints of app/main/routes.py.
+"""Small endpoints of app/main/routes.py.
 
-/honey/<anything> is a trap for scrapers: three visits within 24 hours ban the address for four weeks, and other pages
-then answer it 403. /bot_challenge/<uuid> clears an account's bot flag. /webhook hands JSON to the plugins. /share
-starts a post from a link. /my-year-in-review says there is nothing to show.
+/honey/<anything> is a trap for scrapers: three signed-out visits within 24 hours ban the address for four weeks, and
+other pages then answer it 403. /bot_challenge/<uuid> clears an account's bot flag. /webhook hands JSON from a caller
+with the secret to the plugins. /share starts a post from a link. /my-year-in-review says there is nothing to show.
 """
 from types import SimpleNamespace
 

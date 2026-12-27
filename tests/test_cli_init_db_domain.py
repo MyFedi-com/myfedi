@@ -1,5 +1,5 @@
-"""`flask init-db` makes the default SiteDomain row. It drops every table, so the row a migration seeded is gone, and
-without a new one the first community or account would break its site_domain_id foreign key.
+"""`flask init-db` makes the primary SiteDomain row. It drops every table, so the row a migration seeded is gone, and
+local accounts and communities need a new one to belong to.
 """
 from unittest.mock import MagicMock, patch
 

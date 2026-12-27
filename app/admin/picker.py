@@ -1,11 +1,11 @@
-"""The domain picker every /admin page with the admin tabs shows.
+"""The domain picker beside the admin tabs, drawn where there is more than one domain to pick.
 
-One choice, kept in the session, says which domain the admin is working on, and every page follows it:
+One choice, kept in the session, says which domain the admin is working on:
 
 - a settings page (its route asked `app.admin.tenant.tenant_for`) edits the picked domain;
 - a list (its route asked `app.admin.scope.scope_for`) shows the picked domain's rows, or every domain's for "All";
-- any other page holds instance-wide settings, which apply to every domain: it says so and keeps the pick for the pages
-  that follow it.
+- any other page is taken to be instance-wide: to a holder of `change instance settings` it says its settings apply to
+  every domain, and it keeps the pick for the pages that follow it.
 """
 from __future__ import annotations
 

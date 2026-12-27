@@ -1,8 +1,8 @@
 """What an /admin list shows a holder whose grant is on some domains only.
 
-A list route is opened with `@permission_held_anywhere(permission)` and filters its query with `scope_for(permission)`,
-so a holder on domain X sees X's rows and nobody sees an unfiltered list they could not act on. The domain picker
-narrows the list to one of the holder's domains; the choice is kept in the session, so paging keeps it.
+A list route filters its query with `scope_for(permission)`, so a holder on domain X sees X's rows, and only a holder on
+the whole instance an unfiltered list. The domain picker narrows the list to one of the holder's domains; the choice is
+kept in the session, so paging keeps it.
 """
 from typing import NamedTuple
 

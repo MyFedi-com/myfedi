@@ -1,8 +1,9 @@
 """A validated token set as CSS.
 
 Everything written out is made here from numbers and names app.tokens.validate checked: a hex built from 8-bit integers,
-numbers formatted by this module, and font stacks from schema.FONTS. No string from the set's author reaches the
-stylesheet, so no value can close a rule, open a url() or end a <style>.
+numbers formatted by this module, font stacks from schema.FONTS, and uploaded fonts under names and URLs of our own. No
+string from the set's author reaches the stylesheet, so no value can close a rule, open a url() of its own or end a
+<style>.
 """
 from __future__ import annotations
 

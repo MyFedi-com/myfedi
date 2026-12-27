@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_media_upload.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: a video channel, a podcast and a discussion community, with a moderator and an ordinary member of
+all three, for tests of uploading media.
+"""
 from types import SimpleNamespace
 
 import pytest

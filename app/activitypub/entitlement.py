@@ -1,9 +1,9 @@
 """Who signed this ActivityPub GET, and may that signer see a given audience. Used by /activities, /private_message, the
 post and comment routes and secure mode.
 
-An account signer is only looked up among the Users and Communities stored here, never fetched. A server's own actor
-(Lemmy's site actor, Mastodon's /actor) is never stored as an account: under secure mode its key is fetched once from a
-server this instance federates with and kept on its Instance row
+An account signer is only looked up among the actors stored here, never fetched. A server's own actor (Lemmy's site
+actor, Mastodon's /actor) is not an account: under secure mode a missing or changed key of one is fetched from its
+server, if this instance federates with it, and kept on its Instance row
 (docs/superpowers/specs/2026-12-10-secure-mode-instance-signers-design.md).
 """
 import json

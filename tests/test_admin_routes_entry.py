@@ -1,8 +1,8 @@
-"""The admin entry points: `admin_home`, `admin_misc` and `admin_instance_chooser`, and two sweeps over every admin
-route that check who gets in.
+"""The admin entry points: `admin_home`, `admin_misc` and `admin_instance_chooser`, and two sweeps over the admin
+routes that check who gets in.
 
-User 1 passes every permission check, so a refused caller here is always another user, and a permitted one holds only
-the permission under test."""
+User 1 passes every permission check, so a refused caller here is always another user, and an admin who opens a settings
+page holds only `change instance settings`."""
 from datetime import datetime, timedelta
 
 import pytest

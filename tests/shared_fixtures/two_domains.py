@@ -1,4 +1,4 @@
-"""Fixtures from tests/two_domains.py that other test modules request (registered in tests/conftest.py)."""
+"""The fixtures that go with the helpers in tests/two_domains.py (registered in tests/conftest.py)."""
 import pytest
 
 import app.activitypub.actor as ap_actor

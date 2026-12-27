@@ -1,5 +1,5 @@
-"""Every email the software sends, as code: when each is sent, to whom, and, for the ones an admin may reword, the
-placeholders their text may use."""
+"""The emails the software sends, as code: when each is sent, to whom, and, for the ones an admin may reword, the
+placeholders their text may use. The operator's own mail to ERRORS_TO (errors, delivery alerts) is not listed."""
 from typing import NamedTuple
 
 from flask_babel import lazy_gettext as _l

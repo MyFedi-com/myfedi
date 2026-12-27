@@ -10,7 +10,7 @@ Most signed-out "visitors" are crawlers that rotate through proxy addresses, so 
 
 - **Ran the page's script.** A signed-out page loads app/static/js/usage_beacon.js, which POSTs to `/usage/script` at
   most once an hour per browser (`record_script_run`): most likely a person. One rule, `is_visit`, decides both whether
-  a page carries the script and whether it counts as a visit, so these are always some of the visitors.
+  a page carries the script and whether it counts as a visit.
 - **Turned away by the bot challenge.** With `ANOOBIS` on (app/anoobis.py), the addresses served the challenge page,
   which is not a visit. Those that never solved it, |anonymous ∪ challenged| - |anonymous|, are what it stopped.
 - **Followed the honeypot link.** `/honey` (app/main/routes.py `honey_pot`), hidden in pages and disallowed in

@@ -1,4 +1,4 @@
-"""The admin blueprint, apart from the package so that a route module can take it without importing every other one."""
+"""The admin blueprint, which the route modules add their pages to. The package, app.admin, re-exports it."""
 from flask import Blueprint
 
 bp = Blueprint('admin', 'app.admin')

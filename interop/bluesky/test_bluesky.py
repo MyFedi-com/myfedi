@@ -1,7 +1,6 @@
-"""Connected accounts, end to end: the harness PieFed connects a
-Bluesky account on the harness PDS by atproto OAuth, a microblog goes there with its hashtag facet, its deletion
-follows, and disconnecting revokes the tokens. Run by `interop/run.sh bluesky` in the bluesky-runner container
-(Playwright: the PDS's sign-in page is a web app)."""
+"""Connected accounts, end to end: the harness PieFed connects a Bluesky account on the harness PDS by atproto OAuth, a
+microblog goes there with its hashtag facet, its deletion follows, and disconnecting forgets the account. Run by
+`interop/run.sh bluesky` in the bluesky-runner container (Playwright: the PDS's sign-in page is a web app)."""
 import ssl
 
 import httpx

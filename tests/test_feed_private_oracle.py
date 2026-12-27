@@ -1,5 +1,6 @@
 """A private feed answers a reader who may not read it exactly as a feed nobody holds: the same status and the same
-body, for a page, an ActivityPub client, RSS and the API. Its owner and its members still open it.
+body, for a page, an ActivityPub client, RSS and the API. On the web its
+owner and its members still open it; the API opens it for its owner alone.
 """
 import pytest
 

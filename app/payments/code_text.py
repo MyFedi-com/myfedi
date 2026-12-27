@@ -1,5 +1,5 @@
-"""How a gift, discount or referral code is stored and looked up: stripped and lower case, so it can be typed as it was
-read out."""
+"""How a gift or discount code is stored and looked up: stripped and lower case, so it can be typed as it was read out.
+A member's referral code is a UUID, read by app.referral."""
 
 
 def normalise(text: str | None) -> str | None:

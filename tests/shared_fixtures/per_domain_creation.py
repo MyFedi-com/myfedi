@@ -1,4 +1,4 @@
-"""Fixtures from tests/test_per_domain_creation.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixtures: the default domain and an onion, and an account on each that may create communities."""
 import pytest
 
 from app import db

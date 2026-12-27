@@ -1,7 +1,7 @@
-"""OAuth 2 apps, codes and tokens. Every secret is random, shown once, and kept as a SHA-256 digest, so a copy of the
-database holds no usable credential; a raw value is found by its digest. A code or token belongs to the domain
-(storefront) it was issued on and is found only there: a login on one domain is no credential on another, and cannot
-be exchanged, refreshed, revoked or used to link the two.
+"""OAuth 2 apps, codes and tokens. A secret is random and shown once, except the PeerTube local client's, which is made
+from the site's key and given to anyone who asks. Each is kept as a SHA-256 digest, so a copy of the database holds no
+usable credential; a raw value is found by its digest. A code or token belongs to the domain (storefront) it was issued
+on: presented on another domain it is not found, so it cannot be used, exchanged, refreshed or revoked there.
 """
 import hmac
 import secrets

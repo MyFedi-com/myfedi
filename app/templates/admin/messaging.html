@@ -1,5 +1,5 @@
-{# Admin overview of email (admin.messaging): every email the site sends by itself, with a link to change its text
-   where that is allowed, and the admins' own messages. -#}
+{# Admin overview of email (admin.messaging): the emails of app/messaging/catalog.py, which the site sends by itself,
+   with a link to change the text where that is allowed, and the admins' own messages. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

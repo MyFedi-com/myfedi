@@ -1,9 +1,9 @@
 """`get_post_list`, the post API's offset-paged listing, and the three prefetch helpers that feed it.
 
 The listing has two query paths: raw SQL for the unnarrowed listings (All, Local, Popular, Subscribed, Moderating), and
-a sqlalchemy query once a request is narrowed to a community, feed, topic or person. Both must answer alike, so several
-cases here are asked twice, the second time with a `community_id`. `test_api_post_list2.py` covers the keyset-paged
-listing.
+a sqlalchemy query for a text search, a liked or saved list, or a request narrowed to a community, feed, topic or
+person. Both must answer alike, so several cases here are asked twice, the second time with a `community_id`.
+`test_api_post_list2.py` covers the keyset-paged listing.
 """
 import pytest
 from flask import current_app, g

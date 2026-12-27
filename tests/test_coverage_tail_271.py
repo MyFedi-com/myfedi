@@ -1,4 +1,4 @@
-"""Small answers in `app/utils.py`, `app/models.py` and `app/activitypub/util.py`: who may post in a community on a
+"""Small answers in `app/utils.py`, `app/models.py` and `app/activitypub/`: who may post in a community on a
 banned instance, resolving an embedded actor, reusing a licence or a hashtag, undoing a boost, what a deletion takes out
 of a cross-post list, and a few readers of text, types and ids.
 """

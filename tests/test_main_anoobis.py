@@ -1,6 +1,6 @@
-"""The bot challenge page, `anoobis` in app/main/routes.py. A visitor arrives with `?next=<path>` and the page's script
-sends the browser there, so any value this route accepts is where an anonymous visitor goes. It must accept exactly
-what `is_safe_redirect_target` does, the one check that the site's other redirects use.
+"""The bot challenge page, `anoobis` in app/main/routes.py. A visitor arrives with `?next=<path>` and once the page's
+script has solved the challenge the browser is sent there, so any value this route accepts is where an anonymous visitor
+goes. It must accept exactly what `is_safe_redirect_target` does, the one check that the site's other redirects use.
 """
 import re
 

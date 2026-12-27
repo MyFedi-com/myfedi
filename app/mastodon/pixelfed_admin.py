@@ -2,19 +2,20 @@
 pages do.
 
 As in app.mastodon.admin, a token needs the admin scopes and reaches no further than the permissions the person holds
-(app.oauth_server.admin_scopes); anyone else gets Pixelfed's 404. Each route then asks its web page's permission on
-the row acted on, and writes through that page's code:
+(app.oauth_server.admin_scopes); anyone else gets 404 (403 from moderate/post). Each route then asks its web page's
+permission on the row acted on, and writes through that page's code:
 
 - mod-reports: the admin reports queue ('administer all users'); its ignore is the queue's;
 - users: the admin users page's local accounts ('administer all users'); a deletion is the users page's;
-- profiles: every account the users page lists, remote ones too ('administer all users');
+- profiles: the accounts the users page lists, remote ones too, but for the banned ('administer all users');
+- posts: the admin content page's ('administer communities pages');
 - instances: the instances page ('change instance settings'); a ban is the federation page's blocklist;
 - stats: the counts of those pages, each as the person may see it, and the posts NodeInfo publishes.
 
 What PieFed keeps none of is answered as a Pixelfed with none answers: an empty autospam list, and 400 for the
-configuration screen, as with its config cache off. Moderation PieFed has no form of is refused (422), never answered
-as done. The rest of `/api/admin/*` is refused in app.mastodon.pixelfed_more. Ids come in the query string and the
-body, so each is looked up through what the page lists; one hidden, out of reach or held by nobody answers alike.
+configuration screen, as with its config cache off. Moderation PieFed has no form of is refused (422 or 403), never
+answered as done. The rest of `/api/admin/*` is refused in app.mastodon.pixelfed_more. Most ids come in the query string
+or the body, so each is looked up through what the page lists; one hidden, out of reach or held by nobody answers alike.
 
 Shapes are Pixelfed's server's (v0.15.2): AdminApiController, AdminUser, AdminInstance.
 """

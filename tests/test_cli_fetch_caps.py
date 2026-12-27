@@ -1,5 +1,5 @@
-"""CLI commands that fetch lists: bodies that are properly over get_request's default 1 MiB cap are fetched under a
-bigger one, and init-db stores the block lists' hosts cleanly.
+"""CLI commands that fetch lists and feeds: bodies that are properly over get_request's default 1 MiB cap are fetched
+under a bigger one, and init-db stores the block lists' hosts cleanly.
 """
 from datetime import timedelta
 from unittest.mock import Mock, mock_open, patch

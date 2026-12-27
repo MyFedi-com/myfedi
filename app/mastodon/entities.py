@@ -1,5 +1,5 @@
-"""Mastodon's entities, built from PieFed's rows. The fields every app decodes are always there; Tusky's decoder, the
-strictest, fails a whole page on one that is missing."""
+"""Mastodon's Account entity, built from PieFed's rows, and the helpers (addresses, times, custom emojis) the other
+entities use. The fields every app decodes are always there: Tusky's decoder fails a whole page on one missing."""
 import re
 
 from flask import has_request_context, request

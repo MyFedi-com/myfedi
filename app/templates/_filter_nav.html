@@ -1,7 +1,8 @@
-{# The icon button navs of the home, community and people pages, and the caption that says their current choices. Each
-   choice is a plain link, so it works without JavaScript. `filter_link` draws one: `icon` names a Feather glyph
+{# The icon button navs of the home, community, topic and people pages, and the caption that says the current choices.
+   Each choice is a plain link, so it works without JavaScript. `filter_link` draws one: `icon` names a Feather glyph
    (fe-<icon>), the description is its hover text, and the name is its text for screen readers. The current choice
-   also shows its name from the sm breakpoint up; below it, where there is no room, `filter_caption` says it. #}
+   also shows its name from the sm breakpoint up; below it, where there is no room, `filter_caption` says it on the
+   pages that have a caption. #}
 {% macro filter_link(href, icon, name, description, current) -%}
 <a href="{{ href }}" class="btn {{ 'btn-primary' if current else 'btn-outline-secondary' }}" rel="nofollow noindex" title="{{ description or name }}"{% if current %} aria-current="page"{% endif %}><span class="fe fe-{{ icon }}" aria-hidden="true"></span><span class="{{ 'filter_label' if current else 'visually-hidden' }}">{{ name }}</span></a>
 {%- endmacro %}

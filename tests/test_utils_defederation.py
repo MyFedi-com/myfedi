@@ -2,7 +2,7 @@
 app/utils.py. Also `move_file_to_s3`, `find_next_occurrence`, `filtered_out_communities` and `notif_id_to_string`.
 
 A subscription tells this instance to ban whoever another one bans. The list comes from a domain that an admin trusts
-but does not control, and each entry becomes a `BannedInstances` row, so its shape is never taken for granted: an
+but does not control, and each entry can become a `BannedInstances` row, so its shape is never taken for granted: an
 unreadable answer is a failed fetch (None), not an empty list. `env` holds that domain's instance, DOMAIN, running
 Lemmy.
 """

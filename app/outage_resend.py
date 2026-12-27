@@ -1,21 +1,23 @@
 """Outage recovery: send again what local members sent while peers were refusing it.
 
-A delivery that a peer refuses is logged and dropped: nothing retries it later. After an outage of outbound federation
-(a broken actor document, a signing fault, a network cut) the posts, comments, votes and follows made in that window
-are on this instance only. `plan()` finds them and `apply()` queues each one again through the same task that sent it
-the first time, so every check that task makes (visibility, bans, blocked or gone instances, media still processing)
-applies again, and a peer that already holds an object gets the same activity id for it.
+A delivery that a peer refuses (a 4xx other than 429) is logged and dropped: nothing retries it, where a timeout, a 429
+or a 5xx goes to the send queue. After an outage of that kind (a broken actor document, a signing fault) the posts,
+comments, votes and follows made in that window never reached those peers. `plan()` finds them and `apply()` queues each
+one again through the same task that sent it the first time, so every check that task makes (visibility, bans, blocked
+or gone instances, media still processing) applies again. The activity gets a new id; a post or comment in it keeps its
+own, by which a peer that already holds it knows it.
 
 What is found, for local members only, made in [since, until):
-- posts and comments that are open (public or unlisted) and not local-only, in a community that federates: a remote
-  one, or a local one with at least one following instance;
+- posts and comments that are open (public or unlisted) and not local-only, in a community that federates (not private,
+  local-only or gone): a remote one, or a local one with at least one following instance;
 - votes that were federated (`federated_like` set: a private vote, never sent, is left alone), in their current
   direction;
 - follows of remote communities (`CommunityMember.created_at`) and outward follows of remote people that were not
   rejected.
 
-`software` narrows it to the peers that refused: a remote community, followed community or person on an instance
-running that software (e.g. 'lemmy'). Peers outside it that already accepted the activity get it again by the same id.
+`software` narrows it to the peers that refused: a remote community, followed community or person on an instance running
+that software (e.g. 'lemmy'), or a local community such an instance follows. Its other followers get the activity again
+too.
 """
 from dataclasses import dataclass
 from datetime import datetime

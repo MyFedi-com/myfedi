@@ -4,10 +4,9 @@ They ask `feed_readable_by(feed, user_id)` in app/utils.py, except the ActivityP
 peers with no session. Covered: the community browser and /health2, the three tag routes, the feed page, its RSS, the
 submit page, copying a feed, the API's post lists and the ActivityPub collections.
 
-A feed the reader may not read is answered as one that does not exist: a 404, or an empty list where the id only
-filters. A pending join request and a banned member are not membership, though `feed.subscribed()` is truthy for both.
-
-`make_local_feed` makes a private feed unless told otherwise, so a test with an anonymous reader passes `public=True`.
+A feed the reader may not read is answered as one that does not exist: a 404 (400 in the API), or an empty list
+where the id only filters. A pending join request and a banned member are not membership, though `feed.subscribed()` is
+truthy for both.
 """
 import pytest
 from unittest.mock import patch

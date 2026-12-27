@@ -1,6 +1,6 @@
-"""`admin_content`: the moderation listing of bad, spammy and deleted content.
+"""`admin_content`: the moderation listing of bad, spammy and deleted content, of the last `days` days unless that is 0.
 
-  trash    down_votes > 1 and score < 10, worst score first; the default unless posts wait for approval
+  trash    down_votes > 1 and score < 10, worst score first; the default unless new accounts' posts need approval
   spammy   score <= 0, and with `days` set only by accounts created in that window
   deleted  deleted content, newest first, posts still in review included
 

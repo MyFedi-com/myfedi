@@ -1,4 +1,4 @@
-"""Fixtures from tests/test_login_gate.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: a private instance holding text that a visitor who is not logged in must not see."""
 import pytest
 
 from app import db

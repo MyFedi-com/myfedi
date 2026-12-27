@@ -2,7 +2,7 @@
 
 An app's matrix.json entry names where its APK comes from:
 - {"fdroid": "<package>"}: f-droid.org's suggested version, from its package API.
-- {"github": "<owner>/<repo>", "asset": "<regex>"}: the latest GitHub release's first asset matching the regex (with
+- {"github": "<owner>/<repo>", "asset": "<regex>"}: the latest GitHub release's best asset matching the regex (with
   "prerelease": true, the newest release even if it is a prerelease: Thunder ships its PieFed fixes only there). When
   several match, one built for x86_64 or for every ABI wins over an arm-only one: the emulator is x86_64 (it can
   translate arm64, but slower).

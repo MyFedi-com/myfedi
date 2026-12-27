@@ -1,9 +1,9 @@
-"""Every alpha API endpoint that takes an object's id or name answers an onion row off the onion exactly as one nobody
+"""The alpha API endpoints that take an object's id or name answer an onion row off the onion exactly as one nobody
 holds.
 
-Every field of every endpoint's request schema is classified: CASES gives the kind of row it names, EXEMPT says why it
-is not looked up, NON_OBJECT_FIELDS why it names no row. A walk of the URL map fails on a field in none of them, so a
-new endpoint or field cannot skip the shared finders unnoticed.
+Every field of every documented endpoint's request schema is classified: CASES gives the kind of row it names, EXEMPT
+says why it is left out of that comparison, NON_OBJECT_FIELDS why it names no row. A walk of the URL map fails on a
+field in none of them, so a new endpoint or field cannot skip the shared finders unnoticed.
 """
 import itertools
 import weakref

@@ -160,8 +160,8 @@ class Hub:
         return None
 
     def remove(self, connection: Connection) -> None:
-        self.connections.discard(connection)
         """Forget an admitted connection (once: its handler's `finally`)."""
+        self.connections.discard(connection)
         for index, key in ((self.by_ip, connection.address), (self.by_user, connection.viewer.user_id)):
             index[key].discard(connection)
             if not index[key]:

@@ -2,8 +2,8 @@
 
 On save, `allowlist_html` ends with `canonicalise_links`: a link to a host of ours that does not federate (the onion) is
 stored on the canonical SERVER_URL. On render, an `after_request` hook moves links and redirects to our other hosts onto
-a storefront other than the primary, and RSS item bodies get the same rewrite. In HTML only attributes change, never
-text, and a link's foreign host never does.
+a storefront other than the primary, and RSS item bodies get the same rewrite. Moving a link changes attributes, never
+text, and leaves foreign hosts alone. Remote media on the onion is in tests/test_storefront_media_proxy.py.
 """
 import gzip
 import re

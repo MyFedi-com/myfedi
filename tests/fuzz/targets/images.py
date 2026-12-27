@@ -4,10 +4,10 @@ The upload, icon and banner, and remote thumbnail checks repeat decode steps tha
 with the production helpers and allowlists; a selector byte at the front of their input picks the MEDIA_IMAGE_*FORMAT
 settings and the file extension. The other checks call the production function. No database, no network, no files.
 
-A refusal is any exception raised from Pillow's or a plugin's own code. Its type says little: load() raises
-SyntaxError for a broken PNG, and pillow_avif RuntimeError for a damaged AVIF. So a refusal is judged by where it was
-raised (_refused), and an exception from the app's own code is the finding. The remote thumbnail check takes any
-exception as a refusal.
+While an image is opened or decoded, an exception raised from Pillow's or pillow_heif's own code is a refusal. Its type
+says little: load() raises SyntaxError for a broken PNG, and the AVIF plugin RuntimeError for a damaged AVIF. So a
+refusal is judged by where it was raised (_refused), and an exception from the app's own code is a finding. In the later
+steps any exception is a finding. The remote thumbnail check takes any exception as a refusal.
 
 app/__init__.py makes Pillow refuse images over IMAGE_PIXEL_CAP at the header; every input image is held to
 that (_within_cap). Nothing bounds the frames get_new_frames walks, each a full-canvas paste, so scale_gif skips

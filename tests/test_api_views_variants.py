@@ -1,5 +1,5 @@
-"""What app/api/alpha/views.py serialises, variant by variant: the media a post carries, the fields an account shows, a
-community's flair, and the places that decide who may see a private community or feed.
+"""What app/api/alpha/views.py serialises, variant by variant, among it the media a post carries, the fields an account
+shows and a community's flair, and the places that decide who may see a private community or feed.
 
 The views are called as functions, not over HTTP, so that each test picks the variant.
 """

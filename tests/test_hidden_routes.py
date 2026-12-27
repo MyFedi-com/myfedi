@@ -1,7 +1,7 @@
-"""One gate in front of every route that names an account, community, post or reply.
+"""One gate in front of the routes that name an account, community, feed, post or reply.
 
 Off the onion, a route whose arguments name an onion row answers as a route naming a row nobody holds, with the same
-status and the same body, so no route tells what exists on the onion. The gate is one table of argument names
+status and the same body, so the answer does not tell that the row exists. The gate is one table of argument names
 (app/hidden_routes.py), which tests/test_hidden_routes_table.py checks against the URL map.
 """
 import pytest

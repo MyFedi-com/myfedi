@@ -1,5 +1,6 @@
-/* The modern UI's components, in modern.css's `components` layer. Every class is m- prefixed, so nothing meets
-   Bootstrap's inside the compatibility shell. Target sizes follow WCAG 2.5.8 and 2.5.5. */
+/* The modern UI's components, in modern.css's `components` layer. Their classes are m- prefixed, so they do not meet
+   Bootstrap's inside the compatibility shell; the few without it style what a shared script or a page's own HTML
+   draws. Target sizes follow WCAG 2.5.8 and 2.5.5. */
 
 .m-app { display: grid; grid-template-columns: var(--m-rail) minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "header header" "rail main"; min-height: 100vh; }   /* rows fixed: a short page's spare height goes to main, not the header */
 .m-header { grid-area: header; display: flex; flex-wrap: wrap; align-items: center; gap: var(--m-space); padding: calc(var(--m-space) * 0.75) var(--m-space); background: var(--m-color-surface-raised); border-bottom: var(--m-border, 1px) solid var(--m-color-border); }

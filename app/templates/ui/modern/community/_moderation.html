@@ -1,5 +1,6 @@
 {#- A page of a community's moderation: the way back, the moderation tabs, then what the page fills in: `heading`,
-    `body`. It is told `current`, the tab it is; a page inside a tab sets `inside`, [(url, text)], and `here`. -#}
+    `body`. It is told `current`, the tab it is; for the way back a page may set `here`, its own name, and `inside`,
+    [(url, text)], the pages above it. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
 {% from 'ui/modern/_components/settings.html' import section, send, ask, token with context %}

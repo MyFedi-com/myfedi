@@ -1,5 +1,5 @@
 """app/auth/util.py: where a visitor is from, who is told about an application, the steps of a registration, and where a
-login lands. A few tests at the end cover the routes that use it.
+login lands. Some tests go through the routes that use it.
 """
 from unittest.mock import MagicMock, patch
 

@@ -1,5 +1,7 @@
 """The client-app harness's emulator helper (interop/apps/android_device.py), against a fake device: launching an app
-waits for it in front, through a transient adb error, and gives up after its deadline."""
+waits for it in front, through a transient adb error, and gives up after its deadline. Also the retry of an adb read
+that came back cut short.
+"""
 import sys
 import types
 

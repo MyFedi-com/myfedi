@@ -2,11 +2,12 @@
 
 Every ATProto account is a remote `User` on one Instance row, `bsky.app`, so blocking that instance blocks the whole
 network. Its `ap_profile_id` and `ap_public_url` are its bsky.app profile address, which carries the DID; its `ap_id`
-and `user_name` are its handle. It has no inbox: nothing is sent to it over ActivityPub. Its posts' `ap_id`s are
-bsky.app addresses too (`post_url`), as PieFed keeps only http(s) ids; `at_uri_of` turns one back.
+and `user_name` are its handle, or its DID when the handle does not resolve back to it. It has no inbox: nothing is sent
+to it over ActivityPub. Its posts' `ap_id`s are bsky.app addresses too (`post_url`); `at_uri_of` turns one back.
 
-Following one is recorded here, accepted at once, and sends nothing: the consumer (app.atproto.jetstream) reads the
-followed DIDs, and the actor's latest posts come from its PDS (`followed`).
+Following one is recorded here and accepted at once: the consumer (app.atproto.jetstream) reads the followed DIDs, and
+the actor's latest posts come from its PDS (`followed`). Bluesky is told only by a member's identity
+(app.atproto.identity).
 """
 import re
 from collections import Counter

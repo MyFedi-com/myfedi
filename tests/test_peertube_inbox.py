@@ -1,6 +1,6 @@
 """The PeerTube contract (tests/fixtures/ap_contracts/peertube.json, interop/peertube_rules.py) and its inbox routing
 (tests/peertube_inbox.py), tested in two ways. What PeerTube 9.0.0 sent in the interop harness is what another PeerTube
-takes, so every recorded document must pass. Then each rule must refuse what PeerTube refuses.
+takes, so every recorded document must pass. Then the rules must refuse documents that PeerTube refuses.
 """
 import json
 from pathlib import Path

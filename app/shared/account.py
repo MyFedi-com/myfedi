@@ -1,10 +1,10 @@
-"""A person's own account through an app: a new password, the account deleted, two-factor login turned on and off.
+"""A person's own account through an app: a new password, the account deleted, two-factor login turned on and off. The
+web's Security page removes a second factor through here too.
 
-Every API asks the same of every app: a token alone is never enough. The request carries the current password (counted
-in one bucket per address whichever API asks) and, on an account with two-factor login, a current code from its secret
-(in the login's shared bucket of codes, app.shared.auth.TOTP_SCOPE): `reauthenticate`. Turning two-factor on asks the
-password when the secret is made and a code from it to switch it on. The first account is never deleted; a new password
-ends every token. Stricter than the web's settings page, which asks no current password for a new one.
+A token alone is never enough: a change asks the current password and, on an account with two-factor login, a current
+code (`reauthenticate`), each try counted in a bucket the APIs share. Turning two-factor on asks the password when the
+secret is made and a code from it to switch it on. The first account is never deleted; a new password ends every token.
+Stricter than the web's settings page, which asks no current password for a new one.
 """
 import pyotp
 

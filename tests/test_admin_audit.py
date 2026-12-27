@@ -1,8 +1,8 @@
 """The admin audit (app.admin.audit): what a save of an admin page changes, and the modlog entries it writes.
 A save of the Federation page changes only what the text changed, and a line may carry its reason after `#`. Each domain
-blocked, unblocked, allowed or disallowed is an entry, and each save of a settings page writes one entry naming each
-value that changed, old → new. Instance edits, registration decisions and CMS pages are logged too. All are for admins
-only.
+blocked, unblocked, allowed or disallowed is an entry, and a save of a settings page writes one entry naming each value
+that changed, or none when nothing did. Instance edits, registration decisions and CMS pages are logged too. All are
+for admins only.
 """
 from datetime import datetime, timedelta
 from unittest.mock import patch

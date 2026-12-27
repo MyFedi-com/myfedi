@@ -3,9 +3,9 @@
 `SERVER_NAME` stays the canonical federation domain. With an empty `site_domain` table it is the one, synthesised
 primary domain.
 
-Two questions are kept apart. A visitor's link is on the current storefront (`storefront_url`, `storefront_link`); a
-stored or federated URL is on its owner's domain (`domain_base_url`, `federating_base`), whatever host the request came
-in on, and never on a local-only domain such as the onion.
+Two questions are kept apart. A visitor's link is on the current storefront (`storefront_url`, `storefront_link`). A
+stored or federated URL is on its owner's domain, whatever host the request came in on (`federating_base`), or on the
+primary domain when the owner's is local-only, such as the onion.
 """
 from __future__ import annotations
 

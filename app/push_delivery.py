@@ -1,19 +1,10 @@
-"""Web Push delivery, clearnet only: each new notification, whatever made it (a web page, an API, an inbox task), is
-pushed to its person's subscriptions (app.mastodon.push).
+"""Web Push delivery, clearnet only: a new notification added through a SQLAlchemy session, whatever made it, is pushed
+to its person's subscriptions (app.mastodon.push).
 
-Two listeners on every SQLAlchemy session: at a flush, the new notifications whose person has a subscription (one query,
-so a site or a test with none pays only that); after the commit, a task for them. The task sends each to the
-subscriptions that want it: the token unrevoked, still usable and bound to a clearnet domain, the alert on, the policy
-met (all, followed: the person follows its author, follower: its author follows the person, none), and the notifications
-list's own gate passed on the token's domain (hidden there, a muted or deleted author, a subject no longer readable:
-app.mastodon.notifications.shown). A push service that answers 404 or 410 has forgotten the subscription, so it is
-forgotten here too. Every message holds only what the apps read: the notification's id and type, a title, a body and an
-icon (the token itself is never stored, so `access_token` is empty).
-
-Every queueing and every delivery is logged at INFO, so a notification that was never pushed can be traced: the ids
-queued, then for each notification what became of each of its person's subscriptions (sent, refused, failed, forgotten,
-or skipped as unusable, unwanted or hidden on its domain), or why there was nothing to send. Ids and counts only: no
-title, body, person or endpoint.
+Session listeners note the new notifications at a flush, queue a task for them after the commit and drop them on a
+rollback. The task sends each to the subscriptions that want it, where the notifications list would show it on the
+token's domain (app.mastodon.notifications.shown), and forgets a subscription its push service answers 404 or 410 for.
+What became of each is logged at INFO: ids, kinds, counts and HTTP statuses, never a title, body, person or endpoint.
 """
 import json
 

@@ -1,5 +1,6 @@
 """The two read-only audits of actor rows in app/cli.py: `find_cross_host_actors`, for a row whose `ap_profile_id` host
-disagrees with its `ap_domain`, and `find_unhosted_local_actors`, for a local row whose URLs name no domain of ours.
+disagrees with its `ap_domain`, and `find_unhosted_local_actors`, for a local row with a URL on no domain of
+ours.
 
 Each must report a bad row, leave a good one out, and write nothing (most tests compare row counts).
 """

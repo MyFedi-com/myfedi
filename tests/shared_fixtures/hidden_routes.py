@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_hidden_routes.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: conversations across the onion boundary and within the primary domain, added to the world of
+tests/shared_fixtures/onion_hidden_on_clearnet.py.
+"""
 import pytest
 
 from app import db

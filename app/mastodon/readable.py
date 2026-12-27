@@ -1,5 +1,5 @@
-"""Whether a viewer may open a post or comment through the Mastodon-style APIs: on its own, below every module that
-asks (timelines, statuses, polls, chats, the PeerTube and gpodder APIs), so none of them import one another for it."""
+"""Whether a viewer may open a post or comment through the Mastodon-style APIs: on its own, below
+app.mastodon.timelines and app.mastodon.statuses, so a module can ask without importing either."""
 from app.extensions import db
 from app.local_only import hidden_here
 from app.models import Community, Post

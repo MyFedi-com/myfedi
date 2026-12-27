@@ -1,6 +1,5 @@
 """Calm reading: the modern UI as a menu of things to read, not a list of jobs. What the pages need: where "You're
-caught up" goes, the notification badge, what a shared link names and the reader's reading style. Subscription levels
-are in app/feed_levels.py.
+caught up" goes, the notification badge and the reader's reading style. Subscription levels are in app/feed_levels.py.
 """
 from __future__ import annotations
 

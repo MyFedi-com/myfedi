@@ -1,8 +1,8 @@
 """The video, image, edit image, event and poll forms of app/community/forms.py have a `validate()` of their own or an
 inherited one, which must obey what `super().validate()` answers.
 
-`super().validate()` runs every field's own validators, and the CSRF check with them. Nothing else checks CSRF for these
-forms, as the app registers no `CSRFProtect`, so an override that dropped the answer would drop CSRF protection too.
+`super().validate()` runs every field's own validators, and the form's CSRF check with them, so an override that dropped
+its answer would drop both.
 
 When the base validators refuse, the override's own check does not run, so its error shows only on the next submission.
 

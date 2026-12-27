@@ -11,7 +11,8 @@
  *   carried over in sessionStorage, not cookies: browsers drop a cookie over about 4 KB, which would lose a long body.
  * - Leaving a page while a tracked field holds unsent text asks the browser's "leave this page?" question.
  *
- * Everything degrades to doing nothing when storage is unavailable (private windows, blocked site data).
+ * When storage is unavailable (private windows, blocked site data) nothing is kept or carried over; the question is
+ * still asked.
  */
 
 export const PREFIX = 'piefed-draft:';

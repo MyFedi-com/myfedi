@@ -1,6 +1,6 @@
-"""Every confirmation says what is about to happen. Each `confirm_first` element in the templates carries a
-`data-confirm` naming the thing ("Delete the emoji :wave:? This cannot be undone."), because people click through a
-generic "Are you sure?". The generic text stays only as the script's fallback.
+"""A confirmation says what is about to happen. An element whose class attribute in a template holds `confirm_first`
+carries a `data-confirm` naming the thing ("Delete the emoji :wave:? This cannot be undone."), because people click
+through a generic "Are you sure?". The generic text stays only as the script's fallback.
 """
 import re
 from pathlib import Path

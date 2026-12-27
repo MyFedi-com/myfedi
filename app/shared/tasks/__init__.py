@@ -1,7 +1,8 @@
 """Queuing the tasks of this package by name.
 
-This module imports none of the modules that define them, because those import it, and nearly everything else: Celery finds
-a task by the name it is registered under. `app` imports all of them (at its foot), so every process has them registered.
+This module imports none of the modules that define them, because those import it, and nearly everything else: Celery
+finds a task by the name it is registered under. `app` imports every module TASKS names (at its foot), so every process
+has those tasks registered.
 """
 from flask import current_app
 

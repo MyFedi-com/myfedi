@@ -3,7 +3,7 @@
 Both senders, Celery and the notifications service, count each peer's answers in Redis per hour, host and status. The
 counts are drained into a table, and `app/delivery_health.py` tells the admins when a server starts refusing everything
 we send, or when at least half of the answers from the servers of one software are refusals. Without it a refusal is
-only a log row that nobody reads.
+only a log row.
 """
 import asyncio
 from datetime import datetime, timedelta

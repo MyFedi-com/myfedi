@@ -1,6 +1,6 @@
 """Making, editing, listing and running communities in Lemmy's API: over alpha's handlers where alpha has the path,
-otherwise over the shared code the web's own pages call, with their permission checks. An admin's removal of a community
-is the admin page's deletion: hidden now and deleted after the grace period unless restored."""
+otherwise over app/shared and the admin pages' code, with their permission checks. An admin's removal of a community is
+the admin page's deletion: hidden now and deleted after the grace period unless restored."""
 from flask import jsonify
 from marshmallow import EXCLUDE
 

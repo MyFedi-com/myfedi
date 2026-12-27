@@ -2,7 +2,7 @@
 backfilled post or reply passes the same author checks as one that is delivered, and its author's own server must answer
 for it. One that is refused is skipped, and the rest is still read.
 
-The real task runs. Only the network (`remote_object_to_json`) and actor lookup (`find_actor_or_create`) are replaced.
+The real task runs, with the network (`remote_object_to_json`) and actor lookup (`find_actor_or_create`) replaced.
 """
 import pytest
 

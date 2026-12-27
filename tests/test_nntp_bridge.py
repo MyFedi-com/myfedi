@@ -3,7 +3,7 @@ the per-reader group list, NEWNEWS, and posting articles and follow-ups through 
 
 The protocol layer (app/nntp/nntpserver.py) is tested in test_nntpserver.py; these tests call the PieFed server's
 methods, and a few drive a real connection handler over a socket pair, the way a newsreader's session reaches it.
-Articles posted here are shaped as a newsreader writes them (RFC 5536 headers, blank line, body).
+The `article` helper shapes a posted article as a newsreader writes it (RFC 5536 headers, blank line, body).
 """
 import datetime
 import socket

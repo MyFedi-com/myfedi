@@ -1,4 +1,5 @@
-"""FediTest's stock Mastodon driver (MastodonSaasNodeDriver at the pinned feditest 41cfd61), with two of its answers fixed.
+"""FediTest's stock Mastodon driver (MastodonSaasNodeDriver at the pinned feditest 41cfd61), with two of its answers
+fixed.
 
 - A note's text: the stock driver answers a status's `content` HTML where the system2 tests compare the plain text
   posted (reply_single_hop.py:76 and :79, direct_addressing.py:56). This one answers the text, read the way the PieFed

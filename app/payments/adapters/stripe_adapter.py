@@ -1,10 +1,10 @@
-"""Stripe, behind the adapter contract. Every Stripe word stops here: core sees only app/payments/events.py.
+"""Stripe, behind the adapter contract. No Stripe payload gets past it: core sees only app/payments/events.py.
 
-Credentials come from the sealed provider row, and until an admin imports them from the environment. Every call passes
-`api_key=` and never sets `stripe.api_key`, which is shared by every thread in the process. A ProviderError names the
-kind of failure and, for the operator's log, Stripe's code, the parameter it refused, its request id and its message,
-with anything shaped like a key, a webhook secret or an email address masked: the message can echo part of a key or a
-value we sent.
+Credentials come from the sealed provider row, and until an admin imports them from the environment. Every API call
+passes `api_key=`, and nothing sets `stripe.api_key`, which is shared by every thread in the process. A ProviderError
+names the kind of failure and, for the operator's log, Stripe's code, the parameter it refused, its request id and its
+message, with anything shaped like a key, a webhook secret or an email address masked: the message can echo part of a
+key or a value we sent.
 """
 import dataclasses
 import hashlib

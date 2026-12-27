@@ -2,8 +2,7 @@
 rendered by their real routes with the modern UI on.
 
 Pages are checked for their landmarks, one h1 and controls, as the visitors and members who may see them, and for being
-the modern template, not the compatibility shell. `build_world`, `fetch` and `is_ported` are shared with the other
-test_modern_ui_* files.
+the modern template, not the compatibility shell. `build_world`, `fetch` and `is_ported` are shared with other tests.
 """
 import re
 from pathlib import Path

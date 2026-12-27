@@ -1,7 +1,7 @@
 """The follow and unfollow tasks, which send ActivityPub Follow and Undo.
 
-Each task sends at most one request, to the inbox of the community, feed or user itself, never to `Instance.inbox`. Most
-also write or delete a join or follow request row, so the tests check the row as well as the request.
+A request goes to the inbox of the community, feed or user itself, never to `Instance.inbox`. Most tasks also write or
+delete a join or follow request row, which the tests check as well as the request.
 
 `post_request` writes an `ActivityPubLog` row for every delivery it attempts and swallows the error respx raises for an
 unregistered route, so a count of 0 rows is what shows that nothing was sent.

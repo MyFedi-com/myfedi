@@ -1,6 +1,6 @@
 """The signed-in person in PeerTube's API: users/me with every field PeerTube's own app requires, the communities they
-own as channels, refusals in PeerTube's shape, and the display name and description they may change. Also videos,
-accounts and channels against the same app's models.
+own and the video communities they moderate as channels, refusals in PeerTube's shape, and the display name and
+description they may change. Also videos, accounts and channels against the same app's models.
 """
 import uuid
 

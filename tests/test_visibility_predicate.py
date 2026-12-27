@@ -1,5 +1,6 @@
 """The predicate of who may see an object, in its three forms: can_view in Python, visible_to_clause in the ORM and
-visible_to_sql in raw SQL. They must agree. Also the listing clauses, and mark_restricted, which puts a placeholder
+visible_to_sql in raw SQL. They must agree, except on mentions, which only can_view
+reads. Also the listing clauses, and mark_restricted, which puts a placeholder
 where a reply may not be seen.
 """
 from sqlalchemy import text

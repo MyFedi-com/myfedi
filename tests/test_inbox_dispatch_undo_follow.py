@@ -1,8 +1,8 @@
 """The inbox dispatcher's Undo of a Follow, which leaves a community or a feed, or stops following a local user.
 
-A follow has two rows, a membership and a join request, and either may be missing, so each is tested alone. The Undo
-lowers a community's `subscriptions_count` only for a local follower, so a remote one leaving does not change it. It
-lowers a feed's for everyone.
+A follow of a community or a feed has two rows, a membership and a join request, and either may be missing, so each is
+tested alone. The Undo lowers a community's `subscriptions_count` only for a local follower, so a remote one leaving
+does not change it. It lowers a feed's for everyone.
 """
 from datetime import timedelta
 

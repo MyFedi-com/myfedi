@@ -1,5 +1,5 @@
 """Writing a status from a Mastodon app: a reply is a comment, a status naming a community is a post there, and any
-other is a post in the person's microblogs. Edit, delete and source too.
+other but a direct message is a post in the person's microblogs. Edit, delete and source too.
 """
 from itertools import count
 

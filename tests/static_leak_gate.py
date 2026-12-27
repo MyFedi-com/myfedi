@@ -1,10 +1,10 @@
 """Which files a test left behind in the served static tree.
 
-`app/static/media`, `app/static/tmp` and `app/static/posts` are real directories in the checkout, and app code writes
-into them by relative path with no setting to point it elsewhere, so a test that provokes an upload or an export and
-does not remove the result leaves it there for good.
+App code writes media and exports into `app/static/media` and `app/static/tmp` by relative path, with no setting to
+point it elsewhere, so a test that provokes an upload or an export and does not remove the result leaves it there for
+good.
 
-Two halves, used by tests/conftest.py: `StaticWriteTracker` names the test that created a file, and `tree_snapshot`,
+Two halves, used by tests/conftest.py: `StaticWriteTracker` records the files one test creates, and `tree_snapshot`,
 taken before and after the session, finds what the tracker cannot see: a file written by a C library or a subprocess.
 
 Nothing here touches pytest, so tests/test_static_leak_gate.py exercises it against a scratch directory.

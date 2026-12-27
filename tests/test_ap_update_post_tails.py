@@ -3,14 +3,13 @@ Event blocks, then the links section that turns an attachment into the post's ur
 tests/test_ap_update_pair.py covers the head.
 
 The function is called directly with a loaded Post and the Update's dict. It takes a Redis lock, which the shared
-`redis_double` cannot serve (fakeredis without lupa has no Lua), so every test takes `redis_lock_only_double`.
-autoflush is off, so a test expires the session before asserting: otherwise it would read values that were set but
-never committed.
+`redis_double` cannot serve (fakeredis without lupa has no Lua), so every test takes `redis_lock_only_double`. autoflush
+is off, so most tests expire the session before asserting: otherwise they would read values that were set but never
+committed.
 
-`http_mock` fails a test that registers a route nothing calls, so each test registers exactly the routes it reaches.
-Celery is eager here, so `make_image_sizes` really fetches the image; the tests serve it a 404, which also proves that
-the fetch was made. Every Update carries a `name`, because without one the head may write `post.url` from a link in
-the body.
+`http_mock` fails a test that registers a route nothing calls, so each test registers only routes it reaches. Celery is
+eager here, so `make_image_sizes` really fetches the image; the tests serve it a 404, which also proves that the fetch
+was made. Every Update carries a `name`, because without one the head may write `post.url` from a link in the body.
 """
 import contextlib
 from datetime import datetime

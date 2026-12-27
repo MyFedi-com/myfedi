@@ -1,6 +1,6 @@
-"""Communities in Lemmy 1.0's API: reading, listing, editing, following and running them, their tags (PieFed's flair)
-and reports, over v3's code or alpha's handlers with their permission checks. Lemmy's visibility and vote settings are
-taken where PieFed has the same thing, and refused where it has not."""
+"""Communities in Lemmy 1.0's API: reading, listing, editing, following and running them, their tags (PieFed's flair),
+over v3's code or alpha's handlers with their permission checks, and reports of a community, over app/shared's. Lemmy's
+visibility and vote settings are taken where PieFed has the same thing, and refused where it has not."""
 import random
 
 from flask import current_app, request

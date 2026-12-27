@@ -1,10 +1,10 @@
 """The admin navigation, from one list.
 
 Each admin page shows `SECTIONS` as one row and the current section's pages as a second, and the base layout's Admin
-dropdown lists the sections. Each page shows only to someone who may open it, by the same test the page itself makes.
+dropdown lists the sections. Each page here has its own test of who sees its link.
 
 A page is current by the `active_child` its template sets, or else by the longest path prefix it owns, so an edit page
-with no `active_child` of its own (a user's, a theme's) still marks its list as current.
+with no `active_child` of its own still marks its list as current.
 """
 from __future__ import annotations
 

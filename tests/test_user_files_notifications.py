@@ -1,6 +1,5 @@
-"""The signed-in member's own things under /user and /notification: uploaded files, single notifications, unsubscribe
-links, bookmarks and follow requests. Many of the routes take an id from the URL, so their tests also ask for somebody
-else's.
+"""The signed-in member's own things: uploaded files, single notifications, unsubscribe links, bookmarks
+and follow requests. Many of the routes take an id from the URL, so their tests also ask for somebody else's.
 
 The `user_files_notifications_env` fixture gives a client signed in as `owner`, and `owner` and `other`.
 """

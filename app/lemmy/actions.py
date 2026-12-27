@@ -1,7 +1,7 @@
-"""What a member does in Lemmy's API: post, vote, comment, save, mark read, hide, report, follow and block. Each takes
-Lemmy's body under alpha's names, loads it with alpha's own request schema, so a mistyped field is refused as alpha
-refuses it, and calls alpha's handler, so every write goes through app/shared with its federation, notifications, limits
-and checks. Creating uses alpha's own rate limit scope, so a person has one bucket whichever API they post by."""
+"""What a member does in Lemmy's API: post, vote, comment, save, mark read, hide, report, follow and block. Each but
+hiding, which calls app/shared itself, takes Lemmy's body under alpha's names, loads it with alpha's own request schema,
+so a mistyped field is refused as alpha refuses it, and calls alpha's handler, so every write goes through app/shared.
+Creating uses alpha's own rate limit scope, so an address has one bucket whichever API posts from it."""
 from flask import jsonify, request
 
 from app.extensions import limiter

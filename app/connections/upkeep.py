@@ -1,7 +1,5 @@
-"""The daily check of connections whose service limits how long a member's data is kept once their access ends:
-`Service.forget_after`, YouTube's alone.
-
-A connection that works has its name read again, so what is stored is never older than a day, and a removal made at the
+"""The daily check of connections whose service limits how long a member's data is kept once their access ends
+(`Service.forget_after`, YouTube's alone). A connection that works has its name read again, so a removal made at the
 service is noticed without waiting for a post. One that has needed reconnecting for `forget_after` is deleted.
 """
 from flask import current_app

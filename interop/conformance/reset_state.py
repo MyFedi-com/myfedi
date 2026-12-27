@@ -1,7 +1,7 @@
 """Run before each FediTest direction. The two directions share alice and bob, so what one leaves behind must not
-change what the other sees: every follow between them is undone (a note reaches PieFed only through a follow), and
-bob is aged. A new remote account may post 3 times in its first day (app.utils.can_create_post); the stack's bob is
-minutes old, and the tests make a dozen posts, so he would be refused for a reason that has nothing to do with them."""
+change what the other sees: every follow between them is undone, and bob is aged. A new remote account may post only a
+few times in its first day (app.utils.can_create_post); the stack's bob is minutes old, so the tests' posts could be
+refused for a reason that has nothing to do with them."""
 import os
 from contextlib import closing
 

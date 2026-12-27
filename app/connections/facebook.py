@@ -1,13 +1,10 @@
-"""Facebook Pages as a connected service; profiles and groups are not offered.
+"""Facebook Pages as a connected service; profiles and groups are not offered. The member signs in and one of the Pages
+they may post to is connected, by its own token (a sign-in with several asks which). A call made with a token also
+carries its appsecret_proof.
 
-Facebook Login for Business with the Page permissions: the member signs in, PieFed swaps the code for a user token,
-lengthens it, and lists the Pages the member may post to; one is connected (a sign-in with several asks which). A Page
-token made from a long-lived user token does not expire. Every Graph call carries appsecret_proof.
-
-What a post becomes: the Page post's message is the post's text and its link back; a link post passes its link, so
-Facebook draws the card; one picture is a photo post, a gallery a post with up to ten photos uploaded unpublished and
-attached. An uploaded video goes as a Page video with that text as its description. A content warning sends the warning
-and the link only. Edits change the message; deletes delete.
+A copy's message is the post's text and its link back; a link post passes its link, one picture is a photo post, a
+gallery a post with up to ten photos, and an uploaded video a Page video. A post with a content warning sends the
+warning and the link only. Edits change the message; deletes delete.
 """
 import hashlib
 import hmac

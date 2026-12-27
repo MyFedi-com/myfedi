@@ -1,12 +1,13 @@
 """A copy of `app/static` for each xdist worker, at the same path.
 
-App code writes uploads, image sizes and exports under `app/static` by relative path, and Flask serves them from there,
-so workers sharing that tree would see and delete each other's files. Here each worker mounts its own copy over
+App code writes uploads, image sizes and fetched lists under `app/static` by relative path, and Flask serves them from
+there, so workers sharing that tree would see and delete each other's files. Here each worker mounts its own copy over
 `app/static` in a mount namespace of its own, so nothing in app/ or the tests has to know.
 
-A mount needs CAP_SYS_ADMIN. run_tests.sh starts pytest under `unshare --user --map-root-user --mount`, which gives it
-that inside a user namespace and nothing outside it, and sets ENVIRONMENT_FLAG. Where the host forbids that, the flag is
-unset and the modules that touch the tree share one worker (tests/conftest.py worker_group).
+A mount needs CAP_SYS_ADMIN. For a parallel run of the suite, scripts/run_tests.sh starts pytest under `unshare --user
+--map-root-user --mount`, which gives it that inside a user namespace and nothing outside it, and sets ENVIRONMENT_FLAG.
+Where the host forbids that, the flag is unset and the modules that touch the tree share one worker (tests/conftest.py
+worker_group).
 """
 import os
 import shutil

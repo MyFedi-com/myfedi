@@ -1,4 +1,4 @@
-{#- No conversation: the account is too new to write to people (chat.denied). -#}
+{#- No conversation: the account may not write to people, for instance because it is too new (chat.denied). -#}
 {% extends 'ui/modern/_said_page.html' %}
 {% block heading %}{{ _('Sorry') }}{% endblock %}
 {% block said %}<p>{{ _('You have not been using %(site)s long enough to be allowed to send messages to people.', site=branding.name) }}</p>{% endblock %}

@@ -5,8 +5,8 @@ All three lookups run whatever matches, as a query count that varied would tell 
 own lower() expression index. The matching:
 * user name: case-insensitive, local and not deleted;
 * email: case-insensitive, local and not deleted;
-* profile URL: `<SERVER_URL>/u/<typed>` lowered and compared for equality (a typed '%' or '_' is no wildcard), not
-  deleted.
+* profile URL: `/u/<typed>` on the domain's own address, lowered and compared for equality (a typed '%' or '_' is no
+  wildcard), not deleted.
 """
 import pytest
 from sqlalchemy import event

@@ -1,5 +1,6 @@
 """Pure mapping between FediTest's view of a PieFed account or note and PieFed's own; no I/O, so the unit tests
-(tests/test_piefed_mapping.py) run without the harness. Stdlib only: the conformance runner image has no bs4."""
+(tests/test_piefed_mapping.py) run without the harness. Stdlib only: the conformance runner image installs none of
+PieFed's own requirements."""
 import re
 from html.parser import HTMLParser
 

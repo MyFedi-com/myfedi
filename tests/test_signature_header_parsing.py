@@ -1,6 +1,6 @@
-"""The Signature request header as app/activitypub/signature.py reads it: headers in the shape that Mastodon, Lemmy,
-Misskey and PieFed send, the `(created)` and `(expires)` pseudo-headers of hs2019 verified with a real key, and the
-limits on those two times.
+"""The Signature request header as app/activitypub/signature.py reads it: sample headers for Mastodon, Lemmy, Misskey
+and PieFed, the `(created)` and `(expires)` pseudo-headers of hs2019 verified with a real key, and the limits on those
+two times.
 """
 import base64
 import time

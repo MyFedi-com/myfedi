@@ -1,9 +1,9 @@
 """Requests that a domain's accounts cause are signed and named as that domain. Each federating domain is a separate
 ActivityPub server, so a fetch that a shop.example account caused is signed by shop.example's instance actor and names
-it in the User-Agent. Requests that no account caused are the primary domain's. An inbound object is ours only when
-its URL is on one of our federating domains.
+it in the User-Agent. With no account, a request acts as the federating domain it came in on, and work outside any
+request as the primary domain. An inbound object is ours only when its URL is on one of our federating domains.
 
-Every outbound request is recorded at the HTTP layer (respx), so a header asserted is the header sent.
+Outbound requests are recorded at the HTTP layer (respx), so a header asserted is the header sent.
 """
 import json
 

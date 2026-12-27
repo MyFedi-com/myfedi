@@ -1,4 +1,4 @@
-"""The scheduled tasks in `app/shared/tasks/maintenance.py` that only touch the database: cleanups, recounts, expired
+"""Scheduled tasks in `app/shared/tasks/maintenance.py` that only touch the database: cleanups, recounts, expired
 bans and activity statistics.
 
 Each task works on a database connection of its own. Rows must be committed before it runs, and objects a test already

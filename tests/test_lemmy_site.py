@@ -1,6 +1,6 @@
 """Lemmy's site document and login, for the Jerboa app. The site document decodes as Lemmy 0.19.11's and carries the
-person's own `my_user` when they send a token, and is then never cached. The login has the alpha API's checks and rate
-limit. Refusals are Lemmy's `{"error": code}`.
+person's own `my_user` when they send a token, and is then never cached. The login has the alpha API's checks and as
+strict a rate limit. Refusals are Lemmy's `{"error": code}`.
 """
 from datetime import datetime, timedelta, timezone
 

@@ -2,9 +2,9 @@
 PostReply: content, language, tags, mentions and flags.
 
 Both take a loaded row and a dict and fetch nothing here, so no HTTP mock is needed. Both open with
-`redis_client.lock(...)`, which the shared `redis_double` cannot serve (fakeredis without lupa has no Lua, and
-releasing a lock needs it), so the tests take `redis_lock_only_double` instead. Both commit on `db.session`, which
-expires the rows, so no test refreshes them.
+`redis_client.lock(...)`, which the shared `redis_double` cannot serve (fakeredis without lupa has no Lua, and releasing
+a lock needs it), so the tests take a double that only grants locks. Both commit on `db.session`, which expires the
+rows, so no test refreshes them.
 """
 import contextlib
 

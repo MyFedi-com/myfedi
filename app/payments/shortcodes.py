@@ -1,8 +1,9 @@
 """Shortcodes in a CMS page, drawn when the page is shown, so they know who is looking and carry their CSRF token:
 
-* `[checkout N]` draws offer N's payment button where it stands, as /donations draws it. A link written in markdown can't
-  start a checkout, which is a POST carrying the member's CSRF token. `[checkout N Some words]` puts those words on the
-  button. A BTCPay offer's button shows the day's bitcoin price beside it.
+* `[checkout N]` draws offer N's payment button where it stands, much as /donations draws it (or a link to join, to log
+  in or to the plan already held). A link written in markdown can't start a checkout, which is a POST carrying the
+  member's CSRF token. `[checkout N Some words]` puts those words on the payment button. A BTCPay offer's button shows
+  the day's bitcoin price beside it.
 * `[btcprice N]` writes BTCPay offer N's price in bitcoin today, or nothing.
 
 The stored HTML keeps the shortcodes. Code (`...` or an indented block) shows a shortcode as it is written.

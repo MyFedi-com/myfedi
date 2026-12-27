@@ -3,8 +3,8 @@ reads.
 
 The ban reads the host with urlparse. A browser follows the WHATWG URL rules instead: it treats a backslash as a slash,
 skips any run of slashes after the scheme, percent-decodes the host and maps it through IDNA. So
-`https:///banned.example` or `https://banned.example\@good.example/` would be stored and linked without the ban ever
-being consulted.
+`https:///banned.example` or `https://banned.example\@good.example/` would be stored and linked without
+banned.example's ban ever being consulted.
 
 `url_is_storable` refuses such urls for http, https, ws, wss and ftp. It also refuses a label that IDNA itself refuses,
 rather than guess at it. Other schemes (`magnet:`, `file:`, `mailto:`) have no host that a ban applies to.

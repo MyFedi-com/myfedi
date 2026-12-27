@@ -1,6 +1,6 @@
 """Feeds and topics in the C2S API (docs/superpowers/specs/2026-12-26-c2s-feeds-topics-design.md): the owner's lists of
 feeds, the topic tree, and the writes the outbox hands over (subscribing, making, editing, deleting and filling a feed).
-A leaf module: the routes render what it finds, and the outbox (app.activitypub.c2s) calls its writes."""
+The routes render what it finds, and the outbox (app.activitypub.c2s) calls its writes."""
 from __future__ import annotations
 
 from sqlalchemy import func, not_

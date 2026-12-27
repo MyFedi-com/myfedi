@@ -1,6 +1,6 @@
-"""Remote communities' themes in the modern UI: each shipped classic theme has a token counterpart, served at
-/tokens/classic/<name>.css. A remote community's pages link it only when the admin allows it and the community's
-federated theme names one.
+"""Remote communities' themes in the modern UI: each shipped classic theme but the default has a token counterpart,
+served at /tokens/classic/<name>.css. A remote community's pages link it only when the admin allows it and the
+community's federated theme names one.
 """
 import json
 import os

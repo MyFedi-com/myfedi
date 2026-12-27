@@ -1,7 +1,7 @@
 """A followers-only post written here has the protection remote followers-only content has
-(tests/test_visibility_listings.py): it is absent from every listing for everyone, present on a follower's home feed,
-and its permalink is a 404 for anyone but a follower and its author. The posts are made through make_post, not by
-setting the column on a row.
+(tests/test_visibility_listings.py): it is absent from the community's page and feed, the instance's posts, search and
+the API's post list, for everyone. It is present on a follower's home feed, and its permalink is a 404 for anyone but a
+follower and its author. The posts are made through make_post, not by setting the column on a row.
 """
 import re
 from types import SimpleNamespace

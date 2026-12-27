@@ -2,9 +2,9 @@
 nodeinfo half of `monitor_healthy_instances`. The other half, admin roles and emoji, is in
 `test_shared_tasks_maintenance_identity.py`.
 
-No request reaches a transport: the tests replace the fetch helpers in the task's own module and hand back real
-`httpx.Response` objects. A test that forgets to do so does not fail, because `get_request_instance` turns every error
-into a 500 answer and the test then takes the failure path.
+No request reaches a transport: the tests replace the fetch helpers, mostly in the task's own module, and most hand
+back real `httpx.Response` objects. A test that forgets to do so does not fail, because `get_request_instance` turns
+every error into a 500 answer and the test then takes the failure path.
 
 `monitor_healthy_instances` counts an unusable discovery answer as one failure and the nodeinfo address that is still
 missing as another. The expected `failures` follow from that.

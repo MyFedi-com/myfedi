@@ -1,7 +1,7 @@
 """tests/fuzz/smoke.py's own logic, with subprocess.run stood in for, so no campaign starts and atheris is not imported.
 
-The smoke campaign is a gate, so a finding must make it exit non-zero: a crash or timeout artifact, a non-zero exit or a
-hung campaign. A clean run, or an artifact left by an earlier run, must not.
+The smoke campaign is a gate, so a finding must make it exit non-zero: a crash, timeout, oom or leak
+artifact, a non-zero exit or a hung campaign. A clean run, or an artifact left by an earlier run, must not.
 """
 
 import subprocess

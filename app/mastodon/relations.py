@@ -1,6 +1,6 @@
-"""A person's relations to others from a Mastodon app: follow, unfollow, block and unblock, the Relationship between the
-viewer and others, and the requests to follow the viewer. Each runs through the shared function the web and the alpha
-API use (app.shared.user).
+"""A person's relations to others from a Mastodon app: follow, unfollow, block, unblock, mute and unmute, the
+Relationship between the viewer and others, and the viewer's followers and requests to follow them. Each change runs
+through app.shared.user.
 
 A mute takes the account out of the viewer's timelines, and with `notifications` out of their notifications, for
 `duration` seconds (0: until unmuted). A follow is `requested` until a local account that approves its followers, or a

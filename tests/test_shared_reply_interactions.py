@@ -3,8 +3,7 @@
 The API arm needs no request context, only a local user's bearer token. The web arm reads `current_user`, so it runs
 under `web_ctx`. A test that renders a template, or asks `can_downvote`, needs a Site row from `make_site()`.
 
-Every completed vote writes a redis key that outlives the test, so voting tests clear it in a `finally` with
-`_clear_votes_cast`.
+A new vote writes a redis key that outlives the test, so voting tests clear it in a `finally` with `_clear_votes_cast`.
 """
 
 from datetime import date

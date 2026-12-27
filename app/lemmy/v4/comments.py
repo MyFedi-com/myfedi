@@ -1,6 +1,6 @@
 """Comments in Lemmy 1.0's API: one comment, a thread or a list of comments, in full or slim, and commenting, editing,
 deleting, voting, saving, distinguishing and locking, each over v3's functions (app.lemmy.comments, app.lemmy.actions)
-or alpha's handlers, so what a person sees is what alpha shows them and every write goes through app/shared."""
+or alpha's handlers, so what a person sees is what alpha shows them."""
 from flask import request
 from marshmallow import EXCLUDE
 

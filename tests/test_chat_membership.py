@@ -1,4 +1,4 @@
-"""Each member's own state in a conversation (app/chat/membership.py). It is a message request until the recipient
+"""Each member's own state in a conversation (app/chat/membership.py). It is a message request until a local recipient
 accepts or answers, unless they follow the sender. A hidden conversation comes back with the next message, and a muted
 one notifies nobody who muted it.
 """

@@ -1,11 +1,12 @@
-"""Harness only: a stand-in for Relay by Loops (joinloops/relay, d6c013cbd) on https://relay.test. The published relay cannot run: its inbox job (App\\Jobs\\ProcessInboxActivity), its
-AuthController and its migrations are not in the repository. This speaks the JSON the published RelayActor builds
+"""Harness only: a stand-in for Relay by Loops (joinloops/relay, d6c013cbd) on https://relay.test. The published relay
+cannot run: its inbox job (App\\Jobs\\ProcessInboxActivity), its AuthController and its migrations are not in the
+repository. This speaks the JSON the published RelayActor builds
 (app/Services/RelayActor.php: the Application actor, Accept wrapping the Follow, Announce of the bare object URI):
 
 - a Follow is accepted at once (the real relay is invite-only and leaves it pending for its admin) and its actor
   becomes a subscriber;
 - an Undo of a Follow drops the subscriber;
-- a public Create from a subscriber's host is announced, as its object's id, to every other subscriber.
+- a public Create from a subscriber's host is announced, as its object's id, to every subscriber on another host.
 
 Incoming signatures are not verified: every sender is a harness peer. The key and the subscribers live in STATE (a
 volume): a container `run.sh up` recreates must keep both, or Loops and PieFed stay subscribed to a relay that no

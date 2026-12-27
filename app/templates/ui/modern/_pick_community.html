@@ -1,5 +1,6 @@
 {#- Which community of a topic or feed to post in. Extended by topic/topic_create_post.html and
-    feed/feed_create_post.html, which set `heading`. Each choice is a link to that community's compose page. -#}
+    feed/feed_create_post.html, which set `heading`. Each choice links to that community's compose page, or to the
+    community itself where only its moderators may post and the reader is not one. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/people.html' import avatar with context %}
 {% block app_content %}

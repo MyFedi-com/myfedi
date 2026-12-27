@@ -1,5 +1,5 @@
-"""On a storefront that requires login, a logged-out request is refused unless its endpoint is listed in OPEN or
-FEDERATION.
+"""On a storefront that requires login, a logged-out request is refused unless its endpoint is listed as open (OPEN), is
+what other servers read (FEDERATION and the activitypub blueprint), or has a gate of its own (a feed, an API token).
 """
 import re
 

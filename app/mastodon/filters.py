@@ -4,8 +4,8 @@ show and change the same ones.
 A v2 filter's contexts home, public and thread are PieFed's home feed, posts in communities and comments; it must name
 one of them, and notifications and account are left out. Its action hide is "hide completely", warn and blur
 "semi-transparent"; its expiry is a date. A keyword's id is the filter's id times 1000 plus its line (from 1). v1's
-filters are one keyword each, named by that id; one made here is a PieFed filter titled by its keyword. PieFed matches
-a keyword anywhere, so whole_word is always false.
+filters are one keyword each, named by that id; one made here is a PieFed filter titled by its keyword. whole_word is
+always answered false, though PieFed matches a keyword as a whole word or phrase.
 """
 import math
 from datetime import date, timedelta

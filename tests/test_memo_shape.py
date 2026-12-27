@@ -1,8 +1,8 @@
 """Memos whose value pickles a class carry the shape of that class in their name.
 
-The cache is Redis and outlives a deploy. An entry older code wrote holds the old shape: a shorter DomainInfo fails to
-unpickle, and an old Post lacks the new columns. So new code must never read such an entry, nor rolled-back code a newer
-one. The test config's cache is NullCache, so the tests that read an entry install a real one.
+The cache (files or Redis) outlives a deploy. An entry older code wrote holds the old shape: a shorter DomainInfo fails
+to unpickle, and an old Post lacks the new columns. So new code must never read such an entry, nor rolled-back code a
+newer one. The test config's cache is NullCache, so the tests that read an entry install a real one.
 """
 import io
 import logging

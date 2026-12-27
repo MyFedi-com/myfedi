@@ -1,7 +1,8 @@
 """An array-valued `type` in an inbound activity, which JSON-LD allows.
 
-The inbox reduces an array to the one type it knows, on the copy it dispatches. An array that names none, or more than
-one, is refused. The JSON that is stored, logged and checked against an LD signature stays as it was sent.
+The inbox reduces an array to the one type it knows, on the copy it dispatches. An array with no string in it, or with
+two or more known types, is refused; one with only unknown types counts as its first. The JSON that is stored, logged
+and checked against an LD signature stays as it was sent.
 """
 import json
 

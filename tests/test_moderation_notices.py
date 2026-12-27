@@ -1,6 +1,6 @@
-"""A local author is told when a moderator or admin acts on their content: the content, the community, the reason, and
-"a moderator" or "an admin", never who. Everything goes through `add_to_modlog`, so the web, the API and an activity
-from another server are one path.
+"""A local author is told when a moderator or admin removes, restores, locks or unlocks their content or changes its
+labels: the content, the community, the reason, and "a moderator" or "an admin", never who. The notice comes from
+`add_to_modlog`, so the web, the API and an activity from another server are one path.
 """
 import pytest
 from flask import session

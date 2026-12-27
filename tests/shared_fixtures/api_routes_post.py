@@ -1,4 +1,5 @@
-"""Fixtures from tests/test_api_routes_post.py that other test modules request (registered in tests/conftest.py)."""
+"""The fixture tests/test_api_routes_post.py requests: a post in a local community, with the alpha API on (registered in
+tests/conftest.py)."""
 import pytest
 from flask import current_app, g
 

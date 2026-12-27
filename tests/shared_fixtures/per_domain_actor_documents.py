@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_per_domain_actor_documents.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: an account and a community on shop.example with the same names as those of
+tests/shared_fixtures/c3_golden_documents.py, which must be requested first.
+"""
 import pytest
 
 from app import cache, db

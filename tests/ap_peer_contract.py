@@ -1,5 +1,6 @@
-"""Whether a peer server can read a document we serve, by the types it deserializes it into. interop/rust_models.py
-reads those types from the peer's own source into tests/fixtures/ap_contracts/<server>.json, with the versions read.
+"""Whether a peer server can read a document we serve, by the types it deserializes it into. They are in
+tests/fixtures/ap_contracts/<server>.json with the versions read: Lemmy's extracted from its source by
+interop/rust_models.py, the other peers' written by hand in interop/<server>_rules.py.
 
 `check(document, 'Person', contract)` answers (refusals, losses), each naming its path (`$.publicKey.owner: missing`):
 - a refusal makes the peer's parse fail, so it drops the whole document or activity;

@@ -1,7 +1,7 @@
-"""Pixelfed both ways: PieFed alice's image posts and albums show natively in Pixelfed erin's
-home feed, and erin's albums come into PieFed whole. Replies, likes, boosts, edits and deletes cross in both
-directions. Pixelfed fans a post out to home feeds from its own queues, which can take over 45 s, so those waits are
-150 s; every wait is bounded."""
+"""Pixelfed both ways: PieFed alice's image posts and albums show natively in Pixelfed erin's home feed, and erin's
+albums come into PieFed whole. Edits and deletes cross in both directions; erin's replies, likes and boosts reach
+PieFed. Pixelfed fans a post out to home feeds from its own queues, so those waits are long (150 s); every wait is
+bounded."""
 import io
 import uuid
 

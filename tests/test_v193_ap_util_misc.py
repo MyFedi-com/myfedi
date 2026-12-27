@@ -1,5 +1,5 @@
-"""v1.9.3's smaller rules in app/activitypub/util.py: a community's contentRetention, a blocklist collection asked for
-by a remote address, and taking back a vote the account may no longer cast.
+"""Smaller ActivityPub rules: a community's contentRetention and taking back a vote the account may no longer cast
+(app/activitypub/util.py), and a blocklist collection asked for by a remote address (app/activitypub/routes.py).
 """
 import pytest
 

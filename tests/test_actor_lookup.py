@@ -1,7 +1,8 @@
 """`validate_remote_actor` with the actor already in hand (app/activitypub/actor_lookup.py).
 
 A podcast's Community shares its ActivityPub id with a User. The Community is refused when that User is banned or
-deleted, so a ban of the podcast hides both, whether or not the Community's own row records it.
+deleted, so a ban of the podcast hides both, whether or not the Community's own row records it. A caller that passes
+`allow_banned` still sees it.
 """
 import pytest
 from sqlalchemy import text

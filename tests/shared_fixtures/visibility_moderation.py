@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_visibility_moderation.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: the world of make_visibility_world() with an admin and the alpha API, for tests of moderating
+content that not everyone may read.
+"""
 import pytest
 from flask import current_app, g
 

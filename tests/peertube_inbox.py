@@ -1,11 +1,11 @@
 """Whether PeerTube 9.0.0 acts on a document we send or serve. The shapes are in
-tests/fixtures/ap_contracts/peertube.json
-(interop/peertube_rules.py, read by hand from PeerTube's source); this module routes a delivery as PeerTube's inbox does
-and adds the rules that relate fields or need what the receiving PeerTube holds. Paths are under PeerTube's
-`server/core/` at v9.0.0: V/ is helpers/custom-validators/activitypub/, P/ lib/activitypub/process/, VC
-lib/activitypub/video-comments.ts.
+tests/fixtures/ap_contracts/peertube.json (interop/peertube_rules.py, read by hand from PeerTube's source); this module
+routes a delivery as PeerTube's inbox does and adds the rules that relate fields or need what the receiving PeerTube
+holds. Paths are under PeerTube's `server/core/` at v9.0.0: V/ is helpers/custom-validators/activitypub/, P/
+lib/activitypub/process/, actors/ lib/activitypub/actors/, VC lib/activitypub/video-comments.ts.
 
-`peertube_inbox(activity, PeerTube(...))` answers what stops PeerTube acting on a delivery, [] when nothing does."""
+`peertube_inbox(activity, PeerTube(...))` answers what stops PeerTube acting on a delivery and what it would drop from
+one it takes, [] when it takes it whole."""
 import re
 from dataclasses import dataclass
 from datetime import datetime

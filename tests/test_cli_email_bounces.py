@@ -2,7 +2,7 @@
 or POP3), counts one bounce for each account whose address the first text part of a multipart message names, deletes
 every message it read, and turns an account's email off once it has bounced often enough.
 
-The messages are shaped like real non-delivery reports: RFC 3464's `multipart/report`, whose readable first part
+The bounces here are shaped like real non-delivery reports: RFC 3464's `multipart/report`, whose readable first part
 Postfix writes as text/plain and Exchange as multipart/alternative.
 """
 from email.message import EmailMessage

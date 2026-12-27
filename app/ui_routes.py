@@ -1,8 +1,9 @@
-"""The `ui` blueprint, which the modern UI's pages are on: switching UI and the style guide here, the rest in the
-modules imported at the end.
+"""The `ui` blueprint: switching UI and the style guide here; Microblog mode's and Tube mode's pages, profile customization
+and the plain-form token editor in the modules imported at the end.
 
-`POST /ui/switch` takes a CSRF token and `ui`, `classic` or `modern`; anything else is a 400. It is open to visitors too
-(their choice is a cookie that lasts the browser session); a member's is also saved on their account.
+`POST /ui/switch` takes a CSRF token and `ui`, `classic` or, where it is offered, `modern`; anything else is a 400. It
+is open to visitors too (their choice is a cookie that lasts the browser session); a member's is also saved on their
+account.
 """
 from __future__ import annotations
 

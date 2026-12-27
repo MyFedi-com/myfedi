@@ -1,4 +1,4 @@
-"""v1.9.3's blocklists on the web: app/blocklist/routes.py, its forms and app/blocklist/util.py, and the ActivityPub
+"""Blocklists on the web: app/blocklist/routes.py, its forms and app/blocklist/util.py, and the ActivityPub
 documents of the /b/ actor.
 """
 from types import SimpleNamespace

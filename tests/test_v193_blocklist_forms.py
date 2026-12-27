@@ -1,4 +1,4 @@
-"""v1.9.3's blocklist form on a multi-domain site. A blocklist is named on the primary domain, so the url rules in
+"""The blocklist form on a multi-domain site. A blocklist is named on the primary domain, so the url rules in
 app/blocklist/util.py look for a namesake there. The form also refuses a name that a local feed holds on any domain.
 """
 import pytest

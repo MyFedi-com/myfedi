@@ -1,6 +1,6 @@
-"""v1.9.3's smaller inbox rules in app/activitypub/routes.py: only the content's own community may vouch for a Lock,
-Unlock or Restore, only the account itself may announce its Move, and a private message keeps its Markdown source and
-its owner on an update.
+"""Smaller inbox rules in app/activitypub/routes.py: only the content's own community may vouch for a Lock, Unlock or
+Restore, only the account itself may send its Move, never by Announce, and a private message keeps its Markdown source
+and its owner on an update.
 """
 from datetime import timedelta
 

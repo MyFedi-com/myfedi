@@ -3,7 +3,8 @@ a file, and the default set's stylesheet is regenerated from its JSON.
 
 - `flask tokens build-default`: writes app/static/css/modern/tokens.default.css from app/tokens/default.tokens.json.
 - `flask tokens set-domain <domain>`: the token set on standard input becomes that domain's, once it validates.
-- `flask tokens clear-domain <domain>`: the domain goes back to the defaults.
+- `flask tokens clear-domain <domain>`: removes the domain's set, so its default theme's counterpart, or else the
+  defaults, show.
 """
 import sys
 

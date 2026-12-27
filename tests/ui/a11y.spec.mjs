@@ -1,5 +1,5 @@
-// WCAG 2.2 AA with axe: no violation allowed on any modern or compatibility-shell page. One classic page is a control:
-// its findings are reported, not failed.
+// WCAG 2.2 AA with axe: no violation allowed on the modern and compatibility-shell pages that pages.mjs lists. One
+// classic page is a control: its findings are reported, not failed.
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { ADMIN, CLASSIC, MODERN, SHELL, SIGNED_IN, visit } from './pages.mjs';

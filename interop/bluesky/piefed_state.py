@@ -1,8 +1,8 @@
 # Piped into the harness PieFed by interop/run.sh bluesky, after `from pyfedi import app` and an app context.
 # STATE is 'on' or 'off'. On: Bluesky switched on, members may create accounts on the PDS, and piefed.test public for
-# the run (it is private for the rest of the harness, and nothing from a private instance ever goes to a
-# connected account). Off puts all three back and forgets every connection and copy the run made, deleting the
-# accounts PieFed made from the PDS.
+# the run (it is private for the rest of the harness, and nothing from a private instance ever goes to a connected
+# account). Off turns all three back. Either way it first forgets every connection and copy an earlier run made, and
+# deletes the accounts PieFed made from the PDS, so each run starts clean.
 from app import cache, db
 from app.connections import bluesky_hosted, setting_name
 from app.models import AtprotoCursor, Site, SocialConnection, SocialCrosspost, User, UserFollower

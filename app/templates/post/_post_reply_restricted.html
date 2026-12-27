@@ -1,6 +1,6 @@
-{# A reply the viewer may not see. post_reply is an app.visibility.RestrictedReply: id, depth, parent_id and post_id
-   only. Its children render normally below, down to THREAD_CUTOFF_DEPTH as in the teaser; `hidable` lets a collapsed
-   parent hide it as it hides a teaser. #}
+{# A reply the viewer may not see. post_reply is an app.visibility.RestrictedReply: its place in the thread and
+   nothing else. Its children render normally below, down to THREAD_CUTOFF_DEPTH as in the teaser; `hidable` lets a
+   collapsed parent hide it as it hides a teaser. #}
 <div class="container comment restricted" id="comment_{{ post_reply.id }}" aria-level="{{ post_reply.depth+1 }}" role="treeitem">
     <div class="row comment_body hidable">
         <div class="col-12 pr-0"><p class="text-muted">{{ _('Visible to followers only') }}</p></div>

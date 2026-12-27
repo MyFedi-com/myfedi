@@ -2,8 +2,8 @@
 
 One server hosts every SiteDomain row and SERVER_NAME, over one database, so a post, comment, account, community or feed
 named by a URL on any of them is a row here already. `federation_urls.local_object_for_url` finds it, and a miss is a
-miss, never a GET of ourselves. Nearly every test watches the HTTP layer (`wire`, as test_no_http_to_hosted.py does) and
-asserts nothing reached it.
+miss, never a GET of ourselves. Nearly every test watches the HTTP layer (`hosted_url_lookup_wire`) and asserts nothing
+reached it.
 """
 import json
 import socket

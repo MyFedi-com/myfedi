@@ -1,10 +1,9 @@
-"""Every PeerTube operation PieFed has no form of, answered as PeerTube answers for nothing there: an empty list where
-none is true, 404 for an id of something never kept, 403 with the reason for a write PieFed cannot do or a feature that
-is off, and PeerTube's remaining administration refused to everyone. The two writes accepted are ones whose end state
-already holds.
+"""PeerTube operations PieFed has no form of, one row each in TABLE: a read of something never kept answers empty or
+with a fixed default, an id of one 404, a write PieFed cannot do or a feature that is off 403 with the reason, and the
+rest of PeerTube's administration 403 to everyone. Two writes are accepted with nothing kept.
 
-Each route asks for the token PeerTube's does: a read of the instance takes one optionally (so a private domain still
-asks first), a person's or an admin's needs one, and a runner's or a client log's none.
+Each row also says who may ask: a signed-in person, anyone (a token is read when sent), or anyone with no token looked
+at.
 """
 import re
 

@@ -1,5 +1,5 @@
-"""Finds the episode address and title in a Castopod podcast's note, for app.activitypub.util, as Castopod announces an
-episode as a plain Note."""
+"""Finds the episode address and title in a Castopod podcast's note, as Castopod announces an episode as a plain Note:
+for a new post (app.shared.new_content) and for its Update (app.activitypub.util)."""
 from __future__ import annotations
 
 import html

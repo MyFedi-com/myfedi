@@ -1,5 +1,6 @@
 """send_post for a ready video in a local video channel: which instance gets the Video as the author's Create, which as
-the community's Announce, and which gets nothing. The post and its audience are in tests/peertube_video_fixtures.py.
+the community's Announce, and which gets nothing. The post and its audience are in
+tests/shared_fixtures/peertube_video.py.
 """
 from app import db
 from app.activitypub.serializers import peertube_video

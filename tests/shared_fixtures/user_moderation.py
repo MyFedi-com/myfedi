@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_user_moderation.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: a client logged in as an ordinary viewer, the founder (user 1), and a target to moderate, on a
+public instance.
+"""
 import pytest
 
 from app import db

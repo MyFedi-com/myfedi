@@ -1,5 +1,5 @@
-"""The plain-form token editor's pages, on the `ui` blueprint: one view for every kind of set. A community's other
-appearance choices, its sidebar and a merged page's theme are here too.
+"""The plain-form token editor's pages, on the `ui` blueprint: a route for each kind of set, all through one `_editor`.
+A community's other appearance choices, its sidebar and a merged page's theme are here too.
 
 - `/community/<id>/appearance/theme`: a local community's (its moderators, and admins who may moderate it);
 - `/user/appearance/profile`: what visitors to the signed-in person's profile see;
@@ -7,8 +7,9 @@ appearance choices, its sidebar and a merged page's theme are here too.
 - `/admin/appearance/theme`: the current domain's (admins who may change the site's settings);
 - `/admin/themes/<id>/look`: a custom theme's counterpart (its holders).
 
-Who may edit is asked of `app.tokens.sets.may_edit` on every request, and anyone else gets the same 404 as for an owner
-that does not exist. Every posted set is validated by the server whatever the form held.
+Who may edit a set is asked of `app.tokens.sets.may_edit` on every request (`app.merged_theme.may_choose` for a merged
+page's theme), and anyone else gets the same 404 as for an owner that does not exist. Every posted set is validated by
+the server whatever the form held.
 """
 from __future__ import annotations
 

@@ -18,8 +18,9 @@ ALLOWED_AGENTS, which are easy to fake: those that do get the page, as without t
 **An optional classifier** (`ANOOBIS_CLASSIFIER_URL`, docs/anoobis-classifier.md) replaces ALLOWED_AGENTS with a verdict
 per request: `likely-legitimate-bot` gets the page, `likely-human` the challenge, and `likely-malicious` is redirected
 to `ANOOBIS_TARPIT_URL` when one is set, else challenged. It is told when the challenge is served, when it is solved,
-when the challenge page's hidden link (`/anoobis/more`, disallowed in robots.txt) is followed, and when robots.txt is
-served to a signed-out client. When it cannot be reached in CLASSIFIER_TIMEOUT, ALLOWED_AGENTS decides.
+when a hidden link (the challenge page's `/anoobis/more` or the site's `/honey`, disallowed in robots.txt) is followed,
+and when robots.txt is served to a signed-out client. When it cannot be reached in CLASSIFIER_TIMEOUT, ALLOWED_AGENTS
+decides.
 """
 from __future__ import annotations
 

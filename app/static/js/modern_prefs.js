@@ -1,8 +1,7 @@
 /**
  * The modern UI's stored display choices, applied before the page paints, so it never flashes the wrong scheme or a
- * wide menu. A plain blocking script in the head, which every content security policy allows (an inline one would
- * need a nonce, which the onion policy has not). The colour scheme is the classic UI's `theme` key, so a choice made
- * in either UI holds in both; modern_chrome.js changes these and reapplies them.
+ * wide menu: it is a plain blocking script in the head. The colour scheme is the classic UI's `theme` key, so a choice
+ * made in either UI holds in both; modern_chrome.js changes these and reapplies them.
  */
 
 (function () {

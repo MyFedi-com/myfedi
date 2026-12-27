@@ -1,8 +1,7 @@
 """Read a Kotlin API library's kotlinx.serialization models into a JSON contract (tests/fixtures/jerboa_models.json):
 for each data class, every property it decodes, its Kotlin type and whether it may be missing; for each enum, the
 values it takes. tests/lemmy_app_contract.py checks the API's answers against it. Jerboa decodes with
-ignoreUnknownKeys only, so a property that is neither nullable nor defaulted is required: a missing one throws, and
-the whole answer fails.
+ignoreUnknownKeys only, so a property without a default is required: a missing one throws, and the whole answer fails.
 
     python3 -m interop.apps.kotlin_models <datatypes dir>[:<dir>...] <enums file> '<library version>' <RootClass>... \
         > tests/fixtures/jerboa_models.json

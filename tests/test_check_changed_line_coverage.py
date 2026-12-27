@@ -1,7 +1,7 @@
 """tests/check_changed_line_coverage.py: the gate that fails a branch for every line it added and no test ran.
 
-The test container has no git history, so each test states its diff as canned `git diff --unified=0` text, with the
-coverage.json fragment it is judged against. `run_git` is tested over a stub of subprocess.run.
+The test container has no git history, so the tests state their diffs as canned `git diff --unified=0` text, with the
+coverage.json fragment each is judged against. `run_git` is tested over a stub of subprocess.run.
 """
 import json
 import subprocess

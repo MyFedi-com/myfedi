@@ -1,4 +1,4 @@
-"""`admin_activities` and `activity_json`: the federation log an admin reads. Everything they display came from a peer.
+"""`admin_activities` and `activity_json`: the federation log an admin reads. What came in is a peer's text.
 
 `activity_json` shows the stored body in `<pre><code>`, pretty-printed when it is JSON and as it is when it is not. The
 template does not escape it, so the view must: otherwise a peer could put an image or a link of its own on this page.

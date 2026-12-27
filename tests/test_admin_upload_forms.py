@@ -2,7 +2,7 @@
 
 A browser always sends a file input, empty or not; other clients may leave it out, and `request.files['name']` answers
 those with a 400. These tests post the community, account and ban list forms each way, and the last class checks that
-the route files read no file field by key without testing for it first."""
+the seven files it names read no file field by key without testing for it first."""
 import io
 import json
 import os

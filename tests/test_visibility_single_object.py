@@ -1,5 +1,6 @@
 """The pages and API calls that show one post or reply: a followers-only object is a 404, or the API's not-found, to a
-stranger, and is served to an accepted follower. An unsigned ActivityPub fetch of one is a 404.
+stranger, and is served to an accepted follower. An unsigned ActivityPub fetch of one is a 404. The permalink of a
+hidden reply is a placeholder instead (test_visibility_reply_tree.py).
 """
 from unittest.mock import patch
 

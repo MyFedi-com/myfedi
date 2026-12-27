@@ -3,8 +3,8 @@
 The guards that run before the type dispatch are covered in tests/test_ap_actor_json_person.py.
 
 Documents come from peer_actor_json, whose Group baseline holds only the keys the branch needs, plus `name` and
-`inbox`; every optional key is opted into by name. Tests create the peer's Instance with peer_instance first, because
-find_instance_id would otherwise fetch the peer's nodeinfo over HTTP.
+`inbox`; every optional key is opted into by name. Most tests create the peer's Instance with peer_instance first,
+because find_instance_id would otherwise fetch the peer's nodeinfo over HTTP.
 """
 from datetime import datetime
 

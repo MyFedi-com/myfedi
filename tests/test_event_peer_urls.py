@@ -1,9 +1,9 @@
 """The links in a peer's Event are kept only if they are http or https.
 
 The post page puts the online link straight into an `href`, so a stored `javascript:` url would run in the reader's
-browser at one click. `_as_url` checks every link of an Event, on Create and on Update, as the local form checks its
-own. A bad link is dropped and the rest of the event is kept: None is what the column holds for an event that names no
-link.
+browser at one click. `_as_url` checks the online, participation, ticket and 'More info' links, on Create and on Update,
+as the local form checks its own. A bad link is dropped and the rest of the event is kept: None is what the column holds
+for an event that names no link.
 """
 import contextlib
 

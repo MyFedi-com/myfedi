@@ -2,7 +2,8 @@
 
 It cannot be moved; an inbound QuoteRequest for it is not authorized; it is never cross-referenced with other posts of
 the same link nor offered for cross-posting; and no moderation or vote activity about it reaches the community's
-followers, nor a remote community's inbox, which would relay it to that community's followers.
+followers. Nor is any about a local followers-only reply sent to a remote community's inbox, which would relay it to
+that community's followers.
 """
 from types import SimpleNamespace
 

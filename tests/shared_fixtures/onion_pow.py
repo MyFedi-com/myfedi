@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_onion_pow.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixtures: an onion domain on the Redis double, an account of the onion and one of the primary domain, and
+open registration, for tests of the onion's proof of work.
+"""
 import pytest
 
 from app import db

@@ -1,4 +1,4 @@
-"""A local reply under a followers-only post or reply is followers-only too, as on Mastodon. It goes to the replier's
+"""A local reply under a followers-only post or reply is followers-only too. It goes to the replier's
 accepted followers, the parent's author and the people it mentions, never to Public, and is never Announced. Its Delete
 follows it.
 """

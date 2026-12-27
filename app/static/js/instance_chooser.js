@@ -1,7 +1,7 @@
 /**
  * Choosing a server to join (modern UI): searches the servers, times each one's answer from this browser, and lists
- * the fastest first. A card is a copy of the page's <template>; what a server says about itself is only ever set as
- * text, and a link of its own only when it is http or https.
+ * the fastest first. A card is a copy of the page's <template>; a server's own words are only ever set as text,
+ * never as HTML, its terms link only when it is http or https, and its logo as an image's address.
  */
 
 const TIMEOUT = 3000;

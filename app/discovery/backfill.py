@@ -1,5 +1,6 @@
-"""Fills a community that discovery created, which find_actor_or_create leaves empty: the same backfill as adding a
-community by name (search_for_community), moderators first and then up to 50 outbox items."""
+"""Fills a community that discovery created, which find_actor_or_create leaves empty, with the backfill that adding a
+community by name uses: moderators, then up to 50 outbox items. The sync polls the communities it follows through it
+too, stopping at the first post already here."""
 from flask import current_app
 
 from app.extensions import cache, celery, db

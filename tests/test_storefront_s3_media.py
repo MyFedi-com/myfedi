@@ -1,8 +1,8 @@
 """Media on the S3 public host is not loaded on the onion.
 
 With `S3_PUBLIC_URL` set, uploaded media is served from that clearnet host, which the storefront rewrite never moves. On
-an onion storefront the rewrite replaces whatever points at that host with a placeholder, however the host is spelled,
-so an onion page makes no request to it. Clearnet pages are unchanged.
+an onion storefront the rewrite replaces media on that host with a placeholder and drops other references to it, however
+the host is spelled, so an onion page makes no request to it. Clearnet pages are unchanged.
 """
 from unittest.mock import patch
 

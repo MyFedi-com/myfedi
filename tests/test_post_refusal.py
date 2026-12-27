@@ -1,5 +1,5 @@
-"""`post_refusal`, the one place that decides whether a reader may open a post's page. `show_post` and a link to a post
-both ask it, so they can't disagree.
+"""`post_refusal`, which decides whether a reader may open a post's page. `show_post` and a link to a post both ask it,
+so that they agree.
 """
 import pytest
 from flask import current_app

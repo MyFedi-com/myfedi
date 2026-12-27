@@ -1,8 +1,8 @@
 """Compile the hash-locked requirement files the image installs from.
 
-requirements.txt and requirements-test.txt state what the app needs; the image installs from the locks this writes,
-with `pip install --require-hashes`, so a package whose published file changed, or one the lock does not name, fails
-the build instead of installing.
+requirements.txt and requirements-test.txt state what the app and its tests need; the image installs from the locks
+this writes, with `pip install --require-hashes --no-deps`, so a package whose published file changed fails the build,
+and one the lock does not name is not installed.
 
     python tests/lock_requirements.py            # recompile after editing a requirements file (keeps versions)
     python tests/lock_requirements.py --upgrade  # take the newest release of everything (the periodic refresh)

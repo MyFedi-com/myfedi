@@ -1,5 +1,5 @@
-"""The media cap: local copies of a remote post's images go once the post is older than `Site.remote_image_cache_days`,
-and pages then load the image from `source_url`.
+"""The media cap: local copies of an image that only remote posts older than `Site.remote_image_cache_days` use go, and
+pages then load the image from `source_url`. The sweeps of media files that no record names are tested here too.
 """
 import os
 import time

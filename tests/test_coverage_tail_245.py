@@ -1,6 +1,6 @@
-"""Small checks in `app/utils.py` made before talking to a peer or showing a page: whether a peer is reachable
-(`instance_online`, `instance_gone_forever`), the IP ban list, the ban cookie, the type a stored file is served as, and
-a viewer's keyword filters for replies.
+"""Small helpers of `app/utils.py` and `app/model_helpers.py`: whether a peer is reachable (`instance_online`,
+`instance_gone_forever`), the IP ban list, the ban cookie, the type guessed for a stored file, and a viewer's keyword
+filters for replies.
 """
 from datetime import date, timedelta
 from types import SimpleNamespace

@@ -1,4 +1,4 @@
-"""Fixtures from tests/test_main_front_page.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: a public instance with one post on its front page."""
 import pytest
 from flask import g
 

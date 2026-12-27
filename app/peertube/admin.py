@@ -1,10 +1,10 @@
 """PeerTube's administration, where PieFed's admin pages do the same: users, registration requests, reports (abuses),
 the blocklists of accounts and servers and their subscriptions, the video blacklist and watched words; and, to read
-only, deliveries, logs and the site's settings. The rest is refused in app.peertube.absent.
+only, comments, jobs, logs and the site's settings. What PieFed has no form of is refused in app.peertube.absent.
 
 As in app.mastodon.admin, a token needs the admin scopes and reaches no further than the permissions the person holds
-(app.oauth_server.admin_scopes); each route then asks its web page's permission on the row acted on and writes through
-that page's code. PeerTube's own password grant asks for no scope, so its local client's tokens never reach here.
+(app.oauth_server.admin_scopes); each route then asks its web page's permission on the row acted on. The tokens of
+PeerTube's own password grant never carry an admin scope, as its local client is registered without one.
 """
 from datetime import datetime, timedelta, timezone
 

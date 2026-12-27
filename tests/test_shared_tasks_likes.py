@@ -5,9 +5,9 @@ gets an `ActivityBatch` row to be sent later. Any other gets the Announce throug
 a direct request when it is not. A poll vote is always a direct request. A vote in a remote community goes to that
 community's inbox.
 
-The tests read the JSON body that respx captured. To show that nothing was sent they count `ActivityPubLog` rows:
+The tests read the JSON body that respx captured. To show that nothing was sent most count `ActivityPubLog` rows:
 `post_request` writes one for every delivery it attempts, and it swallows the error respx raises for an unregistered
-route. A test that expects no delivery still creates a follower but registers no route, because `http_mock` fails when a
+route. A test that expects no delivery registers no route for it, because `http_mock` fails when a
 registered route is never called.
 """
 

@@ -1,9 +1,9 @@
-"""The one normal form that sign-up blocks and IP bans are matched in (app/email_address.py), stored with each account
-and each IP ban and kept up to date.
+"""The one normal form that sign-up blocks and IP bans are matched in (app/email_address.py), stored with each account's
+address and each IP ban, and kept up to date.
 
-Sign-in, sessions, tokens and the check before a block is made read the stored values, so that check finds every account
-the block would stop. An existing address that does not parse is still matched, leniently. Domains are IDNA2008, and
-sign-up refuses one that IDNA2003 reads differently (ß, ς, joiners).
+Sign-in, sessions, tokens and the check before an e-mail block is made read the stored values, so that check finds
+every account the block would stop. An existing address that does not parse is still matched, leniently. Domains are
+IDNA2008, and sign-up refuses one that IDNA2003 reads differently (ß, ς, joiners).
 
 An IP ban that a user ban made, or that covers a banned account's address, is not the blocklist's to remove.
 """

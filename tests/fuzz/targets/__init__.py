@@ -1,8 +1,8 @@
 """Collects every fuzz target into REGISTRY, keyed by target name.
 
-There is one module per input surface, each with property checks and a TARGETS list. run_campaign, the corpus replay
+Each module holds the property checks for one area of input and a TARGETS list. run_campaign, the corpus replay
 (tests/test_utils_fuzz_corpus.py), the smoke campaign and the registry gate (tests/test_fuzz_registry.py) all read
-REGISTRY. A new surface module must be added to SURFACE_MODULES; the gate fails if one is left out.
+REGISTRY. A new module must be added to SURFACE_MODULES; the gate fails if one is left out.
 
 Nothing here imports atheris, because the corpus replay runs in the ordinary suite, under coverage.
 """

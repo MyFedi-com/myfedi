@@ -1,7 +1,7 @@
 """The upload path, the processing state and its gating. A video or audio file is taken only from a moderator of a
 `video_channel` or `podcast` community whom the upload switch admits. It is sniffed, stored under
 `app/static/media/posts/` and served from `Post.url` with no `File` row, and its post waits in POST_STATUS_PROCESSING,
-hidden like any unpublished post, until `probe_media` finishes.
+hidden like any unpublished post, until `probe_media` publishes it.
 
 `queue_probe` is patched in every test that stores media but the end-to-end one, which runs the real probe eagerly.
 """

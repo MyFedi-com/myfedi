@@ -1,7 +1,7 @@
 """What a refresh takes from a peer's document for the display name and for `default_post_type`.
 
-A refresh task that raises leaves the actor stale for ever, its key included, so an unusable value must not stop it. A
-title has no sensible default, so an unusable `name` leaves the one held here. `default_post_type` falls back to
+A refresh task that raises leaves the actor stale, its key included, so an unusable value must not stop it. A community
+or feed title has no sensible default, so an unusable `name` leaves the one held here. `default_post_type` falls back to
 'link', like the other settings a refresh resets when the peer names none.
 """
 import pytest

@@ -1,8 +1,9 @@
 """A person's channels from PeerTube's app. A channel is a community, made as a video community and edited through the
-alpha API's code with its rules (its moderators edit it), and deleted through the shared delete (its owner).
+alpha API's code with its rules, and deleted through the shared delete (by its owner, or a holder of 'administer all
+communities').
 
 Its collaborators are its moderators other than its owner, read-only: moderators are appointed on the web. Its followers
-are its members, listed to its moderators alone.
+are its members, listed only to those who may moderate it.
 """
 from flask import g, jsonify, request
 from sqlalchemy import desc

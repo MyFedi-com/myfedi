@@ -1,6 +1,6 @@
-"""Two parts of app/main/routes.py: /find_voters, an admin's tool that reports the accounts whose recent downvotes are
-identical, and what the front page shows by default: its filter, its length, its fragment view and the warning to an
-unverified account.
+"""Parts of app/main/routes.py: /find_voters, an admin's tool that reports the accounts whose recent downvotes are
+identical; what the front page shows by default: its filter, its length and its fragment view; and the warning
+/communities gives an unverified account.
 """
 from types import SimpleNamespace
 

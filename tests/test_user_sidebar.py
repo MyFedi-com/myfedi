@@ -1,7 +1,8 @@
 """A signed-in user arranges the sidebars' boxes for themselves (app/sidebar.py, app/user/sidebar_routes.py): the boxes
 their domain shows, in their own order, some hidden.
 
-A box the domain hides stays hidden and is not offered. A user with no order of their own sees the domain's.
+A box the domain hides stays hidden and is not offered, except an optional one (the live feed), which always is. A user
+with no order of their own sees the domain's.
 """
 from types import SimpleNamespace
 

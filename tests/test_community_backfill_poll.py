@@ -1,4 +1,4 @@
-"""Polling a community already here: the poll walks its outbox again, newest first, and stops at the first post it has
+"""Polling a community already here: the poll walks its outbox again from the top and stops at the first post it has
 stored. Also what a backfill reports when the outbox cannot be read.
 """
 from types import SimpleNamespace

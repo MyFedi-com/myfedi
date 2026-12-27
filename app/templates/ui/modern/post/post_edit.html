@@ -1,7 +1,7 @@
 {#- Write or edit a post (post.post_edit, and community.add_post through community/add_post.html). The fields, and which
     post type shows which, are classic post/post_edit.html's. Blocks for add_post: `title` (the h1) and `post_type` (the
     type links and the community). Insert image (the media library) and the markdown editor, when the member turned it
-    on, are media_picker.js's; without scripts the body is a plain textarea and images come as attachments. -#}
+    on, are media_picker.js's; without scripts the body is a plain textarea. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
 {% from 'ui/modern/_components/layout.html' import side_card with context %}

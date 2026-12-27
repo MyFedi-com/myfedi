@@ -1,5 +1,5 @@
-"""Two admin actions that cannot be undone: replaying a stored inbox activity, which applies it again, and deleting a
-community, which bans it at once and leaves the slow part, removing it, for later.
+"""Two admin actions: replaying a stored inbox activity, which applies it again, and deleting a community, which bans it
+at once and leaves the slow part, removing it, for later.
 
 For a remote community the deletion task first unsubscribes the local members and waits five seconds for outbound
 federation. `sleep` is patched out here.

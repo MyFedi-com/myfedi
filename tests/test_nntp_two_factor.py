@@ -1,9 +1,10 @@
 """NNTP's AUTHINFO USER/PASS gives no token to an account with two-factor authentication.
 
-NNTP has no field for a second factor, so a token for the password alone would be a way round the code every other login
-asks for. `_authenticate` asks the shared rule (`app.shared.auth.second_factor_refusal`) with no code, which refuses
-such an account in NNTP's auth-rejected answer (481) without counting as a code guess. A wrong password gets the same
-refusal whether or not the account has a second factor, so it tells nobody who lacks the password anything.
+NNTP has no field for a second factor, so a token for the password alone would be a way round the code the other
+password logins ask for. `_authenticate` asks the shared rule (`app.shared.auth.second_factor_refusal`) with no code,
+which refuses such an account in NNTP's auth-rejected answer (481) without counting as a code guess. A wrong password
+gets the same refusal whether or not the account has a second factor, so it tells nobody who lacks the password
+anything.
 """
 from types import SimpleNamespace
 from unittest.mock import patch

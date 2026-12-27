@@ -1,5 +1,5 @@
-{#- The hashtags of a community, topic, feed or the whole server (tag.tag_cloud): the most used ones sized by their
-    posts, each a link, and every one in a table. -#}
+{#- The hashtags of a community, topic or feed, or of the whole server's posts from the last 30 days (tag.tag_cloud):
+    the most used ones sized by their posts, each a link, and a paged table of them all. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/layout.html' import pager with context %}
 {% block app_content %}

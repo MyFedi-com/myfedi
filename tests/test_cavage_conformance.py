@@ -1,8 +1,8 @@
 """draft-cavage-http-signatures-12 conformance of app/activitypub/signature.py, outbound and inbound.
 
-Other cavage tests sign with HttpSignature.signed_request and verify with verify_request, so a bug both halves share
-would pass them. Here the signing strings are built independently, and the draft's own Appendix C vectors are verified
-as published.
+tests/test_activitypub_signature.py signs with HttpSignature.signed_request and verifies with verify_request, so a bug
+both halves share would pass there. Here most signing strings are built independently, and the draft's own Appendix C
+signatures are verified over the strings it prints.
 """
 import base64
 from email.utils import parsedate_to_datetime

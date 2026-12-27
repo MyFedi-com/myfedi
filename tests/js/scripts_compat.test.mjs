@@ -2,7 +2,7 @@
 // compatibility shell. Run: npm run test:js.
 //
 // The file is a classic script, not a module, so it runs in a vm context with a small fake document. Most of its
-// setups find nothing to set up there; runSetups catches the ones that throw, and the tests below count those.
+// setups find nothing to set up there; runSetups logs the ones that throw, and the fake console keeps what it logs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

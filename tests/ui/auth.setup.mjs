@@ -1,6 +1,6 @@
 // Signs in as Ana and as the founder (tests/ui/seed.py) once, through the login form, and keeps the sessions for the
-// signed-in and admin checks (pages.mjs's SIGNED_IN and ADMIN). The login route is rate limited, so the checks must not
-// sign in one by one.
+// signed-in and admin checks (pages.mjs's SIGNED_IN and ADMIN). The checks reuse them and do not sign in one
+// by one.
 import { test as setup, expect } from '@playwright/test';
 import { ADMIN_SESSION, PASSWORD, SESSION } from './pages.mjs';
 

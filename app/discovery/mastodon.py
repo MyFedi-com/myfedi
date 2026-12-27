@@ -1,6 +1,5 @@
 """Mastodon people: the top MAX_SERVERS servers from joinmastodon.org, then one page of each server's local profile
-directory. The directory lists only accounts that opted in (`discoverable`); a row that says otherwise, or a bot, is
-dropped here as well."""
+directory. Only accounts marked `discoverable` are kept, and no bots."""
 from flask import current_app
 
 from app.discovery import KIND_PERSON, sources

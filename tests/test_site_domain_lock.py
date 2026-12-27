@@ -1,4 +1,4 @@
-"""A domain's federation setting and the domain itself are locked once it has accounts or communities."""
+"""A domain that has accounts or communities can't be deleted, and its federation setting can't be changed."""
 import pytest
 
 from app import db

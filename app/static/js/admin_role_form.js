@@ -1,13 +1,11 @@
 /**
- * Admin > Roles > the role form (app/templates/admin/role_form.html). The form works without scripts: every
+ * Admin > Roles > the role form (admin/role_form.html, in both UIs). The form works without scripts: every
  * permission's domain controls are shown. With scripts:
  *
  * - a permission's domain controls show only while it is granted, and its domain toggles only for "Selected domains";
  * - each group's heading counts what it grants, and grants all or none of it at once;
  * - a search box and a "granted only" switch narrow the list, opening the groups that still show something;
  * - the role-wide domains are applied to every granted permission that can be limited to domains.
- *
- * It finds what it works on by class name alone.
  */
 
 const HIDDEN = 'd-none';

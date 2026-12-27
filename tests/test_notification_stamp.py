@@ -1,9 +1,10 @@
 """The notification stamp, `notification.local_only`: whether a notification names something on a local-only domain.
 
-The rule lives in Python (`app.local_only.notification_stamps`), which the `after_flush` hook calls for every
-notification a flush writes. Migration c6e2a8f4b1d9 keeps a frozen SQL copy of it only for its backfill, and drops that
-copy once the backfill is done, so nothing in the database depends on the `notification` table: `flask init-db`'s
-drop_all and create_all work on a migrated database, and a database built by create_all stamps as a migrated one does.
+The rule lives in Python (`app.local_only.notification_stamps`), which the `after_flush` hook calls for each
+notification a flush adds, or whose link, targets or author it changes. Migration c6e2a8f4b1d9 keeps a frozen SQL copy
+of it only for its backfill, and drops that copy once the backfill is done, so nothing in the database depends on the
+`notification` table: `flask init-db`'s drop_all and create_all work on a migrated database, and a database built by
+create_all stamps as a migrated one does.
 """
 import json
 from contextlib import contextmanager

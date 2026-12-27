@@ -1,12 +1,12 @@
 """Property checks for the ActivityPub JSON extractors: what the app reads out of a peer's document before trusting it.
 
-Each check asserts the function's contract (types, caps, that URLs are http(s) and storable, that an id is trusted
-only on its owner's host), and any raise is a finding. Inputs are JSON, NaN and Infinity included; bytes that do not
-decode go in as a string. A function whose callers all check for a dict first is given only dicts. Multi-argument
-inputs use signatures._fields.
+Each check asserts the function's contract (types, caps, that URLs are http(s) and storable, that an id is trusted only
+on its owner's host), and any raise is a finding. Most inputs are JSON, NaN and Infinity included; bytes that do not
+decode go in as a string. A function whose callers all check for a dict first is given only dicts. Multi-argument inputs
+use signatures._fields.
 
-No database and no network. DB-backed lookups are swapped out (_no_db_lookups), and only the inbox target needs an
-app.
+No database and no network. DB-backed lookups are swapped out (_no_db_lookups, _hosted_inbox_stubbed), and only the
+inbox target needs an app.
 """
 
 import ipaddress

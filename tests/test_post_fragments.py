@@ -1,8 +1,8 @@
 """The fragments and side doors of app/post/routes.py: the calendar file, the lazily loaded thread, the AI check,
 cross-posting, community suggestions and the Markdown source.
 
-The post page delegates to these routes or the front end calls them directly, so each one must repeat the page's
-access checks itself.
+The post page delegates to these routes or the front end calls them directly, so each one that reads a post must repeat
+the page's access checks itself.
 """
 from datetime import datetime
 from unittest.mock import patch

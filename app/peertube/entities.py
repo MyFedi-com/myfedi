@@ -2,9 +2,9 @@
 always present; a video never carries `followersCount` or `videosLength`, by which NewPipe would take it for a channel
 or a playlist.
 
-A video is a published video post a signed-out reader may read on the domain asked, with a file to play: an upload whose
-media record is ready, or, off an onion, a post whose URL is itself a video file. A link to a video site is not one, as
-NewPipe can play nothing there.
+A video is a published video post this request's reader may read on the domain asked, with a file to play: an upload
+whose media record is ready, or, off an onion, a post whose URL is itself a video file. A link to a video site is not
+one, as NewPipe can play nothing there.
 """
 import re
 from datetime import datetime

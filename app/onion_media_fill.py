@@ -4,9 +4,10 @@ Every hop, redirects included, passes the SSRF guard (`is_invalid_get_request_ur
 sent, and is sent through `app.httpx_client`, whose pinned transport refuses a name that resolves to a refused address
 and connects only to an address it checked (app/pinned_http.py). The body is streamed to a temporary file in the cache
 directory under its type's size cap and renamed into place only when complete, so a partial file is never served. The
-cache dir may share its disk with Postgres, and eviction runs only every 15 minutes, so a fill is refused, before the
-fetch and every CHECK_BYTES written, while the disk has under DISK_RESERVE free or the byte counter (BYTES_KEY) is past
-OVER_CAP times the cache cap. That refusal is a local condition and does not mark the URL dead.
+cache dir may share its disk with Postgres, and eviction runs only now and then (the `evict_onion_media` job), so a fill
+is refused, before the fetch and every CHECK_BYTES written, while the disk has under DISK_RESERVE free or the byte
+counter (BYTES_KEY) is past OVER_CAP times the cache cap. That refusal is a local condition and does not mark the URL
+dead.
 
 Video, audio and the images the route cannot fill in the request are filled by `fill_task` on the `onion_media` Celery
 queue. `queue_fill` queues one task per URL in ten minutes, however many requests miss it. The queue shares the

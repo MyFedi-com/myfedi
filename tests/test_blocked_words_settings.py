@@ -1,8 +1,8 @@
 """The admin's two lists of blocked words, one for actor names and one for bios: `actor_contains_blocked_words` and
 `actor_profile_contains_blocked_words` in app/utils.py.
 
-An empty entry must be skipped, because an empty string is in every name. A textarea easily adds one, and it would block
-every remote actor and every sign-up without a word in the log.
+An empty entry must be skipped, because an empty string is in every name. A textarea easily adds one, and every remote
+actor and every name typed at sign-up would then be blocked.
 """
 import pytest
 

@@ -2,8 +2,7 @@
 what answers them coming back.
 
 tests/atproto_fake.py plays the PDS: the author's identity is an account hosted there, and bob an account they meet.
-Each action is taken through PieFed's own functions (app.shared, as the API calls them), and what reached the PDS is
-read back.
+Most actions are taken through PieFed's own functions in app.shared, and what reached the PDS is read back.
 """
 import uuid
 from datetime import timedelta

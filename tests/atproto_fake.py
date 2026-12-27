@@ -1,5 +1,5 @@
-"""A stand-in Bluesky PDS for tests, on respx: accounts, sessions, invites and records, answering as a real one did
-(interop/spike_atproto/report.json).
+"""A stand-in Bluesky PDS and PLC directory for tests, on respx: accounts, sessions, invites and records. Where
+interop/spike_atproto/report.json records a real server's answer, it answers in that shape.
 """
 import base64
 import hashlib

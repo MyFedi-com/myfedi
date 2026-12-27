@@ -1,8 +1,8 @@
-"""Signing up, the emailed check and a password reset from PeerTube's app. Each is what the web's pages run, with their
-rules and rate, and is open on a private domain, as those pages are (app.login_gate).
+"""Signing up, the emailed check and a password reset from PeerTube's app. Each runs the code of the web's own pages and
+has a rate limit, and is open on a private domain, as those pages are (app.login_gate).
 
-PeerTube's register issues no token; the answer is only the account's state. The resend and reset answer 204 whatever
-the address, so they tell nobody which addresses have accounts.
+PeerTube's register issues no token; the answer is only the account's state. The resend and reset answer 204 whether or
+not the address has an account, so they tell nobody which addresses do.
 """
 import hmac
 

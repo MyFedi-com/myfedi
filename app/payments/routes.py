@@ -1,6 +1,7 @@
-"""Provider webhooks, the donation page, and what a member's forms post to: paying, stopping paying, codes.
+"""Provider webhooks, the donation page, the Subscription settings page, and what their forms post to: paying, stopping
+paying, codes.
 
-A browser coming back from a provider grants nothing: only a verified webhook does.
+A browser coming back from a provider grants nothing: a payment counts only from a verified webhook.
 """
 from flask import abort, current_app, flash, g, redirect, request, session, url_for
 from babel.numbers import get_currency_name

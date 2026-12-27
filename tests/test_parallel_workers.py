@@ -1,11 +1,12 @@
 """The wiring that lets the suite run on several workers at once.
 
-`run_tests.sh` passes `-n <workers> --dist loadgroup` for a whole-suite run, and tests/conftest.py gives each worker
-its own database and pair of Redis databases. The per-test teardown deletes every row and resets every sequence, so
-two workers on one database would wipe each other's rows mid-test.
+`run_tests.sh` passes `-n <workers> --dist loadgroup` for a whole-suite run, and tests/conftest.py gives each worker its
+own database and pair of Redis databases. The per-test teardown deletes every row and resets every sequence, so two
+workers on one database would wipe each other's rows mid-test.
 
-Only the pure parts are tested here. Creating the databases and distributing the tests are exercised by every parallel
-run.
+Creating the databases and distributing the tests are exercised by every parallel run, so only the pure parts of that
+wiring are tested here. Also here: which runs get workers, and scans for tests that write to the shared app's config or
+patch a `current_app` proxy bare.
 """
 from pathlib import Path
 

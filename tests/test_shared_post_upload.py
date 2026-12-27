@@ -1,10 +1,10 @@
-"""`edit_post`'s file-upload block: a real file through save, Pillow, the thumbnail, the optional hash and the optional
+"""`edit_post`'s file-upload block: a real file through save, Pillow, the size limit, the optional hash and the optional
 S3 upload.
 
 `chdir_upload` moves the working directory into `tmp_path`, because the upload directory is relative and would otherwise
 be inside the source tree. An image that is accepted also needs `http_mock` with a HEAD route matched by regex:
-`is_image_url` checks the new url, whose filename is random. The HEAD answers an image type, so no page is fetched and a
-GET route would fail the test as never called.
+`is_image_url` checks the new url, whose filename is random. The HEAD answers an image type, so no page is fetched and
+no GET route is needed.
 """
 
 import os

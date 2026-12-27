@@ -1,4 +1,4 @@
-"""Fixtures from tests/test_vote_direction_route.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: a local account logged in to vote, and a post and a reply by someone else."""
 import pytest
 
 from app import db

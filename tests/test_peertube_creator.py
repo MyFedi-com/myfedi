@@ -1,6 +1,6 @@
 """What PeerTube's app shows a person about their own account and videos, and about the instance: the avatar, a
-comment's replies, the comments on their own videos, a video's statistics (none are counted), the file token, a
-download, and the instance's counts.
+comment's replies, the comments on their own videos, a video's statistics (always empty), the file token, a download,
+and the instance's counts.
 """
 import io
 from types import SimpleNamespace

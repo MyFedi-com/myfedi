@@ -5,9 +5,9 @@ A member who qualifies has every renewing subscription in the group that would c
 first, so nothing is charged for time the reward covers; then a reward period of the offer they hold is added, starting
 when what they hold runs out. A provider that refuses leaves nothing added, and the next run tries again. A member who
 does not qualify gets nothing, and if what runs out is a reward period, or a subscription whose renewal the reward
-stopped (reward_stopped_at), is told once; a banned or deleted member is not told, and gets the ordinary reminders. Each
-member is decided under their row's lock and committed on their own, and each is told on their own, so one failure
-leaves the rest done.
+stopped (reward_stopped_at), is told once; a banned or deleted member is not told, though a banned one still gets the
+ordinary reminders. Each member is decided under their row's lock and committed on their own, and each is told on their
+own, so one failure leaves the rest done.
 
 A renewal the reward stopped that the member turns back on at the provider is stopped again while a reward period
 follows (`stop_again`); a refund that ends a period ends the reward periods following it (`withdraw_rewards`).

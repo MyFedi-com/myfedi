@@ -1,6 +1,6 @@
 """A peer whose web server compares Accept with the one string `application/activity+json` answers our two-form Accept
 (AP_FETCH_ACCEPT) with its web page, status 200. An unsigned ActivityPub GET answered that way is asked once more with
-that one type, in get_request and get_request_capped, so every fetch of an object or an actor is covered."""
+that one type, in get_request and get_request_capped, which fetch objects and actors."""
 import httpx
 import pytest
 

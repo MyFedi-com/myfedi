@@ -1,4 +1,5 @@
-"""Moving an old post, with its replies, out of the database and into a file."""
+"""Moves an old post's text and replies out of the database into a gzipped JSON file, in S3 or the media folder, for the
+archiving task. The post's row stays."""
 import gzip
 import os
 

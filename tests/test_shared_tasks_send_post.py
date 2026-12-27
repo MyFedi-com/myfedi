@@ -5,8 +5,8 @@ A community of ours sends Announces to the instances that follow it. For a remot
 its inbox. Then mentioned users and the author's followers get a copy rewritten as a Note (a poll stays a Question),
 which Mastodon understands better.
 
-Most tests read the request that was sent. Those that expect no delivery count the `ActivityPubLog` rows, because every
-attempt writes one, even an attempt that fails.
+Most tests read the request that was sent. Those that expect no delivery mostly count the `ActivityPubLog` rows, because
+every attempt writes one, even an attempt that fails.
 
 Three branches in `app/shared/tasks/pages.py` are marked `pragma: no branch` because `send_post` can never take the
 other way. It returns early for a `local_only` community and never rebinds `community`, so both later `if not

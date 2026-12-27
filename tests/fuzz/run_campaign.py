@@ -3,8 +3,9 @@
     python -m tests.fuzz.run_campaign is_valid_xml_utf8 -max_total_time=60
 
 Run it with -m from the repository root; run by path, `tests` cannot be imported. The targets are
-tests.fuzz.targets.REGISTRY, reached through tests.fuzz.campaign, which holds everything here that is not atheris.
-Collected tests check that module, never this one, because atheris's tracing would clash with coverage.py's.
+tests.fuzz.targets.REGISTRY, reached through tests.fuzz.campaign, which holds the target's lookup, the libFuzzer
+arguments and the test app. Collected tests check that module, never this one, because atheris's tracing would clash
+with coverage.py's.
 
 An input that breaks a property is written to tests/fuzz/corpus/<target>/, where the corpus replay test picks it up.
 """

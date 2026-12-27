@@ -1,9 +1,10 @@
 """Mastodon's Status, built from PieFed's posts and comments.
 
 A titled community post shows as Mastodon shows a Lemmy post: the title in bold, the body, the link, and the community
-as a mention, so a reply stays in that community. A microblog post, or one whose body already starts with its title, is
-its body. A comment replies to its parent comment or else its post. `favourites_count` is the upvotes. Every field an
-app decodes is present, null rather than left out, as Elk compares them to null.
+as a mention, so a reply stays in that community. The title is left out when the body already starts with it, and a
+microblog post has no mention. A comment replies to its parent comment or else its post. `favourites_count` is the
+upvotes. A field with no value is null rather than left out, as Elk compares them to null; the viewer's own fields
+(favourited, bookmarked, muted) come only for a signed-in viewer.
 
 A `Page` holds what one response's statuses share: the viewer's votes, bookmarks and boosts and each author's counts,
 each loaded once."""

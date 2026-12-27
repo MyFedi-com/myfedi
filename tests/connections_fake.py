@@ -1,8 +1,8 @@
 """A connected-accounts service for tests: every call is an HTTP request to https://fake.example, which a test's
 `http_mock` (respx) answers, so the real code paths run from the Service interface down to the wire.
 
-The `fake_service` fixture (tests/shared_fixtures/connections.py) registers it and turns it on (a Fernet key, the admin
-switch); monkeypatch undoes both."""
+The `fake_service` fixture (tests/shared_fixtures/connections.py) registers it and turns it on: a key to seal tokens,
+which monkeypatch undoes, and the admin switch, a setting that goes with the test's database rows."""
 from datetime import datetime
 
 from app.connections import Account, Pending, Sent, Service

@@ -1,4 +1,5 @@
-"""The scheduled tasks that remove or archive content, lift bans that ran out and mark ignored bot challenges.
+"""The scheduled tasks that remove or archive content, lift community and instance bans that ran out, and mark
+ignored bot challenges.
 
 `delete_post` and `archive_post` have tests of their own. Here a recorder replaces them, and the tests check which ids
 they are given.

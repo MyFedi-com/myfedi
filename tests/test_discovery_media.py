@@ -1,4 +1,4 @@
-"""One set of predicates decides what counts as a video or podcast community, whether hosted by a peer or by this
+"""The predicates that decide what counts as a video or podcast community, whether hosted by a peer or by this
 server.
 """
 import pytest

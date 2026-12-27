@@ -3,7 +3,8 @@ what the envelope holds.
 
 A report (`Flag`) names a suspect and a reporter, so it goes only to the instances hosting the community's
 moderators and to the reported author's instance (`admin_instance_id`), whose admins can act on it.
-Everything else goes to every instance with a member, except the one that hosts the activity's author.
+Everything else goes to every reachable, unbanned instance with a member, except the one that hosts the
+activity's author.
 
 The sends and the notification server's Redis are recorded, and `instance_banned` is a predicate the test
 controls. The instances, memberships and ActivityBatch rows are real.

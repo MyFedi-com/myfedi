@@ -1,4 +1,4 @@
-"""Reading what others say about their content, in `app/utils.py`: an image's C2PA provenance manifest
+"""Reading what others say about themselves and their content, in `app/utils.py`: an image's C2PA provenance manifest
 (`inspect_image_c2pa`, which says whether the image is AI-generated), a page's meta tags (`parse_page`), and the
 pronouns field beside a username (`user_pronouns`).
 """

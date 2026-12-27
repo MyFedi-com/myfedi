@@ -2,7 +2,8 @@
 own.
 
 It subscribes to ATPROTO_JETSTREAM_URL (Jetstream v2) for every ATProto actor someone here follows and every member's
-Bluesky identity, at most SHARD DIDs on one socket (Jetstream refuses more than 10,000 query parameters). A filter
+Bluesky account that is their identity or brings their posts in (app.atproto.imports), at most SHARD DIDs on one socket
+(Jetstream refuses more than 10,000 query parameters). A filter
 cannot change on a live socket, so when the wanted DIDs change (looked at each RECHECK seconds) every socket reopens
 from the cursor, which replays at least once; `atproto_record` makes each record once. Events are handed to a Celery
 worker (app.atproto.ingest.take).

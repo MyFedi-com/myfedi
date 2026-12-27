@@ -1,6 +1,6 @@
 """A person's channels from PeerTube's app: made, edited and deleted as communities are on the web, their images, their
-moderators as read-only collaborators, their followers shown to their moderators alone, and the list of channels,
-private ones left out.
+moderators other than the owner as read-only collaborators, their followers shown to their moderators alone, and the
+list of channels, private ones left out.
 """
 import io
 from datetime import timedelta

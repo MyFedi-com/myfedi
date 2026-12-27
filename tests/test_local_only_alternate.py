@@ -1,6 +1,5 @@
 """The profile and community pages of a local-only actor do not advertise an ActivityPub id. The id is 404 to every
-other server, so the link would only tell a scraper that the actor is local-only, and on the primary domain it would
-name the onion.
+other server, so the link would only tell a scraper that the actor is local-only.
 """
 import pytest
 

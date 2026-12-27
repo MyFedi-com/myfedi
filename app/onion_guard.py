@@ -1,12 +1,14 @@
 """Abuse limits for onion requests.
 
 Every onion visitor shares the Tor container's address, so the rate limiter keys onion requests by session, or by
-account on the alpha API (`app.onion.onion_rate_key`). This module adds the parts that need the rest of the app:
+account on the alpha API (`app.onion.onion_rate_key`), unless a limit has a key of its own. This module adds the parts
+that need the rest of the app:
 
-- **Session first.** A cookieless onion request to a rate-limited web route gets a session cookie with a fresh sid and a
-  303 to the same URL plus `cookie_check=1`; back with the cookie, the browser is sent on to the URL without the marker,
-  and without it, it gets a page saying cookies are needed. A cookieless POST is not processed. API routes are never
-  sent round, as their clients keep no cookies.
+- **Session first.** A cookieless onion request to one of ONION_SESSION_ENDPOINTS (the rate-limited web routes, but for
+  those ONION_SESSION_EXEMPT explains) gets a session cookie with a fresh sid and a 303 to the same URL plus
+  `cookie_check=1`; back with the cookie, the browser is sent on to the URL without the marker, and without it, it gets
+  a page saying cookies are needed. A cookieless POST is not processed. API routes are never sent round, as their
+  clients keep no cookies.
 - **API keys.** For an onion alpha-API request, the bearer token's account is found before the view runs, so its `with
   limiter.limit(...)` blocks count per account.
 - **Login delay.** Failed onion logins (web, API and verify_credentials) slow down the typed identifier, whose wait is

@@ -1,7 +1,8 @@
-# The test suite's stack: ephemeral Postgres and Redis, and the container pytest runs in. scripts/run_tests.sh drives it.
+# The test suite's stack: ephemeral Postgres and Redis, and the container pytest runs in. scripts/run_tests.sh drives
+# it.
 #
-# Data lives in tmpfs, so nothing survives `podman-compose down` and no state can
-# leak between runs. It publishes no ports, so it can run alongside the dev stack.
+# Postgres keeps its data in tmpfs and Redis has no volume of its own, so no state leaks between runs. It publishes no
+# ports, so it can run alongside the dev stack.
 services:
 
   test-db:

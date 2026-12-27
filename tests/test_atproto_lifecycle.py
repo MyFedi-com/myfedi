@@ -1,8 +1,8 @@
 """ATProto accounts coming and going (app/atproto/lifecycle.py), and posts members write on Bluesky
 (app/atproto/imports.py).
 
-tests/atproto_fake.py plays the PLC directory and the PDS: the author's Bluesky account is hosted there, and bob is an
-account they follow.
+tests/atproto_fake.py plays the PLC directory and the PDS: the author's Bluesky account is hosted there, and bob is
+another account there.
 """
 import uuid
 

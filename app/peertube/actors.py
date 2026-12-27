@@ -1,7 +1,8 @@
-"""PeerTube's accounts and channels: a person is an account, every community a channel, each named `name` (this
-domain's) or `name@host`. A banned, deleted, private or hidden one is not found.
+"""PeerTube's accounts and channels: a person is an account, a community a channel, each named `name` (this domain's) or
+`name@host`, with its videos. A banned, deleted, private or hidden one is not found. Playlists are always empty.
 
-Mastodon's /api/v1/accounts/<int> routes take a number; these take a name, which is never a bare number on PieFed.
+GET /api/v1/accounts/<number> is Mastodon's route (app.mastodon.routes), so an account whose name is all digits is not
+reached by its bare name.
 """
 from flask import g, jsonify
 from sqlalchemy import desc, or_

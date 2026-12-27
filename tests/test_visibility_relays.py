@@ -1,6 +1,6 @@
 """No activity about a followers-only object is relayed to a community's followers: Like, Dislike, Delete, Flag, Move,
-Undo of a Delete or a vote, a poll vote, a chosen answer, or an Update. Each still does its local work, and a public
-object is still relayed.
+Undo of a Delete or a vote, a poll vote, a chosen answer, or an Update. All but the Move, which is refused, still do
+their local work, and activity about a public object is still relayed.
 """
 import contextlib
 from unittest.mock import patch

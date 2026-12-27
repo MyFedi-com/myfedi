@@ -1,4 +1,4 @@
-"""Fixtures from tests/test_user_files_notifications.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: a client logged in as `owner`, and another local user, on a public instance."""
 import pytest
 
 from app import db

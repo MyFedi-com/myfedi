@@ -1,11 +1,11 @@
-"""What `Post.private` means: it marks a microblog, and says nothing about who may read the post.
+"""What `Post.private` means. It marks a post that came without a title in an activity not addressed to the public, and
+does not decide who may read the post: `Post.visibility` does.
 
-Listings and feeds rely on this, because they don't filter on the column. `new_post()` sets it only for a titleless
-object, and it follows the addressing of the delivering activity, not of the object: a public post in a wrapper with no
-addressing comes out private. Posts that are not public never reach `new_post()`, because `create_post()` refuses them
-first (tests/test_visibility_ingest.py).
+`new_post()` sets it from the addressing of the delivering activity, not of the object, so a public microblog in a
+wrapper with no addressing comes out private. A direct post never reaches `new_post()`, because `create_post()` refuses
+it first (tests/test_visibility_ingest.py).
 
-`PostReply.private` is a different column with a different meaning; nothing here applies to it.
+`PostReply.private` is a different column; nothing here applies to it.
 """
 
 import ast

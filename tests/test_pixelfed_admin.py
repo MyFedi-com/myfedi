@@ -1,6 +1,6 @@
 """Pixelfed's admin API (app.mastodon.pixelfed_admin): stats, reports, users, profiles and instances.
 
-Each endpoint does what the matching admin page does, with that page's permission on the row acted on. Only a token
+An endpoint that matches an admin page does what that page does, with its permission on the row acted on. Only a token
 holding the admin scopes reaches it, and no further than the role those scopes map to. What PieFed keeps none of is
 answered as a Pixelfed with none answers; moderation PieFed has no form of is refused.
 tests/test_pixelfed_admin_posts.py covers the posts screens and borrows the helpers here.

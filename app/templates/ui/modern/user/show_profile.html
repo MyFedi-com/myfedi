@@ -1,6 +1,6 @@
 {#- A person's profile (show_profile in app/user/routes.py). The tabs are in-page links over sections, shown one at a
-    time by CSS (:target), so they work with scripts off; the section a pager link names is the one shown first. In
-    Microblog mode the person's notes lead. The profile's token set applies. -#}
+    time by CSS (:target), so they work with scripts off; past the first page of posts or comments, that section is the
+    one shown first. In Microblog mode the person's notes lead. The profile's token set applies. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/layout.html' import side_card, pager with context %}
 {% from 'ui/modern/_components/chart.html' import hour_chart with context %}

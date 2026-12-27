@@ -3,7 +3,8 @@
 The instance's page switches each service on or off for every domain that follows it, and lists the callback addresses
 each domain using the instance's apps needs registered in them. A domain's page, for holders of `manage domain connected
 accounts` on that domain, sets the domain's own apps, which its members use instead, and its own switches. A domain's
-new app, or its removal, ends the connections made with another app.
+new app, or its removal, makes its members connect again what they connected with another app. Both pages also have the
+switches for the Bluesky accounts hosted here.
 """
 from flask import abort, current_app, flash, redirect, request, url_for
 from flask_babel import _, lazy_gettext as _l

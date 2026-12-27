@@ -1,6 +1,6 @@
 """app/utils.py's can_create_post and can_create_post_reply: who may post, and who may reply, in a community.
 
-The two are nearly the same chain of checks, but not mirrors: replies have no limit for new accounts and no
+The two are nearly the same chain of checks, but not mirrors: for example, replies have no limit for new accounts and no
 `restricted_to_mods` check. Each test changes one condition and keeps the rest eligible, because the loss of one half of
 a compound check would otherwise go unnoticed.
 

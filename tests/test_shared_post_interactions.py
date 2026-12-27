@@ -3,11 +3,10 @@ marking read, and reading its flair list.
 
 The API branch takes a bearer token and needs no request context; the web branch reads `current_user`, so its tests
 run inside `web_ctx`. A rendered web answer is a Flask `Response`, never a string. `seed_post_context` makes the
-community private, which stops the federation tasks before they send anything. `local_only` would not do for that,
-because `can_downvote` also reads it.
+community private, which stops the federation tasks before they send anything.
 
 The Redis here is the real one, shared by the whole run, while user ids start again after every test. So a test that
-casts a vote, or sets the day's vote count, must end with `_clear_votes_cast`.
+votes on a post, or sets the day's vote count, must end with `_clear_votes_cast`.
 """
 
 import pytest

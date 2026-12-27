@@ -2,7 +2,7 @@
 `Application`).
 
 The `Group` and `Feed` branches are covered in their own files. Documents come from peer_actor_json, whose
-baseline holds only the keys this branch needs; every optional key is opted into by name. Tests create the
+baseline holds only the keys this branch needs; every optional key is opted into by name. Most tests create the
 peer's Instance with peer_instance first, because find_instance_id would otherwise fetch the peer's nodeinfo
 over HTTP.
 """

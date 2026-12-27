@@ -1,7 +1,8 @@
 """Bitcoin's price, fixed once a day at midnight UTC.
 
 Day D's rate holds from just after D 00:00 UTC until D+1 00:00 UTC inclusive, so a checkout at exactly midnight takes
-yesterday's. An hourly job fixes today's rate as soon as it can be read; until then, yesterday's holds.
+yesterday's. A job (`fix_btc_price`, meant to run hourly) fixes today's rate as soon as it can be read; until then, the
+last one fixed holds.
 """
 from datetime import datetime, time
 from decimal import ROUND_FLOOR, Decimal, InvalidOperation

@@ -1,6 +1,7 @@
-"""The rest of app/community/routes.py: the check for an already posted URL and the page metadata it fetches, the
-fragments the post form loads, a community's images and theme setting, the report and comment queues, the mod log,
-looking up a remote community, the name search, subscribing, and deleting a wiki page.
+"""More of app/community/routes.py: the check for an already posted URL and the page metadata it fetches, the fragments
+the post form loads, removing a community's images, a member's own theme setting, the report and comment queues, the mod
+log, looking up a remote community, the name search, favourites and notifications, subscribing, and deleting a wiki
+page.
 
 `env` gives a client signed in as `mod`. Tests that act as somebody else use `as_user`.
 """

@@ -1,4 +1,4 @@
-"""v1.9.3's additions for accounts in the alpha API: activity alerts (/user/activity_alert*), keyword filters
+"""Account calls of the alpha API: activity alerts (/user/activity_alert*), keyword filters
 (/user/filter*), every kind of block in one list (/user/block/list_all), the captcha, and matrix_user_id in
 /user/save_user_settings. Most are driven over HTTP, so each response is checked against its schema; two tests call a
 view function directly.

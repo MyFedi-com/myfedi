@@ -1,8 +1,8 @@
 {#- A community's front page (show_community in app/community/routes.py), read from the same context as classic
-    community/community.html. It takes one of three shapes: a feed of cards, a timeline of notes for the microblogs
-    community, its server views and a community set to Microblog, or a grid of videos for a channel or a show. The
-    community's token set applies (`context_tokens`), so its accent and fonts are the moderators'; on a merged page it
-    is the community chosen for the theme. -#}
+    community/community.html. It takes one of four shapes: a feed of cards; a timeline of notes for the microblogs
+    community, its server views and a community set to Microblog; a grid of videos for a video channel or a community
+    set to Tube; a list of episodes for a podcast. The community's token set applies (`context_tokens`), so its accent
+    and fonts are the moderators'; on a merged page it is the community chosen for the theme. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/layout.html' import side_card, pager, tabs, sorts with context %}
 {% from 'ui/modern/_components/people.html' import avatar, username, community_link with context %}

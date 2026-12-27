@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_community_kind_rules.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: user 1 logged in as the owner of a local community, on a site open to community creation, for tests
+of the community forms.
+"""
 from datetime import timedelta
 from types import SimpleNamespace
 

@@ -1,8 +1,8 @@
 """Uploads that carry metadata the stored copy must not, for the tests of paths that re-encode an image.
 
-A phone's JPEG carries EXIF (GPS position, camera make and model) and often XMP. Pillow reads both into `img.info`,
-and the AVIF writer copies them from there, so an AVIF copy would publish the uploader's location. A malformed EXIF
-block makes the same writer raise, or write a file Pillow cannot reopen.
+A phone's JPEG can carry EXIF (GPS position, camera make and model) and XMP. Pillow reads both into `img.info`, and the
+AVIF writer copies them from there, so an AVIF copy would publish the uploader's location. A malformed EXIF block makes
+the same writer raise, or write a file Pillow cannot reopen.
 """
 
 import io

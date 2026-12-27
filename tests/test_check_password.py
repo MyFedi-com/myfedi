@@ -1,6 +1,5 @@
 """User.check_password: every stored hash, however malformed, gives True or False and never an exception, which would
-make the login route answer 500 instead of "wrong password". Truncated columns, hand-edited rows and partial migrations
-from another system all leave such hashes.
+make the login route answer 500 instead of "wrong password".
 
 A legacy bcrypt hash still logs its owner in and is re-saved with werkzeug's method.
 """

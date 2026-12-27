@@ -1,6 +1,6 @@
-{#- A poll, included by post/_post_full.html and, for a microblog post, post/post.html. The results are a disclosure, so
-    a voter can look before voting with scripts off. Reads poll_data, poll_choices, poll_total_votes, has_voted,
-    poll_finished and poll_results. -#}
+{#- A poll, included by post/_post_full.html and, for a microblog post, post/post.html. Until the viewer has voted the
+    results are a disclosure, so they can look first with scripts off. Reads poll_data, poll_choices, poll_total_votes,
+    has_voted, poll_finished and poll_results. -#}
 {# Each choice with its share of the votes, as a number and a bar. -#}
 {% macro results() -%}
 <ul class="m-poll-results">

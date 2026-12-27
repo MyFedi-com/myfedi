@@ -1,7 +1,7 @@
 """Each federating hosted domain has its own microblogs community. The federating sister (SHOP) gets its own
-`microblogs` Group, named on its own base URL. The onion has none and uses the primary domain's (FIRST). Covers finding
-and making it, deleting its domain, the reserved name, the migration, where a member's microblog is filed, and the one
-pool that every domain's page lists.
+`microblogs` Group, named on its own base URL, unless another community of its own already has that name. The onion has
+none and uses the primary domain's (FIRST). Covers finding and making it, deleting its domain, the reserved name, the
+migration, where a member's microblog is filed, and the one pool that every domain's page lists.
 """
 import logging
 from types import SimpleNamespace

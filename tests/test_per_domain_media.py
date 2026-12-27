@@ -1,10 +1,9 @@
 """A domain's uploads are linked on that domain.
 
 shop.example federates beside the primary domain. A new upload's stored URL is on its uploader's domain (a community's
-icon or banner on the community's); a local-only domain's is on the primary domain. What a peer receives names a local
-file on the domain that federates it: the post's, or for an emoji, the domain serving the document. Nothing a sister
-domain federates names the primary domain. The same files are served on every one of our hosts, so a shop URL resolves.
-URLs already stored are never rewritten.
+icon or banner on the community's); a local-only domain's is on the primary domain. A peer is given a local file's URL,
+and an emoji's, on the domain of the post that carries it, so a sister domain's new uploads don't name the primary
+domain. The same files are served on each host, so a shop URL resolves. A URL already stored is not rewritten.
 """
 import io
 import json

@@ -1,8 +1,6 @@
-"""Which domain's feeds a reader's lists show.
-
-A list shows the feeds of one domain, the viewer's, and every remote feed. The rules are the community lists' own: a
-domain's rows are `on_domain`, and a local-only domain's rows are shown only where `hidden_here` allows, so an onion
-feed is never listed off the onion, whoever is looking.
+"""Which feeds a reader is shown. A list offers the feeds of one domain, the viewer's (`feed_view_domain`), and every
+remote feed, less those `hidden_here` hides, so an onion feed is not listed off the onion. It also says which feeds
+other servers may see, how many of a feed's communities show here, and whether a feed may join a member to a community.
 """
 from flask import has_request_context, request
 from flask_login import current_user

@@ -1,3 +1,3 @@
-{#- A notification of type 2 (NOTIF_TOPIC): a new post in a topic the member follows. -#}
+{#- A notification of type 2 (NOTIF_TOPIC): a new post in a topic the member asked to be notified about. -#}
 {% extends 'ui/modern/user/notifs/_row.html' %}
 {% block detail %}<p class="m-hint">{{ _('New Post in followed topic ') }} <a href="/topic/{{ notification.targets.topic_machine_name }}">{{ notification.targets.topic_name }}</a> / {{ target_link(notification.targets, 'community_name') }}</p>{% endblock %}

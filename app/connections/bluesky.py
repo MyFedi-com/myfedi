@@ -1,14 +1,10 @@
-"""Bluesky, by atproto OAuth.
+"""Bluesky as a connected service, by atproto OAuth: signing in, refreshing the tokens and copying posts.
 
-PieFed is a confidential atproto OAuth client: its client id is the address of its metadata document, one for each
-hosted domain, it signs a client assertion with the domain's own key or BLUESKY_OAUTH_KEY (an ES256 JWK), and every
-token is DPoP-bound to a key made for that one connection. The flow: handle or server -> DID -> PDS -> its authorization
-server, PAR, the member signs in there, the code for tokens; then createRecord / deleteRecord on the PDS with the access
-token.
-
-This is the OAuth variant of a Bluesky connection: OAuthSession is its app.atproto Session, and what a post becomes is
-app.atproto.records', by its community: a microblog post goes whole and is ticked on the post form; a post elsewhere
-goes as a card linking back, ticked only when the member asks.
+PieFed is a confidential OAuth client: its client id is the address of its metadata document, one for each hosted
+domain, it signs with the domain's own key or BLUESKY_OAUTH_KEY, and each connection's tokens are DPoP-bound to a key of
+its own. The hosted variant of a connection (app.connections.bluesky_hosted) uses the same service. What a post becomes
+is app.atproto.records': a microblog post goes whole and is ticked on the post form; a post elsewhere goes as a card
+linking back, ticked only when the member asks.
 """
 import hashlib
 import json

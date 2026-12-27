@@ -1,6 +1,6 @@
 """Gallery posts through the alpha API. An app uploads each picture and then names them in `gallery`, as `{url,
-alt_text}`, from two up to the site's `max_album_images`. With a `gallery`, `url` is not used. An edit without the key
-keeps the pictures; a list replaces them.
+alt_text}`, from two up to the site's `max_album_images`. With a `gallery`, `url` is not used. An edit with neither key
+keeps the pictures, a list replaces them, and a `url` alone makes it a link post without them.
 """
 import pytest
 from marshmallow import ValidationError

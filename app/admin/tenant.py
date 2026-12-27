@@ -4,7 +4,8 @@ Each domain is a tenant with a configuration of its own. A settings page edits o
 admin navigation chooses it, and the choice is the one the list pages' picker keeps (app.admin.scope), so a domain
 picked on one page is the domain every page is for. A list's "All" is, on a settings page, the default domain.
 
-A field a sister domain leaves blank is the default domain's: the page shows the default domain's value beside it.
+A field a sister domain leaves blank is the default domain's: the page shows that value as the field's placeholder, or
+names it in the choice to inherit it.
 """
 from __future__ import annotations
 

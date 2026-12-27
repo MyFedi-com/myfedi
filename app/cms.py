@@ -4,7 +4,7 @@ A link is a page's choice (CmsPage.in_header, CmsPage.in_footer). It follows the
 page goes, so nothing in a template names /donate.
 
 A page may be for members only (CmsPage.members_only): somebody not logged in is sent to log in instead, and is not
-shown links to it. Every place that serves a page asks members_only_refusal first.
+shown links to it. The web's pages ask members_only_refusal first; app.mastodon.about refuses one itself.
 """
 from datetime import datetime
 from urllib.parse import quote

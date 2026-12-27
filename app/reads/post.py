@@ -1,8 +1,8 @@
 """One post as a viewer may read it, and the gate before a community's list of posts.
 
 The refusals are plain `Exception`s with the alpha API's texts, which clients match on: its error handler answers a
-bare `Exception` with a 400 carrying `str(e)`, and a subclass with a 500. A later API maps each text to its own
-status.
+bare `Exception` with a 400 carrying `str(e)`, but an unexpected subclass with a 500 that hides its text. A later API
+maps each text to its own status.
 """
 from app.extensions import db
 from app.activitypub.objects import normalise_actor_string

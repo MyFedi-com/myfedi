@@ -1,4 +1,4 @@
-"""Fixtures from tests/test_community_show.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: a local community with one member on a public instance, and a client that is not logged in."""
 import pytest
 
 from app import db

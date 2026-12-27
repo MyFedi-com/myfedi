@@ -1,5 +1,5 @@
 """What our community relays: a member on another server acts in one of our communities, and the community Announces
-each activity to the servers that follow it (`announce_activity_to_followers`), the same Announce to every kind of
+the activity to the servers that follow it (`announce_activity_to_followers`), the same Announce to every kind of
 server.
 
 Lemmy 0.19.22's own samples, read as in test_ap_contract_lemmy_received, arrive as a Lemmy member sends them, and so do

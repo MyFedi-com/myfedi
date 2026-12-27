@@ -1,5 +1,5 @@
-{#- On a Bluesky post, a member with no Bluesky identity is offered one in place. Included by post/post.html. Takes
-    `bluesky_offer`. -#}
+{#- On a Bluesky post, the offer of a Bluesky identity to a member who has none: forms on the member's own domain,
+    elsewhere a link to their settings. Included by post/post.html. Takes `bluesky_offer`. -#}
 <section class="m-notice m-notice-info m-stack bluesky_offer" aria-label="{{ _('Bluesky') }}">
   <p>{{ _('This post is from Bluesky. Your likes, boosts and replies here stay on this site until you have a Bluesky account here; then they go out to Bluesky too, including what you do now.') }}</p>
   {% if bluesky_offer.at_home -%}

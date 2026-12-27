@@ -1,5 +1,6 @@
-{#- Microblog mode's cards. Import `with context`; the page gives `content_filters`, `recently_upvoted` and
-    `recently_upvoted_replies` (sorted ids), and `thread_lengths` (post id: notes in its self-thread). -#}
+{#- Microblog mode's cards. Import `with context`; they use the page's `content_filters`, `recently_upvoted`
+    and `recently_upvoted_replies` (sorted ids), and the timeline's `thread_lengths` (post id: notes in its
+    self-thread), where the page has them. -#}
 {% from 'ui/modern/_components/people.html' import avatar, username, community_link with context %}
 {% from 'ui/modern/_components/like.html' import like with context %}
 {% from 'ui/modern/_components/boost.html' import boost with context %}

@@ -3,7 +3,7 @@
 
 Reads leave it and its comments out, for every reader, its author and admins included: web pages, lists and search, and
 the alpha, Lemmy, Mastodon and PeerTube APIs. Streaming is in tests/test_mastodon_streaming_visibility.py. The API lists
-and the community page are checked against a control post that they do show, so an empty answer cannot pass. Only the
+and the community page are checked against a control post that they do show, so an empty answer cannot pass. The
 admin list of hidden posts and PeerTube's blacklist have it, for those who may show it again.
 """
 import uuid

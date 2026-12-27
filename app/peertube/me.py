@@ -1,6 +1,6 @@
-"""The signed-in person as PeerTube's apps read and change it: GET and PUT users/me. Every field the official app
-requires is there; each setting PieFed has not got is PeerTube's default, the welcome and setup prompts answered as
-already seen."""
+"""The signed-in person's own account in PeerTube's API: read and changed (users/me), deleted, its two-factor login, its
+notification settings and the quota used. A setting PieFed has not got is answered with a fixed value, the welcome and
+setup prompts as already seen."""
 import hashlib
 
 from flask import g, jsonify, request

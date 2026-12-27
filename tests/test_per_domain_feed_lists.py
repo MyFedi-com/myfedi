@@ -1,7 +1,7 @@
-"""Feed lists and menus show the viewer's domain, the onion falling back to the primary domain's.
+"""Feed lists and menus show the feeds of one hosted domain and every remote feed.
 
-A list on a storefront shows that domain's feeds and every remote feed. An onion feed is never listed off the onion,
-whoever is reading and whatever was rendered first.
+The domain is the viewer's home domain, or the storefront's when signed out; an onion that owns no public feed shows
+the primary domain's. An onion feed is never listed off the onion, whoever is reading and whatever was rendered first.
 """
 import re
 

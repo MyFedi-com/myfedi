@@ -1,6 +1,7 @@
 """The person's own password and two-factor login from PeerTube's app, through app.shared.account. Any app may ask, but
-only for the token's own account and with the current password in the request (403 without it). Turning two-factor on
-also needs a code from the new secret, and turning it off one from the current secret.
+only for the token's own account. Changing the password, asking for a two-factor secret and turning two-factor off need
+the current password in the request (403 without it). Turning two-factor on is confirmed by a code from the new secret,
+and turning it off needs one from the current secret.
 """
 import pyotp
 import pytest

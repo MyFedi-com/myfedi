@@ -1,6 +1,7 @@
-"""A status's other reads and actions: several at once, who favourited it (shown to moderators alone, as the web's
-voting activity is) and who boosted it, its history, its quotes, its translation through the web's translator, pins and
-mutes, and quote revocation and quote policy, which PieFed has no form of.
+"""A status's other reads and actions: several at once, who favourited it (shown to the community's moderators and to
+staff who moderate every community, as the web's voting activity is) and who boosted it, its history, its quotes, its
+translation through the web's translator, pins and mutes, and quote revocation and quote policy, which PieFed has no
+form of.
 """
 import re
 from datetime import datetime

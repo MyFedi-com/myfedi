@@ -12,8 +12,8 @@ from a URL before anything is fetched, so the route can choose to fill in the re
 keeps the cache under the admin's size cap by deleting the least recently used files, and sets the byte counter that
 holds fills back between its runs (BYTES_KEY) to the real total.
 
-The fill itself is in app/onion_media_fill.py: it needs app.utils, which imports app.models, which imports this module
-through app.storefront.
+The fill itself is in app/onion_media_fill.py: it needs app.utils, which imports this module through
+app.storefront_links.
 """
 import base64
 import hashlib

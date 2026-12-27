@@ -1,10 +1,11 @@
 """Connected accounts spike: atproto OAuth as a confidential client, against a real PDS.
 
-Plays PieFed's part. Serves its client metadata and JWKS at https://bskyclient.piefed.internal (Caddy -> this container :8700),
-resolves the handle alice.pds.test, pushes the authorization request (PAR) with a private_key_jwt client assertion and
-DPoP, signs alice in on the PDS's own page with Playwright, swaps the code for DPoP-bound tokens, and then does what
-PieFed will do with them: upload a blob, post with an image, a link facet and a self-label, try an edit, refresh, delete
-and revoke. Each step is recorded, pass or fail, in interop/spike_bluesky/report.json and printed at the end.
+Plays PieFed's part. Serves its client metadata and JWKS at https://bskyclient.piefed.internal (Caddy -> this container
+:8700), resolves the handle alice.pds.test, pushes the authorization request (PAR) with a private_key_jwt client
+assertion and DPoP, signs alice in on the PDS's own page with Playwright, swaps the code for DPoP-bound tokens, and then
+does what PieFed will do with them: upload a blob, post with an image, a link facet and a self-label, try an edit,
+refresh, delete and revoke. Each step is printed as it ends and recorded, pass or fail, in
+interop/spike_bluesky/report.json.
 
 Run by `interop/run.sh bluesky-spike`, never by hand; `--identity` adds the wider scope of an account used as the
 member's identity.

@@ -1,11 +1,10 @@
-{#- One comment and its replies. Included with the page's context, as classic's post/_post_reply_teaser.html is:
-    post_reply, children, and the page's names (teaser, disable_voting, no_collapse, show_deleted, no_content_filter,
-    recently_upvoted_replies, recently_downvoted_replies, can_upvote_here, can_downvote_here,
-    communities_banned_from_list, banned_from_community, user_notes, user_flair, user_pronouns, THREAD_CUTOFF_DEPTH,
-    locale). The thread is nested lists. Each comment is an article whose byline is a plain header (its links are not
-    inside a control), and a <details> beside it folds the text, the actions and the replies: collapsing works without
-    scripts, and a collapsed comment (low score, deleted, the viewer's threshold) starts closed, as in classic. Below
-    THREAD_CUTOFF_DEPTH the replies are a "Continue this thread" link, which htmx swaps for them in place. -#}
+{#- One comment and its replies, as nested lists. Included with the page's context: post_reply, children, teaser,
+    disable_voting, no_collapse, show_deleted, no_content_filter, recently_upvoted_replies, recently_downvoted_replies,
+    can_upvote_here, can_downvote_here, communities_banned_from_list, banned_from_community, user_notes, user_flair,
+    user_pronouns, THREAD_CUTOFF_DEPTH, locale. A <details> beside the byline folds the text, the actions and the
+    replies without scripts. It starts closed for a low score, the viewer's comment filter and, for members, a deleted
+    comment. Below THREAD_CUTOFF_DEPTH the replies are a "Continue this thread" link, which htmx swaps for them in
+    place. -#}
 {% from 'ui/modern/_components/people.html' import username, community_link with context -%}
 {% from 'ui/modern/_components/vote.html' import vote with context -%}
 {% from 'ui/modern/_components/like.html' import like with context -%}

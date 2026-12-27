@@ -2,8 +2,8 @@
 
 `find_reported_object` can return a Post, a PostReply, a User, a Community or a Feed. `process_report` records the first
 three, unless the target is exempt from reports, and says whether it recorded anything, so the inbox logs the others as
-ignored, not as a success. Only content in a community is announced to that community's followers; a reported user or
-community has none.
+ignored, not as a success. Only a report of a post or a comment is relayed, by its community, to the servers of the
+community's moderators and of the reported author.
 """
 import pytest
 from flask import g

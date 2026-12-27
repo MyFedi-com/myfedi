@@ -3,12 +3,12 @@
 One subscription speaks for a member: one held now (the newest), else one whose payment didn't match its offer, else the
 one that ended last. Its key date depends on how it is paid for:
 
-* paid_until: a prepaid period (BTCPay), which ends then unless paid again (current_period_end);
+* paid_until: a prepaid period (BTCPay, or a gift), which ends then unless paid again (current_period_end);
 * reward: an organizer reward period, given free, which ends then unless another follows (current_period_end);
 * renews: one that renews by itself (Stripe, PayPal), paid through renews_at; before the provider first said so,
   the newest payment for it stands in (last_paid);
-* cancelled: cancelled, it runs until ends_at, the end of its month; a whole refund ends it
-  at once;
+* cancelled: it runs until ends_at: the end of its month or of what was paid for, or of the provider's period where the
+  organizer reward stopped its renewal;
 * mismatch: its first payment didn't match its offer, which an admin should look at;
 * lapsed: it ended (ended_at);
 * complimentary: given by an admin or to an account that held none, with no end date.

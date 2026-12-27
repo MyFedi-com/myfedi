@@ -1,24 +1,10 @@
-"""Sending, editing and deleting a post's copies on connected accounts.
-
-A row of social_crosspost follows one copy:
-
-    waiting  the author chose this account; the post is not published yet (scheduled, processing, held for review)
-    queued   to send          editing  to edit            deleting  to delete
-    sending  being sent, edited or deleted by a worker that claimed it
-    processing  the service is finishing it (an Instagram container): the sweep asks how it is getting on, at no
-             cost of an attempt, for up to half an hour
-    sent     the copy is there
-    failed   could not be sent (last_error says why); the author may retry
-    skipped  never sent, for a reason the author is shown (an NSFW post on a service that takes none)
-    deleted  the copy is gone, or was never made before the post went
-    manual   the service cannot delete it: the author deletes it there by hand (Instagram Login)
-    unconfirmed  its publishing call went out and no answer came back, on a service that cannot be asked again
-             safely: it may be there. Never retried by itself; the author is told, checks, and may retry
+"""Sending, editing and deleting a post's copies on connected accounts. A row of social_crosspost follows one copy, its
+state saying what is next for it.
 
 Work is claimed by moving `next_attempt_at` an hour ahead in one conditional UPDATE, so the per-minute sweep (`flask
-send-queue`) and an immediate task never do the same row twice, and a worker that died leaves the row to the sweep an
-hour later. A transient failure sets the next attempt by backoff; five failed sends make the row `failed`. What a send
-did so far (`progress`) is kept on the row across attempts, so a retry carries on rather than starting over.
+send-queue`) and an immediate task do not take the same row, and a worker that died leaves it to the sweep an hour
+later. A transient failure sets the next attempt by backoff, up to MAX_ATTEMPTS. What a send did so far (`progress`)
+stays on the row, so a retry carries on.
 """
 from contextlib import contextmanager
 from datetime import timedelta

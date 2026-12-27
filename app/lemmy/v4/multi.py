@@ -1,7 +1,7 @@
 """Lemmy 1.0's multi-communities are PieFed's feeds: a feed's name, title, description, owner and communities, read,
 made, edited, deleted, filled and followed through alpha's feed handlers, with their rules (a private feed is its
-owner's alone; only its owner edits it or its communities). A feed's child feeds are not nested, as Lemmy has no such
-thing: the list shows them beside their parents."""
+owner's alone; a public one is edited by its owner or a manager of the instance's feeds). A feed's child feeds are
+not nested, as Lemmy has no such thing: the list shows them beside their parents."""
 from flask import request
 
 from app.extensions import db

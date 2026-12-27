@@ -29,7 +29,8 @@ The map is one for all worktrees, in the common git directory (`test-impact/`): 
 recorded run puts the modules that passed into it, each with the tree it ran on; a module that failed is taken out, and
 so runs every time until it passes. What changed since a module's own tree is followed by name for that module, because
 its record does not know what that calls now. A run of more than BASELINE_SHARE of the application is a new baseline:
-the map starts again from it. After BASELINE_DAYS without one, `select` chooses everything.
+its records replace the map's, but for modules it did not finish. After BASELINE_DAYS without one, `select` chooses
+everything.
 """
 import ast
 import fcntl

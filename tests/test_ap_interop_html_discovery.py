@@ -1,6 +1,6 @@
 """HTML discovery: a page about a post, user, community or feed names its ActivityPub id in `<link rel="alternate"
-type="application/activity+json">`, in the default and the dillo themes. Profile, community and post pages also send it
-as an HTTP `Link` header, with `Vary: Accept`.
+type="application/activity+json">`, in the classic, modern and dillo base templates. Profile, community and post pages
+also send an HTTP `Link` header, with `Vary: Accept`; a post page's always gives our own address of the post.
 
 The alternate is the id itself: our public_url() for a local actor, ap_profile_id for a remote one. It is never a remote
 ap_public_url, which Mastodon sets to its HTML page. The page of a private or local-only community still names it,

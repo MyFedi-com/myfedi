@@ -1,5 +1,5 @@
-"""The signature exceptions, in a module of their own so signature.py and signature_rfc9421.py can both raise them
-without importing each other at load time. signature.py re-exports VerificationError and VerificationFormatError."""
+"""The signature exceptions, in a module of their own so that signature.py, which imports signature_rfc9421.py, and that
+module can both raise them. signature.py re-exports VerificationError and VerificationFormatError."""
 
 
 class VerificationError(BaseException):

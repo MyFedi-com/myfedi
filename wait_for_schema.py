@@ -1,9 +1,9 @@
 """Block until the database schema matches the code's migrations.
 
-A deployment may restart every process at once, and only the web container runs `flask db upgrade`. A Celery worker or
-the notifs server that starts first would run on a half-migrated schema. This guard waits for the migration to
-finish. It does not call create_app (slow, and it has side effects): it reads DATABASE_URL like config.py and
-compares alembic's own view of the database with the migrations directory.
+A deployment may restart every process at once, and only the web container runs `flask db upgrade`. Another process
+that starts first (a Celery worker, the notifs, streaming or Jetstream server) would run on a half-migrated schema, so
+its entrypoint runs this guard. It does not call create_app (slow, and it has side effects): it reads DATABASE_URL from
+the environment and compares alembic's own view of the database with the migrations directory.
 
 Exit 0 when the schema is current, 1 on timeout (the service manager then restarts the process)."""
 import os

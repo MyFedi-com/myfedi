@@ -1,8 +1,8 @@
 """The per-user version every cached permission answer is keyed under.
 
 Bumped by any change to a user's grants, or to a role they hold, so the next request on every worker computes the answer
-afresh. Its own module, on the cache alone, so that app.models (User.is_admin) and app.permissions can both use it
-without importing each other.
+afresh. Its own module, on the cache alone, so that app.models (User.is_admin) and app.permissions, which app.models
+imports, can both use it.
 """
 from app.extensions import cache
 

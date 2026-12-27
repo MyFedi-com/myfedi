@@ -1,7 +1,8 @@
 """app/page_meta.py: the <title> and meta description that search engines read.
 
-Bing Webmaster Tools flags a title under 15 characters and a description under 25. So every title names the site, at its
-end unless it already does, and a short or missing description starts with what the page is and where.
+Bing Webmaster Tools flags a title under 15 characters and a description under 25. So `page_title` names the
+site, at the end unless the title already does, and `page_description` starts a short or missing description with what
+the page is and where. A post its author deleted has no description.
 """
 import re
 from types import SimpleNamespace

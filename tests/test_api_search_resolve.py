@@ -1,8 +1,8 @@
 """The search, resolve-object and suggestion endpoints of app/api/alpha/utils/misc.py.
 
 `get_resolve_object` tries in turn: something already here by its ActivityPub id, a local url or a `!`, `@` or `~` name,
-then a fetch from the other server. The fetch and the searches are patched, so nothing leaves the test. The
-`api_search_resolve_env` fixture gives `user`, who wrote the post, and `author`, who wrote the comment.
+then a fetch from the other server. A test that gets as far as a fetch or a name search patches it, so nothing leaves
+the test. The `api_search_resolve_env` fixture gives `user`, who wrote the post, and `author`, who wrote the comment.
 """
 from unittest.mock import patch
 

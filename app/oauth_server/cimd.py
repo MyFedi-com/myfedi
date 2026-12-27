@@ -1,6 +1,7 @@
 """Client ID Metadata Documents (draft-ietf-oauth-client-id-metadata-document-03): a client whose client_id is an https
 URL, whose registration is the JSON document served there. A valid document becomes an OAuthApp row with no secret,
-kept until it is due again, so codes and tokens work as for any app.
+fetched again once it is due (a due copy stands in while it cannot be fetched). Such an app gets codes and access tokens
+as any other does, but no refresh token.
 """
 import json
 import re

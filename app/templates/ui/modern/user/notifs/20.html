@@ -1,5 +1,5 @@
-{#- A notification of type 20 (NOTIF_REPORT): a report, or a post the site finds suspicious: each subtype names what it
-    is about. -#}
+{#- A notification of type 20 (NOTIF_REPORT): a report, or a post the site finds suspicious. A report of a post,
+    comment or person and a suspicious post name what they are about; any other shows its title. -#}
 {% extends 'ui/modern/user/notifs/_row.html' %}
 {% from 'ui/modern/user/notifs/_preview.html' import preview with context %}
 {% set goto = url_for('user.notification_goto', notification_id=notification.id) %}

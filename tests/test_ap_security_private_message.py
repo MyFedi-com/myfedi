@@ -1,5 +1,5 @@
-"""A direct message's id can be fetched, but only by the parties to it. A signer on the recipient's host counts as a
-party. The browser of a member of the conversation, or of an admin, is sent to the conversation.
+"""A local direct message's id can be fetched, but only signed, by the recipient or a signer on the recipient's host.
+The browser of a member of the conversation, or of an admin, is sent to the conversation.
 """
 from app import db
 from app.chat import util as chat_util

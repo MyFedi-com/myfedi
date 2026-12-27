@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_models_post_new_branches.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: a community, a remote author and a local user, for tests of creating a post from a received
+activity.
+"""
 import pytest
 from flask import current_app, g
 

@@ -1,5 +1,5 @@
-"""The member's own pages in the modern UI: bookmarks, alerts, files, private messages, blocklists and the one-off forms.
-Each is a modern page that offers every action, field and link classic's does."""
+"""The member's own pages in the modern UI: bookmarks, alerts, files, private messages, blocklists and the one-off
+forms. Each is a modern page that offers every action and field classic's does."""
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from urllib.parse import urlsplit

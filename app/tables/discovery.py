@@ -1,4 +1,4 @@
-"""What tag, server and people discovery has found, and who is left out of it."""
+"""The communities and people discovery has found, those it keeps synced, and the ones left out of it."""
 from __future__ import annotations
 
 from app.clock import utcnow

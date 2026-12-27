@@ -1,11 +1,11 @@
 """A local person's boost of a post, federated.
 
 A boost is an Announce from the person's own actor, as Mastodon's is: to Public, cc their followers and the post's
-author, delivered to every remote instance holding an accepted follower of theirs and to the author's inbox when the
-author is remote. Taking it back is an Undo of that Announce, whose id is the person's and the post's (activities/
-announce/boost-<post id>), so the Undo names it without a row of its own. Only an open post outside a private or
-local-only community is announced, but an Undo goes whatever the post became since; refused_outbound refuses anything
-local-only on the way out as for every activity.
+author, delivered to the remote instances holding an accepted follower of theirs (not those offline, banned or blocked)
+and to the author's inbox when the author is remote. Taking it back is an Undo of that Announce, whose id is the
+person's and the post's (activities/announce/boost-<post id>), so the Undo names it without a row of its own. Only an
+open post outside a private or local-only community is announced, but an Undo goes whatever the post became since;
+refused_outbound refuses anything local-only on the way out as for every activity.
 """
 from flask import current_app
 

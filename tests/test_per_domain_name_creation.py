@@ -1,6 +1,7 @@
-"""A local name is unique per domain at creation, through every path. `bob` on the primary domain and `bob` on the onion
-are two accounts: a name another domain holds does not refuse a creation, and a name the same domain holds does. Feed
-names are per domain too. No test mocks the check: most assert the second row existing or the refusal happening.
+"""A local name is unique per domain at creation: from the web forms, the admin's, OAuth and LDAP, and the command line.
+`bob` on the primary domain and `bob` on the onion are two accounts: a name another domain holds does not refuse a
+creation, and a name the same domain holds does. Feed names are per domain too. No test mocks the check: most assert
+the second row existing or the refusal happening.
 """
 from unittest.mock import MagicMock, patch
 

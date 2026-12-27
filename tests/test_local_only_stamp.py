@@ -1,5 +1,5 @@
-"""Content by or for a local-only domain is stamped `local_only` when it is made: by its author, its community, or the
-post or reply it answers. The stamp is never worked out again.
+"""A hosted account's content is stamped `local_only` when it is made if its author, its community, or the post or reply
+it answers is local-only. The stamp is never worked out again.
 """
 from types import SimpleNamespace
 

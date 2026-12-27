@@ -1,4 +1,4 @@
-"""app/admin/util.py, the work an admin's buttons queue: deleting an account and telling the fediverse, building the
+"""app/admin/util.py, the admin pages' tasks and helpers: deleting an account and telling the fediverse, building the
 topic dropdown, silencing an instance, reading a remote instance's directory and software, and moving a community's
 images onto this instance.
 

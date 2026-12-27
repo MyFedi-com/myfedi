@@ -1,4 +1,4 @@
-"""Helpers shared by the tests/test_v193_*.py files."""
+"""Helpers for tests of signed-in web pages: a signed-in client, its CSRF token and the messages flashed to it."""
 from flask import g, session
 from flask_wtf.csrf import generate_csrf
 

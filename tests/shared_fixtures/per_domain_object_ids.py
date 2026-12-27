@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_per_domain_object_ids.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: an account and a community on each of two federating domains, and a remote peer that follows both
+communities.
+"""
 from types import SimpleNamespace
 
 import pytest

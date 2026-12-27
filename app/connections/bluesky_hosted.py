@@ -1,18 +1,11 @@
-"""Bluesky accounts PieFed hosts.
+"""Bluesky accounts PieFed hosts: a member's `@<name>.<their home domain>` on the PDS at ATPROTO_PDS_URL. Each is a
+Bluesky connection of the `hosted` variant, with the account's own password and session sealed like other connections'
+tokens.
 
-A member creates `@<name>.<their home domain>` in one click. The account lives on the Bluesky PDS run beside PieFed
-(ATPROTO_PDS_URL), which owns its repo, its handle's well-known answer and its firehose; PieFed holds the account's own
-password and session, sealed like every connection's tokens. It is a Bluesky connection of the `hosted` variant, always
-the member's identity, and its copies go through the same pipeline as an OAuth one's.
-
-Slots: at most ATPROTO_MAX_ACCOUNTS are active at once, and the PDS holds at most ATPROTO_HOSTED_LIMIT accounts in all
-(the relay's account limit). A member who asks when none is free waits, in order of followers then of joining; the daily
-task (`daily`) fills free slots and, by ATPROTO_SLOT_POLICY, frees them: `sticky` turns an account off after 90 days
-with no copy (its member may turn it on again), `ranked` keeps the top N. An admin may grant a slot at once, or pin one.
-Every write takes its turn in the PDS-wide budget (app.atproto.budget).
-
-A waiting row has no account yet unless it had one before (it was deactivated): its remote_id is then the DID, otherwise
-`waiting:<user id>`, and its tokens hold only the handle asked for.
+A member may start one while fewer than ATPROTO_MAX_ACCOUNTS are active and the PDS holds fewer than
+ATPROTO_HOSTED_LIMIT; otherwise they wait, in order of followers then of joining. An admin's grant passes both limits.
+`daily` fills free slots and, by ATPROTO_SLOT_POLICY, frees them: `sticky` turns off an account with no copy for 90
+days, `ranked` keeps the top ones.
 """
 import json
 import re

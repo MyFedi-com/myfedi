@@ -1,4 +1,4 @@
-"""Post pages, comments and teasers (in both themes) show an item in the language variant the viewer asked for with
+"""Post pages, comments and teasers (classic and dillo) show an item in the language variant the viewer asked for with
 `?lang=`. Post pages and comments also link to the other versions; teasers do not.
 """
 import pytest

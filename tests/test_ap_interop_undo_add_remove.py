@@ -3,7 +3,8 @@ community in a feed.
 
 The authority needed is the original handlers': a moderator of the community or an admin of its instance
 (`may_moderate`), and for a feed, the feed's own signed Announce. An Undo whose target is already in the state it asks
-for is a logged no-op. The undone activity is the dict inside the Undo; a bare URI there is refused and never fetched.
+for is a logged no-op. The undone activity is the dict inside the Undo. A bare URI there is never fetched: it must name
+an activity already taken from the same actor, or the Undo is refused.
 """
 import pytest
 

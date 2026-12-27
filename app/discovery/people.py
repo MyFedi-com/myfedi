@@ -1,7 +1,5 @@
-"""Pixelfed seeding: the instance actor follows the top N opted-in Pixelfed people per server from the discovery
-directory, so their posts land in microblogs. Pixelfed has no relay support (pixelfed/pixelfed#4472) and its timelines
-need a login. Each account's Atom feed fills in posts made before the Follow, or lost in delivery, as Pixelfed's outbox
-has no items."""
+"""Pixelfed seeding: the instance actor follows the top N Pixelfed people per server from the discovery directory, so
+their posts land in microblogs. Each account's Atom feed fills in posts made before the Follow, or lost in delivery."""
 import xml.etree.ElementTree as ElementTree
 
 import httpx

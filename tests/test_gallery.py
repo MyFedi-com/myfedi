@@ -1,6 +1,6 @@
 """Multi-image posts (Pixelfed albums, Mastodon): a post of two or more pictures is a gallery post whose `Post.gallery`
-holds every picture, the first being also its image. A link post can have a gallery too. It is shown on the post page,
-and offered to API clients under `extensions`.
+holds its pictures, at most twenty and without blocked ones, the first being also its image. A link post can have a
+gallery too. It is shown on the post page, and offered to API clients under `extensions`.
 """
 import io
 import re

@@ -1,5 +1,5 @@
 """Microblogs on Mastodon: a post in PieFed's local microblogs shows on Mastodon as alice's own status, and
-Mastodon's replies, favourites and boosts land in its PieFed thread."""
+Mastodon's replies, favourites and boosts reach the post as comments, upvotes and boosts."""
 import uuid
 
 import psycopg2

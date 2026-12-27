@@ -30,7 +30,7 @@ export default defineConfig({
     locale: 'en-GB',
     timezoneId: 'UTC',
   },
-  // Sign in once (auth.setup.mjs): the login route is rate limited, so the signed-in checks share one session.
+  // Sign in once (auth.setup.mjs): the signed-in checks share one session.
   projects: [{ name: 'setup', testMatch: /auth\.setup\.mjs/ }].concat(schemes.flatMap((scheme) => [
     { name: `desktop-${scheme.name}`, use: { ...desktop, ...scheme.use }, dependencies: ['setup'] },
     { name: `phone-${scheme.name}`, use: { ...phone, ...scheme.use }, dependencies: ['setup'] },

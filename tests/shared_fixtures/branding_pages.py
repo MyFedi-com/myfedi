@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_branding_pages.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: a default domain whose site values and dates are all fixed, beside an onion, for tests that compare
+whole pages or documents.
+"""
 import pytest
 
 from app import cache, db

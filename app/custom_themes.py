@@ -2,8 +2,8 @@
 names, and making, copying and removing themes and their files.
 
 A theme column (`User.theme`, `Community.theme`, `Site.default_theme`, `DomainConfig.default_theme`) holds a shipped
-theme's directory name, `piefed`, or `custom:<id>` for a `CustomTheme`. A custom theme counts only on the domain that
-owns it; a shipped theme or `piefed` counts everywhere.
+theme's directory name, `piefed`, `custom:<id>` for a `CustomTheme`, or nothing; a community's may hold `disabled`. A
+custom theme counts only on the domain that owns it; a shipped theme or `piefed` counts everywhere.
 """
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
-"""The admin home's usage counts for the last 24 hours (app/usage_stats.py): anonymous visitors by browser or app,
-signed-in users seen, what pages they asked for, honeypot hits, and fediverse servers sent to the login page.
+"""The admin home's usage counts for the last 24 hours (app/usage_stats.py): anonymous visitors by browser or app and
+by kind of page, signed-in users seen, honeypot hits, and fediverse servers sent to the login page.
 
 An anonymous visitor is a unique address that loaded a page signed out and did not sign in from there. NOW is half an
 hour into a day, so the window reaches into the day before.

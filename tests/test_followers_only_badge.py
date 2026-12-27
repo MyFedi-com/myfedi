@@ -1,4 +1,4 @@
-"""A followers-only post says so wherever its title or byline shows, and its edit form shows the fixed visibility."""
+"""A followers-only post says so on its page and in its teaser, and its edit form shows the fixed visibility."""
 import pytest
 
 from app import db

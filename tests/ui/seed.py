@@ -1,6 +1,6 @@
 """The world the browser checks see: run once inside test-runner, after `flask db upgrade`, before the app serves them.
-The people and posts are invented; every remote domain is under .example. Dates and ages are the same on every run,
-so screenshots do not change from run to run.
+The people and posts are invented; every remote domain is under .example. The dates and ages shown are the same on
+every run, but for a few that visual.spec.mjs masks, so screenshots do not change from run to run.
 
     python -m tests.ui.seed
 """

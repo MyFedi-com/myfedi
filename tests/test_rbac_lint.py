@@ -4,7 +4,8 @@
 * no role constants, and no role found by its name or id;
 * `anywhere=True` never in a route, `shared/` or the API;
 * no scopable permission checked without the object it is about (`on=`) outside the menus, except the places listed in
-  UNSCOPED_ON_PURPOSE. A place that goes has to leave the list.
+  UNSCOPED_ON_PURPOSE. A place that goes has to leave the list;
+* every function under `@permission_held_anywhere` filters to the holder's domains or names the object it is about.
 
 Python is read with `ast`, because a regex can't tell a call from the same words in a docstring.
 """

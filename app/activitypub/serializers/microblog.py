@@ -1,5 +1,5 @@
-"""A post in the local microblogs community as a Mastodon-native Note, and the hashtag, mention and picture markup that
-other builders share with it."""
+"""A post in the local microblogs community, polls and events aside, as a Mastodon-native Note, and the hashtag, mention
+and picture markup that other builders share with it."""
 import re
 from urllib.parse import urlsplit
 

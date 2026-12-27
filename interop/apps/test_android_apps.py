@@ -1,12 +1,12 @@
-"""The PieFed-capable Android apps, each the newest release (apks.py), installed clean on the emulator and driven as
-alice: log in, show the seeded post, comment on it. The comment carries a marker found afterwards through PieFed's API.
+"""The PieFed-capable Android apps, each the newest release (apks.py), installed clean on the emulator and driven
+through their family's steps (features.json), as alice where the app has accounts. What a step
+writes carries a marker, found afterwards in PieFed.
 
-Viewing is a search for the seeded post, as on a busy instance: a feed's first screen holds whatever else the
-stack carries (after `interop/run.sh test` it is full of Loops, Mastodon and Pixelfed posts).
+The seeded post is found by a search, as on a busy instance, where a feed's first screen may not hold it.
 
 The emulator trusts the harness CA as a system CA (android/boot.sh) and resolves piefed.test through the stack's DNS,
-so the apps reach PieFed exactly as they would a public instance. Controls are found by resource id where the app has
-them (native apps) and by the text or content description they show otherwise.
+so the apps reach PieFed by name over TLS, as they would a public instance. Controls are found by resource id where the
+app has them (native apps) and by the text or content description they show otherwise.
 """
 import io
 import os

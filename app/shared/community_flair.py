@@ -1,4 +1,4 @@
-"""A community's post flair, for the API's schemas and views."""
+"""The flair a community offers its posts, for the web's pages, the alpha API's views and federation."""
 from sqlalchemy import func
 
 from app.activitypub.objects import normalise_actor_string

@@ -1,6 +1,7 @@
-"""Lemmy 1.0's errors: `{"error": "<code>"}`, with `message` where the code carries one; 401 for incorrect_login, 404
-for not_found, 429 too_many_requests, 400 for the rest. A message that is none of Lemmy's codes is `unknown`, with the
-message. Alpha's handler decides what is logged, as for v3. An endpoint not served answers 404 not_found."""
+"""Lemmy 1.0's errors: `{"error": "<code>"}`, 401 for incorrect_login, 404 for not_found, 429 for too_many_requests,
+else the status alpha's handler gives. A message that is neither one of Lemmy's codes nor one of ours (OWN) is
+`unknown`, with the message beside it. Alpha's handler decides what is logged, as for v3. An endpoint not served is
+404 not_found."""
 from flask import jsonify
 from marshmallow import ValidationError
 from sqlalchemy.orm.exc import NoResultFound

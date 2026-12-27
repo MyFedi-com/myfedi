@@ -2,7 +2,7 @@
 would hold the request thread for the length of the sleep and the second attempt.
 
 search_for_user, search_for_community, search_for_feed and create_actor_from_remote therefore default to retry=False,
-and the Celery tasks that call them ask for retry=True. remote_object_to_json retries after 3 seconds by default, for
+and a Celery task that may wait asks for retry=True. remote_object_to_json retries after 3 seconds by default, for
 its Celery callers; the request paths pass retry_delay=0.
 """
 from unittest.mock import Mock, patch

@@ -3,8 +3,8 @@ the mode a page is in, and small template helpers.
 
 Worked out once per request (`current_ui`), for HTML pages only: federation, the APIs and feeds never change. In order:
 
-- The browser's override, the `ui` cookie `POST /ui/switch` sets. A cookie of its own, not the session: visitors never
-  get a session cookie here. It lasts the browser session.
+- The browser's override, the `ui` cookie `POST /ui/switch` sets. A cookie of its own, not part of the session. It lasts
+  the browser session.
 - A signed-in member's own choice, `User.ui` ('' is "the domain's default").
 - The domain's `default_ui`.
 - Classic.

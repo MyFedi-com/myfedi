@@ -1,6 +1,6 @@
-"""A person's account in Lemmy's API: signing up and out, the password, the email check, two-factor login, deleting the
-account, its settings file and its uploads. Each has the rules of the web's own page and answers in Lemmy 0.19.11's
-model.
+"""A person's account in Lemmy's API: signing up and out, the password, the email check, deleting the account, its
+settings file and its uploads. They keep the web's rules and answer in Lemmy 0.19.11's models. Two-factor login cannot
+be set up or changed here.
 """
 import json
 from unittest.mock import patch

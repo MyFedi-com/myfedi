@@ -1,8 +1,8 @@
 """The documents this instance sends peers for a post (a poll and an event included) and a comment: `post_to_page` and
 `comment_model_to_json` in `app/activitypub/util.py`. Also `is_vote`, which recognises a vote among activities.
 
-An exception in `post_to_page` means the post never federates, and quietly: it is raised inside a send task, while the
-post looks correct locally.
+`post_to_page` makes the document served for a post and listed in an outbox, not the one the send task pushes. An
+exception in it fails a peer's fetch, or a whole page of the outbox, while the post looks correct locally.
 """
 from datetime import datetime, timedelta, timezone
 

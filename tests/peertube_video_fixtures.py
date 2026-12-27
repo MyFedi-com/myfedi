@@ -1,5 +1,6 @@
-"""Helpers for the tests of what a local video channel sends PeerTube: a remote instance with a user, the recorder of
-what was sent, and `.example` hosts that resolve without a network (an autouse fixture, for a module importing it)."""
+"""Helpers for the tests of how videos and podcast episodes are sent to other servers: a remote instance with a user, a
+record of what was sent, and `.example` hosts that resolve without a network (an autouse fixture, for a module
+importing it)."""
 import copy
 import socket
 import uuid

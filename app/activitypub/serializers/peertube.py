@@ -1,5 +1,6 @@
-"""The PeerTube Video a local video_channel post is pushed and fetched as. Every field PeerTube v8.3.1 requires is
-always present; an optional field is sent only in a form PeerTube accepts, since one bad field rejects the whole object.
+"""The PeerTube Video that a public video upload in a local video_channel community is pushed and fetched as. Every
+field PeerTube v8.3.1 requires is always present; an optional field is sent only in a form PeerTube accepts, since one
+bad field rejects the whole object.
 """
 
 from app.constants import COMMUNITY_KIND_VIDEO_CHANNEL, POST_TYPE_VIDEO

@@ -1,9 +1,8 @@
-"""Daily error counts with nothing personal in them.
+"""Daily error counts with nothing personal in them, which outlast the log itself.
 
-The journal may keep only a short time, so "what failed this week" cannot come from it. `ErrorCountHandler` counts each
-WARNING-or-worse record per (day, unit, kind, level) in the `error_count` table, kept 21 days. The kind is the exception
-class and the innermost `app/` file and line, or just the call site: never the message, the arguments, a path, an
-address or a name.
+`ErrorCountHandler` counts each WARNING-or-worse record per (day, unit, kind, level) in the `error_count` table, kept 21
+days. The kind is the exception class and the innermost `app/` file and line, the call site, or a failed task's name:
+never the message, the arguments, a request's path, an address or a person's name.
 
 A leaf module: `app.log_scrub` imports it, so it imports nothing from the app beyond `app.clock`.
 """

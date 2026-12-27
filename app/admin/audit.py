@@ -1,8 +1,8 @@
 """What admins change, written to the modlog for admins only.
 
 Settings: a page takes `settings_snapshot()` before it saves and passes it to `log_settings_changes()` after, which
-writes one entry naming each value that changed, old → new. A snapshot is plain values, so it holds across the commits
-`set_setting` makes on the way.
+writes one entry naming each value that changed, old → new; for a secret or a long value it says only that it changed. A
+snapshot is plain values, so it holds across the commits `set_setting` makes on the way.
 
 Rows: `row_snapshot()` and `row_changes()` do the same for one row, for an instance's or a CMS page's edit.
 

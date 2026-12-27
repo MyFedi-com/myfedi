@@ -1,10 +1,10 @@
 """Microblog mode's timelines: Following, Local and Federated, the quiet friends lane, self-thread lengths and a reply's
-ancestors. Built on the shared reads (`post_listing`, `comment_listing`), so every block, visibility rule and content
-filter holds.
+ancestors. The timelines are built on the shared reads (`post_listing`, `comment_listing`), with their blocks,
+visibility rules and content filters; the thread lengths and ancestors are queries of their own.
 
 A timeline is a list of entries, newest first: a post, a reply (a conversation the viewer's people are in), or a
 boost. Each source is ordered by (time, kind, row id) and cut at the cursor, and the page is the top of the sources
-merged, as in app.mastodon.paging. Replies to one post on a page fold into one entry (idea 6).
+merged, as in app.mastodon.paging. Replies to one post on a page fold into one entry.
 """
 from __future__ import annotations
 

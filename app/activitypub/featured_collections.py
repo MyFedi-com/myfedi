@@ -4,8 +4,8 @@ Outbound, a local person's actor names two collections, Mastodon's `featuredTags
 (actor ids), served whole. A banned hashtag, or an account another server may not see, is left out.
 
 Inbound, a remote actor's two collections are read when its profile is refreshed. Each URL must be on the actor's own
-origin, fetches are capped (fetch_object_capped), and no more items are read than this server keeps. Nothing named in
-them is fetched or created: only hashtags and accounts already stored here are kept.
+origin, fetches are capped (fetch_object_capped), and no more items are read than this server keeps. No item is fetched
+or created: only hashtags and accounts already stored here are kept.
 """
 from urllib.parse import urlsplit
 

@@ -1,7 +1,7 @@
 """The modern component library (app/templates/ui/modern/_components/) and the partials built from it.
 
-Each component is rendered on its own, with the context a page gives it, and its branches are looked at: what a viewer
-sees signed out and signed in, what their settings hide or blur, and that a hidden score leaves no number behind.
+Those tested are rendered on their own, with the context a page gives them, and their branches are looked at: what a
+viewer sees signed out and signed in, what their settings hide or blur, and that a hidden score leaves no number behind.
 """
 from datetime import timedelta
 

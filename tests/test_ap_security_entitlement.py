@@ -1,7 +1,8 @@
 """Who signed a GET, and whether that signer may see an audience.
 
-Signatures are made by production's signer (tests/factories.py: signed_get_headers) and checked by production's
-verifier; neither is patched. The "rules" in test names are those of audience_entitles.
+Signatures are made by production's signer (tests/factories.py: signed_get_headers), with only its refusal of our own
+host and, in one test, its clock patched. Production's verifier checks them, unpatched. The "rules" in test names are
+those of audience_entitles.
 """
 import time
 from unittest.mock import patch

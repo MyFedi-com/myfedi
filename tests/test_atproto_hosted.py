@@ -1,6 +1,6 @@
-"""Bluesky accounts hosted by this site (app.atproto.hosted): the request budget, sessions with the PDS, who may have
-which handle, creating and deleting accounts, the profile, copies of posts, and the daily task that frees and gives
-places.
+"""Bluesky accounts hosted by this site (app/connections/bluesky_hosted.py): the request budget, sessions with the PDS,
+who may have which handle, creating and deleting accounts, the profile, copies of posts, and the daily task that frees
+and gives places.
 
 tests/atproto_fake.py plays the PDS. Each test gets its own Redis keys for the budget, the describeServer cache and the
 creation spacing, since the workers share the test Redis.

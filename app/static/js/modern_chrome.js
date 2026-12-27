@@ -1,8 +1,8 @@
 /**
  * The modern chrome's controls that need a script: the colour scheme button, the button that collapses the side menu
- * to icons, closing the site menu, and remembering which side cards the reader closed. Both buttons are drawn hidden
- * and shown here, so with scripts off the page has no control that does nothing. The choices are kept in
- * localStorage; modern_prefs.js applies the scheme and the side menu before paint.
+ * to icons, closing the site menu, and remembering which side cards the reader opened or closed. Both buttons are drawn
+ * hidden and shown here, so with scripts off neither is there to do nothing. The choices are kept in localStorage;
+ * modern_prefs.js applies the scheme and the side menu before paint.
  */
 
 export const SCHEMES = ['auto', 'light', 'dark'];

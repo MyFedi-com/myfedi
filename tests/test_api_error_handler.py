@@ -1,8 +1,9 @@
 """`shared_error_handler` (app/api/alpha/__init__.py), which answers every uncaught exception in the alpha API.
 
-The text of a deliberate refusal, a bare `Exception('...')`, a `PostReplyValidationError` or an HTTP error, is the
-API's answer and goes to the caller. Any other exception is an internal error: its text may hold SQL, parameters or a
-path, so it is logged and the caller gets a generic 500.
+The text of a deliberate refusal, a bare `Exception('...')`, a `PostReplyValidationError` or an HTTP error, is the API's
+answer and goes to the caller. Some types have an answer of their own, such as a 401 for a bad token and a 429 for a
+rate limit. Any other exception is an internal error: its text may hold SQL, parameters or a path, so it is logged and
+the caller gets a generic 500.
 """
 import pytest
 from flask import current_app

@@ -1,8 +1,9 @@
 """Profile customization: the limits, the profile's style, field links, pins and the featured section, read for a
 viewer.
 
-Everything stored here is the owner's, so it is checked on the way in; everything shown is read again for the viewer, so
-a post since hidden, a community since made private or a feed since locked never shows through a profile.
+What a person sets here is checked on the way in; a remote person's fields are kept as their server sent them. Pins and
+featured items are read again for each viewer, so a post since hidden, a community since made private or a feed since
+locked never shows through a profile.
 """
 from __future__ import annotations
 

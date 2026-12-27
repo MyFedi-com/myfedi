@@ -1,9 +1,8 @@
 """The urls of a peer's `icon` and `image`, of a page's `og:image`, and of the API's `avatar` and `cover`.
 
 Each becomes `File.source_url`, which templates put in a bare `href` with no check of their own, so a `javascript:` url
-would be a clickable link on the sender's profile page. `image_url_from` and its siblings therefore keep only http and
-https. An allowlist is safe here because this instance fetches images with httpx: a scheme httpx cannot fetch could
-never have been shown.
+would be a clickable link, for instance on the sender's profile page. `image_url_from` and its siblings therefore keep
+only http and https. An allowlist loses no image this instance could fetch, because httpx fetches no other scheme.
 """
 import pytest
 from flask import g

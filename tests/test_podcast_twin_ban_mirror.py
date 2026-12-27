@@ -1,5 +1,5 @@
-"""A ban or deletion of a podcast's User is mirrored onto its Community twin (banned=True), so every community read
-path hides it without a check of its own. An unban mirrors back.
+"""A ban or deletion of a podcast's User is mirrored onto its Community twin (banned=True), so the community read paths
+hide it without a check of their own. An unban mirrors back.
 """
 from datetime import timedelta
 from types import SimpleNamespace

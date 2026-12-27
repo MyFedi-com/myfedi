@@ -1,4 +1,4 @@
-"""Two parts of `app/utils.py`: `markdown_to_html` when markdown2 raises on a body, and `move_file_to_s3`, which copies
+"""Two parts of `app/utils.py`: `markdown_to_html` when markdown2 raises on a body, and `move_file_to_s3`, which moves
 an upload to object storage and points the File row at it.
 """
 import os

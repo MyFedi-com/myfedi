@@ -1,7 +1,7 @@
 """The Mastodon contract (tests/fixtures/ap_contracts/mastodon.json, from interop/mastodon_rules.py) and its inbox
-routing (tests/mastodon_inbox.py), checked against Mastodon's own verdicts. What Mastodon 5.0.1 sent in the interop
-harness (tests/fixtures/ap_documents/mastodon-5.0.1.recorded.json) is what another Mastodon takes, so each document must
-pass, read as the server it was sent to would be. Then each hand-written rule refuses what Mastodon refuses.
+routing (tests/mastodon_inbox.py). What Mastodon 5.0.1 sent in the interop harness
+(tests/fixtures/ap_documents/mastodon-5.0.1.recorded.json) is what another Mastodon takes, so each document must pass,
+read as the server it was sent to would be. Then hand-written documents are taken or refused as Mastodon's source says.
 """
 import json
 from pathlib import Path

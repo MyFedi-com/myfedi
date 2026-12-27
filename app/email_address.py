@@ -1,16 +1,10 @@
-"""The one normaliser of an e-mail address and an IP address, for every comparison of one with a block
-(app.shared.sign_up_blocks, app.models.email_refused, app.utils.user_ip_banned) and for the forms stored beside them
+"""The normal forms of an e-mail address and an IP address, which the checks against a block compare
+(app.shared.sign_up_blocks, app.tables.email_blocks, app.utils.user_ip_banned) and the models store
 (`User.email_domain`, `User.email_canonical_hash`, `IpBan.ip`). Pure functions: nothing here reads the database or the
-request, so the model layer and the migrations can use them.
+request, so the model layer can use them.
 
-- A domain is compared in its IDNA2008 ASCII form (UTS-46 mapping, non-transitional: `idna`), lower case, without a
-  trailing dot, so `bücher.example` and `xn--bcher-kva.example` are one.
-- At sign-up a domain must also read the same under IDNA2003 (Python's codec): a deviation character (ß, ς, ZWJ,
-  ZWNJ), which the two map differently, could name two hosts, so it is refused (`sign_up_domain`).
-- An address already held that does not parse strictly is still given a domain (`stored_domain`, leniently: lower
-  case, stripped, trailing dot off), so a block of it or a domain above it still meets it: nothing fails open.
-- The canonical address, as Mastodon's: lower case, dots and anything after a `+` taken out of the local part.
-- An IP as `ipaddress` writes it, an IPv4 address mapped into IPv6 as the IPv4 address it is."""
+A new address whose domain reads differently under IDNA2003 and IDNA2008 is refused. One already held that does not
+parse is still given a domain, so a block still meets it."""
 import hashlib
 import ipaddress
 import re

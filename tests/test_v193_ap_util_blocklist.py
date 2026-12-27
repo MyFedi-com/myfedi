@@ -1,4 +1,4 @@
-"""v1.9.3's remote Blocklist actors in app/activitypub/util.py: `actor_json_to_model` turns a fetched Blocklist
+"""Remote Blocklist actors in app/activitypub/util.py: `actor_json_to_model` turns a fetched Blocklist
 document into our copy of the list, filled from its /following collection, and `find_actor_or_create_cached` serves one
 from its cache.
 """

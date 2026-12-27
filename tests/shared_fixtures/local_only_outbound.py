@@ -1,4 +1,4 @@
-"""Fixtures from tests/test_local_only_outbound.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: a mock that answers and records every outbound HTTP request, for tests of what leaves the server."""
 import socket
 
 import httpx

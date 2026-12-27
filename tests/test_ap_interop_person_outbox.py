@@ -1,8 +1,8 @@
 """`/u/<name>/outbox`: the user's own posts and comments as Create activities, newest first, paged.
 
-Only what a logged-out viewer could see is listed: public, not deleted, published, and not in a private or local-only
-community. Private messages are ChatMessage rows, a separate table. A deleted user is 410, a banned, unknown or remote
-one 404.
+To others it lists only what a logged-out viewer could see: public, not deleted, published, and not in a private,
+local-only or banned community. The user's choice of what their microblog feed holds narrows it further. Private
+messages are ChatMessage rows, a separate table. A deleted user is 410, a banned, unknown or remote one 404.
 """
 import re
 from datetime import timedelta

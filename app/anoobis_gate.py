@@ -16,8 +16,8 @@ Denying by default, as app/login_gate.py does: every GET or HEAD from a signed-o
   views that check their own token (`has_own_login_gate`), `/.well-known/`.
 
 An exempt request, and any request but a GET or HEAD, from an ancient browser (the classifier's `/v1/ancient`) goes to
-the tarpit all the same: only static files and the hidden link are not asked about. On the sign-in and sign-up pages any
-other signal the classifier answers with does the same.
+the tarpit all the same, unless `anoobis.ancient_elsewhere` leaves it out (a pass, a token) or it is for a page's own
+files or the hidden link. On the sign-in and sign-up pages any other signal the classifier answers with does the same.
 
 A request no route matches is guarded too, since the 404 handler serves CMS pages whatever the request asks for: only a
 path under UNROUTED_OPEN is not. An ActivityPub Accept header does not open one (anybody can send it, and the CMS page

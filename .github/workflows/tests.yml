@@ -1,13 +1,14 @@
 # The whole quality bar on every push: lint, the JavaScript tests, the full suite in disposable containers
-# (run_tests.sh), the browser checks (run_ui_tests.sh), and the per-module coverage floors.
+# (run_tests.sh), the browser checks (run_ui_tests.sh), the per-module coverage floors, and the gates on what a push
+# changes: coverage of its lines, the security lint and the secret scan.
 #
 # The suite is split over four machines that run at once (`--shard=I/4`, tests/sharding.py): each takes a quarter of
 # the test modules, its own serial phase included, and keeps its raw coverage data. The final job, `tests`, fails
 # unless every shard and the browser checks passed, then combines their coverage and checks the floors.
 #
-# The final job's check run is named "tests". A deployment can require that check run to have passed on a commit
-# before it takes that commit (GitHub's check-runs API: /repos/{owner}/{repo}/commits/{sha}/check-runs?check_name=tests).
-# Keep its name stable for that reason, and give no other job that name. It runs even when one of them failed, so the check
+# The final job's check run is named "tests". A deployment can require that check run to have passed on a commit before
+# it takes that commit (GitHub's check-runs API: /repos/{owner}/{repo}/commits/{sha}/check-runs?check_name=tests). Keep
+# its name stable for that reason, and give no other job that name. It runs even when one of them failed, so the check
 # run concludes "failure" rather than "skipped", and only a run cancelled by hand leaves it out.
 #
 # Push only, no pull_request: a pull_request run tests the merge with the base branch but reports on the head commit,

@@ -11,10 +11,10 @@ V/ is helpers/custom-validators/activitypub/, P/ lib/activitypub/process/.
 
 What a rule means: the inbox answers 204 to a valid request and drops each activity its validator refuses
 (controllers/activitypub/inbox.ts:86, 101), so a refusal is silent; `required` is what the validator or the processor
-needs. A URL is what `isActivityPubUrlValid` takes (V/misc.ts:12-14; helpers/custom-validators/urls.ts:14-37): a string, http or https, a host with a top-level domain,
-at most 2000 characters; tests/peertube_inbox.py applies that to every URL the validators check, as the shapes here
-only say "a string". Rules that relate fields or need what PeerTube holds (the signer, its videos, its comments) are
-in tests/peertube_inbox.py, each with its line."""
+needs. A URL is what `isActivityPubUrlValid` takes (V/misc.ts:12-14; helpers/custom-validators/urls.ts:14-37): a string,
+http or https, a host with a top-level domain, at most 2000 characters; tests/peertube_inbox.py applies that to every
+URL the validators check, as the shapes here only say "a string". Rules that relate fields or need what PeerTube holds
+(the signer, its videos, its comments) are in tests/peertube_inbox.py, each with its line."""
 import json
 import sys
 

@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_onion_hidden_on_clearnet.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixtures: posts and a reply by an onion account, on the onion and in a primary-domain community, for tests
+that the clearnet does not show them; and the same world with the alpha API on.
+"""
 import pytest
 
 from app import db

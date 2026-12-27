@@ -1,6 +1,6 @@
-"""`flask publish-scheduled-posts` (app/cli.py), which publishes a scheduled post when its time comes: once, or once
-per occurrence of a repeating schedule. Whether the author may post is checked again each time, because they may have
-been banned since they scheduled it (the owner's ruling).
+"""`flask publish-scheduled-posts` (app/cli.py), which publishes a scheduled post when its time comes: once, or once per
+occurrence of a repeating schedule (a post with uploaded media only once). Whether the author may post is checked again
+each time, because they may have been banned since they scheduled it.
 """
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo

@@ -1,4 +1,5 @@
-{#- The like control of Microblog mode: a like is the upvote, as for a Mastodon favourite. Import `with context`. -#}
+{#- The like control, on notes and their replies and on Tube's watch page: a like is the upvote, as for a Mastodon
+    favourite. Import `with context`. -#}
 {# `item` is a Post (`kind` 'post') or a PostReply ('comment'); `up_ids` the viewer's recent upvotes, sorted. A real
     form posting to the vote route (`back=1` without scripts); it sends `style=like`, so the route's vote partial
     answers with this control rather than the up and down arrows. Pressed when liked; liking again takes it back. The

@@ -1,5 +1,6 @@
-"""What the inbox needs to read an Accept or Reject of the instance actor's Follow. It imports nothing from
-app.activitypub, so routes.py can import it at the top without a cycle through instance_actor -> signature."""
+"""What the inbox needs to read an Accept or Reject of the instance actor's Follow, and what delivery needs to record
+that such a Follow was refused. It imports nothing from app.activitypub, so routes.py can import it at the top without a
+cycle through instance_actor -> signature."""
 from urllib.parse import urlsplit
 
 from flask import current_app

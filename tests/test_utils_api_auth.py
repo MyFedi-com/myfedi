@@ -1,11 +1,9 @@
 """app/utils.py's authorise_api_user, the gate in front of the API: a refusal it misses is a request served to somebody
 who should not have it.
 
-Every refusal of a token is `ApiAuthError('incorrect_login')`, which the API answers with a 401.
-`pytest.raises(Exception)` would match almost anything, a PyJWT error that escaped included, so the tests check the
-message and, where it matters, the type.
-
-One branch is not covered: a token whose payload is empty. Only this server's own SECRET_KEY can sign one.
+A token that is bad, revoked or outdated, or whose account may not sign in, is `ApiAuthError('incorrect_login')`, which
+the API answers with a 401. `pytest.raises(Exception)` would match almost anything, a PyJWT error that escaped included,
+so the tests check the message and, where it matters, the type.
 """
 import ast
 import pathlib

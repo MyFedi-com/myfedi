@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_no_http_to_hosted.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: a mock that answers every outbound HTTP request with an HTML page and records it, for tests that
+the server does not call its own domains.
+"""
 import socket
 
 import httpx

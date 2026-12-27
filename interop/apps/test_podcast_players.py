@@ -1,4 +1,4 @@
-"""Castopod's listeners: podcast players, which read a community's Podcasting 2.0 feed and nothing else.
+"""Podcast players, which read a podcast community's Podcasting 2.0 feed.
 
 AntennaPod is driven on the emulator: it logs in to PieFed's gpodder sync with an app password of alice's,
 fetches the feed itself, given its URL, lists the episode, and syncs the subscription to PieFed.

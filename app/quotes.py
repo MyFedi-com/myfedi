@@ -2,9 +2,9 @@
 link.
 
 Lookups are cached per request in `g.quote_targets`. `prime_quotes`, a before_render_template receiver, fills the cache
-for every quoting row in a template's context with one query per table, so a feed of quoting posts does not look each
-one up. What `_shows_card` needs of the viewer and of the site's bans is cached per request too (`g.quote_viewer`,
-`g.quote_banned_instances`), so a page of cards does not repeat those lookups per card.
+for the quoting rows in a template's context together, so a feed of quoting posts does not look each one up; only a
+quote named by one of our own URLs is read by itself. What `_shows_card` needs of the viewer and of the site's bans is
+cached per request too (`g.quote_viewer`, `g.quote_banned_instances`).
 """
 import re
 from collections import defaultdict

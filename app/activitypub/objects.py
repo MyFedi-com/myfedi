@@ -1,6 +1,5 @@
-"""Reading what another server sends, and the rows it names, without asking that server anything.
-
-Nothing here fetches, signs or creates an actor, so every layer may import it (tests/test_import_cycles.py)."""
+"""Small ActivityPub helpers that need no other server: the host and name in an actor's address, hashtags, boosts, and
+the like, dislike and boost counts a post's object carries. Nothing here fetches, signs or creates an actor."""
 from sqlalchemy import func
 from typing import Tuple
 from urllib.parse import urlparse

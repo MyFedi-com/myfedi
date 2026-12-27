@@ -1,4 +1,4 @@
-{#- Making an account (auth.register): open, by application, paid with tiers, or closed. -#}
+{#- Making an account (auth.register): open, by application, with a referral code, paid with tiers, or closed. -#}
 {% extends 'ui/modern/_entry_page.html' %}
 {% set open = registration_open and site.registration_mode != 'Closed' %}
 {% block entry_id %} id="registration_form"{% endblock %}

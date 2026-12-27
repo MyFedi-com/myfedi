@@ -1,7 +1,7 @@
 """Enforce per-module coverage floors.
 
-coverage.py's fail_under is one global number, so the per-module ratchet is here. Floors live in coverage_floors.ini
-and only ever rise; a module with no floor is ignored.
+coverage.py's fail_under is one global number, so the per-module ratchet is here. Floors live in coverage_floors.ini and
+must only ever rise; a module with no floor is ignored.
 
 Usage, after a run that wrote coverage.json:
 

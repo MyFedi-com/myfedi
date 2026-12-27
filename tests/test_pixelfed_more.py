@@ -1,5 +1,5 @@
-"""The rest of Pixelfed's own API: its /api/pixelfed/v1 paths, served by the views of the same operations; what maps
-onto PieFed; and the answers for what PieFed has no form of.
+"""More of Pixelfed's own API: its /api/pixelfed/v1 paths, served by the views of the same operations; what maps onto
+PieFed; and the answers for what PieFed has no form of.
 """
 import io
 import uuid

@@ -1,4 +1,4 @@
-"""What v1.9.4 to v1.9.6 changed, where no other test file covers it. Among others: the 401 for a refused API token, a
+"""Assorted behaviour across the app. Among others: the 401 for a refused API token, a
 site ban's expiry, the modlog of a community ban, paging notifications, the global tag cloud, the favicon, the refresh
 locks, blockquotes, and whose ban an expired instance_ban lifts.
 """

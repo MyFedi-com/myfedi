@@ -1,6 +1,6 @@
-"""The workers register the ATProto tasks. Some of them are sent only by name, by a consumer or a schedule, and a worker
-that has not imported a task's module answers `Received unregistered task`. Both worker entry points therefore name
-each module.
+"""The workers register the ATProto tasks. Other processes queue them (a web request, the Jetstream consumer, a cron
+command), and a worker that has not imported a task's module answers `Received unregistered task`. Both worker entry
+points therefore name each module.
 """
 import ast
 import subprocess

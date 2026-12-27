@@ -1,7 +1,7 @@
 """Fail a branch for every line it added that no test executed.
 
-tests/check_coverage_floors.py holds each module to a percentage, which lets a new untested line hide inside a module
-that is still above its floor. This gate looks at the added lines themselves.
+tests/check_coverage_floors.py holds a module that has a floor to a percentage, which lets a new untested line hide
+inside a module that is still above its floor. This gate looks at the added lines themselves.
 
 Usage, after a run that wrote coverage.json:
 

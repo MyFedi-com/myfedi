@@ -1,5 +1,5 @@
-"""The permission catalogue (app/permissions.py), and the migrations that moved every role onto it and then onto
-per-domain limits, keeping what each role could do.
+"""The permission catalogue (app/permissions.py), and the migrations that moved the existing roles onto it and then onto
+per-domain limits.
 """
 import pytest
 from alembic.migration import MigrationContext

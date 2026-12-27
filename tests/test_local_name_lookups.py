@@ -4,7 +4,7 @@ app/local_names.py (`split_local_name` and `local_named`).
 
 This sweep finds the spellings that bypass it, by AST; the last test shows each. ALLOWED holds the sites that rightly
 look a name up on any domain, with a reason. Never add a local lookup there to make the sweep pass: move it onto
-`local_named`. Feed names are unique across the site, so a query of Feed is no finding.
+`local_named`. It covers users and communities only: a query of Feed is no finding.
 """
 import ast
 

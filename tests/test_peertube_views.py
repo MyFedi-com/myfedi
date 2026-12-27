@@ -1,7 +1,7 @@
 """A video's views. PeerTube's `POST videos/{id}/views` counts a signed-in viewer once in a window, after they have
 watched as long as PeerTube asks. The count is the video's `views`, its `-views` sort and the server's local views.
-Nobody signed out, and no author of their own video, is counted, and nothing names who watched. Also the player
-settings, which take only the value that already holds, and the count's migration.
+Nobody signed out, and no author of their own video, is counted, and the key that marks a counted window names nobody.
+Also the player settings, which take only the value that already holds, and the count's migration.
 """
 import uuid
 from datetime import timedelta

@@ -1,6 +1,6 @@
 """Pixelfed's older chat API (`/api/v1.1/direct/thread*`, and the same under `/api/pixelfed/v1`), which the official app
-calls: a thread is the conversation with one person, named by their account id. Each operation is app.mastodon.direct's;
-only the shapes are Pixelfed's DirectMessageController's."""
+calls: a thread is the conversation with one person, named by their account id. It is built on app.mastodon.direct's
+helpers and the web chat's own send (app.chat.util.send_message), in Pixelfed's DirectMessageController's shapes."""
 from flask import g, jsonify, request
 
 from app.extensions import db

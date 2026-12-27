@@ -1,6 +1,6 @@
-"""The rest of PeerTube's administration: the server's watched words and automatic tags, the comments list with its
-tags, the blocklist subscriptions, and the read-only jobs, logs, audit logs and custom config. No plugin is ever
-installed. Also the web page for watched words, the federation page's list of subscriptions, and the table's migration.
+"""More of PeerTube's administration: the server's watched words and automatic tags, the comments list with its tags,
+the blocklist subscriptions, and the read-only jobs, logs, audit logs and custom config. The plugin list is always
+empty. Also the web page for watched words, the federation page's list of subscriptions, and the table's migration.
 """
 import uuid
 from datetime import timedelta

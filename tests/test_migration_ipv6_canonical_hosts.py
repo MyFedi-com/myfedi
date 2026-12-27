@@ -1,5 +1,5 @@
 """Migration 3d52b8a19cf5: domain, instance-ban and allowlist rows saved under another spelling of an IPv6 address are
-rewritten to canonical_host's, merging where that spelling already has a row. The rows are committed through the ORM,
+rewritten to canonical_host's, and rows that name the same address are merged. The rows are committed through the ORM,
 and the revision runs on a second connection that is rolled back.
 """
 import importlib.util

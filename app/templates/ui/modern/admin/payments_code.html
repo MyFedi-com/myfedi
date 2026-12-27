@@ -1,4 +1,5 @@
-{#- One code (admin.admin_payments_code_edit). -#}
+{#- One gift or discount code (admin.admin_payments_code_edit); a member's referral code opens
+    payments_referral_code.html instead. -#}
 {% extends 'ui/modern/admin/_page.html' %}
 {% set active_child = 'admin_payments' %}
 {% block heading %}{{ title }}: <code>{{ code.code }}</code>{% endblock %}

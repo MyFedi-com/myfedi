@@ -5,8 +5,8 @@ Requests are signed and verified by the application's own code; neither side is 
 without a Signature header, so that the HTTP check fails and the LD check is reached. It still has a correct Digest and
 Date, which are checked before.
 
-`no_network_ld_signing` supplies the JSON-LD contexts from bundled copies and returns the list of those asked for. pyld
-would otherwise fetch them with `requests`, which `block_outbound_http` does not stop.
+`no_network_ld_signing` records which JSON-LD contexts are asked for, supplies them through the application's own loader
+of bundled copies, and fails a test that would fetch one.
 """
 import json
 

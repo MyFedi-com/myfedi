@@ -1,18 +1,18 @@
 """A member's Bluesky identity at work: what they do here to ATProto content becomes a record in their own repo, whether
 their account is hosted or OAuth.
 
-    upvote of an ATProto post or reply   app.bsky.feed.like
+    public upvote of a post or reply     app.bsky.feed.like
     boost of an ATProto post             app.bsky.feed.repost
     reply in a thread on Bluesky         app.bsky.feed.post with `reply {root, parent}`
     follow of an ATProto account         app.bsky.graph.follow
     block of an ATProto account          app.bsky.graph.block
 
 Each is reconciled rather than replayed: `sync` makes or deletes the record to match what PieFed holds now, so
-out-of-order events, retries and lost tasks all end in the same place. The `atproto_record` row (direction out) is
+out-of-order events and retries end in the same place. The `atproto_record` row (direction out) is
 written, with its record key, before the record is made: a write whose answer was lost is then found on the PDS, and
 its echo from Jetstream is known as ours.
 
-Nothing is sent for a member with no identity. When one appears (`caught_up`), their recent actions and all their
+No record is made for a member with no identity. When one appears (`caught_up`), their recent actions and all their
 follows and blocks are reconciled.
 """
 from datetime import timedelta

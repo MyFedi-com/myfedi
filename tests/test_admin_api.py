@@ -1,6 +1,6 @@
 """app/api/alpha/utils/admin.py, the admin API's registration queue, and shared_error_handler in
 app/api/alpha/__init__.py, which turns its failures into responses.
-get_registration_list shows every applicant's email address and answer, and put_registration_approve deletes the
+get_registration_list shows applicants' email addresses and answers, and put_registration_approve deletes the
 account when it denies, so a refusal is asserted on what it left undone as well as on its message.
 """
 import pytest

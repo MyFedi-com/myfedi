@@ -1,4 +1,4 @@
-"""Runs every fuzz target for a few seconds each. Never collected by pytest.
+"""Runs every fuzz target for a short time each. Never collected by pytest.
 
     python -m tests.fuzz.smoke [--seconds N] [--jobs J] [targets...]
 

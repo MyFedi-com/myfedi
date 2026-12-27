@@ -1,6 +1,6 @@
-"""Fixtures for the ATProto tests (tests/test_atproto_hosted*.py), registered in tests/conftest.py: a member on a
+"""Fixtures and helpers for the ATProto tests (tests/test_atproto_*.py), registered in tests/conftest.py: a member on a
 domain whose Bluesky accounts are made on tests/atproto_fake.py's PDS. Each test gets its own Redis keys for the
-budget, the describeServer cache and the creation spacing, since the test Redis is shared between workers."""
+budget, the describeServer cache and the creation spacing, since the tests of one worker share a Redis database."""
 import itertools
 import uuid
 from types import SimpleNamespace

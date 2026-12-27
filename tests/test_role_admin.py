@@ -1,5 +1,5 @@
-"""Making, changing and removing roles and grants (app/roles.py). The routes (tests/test_role_admin_routes.py) only
-translate forms into these calls, so the rules are tested here, once.
+"""Making, changing and removing roles and grants (app/roles.py). The routes (tests/test_role_admin_routes.py) turn
+forms into these calls, so the rules are tested here.
 """
 from datetime import timedelta
 from unittest.mock import patch

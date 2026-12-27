@@ -1,7 +1,7 @@
 """Which url schemes a peer may put in `Post.url`.
 
-Templates render `Post.url` as a bare `href`, and `post_to_page` federates it on, so `url_is_storable` is the only thing
-between a peer's `javascript:` attachment and a reader's click. It must hold for every attachment shape and for Updates.
+Templates render `Post.url` as a bare `href`, and `post_to_page` federates it on, so `url_is_storable` is the check that
+keeps a peer's `javascript:` attachment out of both. It must hold for every attachment shape and for Updates.
 
 It is a blocklist on purpose. Remote software links to `magnet:`, `matrix:`, `gemini:`, `ipfs:` and more, and an http(s)
 allowlist would silently drop those links. Both halves are tested, so a change to an allowlist can't happen by accident.

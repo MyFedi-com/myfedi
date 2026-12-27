@@ -3,7 +3,8 @@ referral codes, complimentary membership, and the ledger.
 
 A credential goes in through a form and never comes back out: password fields render no value, a blank field keeps what
 is stored, and a refusal from the provider leaves the old credentials in place. A manager may not use these pages to
-give themselves a role they do not hold: `_providers_admins_alone` and `_admins_alone` say what is left to admins.
+give themselves a role whose permissions they lack: `_providers_admins_alone` and `_admins_alone` say what is left to
+admins.
 """
 import secrets
 from fractions import Fraction

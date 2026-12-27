@@ -1,5 +1,6 @@
-"""v1.9.3's blocklists in the alpha API: app/api/alpha/utils/blocklist.py behind /blocklist, /blocklist/list,
-/blocklist/follow and /blocklist/delete, driven over HTTP with the API switched on.
+"""Blocklists in the alpha API: app/api/alpha/utils/blocklist.py behind /blocklist, /blocklist/list,
+/blocklist/follow and /blocklist/delete, mostly driven over HTTP with the API switched on. Nothing is
+sent to a remote server.
 """
 from types import SimpleNamespace
 

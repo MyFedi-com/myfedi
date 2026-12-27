@@ -11,7 +11,8 @@ one left the app. A step is
 - `untested` when the driver has no method for it,
 - `unsupported` when its method raises Unsupported (an API PieFed does not serve yet),
 - `failed` when its method raises anything else twice: after a first failure the driver's `recover(step)`, if it has
-  one, runs (a reinstall, a fresh browser context) and the step is tried once more. Under a loaded host an app's own
+  one, runs (a reinstall, a fresh browser context) and the step is tried once more, unless `recover` itself raises,
+  which fails the step. Under a loaded host an app's own
   screens can miss a wait, which a second go rules out. The result's `retried` says which
   steps needed a second go and how they first failed, so the gate shows flakiness without failing on it.
 """

@@ -1,9 +1,9 @@
-{#- A post's More menu (post.post_options). htmx fills the card's disclosure with it; without scripts the "Open the
-    actions" link opens it as a page of its own. The items and who sees each are classic post/post_options.html's; each
-    action that changes something is a real form (the routes answer a plain POST with a redirect back), and the ones
-    that cannot be undone ask first, in a disclosure that needs no script. Translate, the AI check and markdown source
-    are htmx alone: the post page asks for this menu with `offer_markdown_source` True, so that says whether the post's
-    body (on its page) or a card's title is what they change. -#}
+{#- A post's More menu (post.post_options). htmx fills the disclosure with it; without scripts the "Open the actions"
+    link opens it as a page of its own. Most items are classic post/post_options.html's. What takes effect at once is a
+    form (the routes answer a plain POST with a redirect back), what needs a page of its own is a link, and Restore and
+    Purge ask first, in a disclosure that needs no script. Translate, the AI check and markdown source are htmx alone.
+    `offer_markdown_source` is 'True' on the post page: there Translate changes the body, on a card the title, and the
+    other two show only there. -#}
 {% extends 'ui/modern/_fragment.html' if request.headers.get('HX-Request') else 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/menu.html' import link, act, swap, group with context %}
 {% block app_content %}

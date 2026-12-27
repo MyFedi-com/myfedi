@@ -1,5 +1,6 @@
-"""Fixtures of the interop harness tests: one API client per server, each signed in as that server's seeded member.
-They need the running stack and the tokens `interop/run.sh up` wrote."""
+"""Fixtures of the interop harness tests: clients of PieFed (its API and its web forms), Mastodon, PeerTube, Pixelfed
+and Loops, each signed in as that server's seeded member, and a follow several tests need. They need the running stack
+and the tokens `interop/run.sh up` wrote."""
 import pytest
 
 from interop.clients import Loops, Mastodon, PeerTube, PieFed, PieFedWeb, Pixelfed, tokens, wait_for

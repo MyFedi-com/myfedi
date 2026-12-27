@@ -6,8 +6,9 @@ The forms ask `url_is_parseable`; the federated paths ask `url_is_storable`, whi
 before the domain lookup, because `domain_from_url(create=False)` answers None both for an unparseable url and for one
 with no Domain row yet.
 
-A form refuses the submission. Federation stores the post without its url instead, so that a peer cannot make us drop
-its content; the stored value is None, not '', because `post_to_page` would federate '' as an empty Link.
+A form refuses the submission. Federation drops only the url, so that a peer cannot make us lose its content: a Create
+stores None, and an Update keeps the post's url when an attachment's is refused, or stores None for a link in the body.
+None and not '', because `post_to_page` would federate '' as an empty Link.
 """
 
 import re

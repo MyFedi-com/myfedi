@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_ap_new_instance_profile.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: an instance row with no software, inbox or outbox yet, for tests of what is learned from a server
+on first contact.
+"""
 import pytest
 from flask import g
 

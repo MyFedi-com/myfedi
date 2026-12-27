@@ -1,10 +1,10 @@
 """`task_selector`, which queues the tasks of `app/shared/tasks` that its TASKS table names.
 
-Celery runs eagerly under test, so a queued task and a directly called one both run at once. Only the return value tells
-them apart: a queued call returns None, a direct one the task's own result. The tests here therefore assert on the
-return.
+Celery runs eagerly under test, so a queued task and a directly called one both run at once. The return value tells them
+apart: a queued call returns None, a direct one the task's own result.
 
-`task_selector` looks the task up by name in Celery's registry at call time, so a stub put there is what it calls.
+`task_selector` looks the task up by name in Celery's registry at call time, so a stub put there is what it calls. Every
+name in TASKS must be registered there once the app is imported.
 """
 
 import importlib

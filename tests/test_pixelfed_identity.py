@@ -2,7 +2,7 @@
 
 Pixelfed's own app reads /api/nodeinfo/2.0.json, a path only Pixelfed's clients ask, and refuses a server that is not
 a recent enough Pixelfed; so that path says Pixelfed. PixelDroid reads the standard nodeinfo and is known by its
-User-Agent. For everyone else the standard nodeinfo says PieFed.
+User-Agent. For other clients the standard nodeinfo says PieFed, except for Jerboa, which is told Lemmy.
 """
 import pytest
 

@@ -1,6 +1,7 @@
-"""Secure mode: with Site.require_signed_fetch on, an ActivityPub GET or HEAD that no known actor validly signed gets
-401. The instance actor, WebFinger, NodeInfo and the site root stay open, an actor's own document is served in minimal
-form, an owner's bearer token opens their own outbox, and HTML is never affected.
+"""Secure mode: with Site.require_signed_fetch on, an ActivityPub GET or HEAD that no known actor or peer server's own
+actor validly signed gets 401. The instance actor, WebFinger, NodeInfo and the site root stay open, an actor's own
+document is served in minimal form, an owner's bearer token opens their own collections, and web pages are never
+affected.
 """
 import importlib.util
 import json

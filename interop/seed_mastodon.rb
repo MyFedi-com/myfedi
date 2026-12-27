@@ -1,4 +1,4 @@
-# Seed the harness Mastodon: user bob and an API token for him. Idempotent.
+# Seed the harness Mastodon: user bob and an API token for him, printed. Safe to repeat: each run makes a new token.
 account = Account.find_local('bob')
 unless account
   owner = User.create!(email: 'bob@mastodon.test', password: 'interop-bob-pw', agreement: true,

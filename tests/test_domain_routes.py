@@ -1,5 +1,5 @@
 """app/domain/routes.py: the domain page, its feed, the two listings, and blocking, unblocking, banning and unbanning.
-Most tests patch render_template and read what the page was given.
+About half the tests patch render_template and read what the page was given.
 """
 import pytest
 from unittest.mock import patch

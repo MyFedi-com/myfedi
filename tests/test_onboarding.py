@@ -1,4 +1,5 @@
-"""The screens a new account sees in app/auth/onboarding.py: the instance chooser, the content filters and the topics.
+"""The screens around signing up in app/auth/onboarding.py: the instance chooser before registration, then the content
+filters and the topics for a new account.
 """
 from unittest.mock import patch
 

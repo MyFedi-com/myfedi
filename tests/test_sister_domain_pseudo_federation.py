@@ -2,8 +2,8 @@
 right domain.
 
 The primary domain and shop.example share one database, so nothing is sent to ourselves over the network. A remote
-server following the community gets what it would get from two separate servers: the community's Announce, signed with
-the community's key, wrapping the shop account's activity.
+server following the community gets the community's Announce, signed with the community's key, wrapping the member's own
+activity.
 
 Actions run through the shared function their route calls, in a request to the actor's domain, with Celery eager.
 Outbound requests are recorded at the HTTP layer (respx), and a signature is checked by replaying the request into

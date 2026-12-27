@@ -1,4 +1,4 @@
-"""app/utils.py after v1.9.3: `activity_is_type` over every shape of type, how `handle_indented_codeblocks` sets
+"""Helpers in app/utils.py: `activity_is_type` over every shape of type, how `handle_indented_codeblocks` sets
 footnotes aside and wraps indented code, `get_notable_accounts`, `auth_required_if_private`, `is_shipped_theme`, and
 `blocklist_membership` for no blocklist.
 """

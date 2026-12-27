@@ -1,5 +1,5 @@
 """The adapter against a real BTCPay Server on Bitcoin regtest, end to end. Skipped unless that server can be reached:
-  podman-compose -f tests/compose.btcpay-regtest.yaml up -d
+tests/compose.btcpay-regtest.yaml says how to start it, and the test runner then joins its network:
   podman network connect pf_btcpay pyfedi_test-runner_1
 Regtest coins are worth nothing. BTCPay won't deliver a webhook to a private address, so this reads what it stored for
 delivery, signs it as its documentation says, and posts it to the route. The signature's format and the delivery itself

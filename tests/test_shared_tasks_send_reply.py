@@ -7,8 +7,8 @@ carries comments.
 
 The author of the parent post or comment is always a recipient, but gets no mention notification.
 
-Most tests read the request that was sent. Those that expect no delivery count the `ActivityPubLog` rows, because every
-attempt writes one, even an attempt that fails.
+The tests read the request that was sent or the notifications made. Most that expect no delivery count the
+`ActivityPubLog` rows, because every attempt writes one, even an attempt that fails.
 """
 
 import json

@@ -1,5 +1,5 @@
-"""Getting in, and the pages that stand alone, in the modern UI: signing in, registering, choosing a server, the pages an
-admin writes, the moderation log, sharing, and paying. Each offers every action, field and link classic's does."""
+"""Getting in, and the pages that stand alone, in the modern UI: signing in, registering, choosing a server, the
+pages an admin writes, the moderation log, sharing, and paying. Each offers every field and link classic's does."""
 from types import SimpleNamespace
 
 import pytest

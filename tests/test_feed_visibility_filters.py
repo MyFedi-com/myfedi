@@ -1,6 +1,6 @@
 """The filters of get_deduped_post_ids that keep blocked and banned content out of a viewer's feed.
 
-Each filter has a pair of tests: the post is absent when the viewer blocked it, and present when not. The first alone
+Each filter has a pair of tests: the post is absent when the filter catches it, and present when not. The first alone
 would also pass for a filter that dropped everything. No post here has cross_posts, so dedupe_post_ids never removes one
 and an absence is always the filter's.
 

@@ -1,13 +1,9 @@
-"""A link preview for fediverse servers on a domain that requires login to browse.
+"""A link preview for fediverse servers on a domain that requires login to browse: they fetch a linked page signed out,
+and would otherwise show the login page in place of the community or profile linked.
 
-A Lemmy, Mastodon or Friendica server fetches a linked page signed out, with no HTTP signature, and reads its Open Graph
-tags to build a preview. Given the login page instead, it would show its members that in place of the community or
-profile linked.
-
-Anyone can send a fediverse User-Agent, so whatever this page shows is in effect public. It shows only what an unsigned
-ActivityPub fetch of the same actor already shows, whether or not secure mode is on: the actor's handle (its
-`preferredUsername` on this host) and the site's name (NodeInfo's `metadata.nodeName`). The caller decides that the
-actor is one such a fetch serves; this module decides that the request is one to answer with a preview.
+Anyone can send a fediverse User-Agent, so whatever this page shows is in effect public: the actor's handle, a line
+saying what it is, and the site's name. The caller decides that the actor is one an unsigned ActivityPub fetch may see;
+this module decides that the request is one to answer with a preview.
 """
 from flask import g, make_response, render_template, request
 from flask_login import current_user

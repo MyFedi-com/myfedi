@@ -3,7 +3,7 @@ namespace.
 
 `apply_feed_url_rules` (app/utils.py) puts the owner's name into the pattern a private feed url must match. Unescaped,
 the name `a.b` would accept `myfeed/aXb`, which reads as user `aXb`'s. Escaping is the defence that holds, because a
-name stored long ago may hold anything; the admin form's character check only stops new ones.
+name stored long ago may hold anything; the forms' character check only stops new ones.
 
 Every refusal of a foreign namespace is paired with a check that the user keeps their own, or a fix that locked `a.b`
 out altogether would pass.

@@ -1,17 +1,10 @@
-"""Outbound connections pinned to the address the SSRF guard checked.
+"""Outbound connections pinned to the address the SSRF guard checked. `is_invalid_get_request_uri` (app/utils.py) checks
+a name's addresses before a request, but httpx resolves it again to connect and could be answered differently (DNS
+rebinding). The network backend here resolves once, refuses the name if any address is one the guard refuses (not in
+debug mode), and connects to an address it checked. The URL is untouched, so the Host header and TLS name stay.
 
-`is_invalid_get_request_uri` (app/utils.py) resolves a name and checks its addresses. Were httpx to resolve the name
-again to connect, a name that answered differently the second time (DNS rebinding) would reach whatever it answered. The
-network backend here resolves once, refuses the name if any address is one the guard refuses, and connects to an address
-it checked. The URL is untouched, so the Host header and the TLS server name stay the hostname; a redirect to another
-origin is a new connection, and so is checked again.
-
-Every stream the backend hands out also enforces a fetch's wall-clock deadline (fetch_deadline), when one is set: each
-connect, TLS handshake, read and write gets at most the time left, and is refused once none is. httpx's own timeouts are
-per read, so without this a peer that kept a connection busy without sending body bytes (h2 PINGs or empty DATA frames,
-an HTTP/1.1 header block trickled a byte at a time) could hold a capped fetch for as long as it liked.
-
-This module imports nothing from app, so app/__init__.py can build its client with it.
+Its TCP streams also enforce a fetch's wall-clock deadline (fetch_deadline) when one is set, which httpx's per-read
+timeouts do not. This module imports nothing from app, so app/extensions.py can build the shared client with it.
 """
 import ipaddress
 import os

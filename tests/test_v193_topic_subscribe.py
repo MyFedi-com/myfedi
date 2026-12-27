@@ -1,4 +1,4 @@
-"""v1.9.3's topic notifications: app/shared/topic.py's subscribe_topic, for the web (a toggle) and the alpha API
+"""Topic notifications: app/shared/topic.py's subscribe_topic, for the web (a toggle) and the alpha API
 (PUT /topic/subscribe, app/api/alpha/utils/topic.py)."""
 from types import SimpleNamespace
 

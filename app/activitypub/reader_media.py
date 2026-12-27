@@ -1,6 +1,6 @@
 """What an owner's C2S read names of pictures, people and media (docs/superpowers/specs/2026-12-21-c2s-media-design.md):
-only this server's copies, on the owner's domain. Loading a picture from another server would tell it the reader's
-address, and a client cannot tell a copy from an original."""
+only this server's copies, on the owner's domain unless media storage elsewhere holds them. Loading a picture from
+another server would tell it the reader's address, and a client cannot tell a copy from an original."""
 from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup

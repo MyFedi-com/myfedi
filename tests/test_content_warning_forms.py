@@ -1,4 +1,4 @@
-"""The reply forms show the post and comment being replied to. Where either carries a
+"""The reply form and the comment edit form show the post and the comment being replied to. Where either carries a
 content warning, its body sits in the same collapsed <details> the post page uses."""
 import re
 

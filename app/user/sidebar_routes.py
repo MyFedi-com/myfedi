@@ -1,8 +1,8 @@
 """/user/settings/sidebar: a signed-in user's own order of the sidebars' boxes and which of them they hide
 (app/sidebar.py), and what the live feed box shows (`live:all` or `live:subscribed`).
 
-The page offers the boxes the request's domain shows, in the domain's order until the user changes it. Each button is
-its own POST, so nothing needs JavaScript.
+The page offers the boxes the request's domain shows and the optional ones it hides, in the domain's order until the
+user changes it. Each button is its own POST, so nothing needs JavaScript.
 """
 from flask import abort, redirect, request, url_for
 from flask_babel import _

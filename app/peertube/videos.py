@@ -1,6 +1,7 @@
-"""PeerTube's videos, their comments, video search and the instance config. Every list of posts is the read layer's for
-a signed-out reader (app.reads), narrowed to the videos; a video or a thread asked by id is found only if that same
-reader may read it."""
+"""PeerTube's videos with their comments, captions and chapters, the video and channel searches and the instance config;
+playlists and the servers followed are always empty. The lists of posts are the read layer's (app.reads) for this
+request's reader, narrowed to the videos; a video or a thread asked by id is found only if that same reader may read it.
+"""
 from flask import g, jsonify, request
 from sqlalchemy import desc, false, func, or_
 

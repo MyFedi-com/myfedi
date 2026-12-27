@@ -1,5 +1,6 @@
 """Signing up, the emailed check and a password reset from PeerTube's app: the web form's rules, no token at sign-up,
-the config saying what the registration mode says, and answers that tell nobody which addresses have accounts.
+the config saying what the registration mode says, and requests for a new check or a reset, which answer alike whether
+or not the address has an account.
 """
 from unittest.mock import patch
 

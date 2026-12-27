@@ -1,4 +1,4 @@
-"""The Celery workers of the docker compose stacks. Every queue that `CELERY_ROUTES` names must be consumed, and
+"""The Celery workers of compose.yaml and compose.dev.yaml. Every queue that `CELERY_ROUTES` names must be consumed, and
 `background` must never share a worker with `celery`: a burst of slow background work would hold every slot and leave
 the instance's inbox waiting.
 """

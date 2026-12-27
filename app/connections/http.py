@@ -3,10 +3,8 @@
 Every call goes through the shared pinned client with PieFed's user agent. An answer becomes a Transient (429, 5xx, a
 network failure: worth trying again), an AuthFailed (401, 403: the member must connect again) or a Permanent (any other
 4xx). A network failure after the request went out is a MaybeSent, a Transient the service may have acted on. The
-service's own error text is kept, trimmed, for the author; no call puts a token in a URL.
-
-An answer may come compressed (gzip or deflate). Raw and inflated bytes are both capped, so a decompression bomb is
-refused with no more than the cap held.
+service's own error text is kept, trimmed, for the author. Raw and inflated bytes are both capped, so a decompression
+bomb is refused.
 """
 import zlib
 from zlib import decompressobj

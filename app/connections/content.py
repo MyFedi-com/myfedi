@@ -1,5 +1,5 @@
-"""What every service makes of a post: its text, cut where a service needs it, and its pictures as JPEGs within a
-service's size limit. The services shape these into their own posts."""
+"""What every service makes of a post: its text, cut where a service needs it, its pictures as JPEGs within a service's
+size limit, and its stored video. The services shape these into their own posts."""
 import io
 import os
 import re

@@ -1,5 +1,6 @@
 """The web links NewPipe shares for a PeerTube video: /videos/watch/<id> and /w/<id>, each sent on to the post's own
-page when it is a video a signed-out reader may open here."""
+page when it is a video a signed-out reader may open here. Also the server translations file PeerTube's clients ask for.
+"""
 from flask import jsonify, redirect
 
 from app.peertube import bp

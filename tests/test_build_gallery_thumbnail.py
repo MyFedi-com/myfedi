@@ -1,6 +1,7 @@
 """`build_gallery_thumbnail` (app/utils.py): the composite picture for a gallery post, stored under
 app/static/media/posts or in the S3 bucket. Each picture is read from disk or fetched. A fetched answer that is not a
-200 with an image type is left out, and a gallery with no picture left has no thumbnail.
+200 with an image type (or an `.avif` sent without one) is left out, and a gallery with no picture left has no
+thumbnail.
 """
 import io
 import os

@@ -1,5 +1,6 @@
-"""Complimentary membership: given by admins, never bought. Its row is all there is, so the code that looks a
-subscription's provider up (cancelling on account deletion) finds nothing to do."""
+"""Complimentary membership: given by an admin, or to a local account being set up that has held no subscription, never
+bought. Its row is all there is, so the code that looks a subscription's provider up (cancelling on account deletion)
+finds nothing to do."""
 from datetime import datetime
 
 from app.complimentary import KIND

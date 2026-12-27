@@ -1,6 +1,6 @@
 """`resolve_object` and the `web+ap://` protocol handler, given a URL of a post on one of our own domains, answer with
-the local post under the viewer gates the post page applies. A post the caller may not open is 'No object found.', the
-answer for a post that does not exist.
+the local post under the viewer gates the post page applies. For a post the caller may not open, `resolve_object`
+answers 'No object found.' and the handler does not open it.
 """
 import pytest
 from flask import g

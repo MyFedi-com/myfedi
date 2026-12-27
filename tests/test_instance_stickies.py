@@ -2,8 +2,8 @@
 
 Every rule that hides a post has a test in which only that rule applies, and one in which the post is shown. Rules for
 signed-out and signed-in readers are separate code, so both are tested. Signed-in viewers hide NSFW and NSFL by default,
-so the tests turn both off unless they are about them. Posts hidden because they belong to another hosted domain are not
-covered here, nor are deleted or unpublished ones.
+so the tests turn both off unless they are about them. What `hidden_here` hides (local-only posts, and ones a moderator
+hid from the whole site) is not covered here, nor are deleted or unpublished posts.
 """
 from flask_login import login_user
 

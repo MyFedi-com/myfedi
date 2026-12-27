@@ -1,7 +1,7 @@
-"""Storing a post or a comment: `new_post` and `new_reply`, which `Post.new` and `PostReply.new` in app/models.py are
-upstream.
+"""Storing a post or a comment: `new_post` and `new_reply`, the counterparts of upstream's `Post.new` and
+`PostReply.new` in its app/models.py.
 
-They need about seventy helpers that import the models, so they live outside app/models.py, where there is no import
+They need many helpers that import the models, so they live outside app/models.py, where importing those would be a
 cycle. When merging upstream, its changes to either method belong here.
 """
 import html

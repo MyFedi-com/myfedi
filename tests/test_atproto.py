@@ -1,6 +1,7 @@
 """The protocol layer both Bluesky variants share (app.atproto): the Session interface, a card for a post outside the
-microblogs, and deleting a record by its URI. Also the post form's rule that a microblog post ticks Bluesky, and the
-migration that adds the variant and identity of a connection and the tables for records and the cursor.
+local microblogs, and deleting a record by its URI. Also the post form's rule that a microblog post ticks Bluesky, and
+the migration that adds a connection's identity flag, fills in its variant, and adds the tables for records and the
+cursor.
 """
 import base64
 import importlib.util

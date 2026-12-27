@@ -1,5 +1,5 @@
-"""Thin API clients for the harness's servers, and the bounded waits every interop test uses. The clients raise on an
-error answer, so a test needs no status checks."""
+"""Thin API clients for the harness's servers, and the bounded waits the interop tests use. Most calls raise on an error
+answer, so a test needs no status checks for them."""
 import json
 import os
 import re

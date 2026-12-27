@@ -1,6 +1,6 @@
 """The discovery directory section of community and people search: shown on the first page below the local results,
-leaving out what this server already knows. NSFW entries need the viewer's permission; a host banned since the last
-refresh is hidden."""
+leaving out what this server already knows. NSFW entries show only when the caller allows them; a host banned since the
+last refresh is hidden."""
 from sqlalchemy import exists, func, or_
 
 from app.extensions import db

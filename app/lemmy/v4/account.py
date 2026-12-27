@@ -1,6 +1,6 @@
 """A person's account in Lemmy 1.0's API: logging in and out, signing up, the password, the emailed check, two-factor
-login, settings, blocks, uploads, avatar and banner, and the unread counts. Each is v3's function, alpha's handler or
-the web page's code, with its checks and rate limit buckets."""
+login, settings, blocks, uploads, avatar and banner, and the unread counts. Most run v3's functions, alpha's handlers
+or the web page's code, with their checks. What PieFed keeps none of (a list of logins, invites) is empty or refused."""
 from flask import request
 
 from app.extensions import limiter

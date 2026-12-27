@@ -1,4 +1,4 @@
-"""The rest of Pixelfed's own API, beside app.mastodon.pixelfed: its `/api/pixelfed/v1/*` paths, served by the same
+"""More of Pixelfed's own API, beside app.mastodon.pixelfed: most of its `/api/pixelfed/v1/*` paths, served by the same
 views as `/api/v1.1/*`; what its clients call that maps onto PieFed; and what PieFed has no form of, in Pixelfed's error
 shape: an empty list where none is true, 404 for something never kept or switched off, 403 or 422 for a write it cannot
 do. Administration that app.mastodon.pixelfed_admin does not map is refused to everyone.

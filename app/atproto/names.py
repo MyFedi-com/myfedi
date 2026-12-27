@@ -1,4 +1,4 @@
-"""ATProto names, with nothing imported, so any module may use them (app.local_names does): handles and DIDs."""
+"""ATProto names, handles and DIDs. It imports nothing from the app, so any module may use it (app.local_names does)."""
 import re
 
 # Use with fullmatch, as DID

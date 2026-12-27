@@ -1,4 +1,4 @@
-"""Branches of app/utils.py that the suites for each topic do not reach.
+"""Smaller branches of app/utils.py, beside the suites for each topic.
 
 Several are guards against something a remote peer controls (nodeinfo, blocklists, capped fetches), so the tests assert
 what became of the bad input.

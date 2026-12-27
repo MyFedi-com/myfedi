@@ -1,5 +1,5 @@
-"""What `app/utils.py` and `app/shared/archive.py` do when something fails or cannot be read: archiving a post, logging
-a cron run, the instance ban and allow lists, which hosts a redirect may point at, and replacing emoji tokens in HTML.
+"""Parts of `app/utils.py` and `app/shared/archive.py`, their failures included: archiving a post, logging a cron run,
+the instance ban and allow lists, which hosts a redirect may point at, and replacing emoji tokens in HTML.
 """
 import re
 import os

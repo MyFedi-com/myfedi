@@ -1,11 +1,11 @@
-"""What the streaming server is told: each event by id alone, once the transaction that made it commits,
-on the Redis channel CHANNEL, and only while streaming is on (STREAMING_URL). Who may see it is asked by the streaming
-server, per viewer.
+"""What the streaming server is told: each event by its ids, never its content, once the transaction that made it
+commits, on the Redis channel CHANNEL, and only while streaming is on (STREAMING_URL). Who may see it is asked by the
+streaming server, per viewer.
 
 - A post is told when it is published (`post_published`, called by app.connections.dispatch) or comes in
   (`_post_stored`, through `post_stored_hooks`; a backfill is not new).
 - A comment, an edit, a deletion, a notification an app is shown and a chat message are seen by the session itself
-  (`after_flush`), whatever path made them, and told after the commit; a rollback forgets them.
+  (`after_flush`) and told after the commit; a rollback forgets them. Raw SQL and bulk updates are not seen.
 """
 import json
 

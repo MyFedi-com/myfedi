@@ -1,10 +1,11 @@
-"""The PieFed-capable web apps, driven in Chromium (Playwright) as alice: log in, show the seeded post in c/apps, and
-comment on it. Each comment carries a marker unique to the app and run, found afterwards through PieFed's own API.
+"""The PieFed-capable web apps, driven in Chromium (Playwright) as alice through their family's steps (features.json).
+What a step writes carries a marker unique to the app and run, found afterwards in PieFed.
 
-Each app is the newest image its project publishes (run.sh records which: results/images.txt), served by Caddy on a
-name of its own. The browser trusts the harness CA by ignoring certificate errors: Chromium reads no CA bundle file,
-and the apps' TLS handling is not under test (their Android builds are, against a system CA). Selectors are the
-accessible names the apps give their controls, so a renamed button fails here with what the screen showed instead.
+Each app is the newest its project publishes, an image or, for Phanpy, a release's static build (run.sh records which:
+results/images.txt), served by Caddy on a name of its own. The browser trusts the harness CA by ignoring certificate
+errors: Chromium reads no CA bundle file, and the apps' TLS handling is not under test (their Android builds are,
+against a system CA). Controls are found by the accessible names the apps give them, or by a CSS selector where a name
+does not do.
 """
 import os
 import re

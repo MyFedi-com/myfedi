@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_mastodon_statuses.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: a local author, a local viewer and a community, for tests of the Mastodon-compatible status
+endpoints.
+"""
 import pytest
 
 from tests.factories import make_community, make_user

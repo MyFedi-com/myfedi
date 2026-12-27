@@ -1,6 +1,7 @@
 """Reports from PeerTube's app: POST /abuses reports a video, a comment or an account through PieFed's shared report
 functions, and the person's own reports are listed back to them. What the reporter may not read is refused as not there.
-The rest of /abuses is moderators' (app.peertube.admin, app.peertube.absent)."""
+PeerTube's messages on a report are answered here too, as none are kept. The moderators' queue is in app.peertube.admin.
+"""
 from flask import g, jsonify, request
 from sqlalchemy import desc
 

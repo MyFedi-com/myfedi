@@ -3,8 +3,9 @@ them.
 
 A hostile or broken peer could answer with an endless body, a false Content-Length or a gzip bomb, or trickle its
 answer, and so hold a worker and its memory. The cap counts raw and decoded bytes, a declared oversize body is refused
-unread, and a wall-clock deadline covers the whole download. Past either bound a GET raises ResponseTooLarge, which is
-never retried; a request made with keep_status=True keeps the status and drops the body instead (TestCappedPost).
+unread, and a wall-clock deadline covers the whole download. Past either bound get_request raises ResponseTooLarge,
+which is never retried, and get_request_instance counts a failure and answers a 500. A request made with
+keep_status=True keeps the status and drops the body instead (TestCappedPost).
 """
 import gzip
 import json

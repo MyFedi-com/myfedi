@@ -1,4 +1,4 @@
-"""Admin messaging: the catalogue of every email the site sends, an admin's own text for the built-in ones, and the
+"""Admin messaging: the catalogue of the emails the site sends, an admin's own text for the built-in ones, and the
 messages admins write, store, schedule and send."""
 import os
 import re

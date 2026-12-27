@@ -1,6 +1,6 @@
-"""Share to join: what a link shared to the installed app names, when it names a community, feed or person this site
-already knows. A database lookup only: a GET that anything can follow never makes this server fetch another.
-"""
+"""Share to join: what a link shared to the installed app names, when it is a community, feed or person this site
+already knows, or looks like a community on another server. An actor unknown here is never fetched; a known remote one
+gone stale is queued for its usual refresh."""
 from __future__ import annotations
 
 import re

@@ -2,8 +2,8 @@
 is everything the Blocklist actor sends. What an account sends about a blocklist (its Follow, its Undo, its owner's
 Delete) is named on the account's own domain.
 
-Two groups of tests cover rules that came with blocklists: accounts that hold a grant are never blocked through one, and
-an admin's report names their home domain.
+Also here: accounts that hold a grant are never blocked through a blocklist, an admin's report names their home domain,
+and the instances that follow a community leave out our own domains.
 """
 import re
 from types import SimpleNamespace

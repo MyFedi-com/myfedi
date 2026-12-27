@@ -1,7 +1,7 @@
 """Reports from Mastodon apps (POST /api/v1/reports; Pixelfed's own is in app.mastodon.pixelfed), through the shared
 report functions. A reported status is a report on its post or comment, for its community's moderators; an account
 reported with no status is a report on the person, for the site's user administrators. A status the reporter cannot
-see is refused as if it were not there.
+see is left out, as if it were not there.
 """
 from flask import g, jsonify, request
 

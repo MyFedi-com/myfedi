@@ -1,6 +1,7 @@
 """Outbound HTTP requests whose answer is read under a size cap and a deadline, so that no peer can fill this server's
-memory or hold a worker. app.utils builds its public request helpers on these; every new outbound request should go
-through them. `_capped_request` is the general one; `_read_capped` reads a body only when it is not compressed.
+memory or hold a worker. app.utils builds its public request helpers on these, for code to call; connected services
+have calls of their own (app.connections.http). `_capped_request` is the general one; `_read_capped` reads a body only
+when it is not compressed.
 """
 from __future__ import annotations
 

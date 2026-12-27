@@ -1,14 +1,14 @@
 """Whether Mastodon 5.0.1 acts on a document we send or serve. The shapes are in
-tests/fixtures/ap_contracts/mastodon.json (interop/mastodon_rules.py, read by hand from Mastodon's source); this module
-routes a delivery as Mastodon's inbox does and adds the rules that relate fields or need what the receiving Mastodon
-holds. Paths are under Mastodon's tree at v5.0.1: A is app/lib/activitypub/activity.rb, act/ the handlers beside it,
-PActS app/services/activitypub/ process_activity_service.rb, JLD app/helpers/json_ld_helper.rb, SP
+tests/fixtures/ap_contracts/mastodon.json (interop/mastodon_rules.py, read by hand from Mastodon's source); this
+module routes a delivery as Mastodon's inbox does and adds the rules that relate fields or need what the receiving
+Mastodon holds. Paths are under Mastodon's tree at v5.0.1: A is app/lib/activitypub/activity.rb, act/ the handlers
+beside it, PActS app/services/activitypub/process_activity_service.rb, JLD app/helpers/json_ld_helper.rb, SP
 app/lib/activitypub/parser/status_parser.rb, FRSS app/services/activitypub/fetch_remote_status_service.rb, PAS
 app/services/activitypub/process_account_service.rb.
 
-`mastodon_inbox(activity, Mastodon(...))` answers what stops Mastodon acting on a delivery, [] when nothing does. The
-`Mastodon` names what the receiving server holds: its host, the accounts it follows, the statuses it has and whose
-they are, and how to fetch a URL it dereferences."""
+`mastodon_inbox(activity, Mastodon(...))` answers what stops Mastodon acting on a delivery and what it would drop from
+one it takes, [] when it takes it whole. The `Mastodon` names what the receiving server holds: its host, the accounts
+followed there, the statuses it has and whose they are, and how to fetch a URL it dereferences."""
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone

@@ -1,7 +1,7 @@
 """Lemmy 1.0's cursor paging over PieFed's numbered pages. A request sends `page_cursor` and `limit`; an answer is
 PagedResponse, `{items, next_page?, prev_page?}`. A cursor is a page number in decimal: the first page has none, and
-anything that is not a positive number is refused as Lemmy refuses a cursor it cannot read. A list merged from several
-tables uses a keyset cursor instead (keyset_cursor, keyset)."""
+anything that is not a positive number is refused as Lemmy refuses a cursor it cannot read. The notifications and
+the modlog use a keyset cursor instead (keyset_cursor, keyset)."""
 from datetime import datetime, timedelta
 
 from flask import request

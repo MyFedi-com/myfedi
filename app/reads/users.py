@@ -1,7 +1,7 @@
 """People: one person as a viewer may read them, and the query behind a list of people.
 
-Every client API finds people here by the same rules. Model rows and queries only: views and paging stay with the
-caller. A person the viewer may not read is `NoResultFound`, the same as an id or name nobody holds.
+Model rows and queries only: views and paging stay with the caller. A person the viewer may not read is `NoResultFound`,
+the same as an id or name nobody holds.
 
 A lookup by name refuses a deleted person and one by id finds them (`Lookup`: `BY_ID`, `BY_NAME`). The viewer's blocks
 are not applied: a blocked person is found and listed.

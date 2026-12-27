@@ -1,5 +1,5 @@
-{# Edits one gift, discount or referral code (admin.admin_payments_code_edit). Only a gift code an admin made can be
-   deleted (`deletable`). -#}
+{# Edits one gift or discount code (admin.admin_payments_code_edit); a member's referral code has a page of its own,
+   payments_referral_code.html. Only a gift code an admin made can be deleted (`deletable`). -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

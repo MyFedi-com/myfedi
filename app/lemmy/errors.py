@@ -1,7 +1,6 @@
-"""Lemmy's error shape: a 4xx with `{"error": "<code>"}`, the one Jerboa parses (its library's ErrorResponse) and names
-on its login screen. Alpha's handlers refuse with alpha's codes, which are Lemmy's where Lemmy has the same one; alpha's
-own handler decides what is logged and what is an internal error, and this one only reshapes its answer. An endpoint not
-served answers 404 not_found, never a 500."""
+"""Lemmy's error shape: `{"error": "<code>"}`, which apps such as Jerboa read. Alpha's handlers refuse with alpha's
+codes; alpha's own handler decides what is logged and what is an internal error, and this one only reshapes its answer.
+An endpoint not served answers 404 not_found, never a 500."""
 from flask import jsonify
 from marshmallow import ValidationError
 from sqlalchemy.orm.exc import NoResultFound

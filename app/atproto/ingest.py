@@ -11,8 +11,8 @@ are dropped. A member's own Bluesky accounts are never actors here (app.atproto.
 Self-labels make a post NSFW (`porn`, `sexual`, `nudity`) or NSFL (`graphic-media`); `!no-unauthenticated`, on the post
 or its author, hides it from readers who are not signed in.
 
-Every record is kept in `atproto_record` by its at:// URI, so one delivered twice is made once and its delete finds what
-it made. A record under a URI PieFed made itself is its echo and is skipped.
+Every record taken from an actor is kept in `atproto_record` by its at:// URI, so one delivered twice is made once and
+its delete finds what it made. A record under a URI PieFed made itself is its echo and is skipped.
 """
 import html
 from datetime import datetime, timezone

@@ -1,8 +1,8 @@
 """Only logged-in users see local-only posts and comments.
 
 With `private_instance` off, anonymous visitors reach the web pages, RSS, the sitemap, link previews, the alpha API and
-NNTP. A local-only item asked for by its own URL is 404 there, and lists omit it. A logged-in user sees it, and an RSS
-feed includes it only for a member's `?token=`, never for a session.
+NNTP. A local-only item asked for by itself is not found there (404 on the web, an error from the API and NNTP), and
+lists omit it. A logged-in user sees it, and an RSS feed includes it only for a member's `?token=`, never for a session.
 """
 import glob
 import json

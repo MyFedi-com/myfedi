@@ -1,8 +1,8 @@
 """The Mbin contract (tests/fixtures/ap_contracts/mbin.json, interop/mbin_rules.py) and its inbox routing
-(tests/mbin_inbox.py) against Mbin's own verdicts.
+(tests/mbin_inbox.py).
 
 What Mbin sends, as its own test snapshots record it, is what another Mbin reads, so each must pass, except those its
-inbox has no use for. Then each rule read by hand refuses what Mbin refuses.
+inbox has no use for. Then hand-written documents are taken or refused as Mbin's source says.
 """
 import json
 

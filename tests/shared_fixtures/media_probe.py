@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_media_probe.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixtures: a moderator of a video channel and a podcast, with the tasks and notifications of media processing
+recorded instead of run, and a mocked S3 bucket for the files.
+"""
 import os
 from types import SimpleNamespace
 

@@ -1,5 +1,5 @@
-"""Relay forwards with no verifiable LD signature: the relay's copy proves nothing about the author, so only the
-object's id is taken from it and the object is fetched from its origin.
+"""Relay forwards with no verifiable LD signature: the relay's copy proves nothing about the author, so nothing
+in it is stored. The object is fetched from its origin by its id; the copy can only make us skip that fetch.
 """
 import uuid
 

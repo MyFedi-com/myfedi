@@ -1,5 +1,6 @@
-"""Pages of what a person keeps, newest kept first: bookmarks and favourites, blocks and domain blocks. Mastodon pages
-these by the marker, not by what it marks, and names the next page in a Link header.
+"""Pages ordered by when a thing was kept, newest first: a person's bookmarks, favourites, blocks, domain blocks and
+scheduled statuses, and who favourited or boosted a status. Mastodon pages these by the marker, not by what it marks,
+and names the next page in a Link header.
 
 A cursor is digits, as a Mastodon id is: when the marker was made (microseconds since 2000), its table (0, or 1 for a
 comment's) and its row id in ten digits, so cursors sort as the markers do. A malformed cursor bounds nothing. Each

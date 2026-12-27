@@ -1,4 +1,4 @@
-"""Fixtures from tests/test_per_domain_feed_creation.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: the site row in `g.site` with NSFW and NSFL turned on, for tests that create feeds through the API."""
 import pytest
 from flask import g
 

@@ -4,7 +4,7 @@ Text a peer or a user writes goes through this code. Each check asserts the func
 code spans intact, no link created inside a link or code span, length caps. A raise is a finding.
 
 The targets with a budget_ms are the ReDoS gate: their seeds include pump inputs built for each regex's backtracking
-shape, at the 64 KiB a federated post can reach.
+shape, at 64 KiB.
 
 No database and no network, and no app context. test_env, server_name_override and ap_json._no_db_lookups keep the
 functions off the database. Multi-argument inputs use signatures._fields.

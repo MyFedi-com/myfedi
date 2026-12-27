@@ -1,4 +1,4 @@
-"""The harness of the RBAC parity tables (tests/test_rbac_parity*.py): who passes each admin or staff check.
+"""The harness of the RBAC parity tables (tests/test_rbac_parity*.py): who passes an admin or staff check.
 
 A `Row` names a site, how to probe it and what each of five callers gets. The callers, in the order of every
 expectation string:
@@ -7,22 +7,22 @@ expectation string:
     user     a verified local account with no role
     staff    the Staff role exactly as `flask init-db` seeds it (app/roles.py)
     admin    the Admin role exactly as `flask init-db` seeds it, and not user 1
-    founder  user 1, who passes every check
+    founder  user 1, who holds every permission, though no role
 
-An expectation is one character per caller: A = allowed, D = denied, - = not applicable (the row isn't
+An expectation is one character per caller: A = allowed, D = denied, - = not applicable (no test is
 generated). A row whose probe meets a 5xx fails as an error rather than recording D, so a broken setup can't
 pass as a denial.
 
-"target" rows turn the table around: the caller column names the role held by the account acted on, and the
-acting account is fixed (it is named in the row). They pin the rules that protect staff and admins from being
-banned or blocked.
+"target" rows turn the table around: the caller column names the role held by the account acted on or looked
+at, and the acting account, if there is one, is fixed. Among them are the rules that protect staff and admins from
+being banned or blocked.
 
-Sites with no row, and why:
+Left without a row on purpose, and why:
 
 - `is_instance_admin()` in the inbox: a remote instance's own admin (InstanceRole), which is no local role.
 - `ban_visibility_permission` in `domain.domains` and `tag.tags`: computed, and read by no template.
-- `community_mod_list.html`'s staff branches: the route itself admits only owners, moderators and admins, so staff
-  never renders them.
+- `community_mod_list.html`'s staff branches: the route itself admits only owners, moderators and admins, so the Staff
+  role alone never renders them.
 """
 import re
 from dataclasses import dataclass

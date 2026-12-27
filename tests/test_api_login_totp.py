@@ -1,5 +1,5 @@
 """Every API password login asks an account with two-factor authentication for its code. The rule is in
-`app.shared.auth.log_in_with_password`, which all of them call, and wrong codes count towards one limit per address
+`app.shared.auth.second_factor_refusal`, which all of them reach, and wrong codes count towards one limit per address
 whichever login they reach. tests/test_lemmy_site.py covers Lemmy's own logins.
 
 Each protocol takes the code and refuses in its own way:

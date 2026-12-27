@@ -1,4 +1,4 @@
-"""app.payments.core: how the neutral events of every provider become the ledger, subscriptions and the Donor label."""
+"""app.payments.core: how a provider's neutral events become the ledger, subscriptions and the Donor label."""
 from datetime import timedelta
 from unittest.mock import patch
 

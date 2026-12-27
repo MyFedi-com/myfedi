@@ -1,5 +1,5 @@
-"""The alpha API over HTTP: the user routes. They are driven through the test client, so each route's body runs and its
-response is validated against the schema it declares.
+"""The alpha API over HTTP: most of the user routes. They are driven through the test client, so a route's body runs and
+its response is validated against the schema it declares.
 """
 import pytest
 from flask import current_app, g

@@ -1,26 +1,11 @@
 """Profiles a member has let search engines crawl (the settings page's "Allow my profile in search").
 
-robots.txt disallows `/u/` for every crawler: a profile is personal, so it stays out of search unless its owner says
-otherwise. A member who ticks the setting gets an `Allow: /u/<name>$` line in this domain's robots.txt, which beats
-`Disallow: /u/` as the longer match (RFC 9309). The `$` keeps it to the profile page itself, so `/u/<name>/...` (their
-comment list, feeds, followers) stays disallowed, and `/u/<name>2` is not covered. On a domain that needs no login to
-browse, the profile is also listed in the sitemap.
+robots.txt disallows `/u/`; a listed profile gets an `Allow: /u/<name>$` line in its domain's robots.txt, for the page
+itself and not what is under it, and an entry in the sitemap. On a domain that requires login to browse, a logged-out
+reader may open a listed profile page, but not the posts, comments and members it links to.
 
-On a domain that requires login to browse, a listed profile page is the one thing a logged-out reader may open (its
-owner's choice, made public): the page itself, which shows what their privacy settings show anyone. Everything it
-links to (posts, comments, feeds, other members) still asks for a login, and the sitemap stays closed there.
-
-A profile is listed only where search engines can read it and index it:
-- a local account whose home domain is the storefront asked (a crawler indexes the canonical page, on its home
-  domain); never a remote one;
-- its owner also lets their posts appear in search (`indexable`): without that, the profile page carries
-  `noindex`, and crawling it would find nothing to index;
-- not deleted, not banned, verified and not waiting on a paid signup (the page 404s, or the account is not yet in
-  use), and not one that asks to be shown to signed-in readers only (`requires_login`);
-- on a domain that federates: a local-only domain's accounts are hidden from logged-out readers.
-
-A name outside letters, digits and underscore is left out rather than written into robots.txt, where `*` and `$`
-are patterns and a line break would start a new rule. Names are listed in order, so the file is stable.
+Only a page search engines can read and index is listed: a local account's, on its home domain and in good standing,
+whose owner lets their posts appear in search too and does not ask for signed-in readers only.
 """
 from __future__ import annotations
 

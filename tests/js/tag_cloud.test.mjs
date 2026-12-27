@@ -1,5 +1,6 @@
-// Tests of app/static/js/tag_cloud.js: a tag's name is federated text (an inbound Hashtag's name is stored as it came),
-// so the panel that loads a tag's posts must show it as text, never parse it as markup or put it in an inline handler.
+// Tests of app/static/js/tag_cloud.js: a tag's name is federated text (an inbound Hashtag's name keeps any markup in
+// it), so the panel that loads a tag's posts must show it as text, never parse it as markup or put it in an inline
+// handler.
 // Run: npm run test:js.
 //
 // The file is a classic script, not a module, so it runs in a vm context with a small fake document, as

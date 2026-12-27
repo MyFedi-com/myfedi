@@ -1,5 +1,5 @@
-"""The refusal every part of the C2S API raises. A leaf module: the outbox (app.activitypub.c2s) catches this one class
-for the parts it calls, each of which may have a default status of its own."""
+"""The refusal the writing half of the C2S API raises. The outbox (app.activitypub.c2s) catches this one class for the
+modules it calls (feeds, media, mutes, polls), each of which may have a default status of its own."""
 
 
 class Refused(Exception):

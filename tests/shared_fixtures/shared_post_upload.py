@@ -1,4 +1,4 @@
-"""Fixtures from tests/test_shared_post_upload.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: a scratch working directory, so that uploads are not written into the checkout."""
 import pytest
 
 

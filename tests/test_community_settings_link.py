@@ -1,4 +1,4 @@
-"""The community page offers Settings to everyone the settings page admits: any moderator, not only the owner."""
+"""The community page offers Settings to any moderator, not only the owner: the settings page admits them all."""
 import pytest
 
 from tests.factories import make_community_member

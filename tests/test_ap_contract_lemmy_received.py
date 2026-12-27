@@ -1,7 +1,8 @@
 """What a Lemmy server sends us: Lemmy 0.19.22's own sample activities
-(tests/fixtures/ap_documents/lemmy-0.19.22) go through our inbox, and each must be acted on.
+(tests/fixtures/ap_documents/lemmy-0.19.22) go through our inbox. Each must be acted on, except one sample
+Like, whose author has already voted.
 
-They run in an order where each one's subject exists. An activity in a community arrives Announced by that
+They run in an order where each one's subject exists. Most activities in a community arrive Announced by that
 community, which a local member follows; the rest arrive as they are. `as_received` moves the samples' hosts
 under .example, makes every url https, and names our side where a document is addressed to it (`OURS`).
 """

@@ -1,4 +1,4 @@
-"""v1.9.3's ActivityPub documents in app/activitypub/routes.py: a blocklist's are served on the primary domain only, a
+"""ActivityPub documents in app/activitypub/routes.py: a blocklist's are served on the primary domain only, a
 local-only comment's URL is never given out, and the profile of an account barred from posting has no bio.
 """
 import pytest

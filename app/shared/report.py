@@ -1,8 +1,8 @@
-"""What resolving, ignoring, reopening or deleting a report does, for every queue that offers it.
+"""What resolving, ignoring, reopening, assigning or deleting a report does, and who may.
 
-The community moderation queue, the admin report queue and the APIs' report resolve (alpha's, which Lemmy v3 and v4
-call, by `resolve_or_reopen`) act through these functions, with the same modlog entries and the queues' hierarchy
-(`moderator_refusal`, `admin_refusal`).
+The community moderation queue, the admin report queue and the client APIs act through these functions, with the same
+modlog entries. For a report about an account their callers ask `moderator_refusal` or `admin_refusal` first. The alpha
+API's report resolve, which Lemmy's calls, is `resolve_or_reopen`.
 """
 from sqlalchemy import text
 

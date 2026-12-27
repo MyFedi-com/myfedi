@@ -1,15 +1,11 @@
 """The server's watched words and the automatic tags they make: PeerTube's semantics, in PieFed's terms.
 
-An admin holding 'manage blocklists' keeps lists of words. A post or comment that uses a word of a list is tagged with
-the list's name, and one that holds a link with the core tag `external-link`, for a moderator's review: the comments
-list of PeerTube's admin filters by them (`autoTagOneOf`). Tagging never hides or refuses anything. The site's blocked
-phrases, which refuse content, are a separate list on the federation page and are not read here.
+An admin holding 'manage blocklists' keeps lists of words. A comment that uses a word of a list is tagged with the
+list's name, and one that holds a link with `external-link`, for the comments list of PeerTube's admin to filter by.
+Tagging never hides or refuses anything; the site's blocked phrases, which do, are a separate list.
 
-Every word, every list name and every text compared is first put in its one normal form (`normalised_word`,
-`normalised_text`): Unicode NFKC, case folded, runs of whitespace as one space, trimmed. A word matches as a whole word
-or phrase of the text. Values that cannot be normalised (not a string, empty, too long) are refused, never stored.
-
-The admin page (app.admin.routes) and PeerTube's API (app.peertube.admin) both write through here.
+Words and the text compared are put in one normal form first, and a word matches as a whole word or phrase. The admin
+page (app.admin.routes) and PeerTube's API (app.peertube.admin) both write through here.
 """
 import re
 import unicodedata

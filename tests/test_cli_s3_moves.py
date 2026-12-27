@@ -1,5 +1,5 @@
-"""The one-off commands that move stored media to S3 (app/cli.py): `move-files-to-s3` (community and user images) and
-`move-more-post-images-to-s3` (files still served from /static/media).
+"""Two of the one-off commands that move stored media to S3 (app/cli.py): `move-files-to-s3` (community and user images)
+and `move-more-post-images-to-s3` (files still served from /static/media).
 """
 from datetime import timedelta
 from types import SimpleNamespace

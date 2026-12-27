@@ -1,5 +1,6 @@
-# TLS and routing for the interop harness: one site per *.test name of compose.interop.yaml, with certificates from
-# Caddy's own CA, which trust_ca.sh makes the containers trust.
+# TLS and routing for the interop harness: a site for each name its containers and apps reach over TLS (the *.test names
+# of compose.interop.yaml and a few others), with certificates from Caddy's own CA, which trust_ca.sh makes the
+# containers trust.
 {
 	local_certs
 	skip_install_trust

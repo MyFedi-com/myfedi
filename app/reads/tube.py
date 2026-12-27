@@ -1,6 +1,7 @@
 """Tube mode's lens and kiosks, built on the shared reads (`post_listing`). They mirror the PeerTube API's kiosks
-(Trending, Recent, Subscriptions, Local; app/peertube/videos.py), but the lens is wider than its `playable_clause`: a
-web page can embed a remote PeerTube or YouTube video and play audio, which a PeerTube app cannot."""
+(Trending, Recent and Local in app/peertube/videos.py, Subscriptions in app/peertube/subscriptions.py), but the lens is
+wider than its `playable_clause`: a web page can embed a remote PeerTube or YouTube video and play audio, which a
+PeerTube app cannot."""
 from __future__ import annotations
 
 from sqlalchemy import and_, desc, func, or_

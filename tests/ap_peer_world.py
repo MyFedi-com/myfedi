@@ -1,4 +1,4 @@
-"""What the peer contract tests that drive our sending code need to know of our side: who signed each delivery, what a
+"""What the Mastodon and PeerTube tests of our sending code need to know of our side: who signed each delivery, what a
 peer that fetches one of our URLs gets, and whose a post, comment or message is.
 """
 from app import db

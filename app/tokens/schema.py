@@ -1,8 +1,7 @@
-"""The token set format: a subset of the W3C Design Tokens Community Group format, version 2025.10, so a set exports to
-and imports from design tools.
+"""The token set format, modelled on the W3C Design Tokens Community Group format, version 2025.10.
 
 A set is a JSON object of groups. Every token is `{"$type": ..., "$value": ...}` at a path this module names; any other
-key, path or type is refused. The groups:
+key, path or type is refused, but for a `$description`, and a `$schema` at the top. The groups:
 
 - `color.<role>.light` and `color.<role>.dark`: DTCG colours in sRGB, `{"colorSpace": "srgb", "components": [r, g, b]}`
   with each component in 0..1 (`alpha`, if present, must be 1; `hex` is ignored, the components decide). A set that

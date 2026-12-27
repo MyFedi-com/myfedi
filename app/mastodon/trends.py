@@ -1,6 +1,6 @@
-"""Mastodon's trends (`/api/v1/trends/*`), and the admin dashboard's, from app.reads.trends: the week's posts, hashtags
-and links that the most people took up, among what the person asking may read. Paged by `offset` and `limit`, both
-clamped (Mastodon's: 20 statuses a page, at most 40; 10 tags or links, at most 20)."""
+"""Mastodon's trends (`/api/v1/trends/*`), and the admin dashboard's, from app.reads.trends: the week's best-scored
+posts, and the hashtags and links the most people posted, among what the person asking may read. Paged by `offset` and
+`limit`, both clamped (Mastodon's: 20 statuses a page, at most 40; 10 tags or links, at most 20)."""
 from flask import g, jsonify, request
 
 from app.mastodon import bp

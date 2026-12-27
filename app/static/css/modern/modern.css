@@ -1,8 +1,8 @@
 /* The modern UI's stylesheet. No build step: the browser resolves the imports. The first statement fixes the cascade
    layers' order for the page: whatever a later sheet puts in a layer, a later layer wins, and `viewer`, the viewer's
    own settings, is last. `classic` is first, so Bootstrap and the classic stylesheet, which load into it on
-   compatibility-shell pages, lose to every modern rule. Every rule here is in a layer (a test checks), so only the
-   viewer's own unlayered CSS can beat them. */
+   compatibility-shell pages, lose to the modern rules. Every rule here is in a layer (a test checks), so unlayered CSS,
+   the viewer's own, beats them. */
 @layer classic, reset, tokens.default, tokens.domain, tokens.context, tokens.user, base, components, utilities, viewer;
 
 @import url("reset.css") layer(reset);

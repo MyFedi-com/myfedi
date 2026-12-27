@@ -5,6 +5,8 @@
   federated_servers  also every instance we federate with
   all_referrers      any host at all; the admin page calls it dangerous
 
+Only all_referrers accepts an instance that is banned or gone for good, even one marked `trusted`.
+
 The policy decides only which hosts are accepted. How a URL is parsed, and which host it really names, must not depend
 on it: TestParsingDefencesHoldInEveryMode and TestTheRealHostIsWhatIsMatched check that in every mode.
 """

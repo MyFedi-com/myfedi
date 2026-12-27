@@ -1,6 +1,6 @@
 """What `shared_inbox` does once a request's signature is accepted: it updates the sender's instance and hands the
-activity to `process_inbox_request` or, for an account deleting itself, to `process_delete_request`. Also the other
-routes that lead to it.
+activity to `process_inbox_request` or, for an account deleting itself, to `process_delete_request`. Also three
+other inbox routes that lead to it: the site's, a user's and a community's.
 
 The last tests cover `replay_inbox_request`, which processes a stored activity again. It is a function of its own: it
 checks no signature, pause or duplicate, does not touch the instance, refuses a local actor, and never queues the work.

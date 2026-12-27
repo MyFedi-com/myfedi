@@ -1,6 +1,6 @@
 """What nodeinfo says the site is. The Jerboa app refuses a server whose nodeinfo does not say `lemmy`, and picks its
-models from the version, so nodeinfo says Lemmy 0.19.11 to Jerboa, which names itself on every request, and PieFed to
-everyone else. An answer cached for one must never reach the other.
+models from the version, so nodeinfo says Lemmy 0.19.11 to Jerboa, which is known by its User-Agent, and PieFed to a
+browser. An answer cached for one must never reach the other.
 """
 import pytest
 

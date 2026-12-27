@@ -1,5 +1,6 @@
 """Codes an admin made for a member to hand out, as the member's referral page lists them: each with what it gives, its
-link and QR code, and its uses. They are ordinary gift or discount codes, not referrals.
+uses and, on a domain where it can be used to join, its link and QR code. The member may delete a gift code. They are
+ordinary gift or discount codes, not referrals.
 """
 from datetime import timedelta
 from types import SimpleNamespace

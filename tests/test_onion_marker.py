@@ -3,7 +3,7 @@
 Every onion visitor reaches the app through one Tor container, so they all share its address. A request counts as
 onion only when Caddy's internal listener marked it (`X-PieFed-Via: onion`), the TCP peer ProxyFix saw is
 `ONION_PROXY_IP`, and the Host is a .onion. For such a request the shared address is never used: no IP ban, no
-honeypot ban, no geolocation, nothing stored, and rate limits are keyed by session.
+honeypot ban, no geolocation, nothing stored, and rate limits are keyed by session or account.
 """
 import logging
 from types import SimpleNamespace

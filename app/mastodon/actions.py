@@ -1,5 +1,5 @@
 """What a Mastodon app does to a status: favourite is an upvote, bookmark keeps it, and reblog boosts a post (a comment
-cannot be boosted). Each runs through the shared function the alpha API and the web use, and answers the status as it is
+cannot be boosted). Each runs through app/shared's functions, and answers the status as it is
 afterwards. Mastodon's actions are idempotent where PieFed's toggle or refuse a repeat, so each acts only when something
 changes."""
 from flask import g, jsonify

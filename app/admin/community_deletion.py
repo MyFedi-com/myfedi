@@ -3,7 +3,7 @@
 The admin's confirmation hides the community (banned) and schedules its deletion for GRACE_DAYS later, logged with the
 admin's reason. Until then any admin who may administer it can restore it from the Communities list, which puts
 `banned` back as it was and logs that too. The daily job (delete_due_communities, in app/admin/routes.py beside the
-deletion task) unsubscribes members on other servers and deletes the row.
+deletion task) deletes it then, first unsubscribing this server's members when it is another server's community.
 """
 from __future__ import annotations
 

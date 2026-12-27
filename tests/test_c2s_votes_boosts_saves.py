@@ -1,5 +1,5 @@
 """Votes, boosts and saves through the C2S API: each item says whether the owner may downvote, boost or save it and has,
-and the outbox takes a Dislike, an Announce, an Add or Remove to the owner's bookmarks, and their Undo.
+and the outbox takes a Dislike, an Announce and its Undo, and an Add or Remove to the owner's bookmarks.
 """
 import json
 from itertools import count

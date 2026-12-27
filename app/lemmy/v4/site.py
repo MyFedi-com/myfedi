@@ -1,7 +1,7 @@
 """The site in Lemmy 1.0's API: GET /api/v4/site is v3's site document (app.activitypub.util.lemmy_site_data, the one
 other servers read) in Lemmy 1.0's shape. Unlike v3's it never carries the person's own data (GET /api/v4/account does),
 so it is cached per domain for everyone. Creating the site answers already_exists; editing it, its icon and its banner
-are the admin's site page, whose profile is each domain's."""
+is refused (not_supported), as that is the admin's site page."""
 from flask import current_app, jsonify, request
 
 from app.extensions import cache

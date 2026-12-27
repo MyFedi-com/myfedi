@@ -1,8 +1,9 @@
 """Custom themes render on their own domain.
 
-A page in a custom theme renders its base theme's templates and scripts.js with the custom theme's own stylesheet,
-served at /theme/<id>/styles.css. A custom theme counts only on its own domain; elsewhere the next theme in order takes
-over. tests/test_branding_pages.py compares pages with no custom theme anywhere with golden copies.
+A page in a custom theme renders its base theme's templates and scripts.js, unless it has its own, with the custom
+theme's own stylesheet, served at /theme/<id>/styles.css. A custom theme counts only on its own domain; elsewhere the
+next theme in order takes over. tests/test_branding_pages.py compares pages with no custom theme anywhere with golden
+copies.
 """
 import re
 

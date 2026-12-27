@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# The modern UI's browser checks: axe for WCAG 2.2 AA, screenshots, keyboard order. Disposable
-# containers, as run_tests.sh: started here, removed on exit.
+# The modern UI's browser checks (tests/ui): axe for WCAG 2.2 AA, screenshots, layout, keyboard order and the rest.
+# Disposable containers, as run_tests.sh: started here, removed on exit.
 #
 #   ./scripts/run_ui_tests.sh                     # every check
 #   ./scripts/run_ui_tests.sh visual --update-snapshots   # re-record every screenshot (look at them, then commit them alone)
 #   ./scripts/run_ui_tests.sh --down              # remove a stack left by a killed run
 #
-# REMOTE_PODMAN=<connection> runs it on another podman connection, as run_tests_remote.sh does for pytest.
+# REMOTE_PODMAN=<connection> runs it on another podman connection. Unlike run_tests_remote.sh it copies nothing: that
+# machine must already have this checkout at the same path.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

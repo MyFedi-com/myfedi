@@ -1,6 +1,6 @@
 #!/bin/sh
-# Boot the harness emulator, make Caddy's internal root a system CA, then serve adb on every interface at 5037 for the
-# apps-runner (interop/apps/android_device.py). Readiness: /tmp/ready exists once the CA is in place.
+# Boot the harness emulator, serve adb on every interface at 5037 for the apps-runner (interop/apps/android_device.py),
+# and make Caddy's internal root a system CA. Readiness: /tmp/ready, made last, once the emulator is set up.
 set -eu
 ROOT=/caddy-data/harness-root.crt
 i=0

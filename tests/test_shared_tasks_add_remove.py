@@ -4,9 +4,8 @@
 `test_the_twins_are_structurally_identical` checks. Even so, every test is written out once for each, so that a failure
 names the function at fault.
 
-Tests read the bytes that were sent, not the dict, because the code changes the dict afterwards. A delivery that fails
-is not raised: `post_request` stores an `ActivityPubLog` row for every attempt, even one with no inbox to go to. So a
-test that nothing was sent counts those rows.
+Tests read the bytes that were sent. A delivery that fails is not raised: `post_request` stores an `ActivityPubLog` row
+for every attempt, even one with no inbox to go to. So a test that nothing was sent counts those rows.
 """
 
 import json

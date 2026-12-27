@@ -1,12 +1,9 @@
-"""Session and remember-me cookies per storefront.
+"""Session and remember-me cookies per storefront, host-only: they carry no `Domain`.
 
-The `Secure` flag is decided by the scheme of the storefront the request was addressed to: https storefronts get it, a
-plain-http onion does not (Tor carries the traffic end to end encrypted, and a Secure cookie would not be stored over
-http). `SESSION_COOKIE_SECURE=0` (which also feeds `REMEMBER_COOKIE_SECURE`) still turns it off everywhere. The scheme
-is the storefront's configured one (`g.storefront`), never a request header or port. Cookies carry no `Domain`, so each
-storefront's cookie is host-only. App config is shared between threads, so nothing here writes to it.
-
-This module imports nothing from `app`, so `app/__init__.py` can build the login manager from it.
+The `Secure` flag follows the configured scheme of the storefront the request was addressed to (`g.storefront`), never a
+request header or port: https storefronts get it, a plain-http onion does not. `SESSION_COOKIE_SECURE=0`, which also
+feeds `REMEMBER_COOKIE_SECURE`, turns it off everywhere. App config is shared between threads, so nothing here writes to
+it. This module imports nothing from `app`, so app/extensions.py can build the login manager from it.
 """
 from flask import Response, current_app, g, has_request_context
 from flask.sessions import SecureCookieSessionInterface

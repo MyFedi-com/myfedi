@@ -1,4 +1,4 @@
-"""v1.9.3's blocklists in the alpha API on a site with a local-only domain. Asked for by `name@domain` from another
+"""Blocklists in the alpha API on a site with a local-only domain. Asked for by `name@domain` from another
 domain, a list owned by an onion account answers as one nobody holds.
 """
 import pytest

@@ -1,5 +1,5 @@
-"""Mail and other messages sent to an account outside a request link to that account's home domain, whichever
-storefront the request that triggered them was on.
+"""Mail sent to an account links to that account's home domain, whichever storefront the request that triggered it was
+on, or when a CLI job sent it.
 """
 from datetime import timedelta
 from unittest.mock import patch

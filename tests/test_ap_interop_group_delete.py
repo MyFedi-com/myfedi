@@ -5,7 +5,7 @@ community deletion with a moderator as the actor, Announced by the Group. Whoeve
 the Group's origin confirms it with a 410 or a Tombstone.
 
 A deleted Group gets `ap_deleted_at`, its local members are unsubscribed without an Undo Follow, and it becomes
-read-only: no post, reply, vote or join through the web, the API or the inbox, and nothing is delivered to it. Its
+read-only: no post, reply or vote through the web, the API or the inbox, no join, and nothing is delivered to it. Its
 content stays readable. Anything later from it is ignored and logged.
 """
 import json

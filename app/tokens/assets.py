@@ -6,8 +6,8 @@
 - **Images:** PNG, JPEG or WebP, opened by Pillow and encoded again as WebP no larger than IMAGE_EDGE on its longer
   side, which leaves every metadata block (EXIF, XMP, ICC) behind. At most IMAGE_BYTES.
 - **Per owner:** at most ASSETS_MAX assets and OWNER_BYTES together.
-- Stored under a random name with a `.bin` suffix in MEDIA (served as nothing useful by the static route), and served
-  only by `/tokens/assets/<id>.<ext>`, with its checked type and its owner's visibility rules.
+- Stored under a random name with a `.bin` suffix in MEDIA (served as nothing useful by the static route), and served by
+  `/tokens/assets/<id>.<ext>`, or under a preview's signature, with its checked type and its owner's visibility rules.
 - An asset a published set uses cannot be removed; removing an owner removes its assets.
 """
 from __future__ import annotations

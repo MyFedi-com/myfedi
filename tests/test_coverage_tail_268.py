@@ -1,4 +1,4 @@
-"""What `retrieve_mods_and_backfill` accepts from another server after a remote community is created: who becomes a
+"""What `retrieve_mods_and_backfill` accepts from another server when it backfills a remote community: who becomes a
 moderator, which posts and replies are skipped, and what a lost race does. Malformed documents are covered in
 tests/test_community_backfill.py.
 """

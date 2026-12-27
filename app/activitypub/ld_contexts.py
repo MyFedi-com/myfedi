@@ -2,8 +2,8 @@
 document's JSON.
 
 pyld's default loader fetches every `@context` URL, which the sender chooses, before the signature is checked (SSRF).
-So the known contexts are served from memory and any other is refused. The two documents are pasted in as their
-servers sent them, so URDNA2015 normalization sees exactly those bytes.
+So the known contexts are served from memory and any other URL is refused. The two documents must stay as published: a
+changed definition changes the graph a signature is checked against.
 """
 import json
 import re

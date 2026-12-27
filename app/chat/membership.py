@@ -2,7 +2,7 @@
 conversation_member beside `joined`:
 
 - `state`: 'active', or 'request' for a local recipient who does not follow the sender of a conversation's first
-  message, until they accept it or answer. A request notifies nobody (as Pixelfed's own requests).
+  message, until they accept it or answer. A request notifies nobody.
 - `hidden`: filed away by the person (Pixelfed's Hidden tab); any message in the conversation brings it back.
 - `muted`: the conversation's messages notify nobody who muted it, whatever sent them.
 

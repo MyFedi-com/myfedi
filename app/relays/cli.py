@@ -1,4 +1,5 @@
-"""The `flask relays` commands, doing from a shell what the admin page does. Registered from app/cli.py."""
+"""The `flask relays` commands, registered from app/cli.py: add, remove, retry and list relays, as the admin page does,
+and follow the accepted ones again (`refresh`)."""
 import sys
 
 import click

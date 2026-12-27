@@ -1,5 +1,5 @@
-"""Reads a post's content fields from a peer's object: content warning, languages, media address and quoted post. The
-inbox and remote lookups (app.activitypub.util) store what these return."""
+"""Reads the content fields of a post or comment from a peer's object: content warning, languages, media address and
+quoted post. app.shared.new_content stores them on a new one, app.activitypub.util on an Update."""
 from __future__ import annotations
 
 import html

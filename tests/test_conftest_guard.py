@@ -1,7 +1,7 @@
 """Unit tests for the TEST_DATABASE_URL disposability guard.
 
 Plain function tests: no database, no app fixture. tests/conftest.py's
-db_session fixture truncates every table in TEST_DATABASE_URL after every
+db_session fixture deletes every row in TEST_DATABASE_URL after every
 test, so the guard must not be defeatable by a database name that merely
 contains "test" as a substring, or by a query string/fragment appended
 after the real database name.

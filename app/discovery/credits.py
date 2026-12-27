@@ -1,8 +1,9 @@
 """Episode credits from a Castopod podcast's RSS feed.
 
 Hosts are the channel's <podcast:person> tags with the role host, co-host or none; guests are the matching item's
-role="guest" tags. The feed is untrusted: one above MAX_FEED_BYTES or declaring a DOCTYPE or ENTITY is refused, by expat
-itself, so no encoding can hide a declaration.
+role="guest" tags. A credit links to a profile only when that profile links back to the podcast. The feed is untrusted:
+one above MAX_FEED_BYTES is refused, and one declaring a DOCTYPE or ENTITY is refused by expat itself, so no encoding
+can hide a declaration.
 """
 import json
 import re

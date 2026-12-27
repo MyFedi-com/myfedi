@@ -1,6 +1,6 @@
-{#- Notifications (user.notifications). The filters are pills that are links; "Mark all as read" is a form; each row is
-    its type's template, which the read and unread routes render again. A notification about something hidden here shows
-    only the note. -#}
+{#- Notifications (user.notifications). The filters are pills that are links; "Mark all as read" is a form; a row is
+    its type's template when the notification has the details for it, else the plain _row.html. A notification about
+    something hidden here shows only the note. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/layout.html' import sorts, side_card with context %}
 {% from 'ui/modern/_components/people.html' import community_link with context %}

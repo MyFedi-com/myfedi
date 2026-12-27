@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_per_domain_ap_routes.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: an account and a community of the same name on each of three hosted domains, for tests that a
+lookup keeps to its own domain.
+"""
 import pytest
 
 from app import db

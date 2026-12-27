@@ -1,5 +1,5 @@
-"""A person's avatar and banner, replaced by an upload: the web profile page's and the Mastodon API's
-(`update_credentials`) one way of doing it."""
+"""A person's avatar and banner, replaced by an upload or removed, for the web profile page and the Mastodon, Pixelfed,
+PeerTube and ActivityPub client APIs."""
 from app.extensions import cache, db
 from app.community.util import save_banner_file, save_icon_file
 from app.models import File, User

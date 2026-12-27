@@ -15,8 +15,9 @@ The file is probed and kept as it is when it plays everywhere (one video stream,
 player decodes, AAC or no sound, MP4, short side at most VIDEO_COPY_MAX_SIDE), else transcoded to that with the upload
 renditions' limits and stopped past VIDEO_COPY_MAX_BYTES.
 
-A copy that fails is not kept and the post is remembered as failed for the onion proxy's hour; one that would not fit in
-VIDEO_COPY_CAP_BYTES is not started, which says nothing of the post and is not remembered.
+A copy that fails is not kept, and the post is remembered as failed for the onion proxy's hour unless it was our own
+disk that failed; one that would not fit in VIDEO_COPY_CAP_BYTES is not started, which says nothing of the post and is
+not remembered.
 """
 import math
 import os

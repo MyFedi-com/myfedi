@@ -1,25 +1,10 @@
-"""One gate, in front of every view, for the routes that name an account, community, feed, post or reply.
+"""One gate, in front of the views, for the routes that name an account, community, feed, post or reply. Off its own
+domain a local-only domain's rows are hidden (`hidden_here`), and a route naming one answers the same 404 as a route
+naming a row nobody holds, so the difference tells nobody what exists there. What a logged-out reader is refused is each
+view's own answer.
 
-Off its own domain a local-only domain's rows are hidden from every reader (`hidden_here`). A route naming one must
-answer exactly as a route naming a row nobody holds, or the difference tells a clearnet reader what exists on the onion.
-So both are decided here, before any view runs, with the same `abort(404)`:
-
-- an id argument (`ID_ARGUMENTS`) that names a hidden row, or no row at all, is 404 while anything is hidden on this
-  storefront, whatever the view would have answered;
-- a name argument that is a handle on a hidden domain (`bob@<onion>`), or a host argument that is a hidden domain, is
-  404 whether or not the name is held there;
-- a bare `/u/<name>` on the primary domain also finds an account by its alternate name, on any domain, so that one is
-  looked up, and 404 when it is hidden here;
-- a feed name is judged by its host alone: the view's resolver (`actor_to_feed`) answers a hidden one as one nobody
-  holds.
-
-It asks only the storefront's part of the rule (`signed_in=True`): what a logged-out reader is refused is each view's
-own answer. When nothing is hidden on this storefront only a post hidden from the whole site is refused. A string
-argument holding a NUL, which Postgres refuses, or a host argument that names no host, is 404 everywhere.
-
-Every argument of every route is either in the table or on `NON_OBJECT_ARGUMENTS`, the arguments that name nothing a
-reader could be hidden from; tests/test_hidden_routes_table.py walks the URL map and fails on any other. The same table
-tells pages which links and notifications name something hidden here (`path_hidden_here`, `hidden_notifications`).
+Every argument of every route is in the table here or on `NON_OBJECT_ARGUMENTS`; tests/test_hidden_routes_table.py fails
+on any other. The same table tells pages which links and notifications name something hidden here.
 """
 from collections import Counter
 from urllib.parse import urlsplit

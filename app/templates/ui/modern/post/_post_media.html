@@ -1,6 +1,6 @@
-{#- A post's media by type, with classic post/_post_full.html's sources and embeds. Included with the page's context by
-    post/_post_full.html, post/_watch.html and the note macro. Every embed is an iframe with a title, in a box that
-    keeps its 16:9 shape. Takes `post` and `blur_images` (post.blur_images). -#}
+{#- A post's media by type, with classic post/_post_full.html's sources and embeds, but for its Mastodon embeds.
+    Included with the page's context by post/_post_full.html, post/_watch.html and the note macro. Every embed is an
+    iframe with a title, in a box that keeps its 16:9 shape. Takes `post` and `blur_images` (post.blur_images). -#}
 {% set blur = ' m-blurred' if blur_images else '' -%}
 {# A player or page of another site, in a frame that loads when it is scrolled to. -#}
 {% macro embed(src, label) -%}

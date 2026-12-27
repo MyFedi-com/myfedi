@@ -1,4 +1,4 @@
-"""The user API's settings and notifications (app/api/alpha/utils/user.py): saving each setting, avatars and covers,
+"""The user API's settings and notifications (app/api/alpha/utils/user.py): saving the settings, avatars and covers,
 extra fields, listing notifications and marking them read.
 """
 import pytest

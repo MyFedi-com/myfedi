@@ -1,5 +1,5 @@
 """Complimentary membership: a hidden tier, given by admins and to every new local account that has never held a
-subscription, that never ends and is never paid for. Also covers the migrations that gave it to existing accounts and
+subscription, with no end date and nothing to pay. Also covers the migrations that gave it to existing accounts and
 to admins.
 """
 import importlib.util

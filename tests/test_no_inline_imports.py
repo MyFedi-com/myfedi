@@ -1,7 +1,7 @@
 """Function-level imports in app/ are a ratchet: none without a reason, and fewer over time.
 
-Every import that can sit at the top of its module does. What stays inside a function says why, on its own line or the
-comment line just above it:
+An import belongs at the top of its module. One that stays inside a function says why, on its own line or the comment
+line just above it:
 
 - ``# cycle: <reason>``: at the top it would close an import cycle (the module it names imports from this one, or
   reaches it, while this one is mid-import);

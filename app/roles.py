@@ -1,15 +1,11 @@
-"""Roles and grants: the roles a new instance starts with, and every change an admin makes to them.
-
-`flask init-db` creates the default roles, and the RBAC parity table (tests/rbac_parity.py) seeds the same ones.
+"""Roles and grants: the roles a new instance starts with (`flask init-db`), and every change an admin makes to them.
 
 Admin is the one built-in role: it holds every permission and is found by `Role.built_in`, never by its name. Staff is
-seeded, not built in: from then on it is an ordinary role an admin may edit, rename or delete. Its scopable permissions
-start out limited to the first (default) domain.
+seeded, not built in: an admin may edit, rename or delete it. Its scopable permissions start out limited to the primary
+domain. A role says which domains each of its permissions reaches; a grant only says who holds the role.
 
-A role says which domains each of its permissions reaches; a grant only says who holds the role. The rest of this module
-is what the role and grant pages (app/admin/roles_routes.py) do, so that the rules hold however a change arrives: only
-an admin changes roles or grants; an instance-only permission cannot be limited to domains; every change is in the
-modlog and is seen on the holders' next request.
+The role pages (app/admin/roles_routes.py) and the APIs change roles through here: only an admin may, each change is in
+the modlog and holds from the holders' next request. Also which roles a subscription tier carries, and who may say so.
 """
 from datetime import datetime
 

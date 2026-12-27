@@ -1,6 +1,5 @@
-"""Choices for WTForms select fields. WTForms 3.3 deprecates (value, label) tuples and dicts of option groups, and 3.4
-removes them, so every choice list a form declares or assigns goes through select_choices. The lists themselves stay
-(value, label) pairs: other code reads them as pairs."""
+"""Choices for WTForms select fields as SelectChoice objects, since WTForms is dropping (value, label) tuples and dicts
+of option groups. The lists passed in stay (value, label) pairs: other code reads them as pairs."""
 from wtforms.fields.choices import SelectChoice
 
 

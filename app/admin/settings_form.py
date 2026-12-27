@@ -3,7 +3,7 @@
 Each `Setting` names a form field and the `domain_config` column it edits. The default domain's page shows its row's
 values as the form declares its fields. On a sister domain's page each field can also say "the default domain's": a
 yes/no box becomes a three-way choice, a choice gains the option, and a number or text may be left blank. That stores
-NULL, so the default domain's value applies, and goes on applying when it changes.
+NULL (a text: NULL or ''), so the default domain's value applies, and goes on applying when it changes.
 """
 from __future__ import annotations
 

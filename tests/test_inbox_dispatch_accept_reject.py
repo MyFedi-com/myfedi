@@ -3,7 +3,7 @@ person.
 
 Two accounts are in play: the one that answers (the activity's actor, which is the community, feed or person followed)
 and the member who asked. The member is named by the Follow object inside the activity, or by the bare id of that
-Follow, as a.gup.pe sends it. The log row is asserted throughout, as some outcomes differ in nothing else.
+Follow, as a.gup.pe sends it. Most tests assert the log row, as some outcomes differ in nothing else.
 """
 from datetime import timedelta
 

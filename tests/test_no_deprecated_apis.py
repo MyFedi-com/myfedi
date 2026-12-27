@@ -1,5 +1,6 @@
-"""A ceiling on deprecated API usage, the counterpart of coverage_floors.ini: it only ever falls, and raising it to make
-a run pass defeats the point.
+"""Deprecated API calls stay out of app/ and tests/: `datetime.utcnow()` and SQLAlchemy's legacy `Query.get()`. Raising
+the ceiling or adding an exemption to make a run pass defeats the point. Also: the guards that skip a follower with no
+remote user id stay.
 
 Counted by reading the source rather than by catching warnings, because a deprecated call on a line no test reaches
 still ships.

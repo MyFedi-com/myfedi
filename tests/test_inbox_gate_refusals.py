@@ -2,8 +2,8 @@
 that is not on the allowlist, a duplicate, and an actor it cannot find.
 
 Most requests here are unsigned, which also shows that the refusal comes before the signature check. Many refusals
-answer the same 200 or 400, so the tests compare the logged message. `redis_double` is needed throughout because the
-pause switch is read from Redis right after the body.
+answer the same 200 or 400, so the tests compare the logged message. `redis_double` is needed because the pause
+switch is read from Redis right after the body.
 
 The inbox's `except BlockingIOError` has no test: Werkzeug turns such an error into a BadRequest while reading the body.
 """

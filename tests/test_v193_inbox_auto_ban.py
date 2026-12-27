@@ -1,9 +1,9 @@
-"""v1.9.3's auto-ban (/admin/users/auto_ban) in the inbox's Block and Undo(Block), app/activitypub/routes.py.
+"""The auto-ban (/admin/users/auto_ban) in the inbox's Block and Undo(Block), app/activitypub/routes.py.
 
 A remote admin's site ban of an account on ANOTHER instance is only monitored, unless that admin's instance is listed in
 `auto_ban_instances` and the reason names one of `auto_ban_instances_keywords`, when there are any. An auto-ban leaves
-an InstanceBan marker for the banning instance, so that an Undo(Block) from that instance, and from no other, reverses
-it.
+an InstanceBan marker for the banning instance, so that an Undo(Block) from that instance reverses it, and one
+from a third instance does not.
 """
 from datetime import datetime, timezone
 

@@ -1,5 +1,6 @@
-"""Where uploaded media and its renditions are stored: file names, local paths and S3 keys. A rendition's name is always
-derived from its upload's, so a removal never trusts a name stored in a record.
+"""Where uploaded media and its renditions are stored: file names, local paths and S3 keys. A rendition's name is
+derived from its upload's, or for a JPEG copy from the File's id, so a removal never trusts a rendition's name stored in
+a record.
 """
 from __future__ import annotations
 

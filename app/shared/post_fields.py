@@ -1,4 +1,4 @@
-"""Reading a post's tags, flair and poll end from what a form or a remote post gives."""
+"""Reading a post's tags, flair and poll end from what a form or an API request gives."""
 from datetime import timedelta
 from typing import List
 

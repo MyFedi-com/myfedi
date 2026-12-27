@@ -1,4 +1,4 @@
-"""Mastodon and Pixelfed send a content warning as `summary`, usually with `sensitive`. It is kept on Post and
+"""Mastodon and Pixelfed send a content warning as a Note's `summary`. It is kept on Post and
 PostReply, shown as a collapsed <details> on the post page and in place of the body in teasers, and sent back out as
 `summary`.
 """

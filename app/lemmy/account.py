@@ -1,7 +1,7 @@
-"""A person's account in Lemmy's API: signing up and out, the password, the email check, two-factor login, deleting the
-account, its settings file and its uploads. Each is alpha's handler, or the code the web's page runs, with that page's
-rules. The functions that answer no response are shared with Lemmy 1.0's routes (app.lemmy.v4.account), and their rate
-limits use shared_limit, so an address has one bucket for both versions."""
+"""A person's account in Lemmy's API: signing up and out, the password, the email check, leaving the admins, deleting
+the account, its settings file and its uploads, over alpha's handlers or the code the web's pages run. Setting up
+two-factor login is refused here. The functions that answer no response are shared with Lemmy 1.0's routes
+(app.lemmy.v4.account), and their rate limits use shared_limit, so an address has one bucket for both versions."""
 import json
 
 from flask import jsonify, request

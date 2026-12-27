@@ -1,5 +1,5 @@
-"""An activity a Group Announces from another host is not trusted on the Group's signature alone. Spec:
-docs/superpowers/specs/2026-10-10-ap-security-track-design.md, "Phase S4".
+"""An activity a Group Announces from another host must have its id and actor on one host, and a Create, Update or
+Delete is also checked at its origin. Spec: docs/superpowers/specs/2026-10-10-ap-security-track-design.md, "Phase S4".
 
 verify_announced_inner is tested directly. The dispatcher tests prove that it runs before the inner actor is looked
 up, and that every element of an Announced list gets the same check.

@@ -1,8 +1,9 @@
-"""The refresh of a community, a feed and a user against the awkward shapes a peer may send for `language`, `summary`
-and `publicKey`.
+"""Awkward shapes a peer may send in an actor document: `language`, `summary` and `publicKey` in the refresh of a
+community or feed, `summary` in that of a user, and `language` in the creation of a community.
 
-A refresh task that raises leaves the actor stale for ever: its name, icon, description, moderator list and key all
-stop being picked up. So an unreadable value is skipped and the rest applied.
+A refresh task that raises leaves the actor stale while the peer keeps sending that document: its name, icon,
+description, moderator list and key all stop being picked up. So an unreadable value never stops the rest from being
+applied.
 """
 import pytest
 

@@ -3,7 +3,7 @@ payment keeps its amounts and loses its account.
 
 A row still doing something for its member keeps the link until it stops: one paying for an active subscription, or one
 holding up a Donor label, including a label granted for good. An admin who wants those rows to lapse gives the offer a
-length. No retention set means nothing happens.
+length. With no retention set, no payment loses its account.
 """
 from datetime import timedelta
 

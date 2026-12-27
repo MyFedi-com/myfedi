@@ -1,4 +1,4 @@
-{# The one admin navigation (app/admin/navigation.py): the sections, then the current section's pages.
+{# The classic admin pages' navigation (app/admin/navigation.py): the sections, then the current section's pages.
    admin/_tabbed_nav.html and admin/_nav.html both include it; a page that includes both shows it once. #}
 {% if admin_menu_first() -%}
 {% set sections = admin_navigation(active_child if active_child is defined else None) -%}

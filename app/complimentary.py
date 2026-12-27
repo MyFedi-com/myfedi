@@ -1,8 +1,8 @@
-"""Complimentary membership: a hidden tier that admins give as a permanent 100% discount, and that every local account
-holding no subscription has. It is a subscription like the others, of its own provider kind and group, with no end date.
+"""Complimentary membership: a hidden tier that a new local account with no subscription starts with, that admins hold,
+and that they may give. It is a subscription like the others, of its own provider kind and group, with no end date.
 Nobody can buy it, and somebody holding it is not asked to pay.
 
-Only the models are needed here, so that app.utils can grant it to a new account: anything under app.payments imports
+It imports nothing of app.payments, so that app.utils can grant it to a new account: anything under app.payments imports
 its routes, which import app.utils.
 """
 import secrets

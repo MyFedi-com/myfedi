@@ -1,8 +1,9 @@
 {#- A video's or an episode's page in Tube mode: the player, the title, the channel, the actions, the description,
     chapters and the transcript. Included by post/post.html with its context. The player: an upload's file and its
     renditions as sources, with its poster and caption tracks; a remote file directly; an embed as a titled iframe
-    (_post_media.html); audio with the episode's picture. No autoplay. Times in the description, the chapters and the
-    transcript are links to ?t=, which starts the player there; player.js seeks without leaving the page. -#}
+    (_post_media.html); audio with the episode's picture. Its own player does not autoplay. Times in the description,
+    the chapters and the transcript are links to ?t=, which starts the player there; player.js seeks without leaving the
+    page. -#}
 {% from 'ui/modern/_components/people.html' import avatar, username, community_link with context %}
 {% from 'ui/modern/_components/like.html' import like with context %}
 {% from 'ui/modern/_components/boost.html' import boost with context %}

@@ -1,6 +1,6 @@
-"""Pixelfed's own routes beside Mastodon's, for its official app, in the shapes of its server's ApiV1Dot1Controller.
-Stories are app.mastodon.stories, chats app.mastodon.direct. What PieFed has no such thing for answers empty: no
-Pixelfed push relay (push is Mastodon's Web Push) and no collections."""
+"""Some of Pixelfed's own routes beside Mastodon's, for its official app, in the shapes of its server's
+ApiV1Dot1Controller. Stories are app.mastodon.stories, chats app.mastodon.direct. Collections and popular accounts
+are answered as empty lists, and Pixelfed's push relay as a 404 (push is Mastodon's Web Push)."""
 from flask import current_app, g, jsonify, request
 
 from app.extensions import db

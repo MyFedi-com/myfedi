@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_per_domain_html_routes.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: an account and a community of the same name on the primary domain and the onion, with a viewer on
+each, for tests of the HTML pages.
+"""
 from types import SimpleNamespace
 
 import pytest

@@ -6,7 +6,7 @@
 #   interop/run.sh test [args]          up, then pytest interop/ in the runner (args pass through)
 #   interop/run.sh conformance [args]   up, then interop/conformance/run.sh in the conformance-runner (args pass through)
 #   interop/run.sh apps [args]          PieFed alone, then the client-app harness (interop/apps/README.md)
-#   interop/run.sh bluesky [args]       PieFed + PLC + PDS, then interop/bluesky's end-to-end tests
+#   interop/run.sh bluesky [args]       PieFed + PLC + PDS + Jetstream, then interop/bluesky's end-to-end tests
 #   interop/run.sh bluesky-spike        PLC + PDS, then the atproto OAuth spike
 #   interop/run.sh atproto-spike        PLC + PDS (invites required) + Jetstream, then the ATProto spike
 #   interop/run.sh down                 remove the stack and its volumes

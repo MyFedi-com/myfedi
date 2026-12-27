@@ -1,5 +1,5 @@
-"""Features that came with PieFed v1.7.17: topic export and import, a member's shorter page length on two admin
-listings, the Vary header of static files, and the `get_event_start` Jinja global.
+"""Features taken from PieFed: topic export and import, a member's shorter page length on two admin listings,
+the Vary header of static files, and the `get_event_start` Jinja global.
 
 `admin_topics_import`'s "No file uploaded" branch is not tested: the form's DataRequired refuses an empty upload first.
 """

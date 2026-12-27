@@ -1,7 +1,7 @@
 """Off the onion, the onion is invisible to everyone, signed-in users and admins included.
 
 On the primary domain a user and an admin alike get, for the onion's accounts, communities, posts and replies, the 404 a
-name nobody holds gets, and every list, count and search leaves them out. A report about one names it as plain text,
+name nobody holds gets, and the lists, counts and searches leave them out. A report about one names it as plain text,
 with a note to open it on the onion; a notification about one shows the note and no link. On the onion the same viewers
 see them all. The primary domain's own rows are the control.
 """

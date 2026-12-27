@@ -2,7 +2,7 @@
     the search, the mode pill and the tools; and the main navigation. Plain links and forms, so it works with scripts
     off; the two buttons drawn hidden need modern_chrome.js, which shows them and keeps their choices. On a phone the
     same markup lays out as a header and a bottom bar, by CSS alone. Takes `mode` and `cs`, the CSRF token, from
-    base.html; `community` and `view_actor` choose where Create post goes. -#}
+    base.html; `mode` and `community` choose where Create post goes, and with `view_actor` there is no such link. -#}
 <header class="m-header">
   <a class="m-brand" href="/">
     {%- if branding.header_logo and not low_bandwidth %}<img src="{{ branding.header_logo }}" alt="" width="32" height="32">{% endif -%}

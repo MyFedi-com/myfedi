@@ -1,19 +1,19 @@
-"""ATProto spike: what PieFed's hosted Bluesky accounts and its Jetstream consumer rely on,
-run against the harness PLC directory, PDS and Jetstream.
+"""ATProto spike: what PieFed's hosted Bluesky accounts and its Jetstream consumer rely on, run against the harness PLC
+directory, PDS and Jetstream.
 
-Plays PieFed's part with the PDS admin password, as the hosted variant will:
+Plays PieFed's part with the PDS admin password:
 - the PDS issues handles under PieFed's two domains (.piefed.test, .tube.test) and answers their
   /.well-known/atproto-did through the reverse proxy;
 - createAccount refuses without an invite, takes one minted with admin auth, and takes a made-up email address;
-- PieFed writes with the account's own session: refresh rotates, a replayed refresh token is refused, and the sealed
-  password signs in again; an app password can be minted;
+- PieFed writes with the account's own session: refresh rotates, what a replayed refresh token gets is recorded, and the
+  sealed password signs in again; an app password can be minted;
 - app.bsky.* reads are proxied by the PDS to the AppView (here a stand-in served by this script at appview.test) with
   a service-auth JWT;
 - Jetstream v2 streams the account's records filtered by DID, a reconnect with a cursor replays, and a data frame from
   the client is refused (no live filter change);
 - deactivate, activate, updateHandle and deleteAccount behave as the hosted accounts need.
 
-Each step is recorded, pass or fail, in interop/spike_atproto/report.json and printed at the end. Run by
+Each step is printed as it ends and recorded, pass or fail, in interop/spike_atproto/report.json. Run by
 `interop/run.sh atproto-spike`, never by hand.
 """
 import asyncio

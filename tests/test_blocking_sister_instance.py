@@ -1,8 +1,8 @@
 """When one site serves several domains, a member can block another of them like any instance, but never their own. The
 "local instance" is that of the member's home domain, whichever domain they are visiting.
 
-`world` has a primary domain (FIRST) and a local-only one (ONION). The primary domain never shows anything of the
-onion's, so where a test runs on both, the tries from FIRST often end in a 404.
+`world` has a primary domain (FIRST) and a local-only one (ONION). On FIRST the onion's accounts and instance are not
+found, so where a test runs on both, some tries from FIRST end in a 404.
 """
 from types import SimpleNamespace
 

@@ -1,6 +1,6 @@
 """A moderator's and an admin's part of Lemmy 1.0's API: removing, locking and featuring, reports and their one queue,
-warnings, vote lists, bans and the modlog. The requests go through the /api/v3 code and the alpha API's handlers with
-their permission checks, and answer in lemmy-js-client 1.0's type.
+warnings, vote lists, bans and the modlog. Most requests go through the /api/v3 code and the alpha API's handlers, with
+their permission checks; they answer in lemmy-js-client 1.0's type.
 """
 import uuid
 from datetime import datetime, timedelta, timezone

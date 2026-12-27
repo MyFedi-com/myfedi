@@ -1,11 +1,10 @@
-{#- A post card. Included with the page's context, as classic's post/_post_teaser.html is, and returned by the set-flair
-    route to a modern page. It reads the same names: post, content_filters, show_post_community, low_bandwidth,
-    recently_upvoted, recently_downvoted, can_upvote_here, can_downvote_here, disable_voting,
-    communities_banned_from_list, joined_communities, reported_posts, moderated_community_ids, user_notes, user_flair,
-    user_pronouns, sort, locale; and `card_layout` ('card', the default, or 'list').
-
-    The filters are classic's, unchanged: a post hidden by a keyword filter is not rendered; one the viewer's settings
-    hide is folded behind a disclosure saying why; one they blur is blurred until revealed. -#}
+{#- A post card. Included with the page's context, and returned by the set-flair route to a modern page. Reads post,
+    content_filters, show_post_community, low_bandwidth, recently_upvoted, recently_downvoted, can_upvote_here,
+    can_downvote_here, disable_voting, communities_banned_from_list, joined_communities, reported_posts,
+    moderated_community_ids, user_notes, user_flair, user_pronouns, sort, locale, and `card_layout` ('card', the
+    default, or 'list'). A post matching a keyword filter set to hide completely is not rendered; one that another
+    filter or the viewer's settings hide is folded behind a disclosure saying why; one they blur is blurred until
+    revealed. -#}
 {% from 'ui/modern/_components/people.html' import username, community_link with context -%}
 {% from 'ui/modern/_components/vote.html' import vote with context -%}
 {% from 'ui/modern/_components/quote.html' import quote with context -%}

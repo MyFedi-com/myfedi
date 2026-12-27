@@ -1,7 +1,7 @@
 """Keeping a community's flair in step with the tag list its own server sends (`update_community_flair_from_tags`,
 `remove_outdated_community_flair`, `find_flair_or_create`). Removing a flair row takes the label off its posts.
 
-A row with an `ap_id` survives if that id is still listed; a row without one survives if its name is.
+A row survives if the list still has its `ap_id` or, failing that, its name.
 """
 from types import SimpleNamespace
 

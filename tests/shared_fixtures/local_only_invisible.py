@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_local_only_invisible.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: the primary domain and an onion that does not federate, with accounts and a community each, for
+tests that the onion's stay out of sight elsewhere.
+"""
 from types import SimpleNamespace
 
 import pytest

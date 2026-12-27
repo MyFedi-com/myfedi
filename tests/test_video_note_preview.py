@@ -1,8 +1,7 @@
 """A video Note's `preview` becomes the post's thumbnail, with the video attachment's alt text.
 
 Loops sends each video as a `Note` with a `video/mp4` `Document` in `attachment` (its alt text in `name`) and its own
-thumbnail in `preview`: `{type: Image, name, width, height, url: {href, mediaType}}`. Without it the player has no
-poster and card views no picture.
+thumbnail in `preview`: `{type: Image, name, width, height, url: {href, mediaType}}`.
 """
 import pytest
 from flask import current_app, g

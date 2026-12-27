@@ -1,6 +1,7 @@
 #!/bin/sh
-# Trust the harness CA (Caddy's internal root), then exec the container's real command. The first entrypoint of every
-# container that calls another over TLS; it needs the caddy-data volume at /caddy-data.
+# Trust the harness CA (Caddy's internal root), then exec the container's real command. The first entrypoint of the
+# containers that call another over TLS and are not given the CA some other way; it needs the caddy-data volume at
+# /caddy-data.
 set -eu
 ROOT=/caddy-data/harness-root.crt
 i=0

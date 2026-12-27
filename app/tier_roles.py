@@ -5,9 +5,9 @@ ended here. It ends by its expiry: when a tier no longer gives the role, the gra
 (the lapse grace, where the account lapses on its domain; else at once). The checks ignore an expired grant and
 app.roles.remove_expired_grants deletes it. A role an admin granted is never touched here.
 
-Only the models are needed, so that app.complimentary (which app.utils imports) and app.payments.core can give roles.
-The caches that hold role names belong to the API's views, which import far more: `role_names_changed` tells them, and
-app.roles listens.
+This module imports none of the API or of app.payments, so that app.complimentary (which app.utils imports) and
+app.payments.core can give roles. The caches that hold role names belong to the API's views, which import far more:
+`role_names_changed` tells them, and app.roles listens.
 """
 from datetime import timedelta
 

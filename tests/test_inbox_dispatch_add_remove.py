@@ -4,7 +4,7 @@ and a moderator made or demoted.
 A feed's own activity comes announced by the feed. A community's is mostly announced by the community here, with the
 moderator as the inner activity's actor. Its `target` names the community's featured collection (pinned posts) or its
 moderators collection. A feed's Add also subscribes the feed's local members who chose that, and its Remove unsubscribes
-them.
+those who joined through the feed and chose to leave with it.
 
 `do_subscribe` is patched where it is defined, as the dispatcher reads it from that module. Counts start at a value
 other than the column's default, so that a test cannot pass on the default alone.

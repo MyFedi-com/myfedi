@@ -4,13 +4,11 @@ The gate (matrix.py) passes only when every app did at every step what matrix.js
 apps do, and this document says it two ways for each family of apps:
 
 - what each app does: every step of the family, with each app's outcome;
-- what each app reaches of PieFed: every PieFed feature, and whether the app can use it (yes, partly, no, untested),
-  from the outcomes of the steps that reach it, or the family's reason why none can.
+- what each app reaches of PieFed: every PieFed feature, and whether the app can use it (yes, yes with some steps
+  untried, partly, no, untested), from the outcomes of the steps that reach it, or the family's reason why none can.
 
     python3 -m interop.apps.report           write interop/apps/BEHAVIOR.md
     python3 -m interop.apps.report --check   exit 1 if BEHAVIOR.md is not what matrix.json and features.json say
-
-`access` and `app_report` are also what a deployment's help pages are written from.
 """
 import sys
 from pathlib import Path

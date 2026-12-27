@@ -1,9 +1,9 @@
 """How the inbox dispatcher finds who sent an activity, before any arm runs, and `dispatch`, which the other dispatcher
 tests import.
 
-An Announce, Accept or Reject may come from a community, a feed or a person, looked up in that order. For any other
-activity the sender is looked up once: a person goes on to the arms, a community is allowed only a few activities
-(NodeBB and a.gup.pe send them), and anything else is refused.
+An Announce, Accept or Reject may come from a community, a feed, a blocklist or a person, looked up in that order.
+For any other activity the sender is looked up once: a person goes on to the arms, a community is allowed only a few
+activities (NodeBB and a.gup.pe send them), and anything else is refused.
 
 Most tests call the dispatcher directly. The last three send a signed POST to /inbox instead, to show that a real
 request reaches the same code. Inside a request `db.session` is not the dispatcher's own session, as it is in a direct

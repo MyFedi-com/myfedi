@@ -5,7 +5,7 @@ without one. The work runs in Celery tasks, and a video or audio file is decoded
 - `probe_media` validates an upload, thumbnails it, then publishes its post. `requeue_stuck_media` is the sweep that
   recovers an upload whose task was lost.
 - `make_renditions` makes a ready video's smaller copies.
-- `make_hls` packages those copies as HLS, while the admin offers it.
+- `make_hls` packages the upload and those copies as HLS, while the admin offers it.
 - `video_thumbnail` gives a video post a picture of its own.
 
 A post's upload is described by its media record, `extensions['media']`: status `processing` (waiting), `probing`

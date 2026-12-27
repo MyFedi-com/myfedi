@@ -1,4 +1,4 @@
-{#- The order of the sidebar boxes (admin.admin_sidebar). Each press is a plain form. -#}
+{#- The order of the sidebar boxes, and which are hidden (admin.admin_sidebar). Its buttons submit plain forms. -#}
 {% extends 'ui/modern/admin/_page.html' %}
 {% set active_child = 'admin_site' %}
 {% block heading %}{{ _('Sidebar boxes: %(domain)s', domain=row.domain) if row else _('Sidebar boxes') }}{% endblock %}

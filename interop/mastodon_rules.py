@@ -4,7 +4,7 @@ does against Lemmy and Mbin.
 
     python3 -m interop.mastodon_rules > tests/fixtures/ap_contracts/mastodon.json
 
-Mastodon is Ruby: nothing declares the shapes it reads, so each rule names the line it was read from. Paths are under
+Mastodon is Ruby: nothing declares the shapes it reads, so the rules name the lines they were read from. Paths are under
 Mastodon's tree at tag v5.0.1 (commit 653bf4a2b); A is app/lib/activitypub/activity.rb, act/ the activity handlers
 beside it, PActS app/services/activitypub/process_activity_service.rb, JLD app/helpers/json_ld_helper.rb, SP
 app/lib/activitypub/parser/status_parser.rb, PAS app/services/activitypub/process_account_service.rb.

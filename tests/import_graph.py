@@ -4,7 +4,8 @@ An edge is a dependency the code writes down: `from app.x import y` is an edge t
 app.x. Python also runs the `__init__` of every package on the way; those are not edges here, or every module would
 depend on `app` and nothing could be told apart. `tests/test_import_order.py` checks what really happens at load.
 
-`python -m tests.import_graph` prints the largest cycle and what each of its modules contributes to it.
+`python -m tests.import_graph` prints the sizes of the cycles, and the most imported modules of the largest: once for
+every import, once for those that run at load.
 """
 import ast
 import sys

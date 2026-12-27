@@ -1,5 +1,6 @@
-// Tests of app/templates/notifs.js, the notification stream every signed-in page includes: a new direct message reloads
-// its conversation, which marks its messages read, so it must do so only on that conversation's own page.
+// Tests of app/templates/notifs.js, the notification stream that base.html and compat_base.html include for a signed-in
+// member: a new direct message reloads its conversation, which marks its messages read, so it must do so only on that
+// conversation's own page.
 // Run: npm run test:js.
 //
 // notifs.js is a template of a classic script: its few placeholders are filled in and it runs in a vm context.

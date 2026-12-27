@@ -1,4 +1,4 @@
-"""The follow requests page: Accept accepts and Reject rejects (Reject posted to the accept route)."""
+"""The follow requests page: its Accept button accepts and its Reject button rejects."""
 from urllib.parse import urlsplit
 
 import pytest

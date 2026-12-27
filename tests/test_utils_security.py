@@ -1,7 +1,7 @@
 """The XML and SVG input filters in app/utils.py and app/svg_guard.py, and the uploads, avatars, banners and remote
 thumbnails that go through them.
 
-The filters' expectations come from the standards, not from the implementation: XML 1.0 (Fifth Edition) sections 2.2
+What the filters must let through or stop is taken from the standards: XML 1.0 (Fifth Edition) sections 2.2
 (`Char`), 2.4, 2.5, 2.7 and 2.8; RFC 3629 sections 3 and 10; and OWASP's cheat sheets on XXE and on evading XSS filters.
 """
 

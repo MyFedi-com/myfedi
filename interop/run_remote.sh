@@ -9,8 +9,8 @@
 # with podman, python3 and tar. The checkout goes to REMOTE_INTEROP_DIR there (default ~/pyfedi-interop): what git
 # tracks or would track, never an ignored file that may hold a real secret. The stack's generated state (the .env files,
 # .tokens.json, the Loops clip) is the remote stack's own and stays there between runs, since its volumes were made
-# with those secrets. podman-compose, which the host's distribution lacks, is installed into a venv beside the copy.
-# Each run's results (interop/apps/results, interop/conformance/results) come back here.
+# with those secrets. podman-compose is installed there into a venv under ~/.local/share/pyfedi-interop. The results
+# folders of the apps, the conformance tests and the two spikes come back here.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

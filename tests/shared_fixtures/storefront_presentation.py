@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_storefront_presentation.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixtures: an onion domain served beside the canonical one, and an image post whose addresses all name the
+canonical one.
+"""
 import pytest
 
 from app import cache, db

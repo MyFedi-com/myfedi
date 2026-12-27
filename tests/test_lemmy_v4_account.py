@@ -1,5 +1,5 @@
-"""A person's account in Lemmy 1.0's API: login, sign-up, password, settings, blocks and uploads. The endpoints reuse
-the /api/v3 functions or the alpha API's handlers, with their checks and rate limits, and answer in lemmy-js-client
+"""A person's account in Lemmy 1.0's API: login, sign-up, password, settings, blocks and uploads. Most endpoints reuse
+the /api/v3 functions or the alpha API's handlers, with their checks and rate limits; they answer in lemmy-js-client
 1.0's types.
 """
 import json

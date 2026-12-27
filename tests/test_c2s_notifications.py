@@ -1,5 +1,5 @@
-"""The C2S notifications read: the owner of a token reads their notifications as ordinary activities, newest first.
-Reading marks nothing read.
+"""The C2S notifications read: the owner of a token reads their notifications newest first, replies, mentions and
+follows as ordinary activities. Reading marks nothing read.
 """
 from itertools import count
 

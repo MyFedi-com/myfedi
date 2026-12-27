@@ -1,5 +1,5 @@
-{#- An admin page: the admin menu, the domain picker, then what the page fills in: `heading`, `body`. A page sets
-    `active_child`, the menu page it belongs to, and `picked=false` where classic shows no picker. -#}
+{#- An admin page: the admin menu, the domain picker, then what the page fills in: `heading`, `body`. A page may set
+    `active_child`, the menu page it belongs to, and `picked=false` to leave the picker out. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
 {% from 'ui/modern/_components/settings.html' import section, send, ask, token, radios, day with context %}

@@ -1,5 +1,5 @@
 {#- A person's hover card (user.user_preview), which the username macro loads when a pointer rests on a name. Following
-    is a real form, as on the profile. Its heading is not a page heading: the card sits inside a name. -#}
+    is a real form, as on the profile. Its title is no heading element: the card sits inside a name. -#}
 {% from 'ui/modern/_components/people.html' import avatar with context -%}
 <span class="m-hovercard-body" role="group" aria-label="{{ user.display_name() }}">
   <span class="m-hovercard-head">{{ avatar(user) }}

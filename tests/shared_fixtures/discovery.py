@@ -1,4 +1,6 @@
-"""Fixtures from tests/discovery_fixtures.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: a logged-in admin with the 'change instance settings' permission, for tests of the discovery admin
+pages.
+"""
 import pytest
 
 from app import db

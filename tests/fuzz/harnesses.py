@@ -1,6 +1,5 @@
-"""Re-exports the sanitizer checks of tests/fuzz/targets/sanitizers.py under their old module name.
-
-New code should import from tests.fuzz.targets instead.
+"""Re-exports the sanitizer checks of tests/fuzz/targets/sanitizers.py under a second module name. Nothing in this
+repository imports it: use tests.fuzz.targets.
 """
 
 from tests.fuzz.targets.sanitizers import (check_allowlist_html,

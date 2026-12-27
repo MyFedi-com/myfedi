@@ -1,12 +1,10 @@
 """Signing in to gpodder sync. An app password (app.oauth_server.tokens.issue_app_password) by HTTP Basic signs in any
-call; AntennaPod sends it to login.json alone and carries the `sessionid` cookie that sets: the token's id, signed, for
-a day. Every call re-reads the token, so revoking its app ends a session at once. The path's user name must be the
-person signed in. The login gate leaves these routes to this check, as require_oauth's.
+call, and so does the `sessionid` cookie login.json sets: the token's id, signed, for a day. Every call re-reads the
+token, so revoking its app ends a session at once. The path's user name must be the person signed in. The login gate
+leaves these routes to this check.
 
 Failed sign-ins are counted per address and account named in the path, and refused with a 429 past MAX_FAILURES in
-FAILURE_WINDOW, checked before a password is tried. By account too, since onion clients share one address key, as people
-behind one NAT do. Good calls are never counted: Kasts and gPodder send Basic on every one. A counter of its own, not a
-limiter decorator, which on this wrapper would sit on no routed view (tests/test_onion_guard_limits.py).
+FAILURE_WINDOW, checked before a password is tried. By account too, since many people can share one address key.
 """
 from functools import wraps
 

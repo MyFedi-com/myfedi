@@ -2,10 +2,10 @@
 instances, and the admin roles of Mbin ones. The first half is in `test_shared_tasks_maintenance_health.py`.
 
 The `software` of an instance decides which part runs. The first half always runs before it, so `_quiet_http_half` keeps
-it harmless: it adds two failures and changes nothing else.
+it quiet: it only adds two failures, as an instance that doesn't answer gets.
 
-An error in these parts is swallowed and counted as one more failure. So a test that expects something to be skipped
-also checks that `failures` rose by exactly two: more would mean a crash, not a skip.
+An error in these parts is swallowed and counted as one more failure. So several tests that expect something to be
+skipped also check that `failures` rose by exactly two: more would mean a crash, not a skip.
 """
 
 from datetime import timedelta

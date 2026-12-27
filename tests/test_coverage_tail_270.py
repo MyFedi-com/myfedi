@@ -1,6 +1,6 @@
 """Small decisions across `app/utils.py`, `app/models.py` and `app/model_helpers.py`: whether a purge or an S3 delete
-runs at once or is queued, the languages a form offers, posts with a blocked image, the warnings about a community that
-will not receive a post, guessing a MIME type, and how a feed names its people.
+runs at once or is queued, the languages a form offers, posts with a blocked image, the warnings to a reader who blocked
+a community's instance or was banned from it, guessing a MIME type, and how a feed names its people.
 """
 from unittest.mock import patch
 

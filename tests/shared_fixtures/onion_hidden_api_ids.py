@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_onion_hidden_api_ids.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixtures: the alpha API with an admin who has the moderation permissions, and reports about the onion's
+content beside one about the primary domain's.
+"""
 import pytest
 
 from app import db

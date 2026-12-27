@@ -1,7 +1,7 @@
 """The registration form's own validators (app/auth/forms.py).
 
-WTForms runs a field's validator chain before its `validate_<name>` method, so a value the chain refuses never reaches
-that method. The helpers below call the method directly, on a form whose field data they set, to test it alone.
+WTForms runs a field's validator chain before its `validate_<name>` method. The helpers below call the method directly,
+on a form whose field data they set, to test it alone.
 """
 import pytest
 from wtforms.validators import ValidationError

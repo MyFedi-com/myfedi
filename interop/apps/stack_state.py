@@ -7,7 +7,8 @@ containers mount, mounted here too (compose.interop.yaml). Nothing is restarted,
 
 * the database: every table of the public schema is copied into the schema SNAPSHOT, with every sequence's value. A
   restore empties the public tables and copies the snapshot back in one transaction, with triggers (and so foreign
-  keys) off while it does (session_replication_role), then sets the sequences back. Connections PieFed holds stay open.
+  keys) off while it does (session_replication_role), then sets the sequences back. Sessions left idle in a transaction
+  are ended first, as their locks would block it.
 * Redis: every key of every database, by DUMP with its time to live, kept in memory here; a restore empties Redis and
   RESTOREs them.
 * the folders: copied here with rsync, and copied back with --delete.

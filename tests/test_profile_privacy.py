@@ -1,5 +1,5 @@
 """Profile privacy (app.profile_privacy): a local user's profile shows other people their microblog posts, and their
-community posts, comments and followers only as they choose.
+community posts, comments and followers only as they choose. Their staff see everything.
 
 The rules first, then each surface: the web profile, its RSS feed, the alpha API, the Mastodon account, the ActivityPub
 followers collection, the counts, the settings page and the migration.

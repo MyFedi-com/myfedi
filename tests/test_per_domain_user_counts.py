@@ -1,6 +1,6 @@
-"""User counts per domain. A count served to other servers or to logged-out callers covers the primary domain's
-accounts only, as NodeInfo's does. The home page's counts follow the domain the page is on, and its cached fragment is
-one per domain.
+"""User counts per domain. The site API and the instance chooser count the accounts of the domain they describe, which
+on the local-only onion is the primary domain. The home page's counts follow the domain the page is on, and its cached
+fragment is one per domain.
 """
 import re
 

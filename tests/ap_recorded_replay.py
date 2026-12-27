@@ -1,10 +1,10 @@
 """Replay what a real peer sent PieFed in the interop harness.
 
-interop/capture_peer_activities.py drives a Mastodon or PeerTube against PieFed and records each activity PieFed's
-inbox received, in order, with the actors involved (tests/fixtures/ap_documents/<peer>-<version>.recorded.json). A
-replay puts them through our inbox in that order, in a world holding what the harness held. The harness's PieFed is
-`piefed.test`; the replay renames it to this test server, so every reference to alice, a community or a post finds
-ours.
+interop/capture_peer_activities.py drives a Mastodon or PeerTube against PieFed and records what the peer sent in each
+step, as PieFed's inbox logged it, with the actors involved
+(tests/fixtures/ap_documents/<peer>-<version>.recorded.json). A replay puts it through our inbox in that order, in a
+world holding what the recording refers to. The harness's PieFed is `piefed.test`; the replay renames it to this test
+server, so every reference to alice, a community or a post finds ours.
 """
 import json
 import re

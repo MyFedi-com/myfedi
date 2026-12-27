@@ -4,8 +4,8 @@ resendVerification, resendVerificationStore).
 The app opens /i/app-email-verify (or /i/app-email-resend) in a browser, the person gives their address, with the
 captcha and application answer the web form asks for, and a code is mailed to it (app.shared.signup_code). Pixelfed
 then redirects to its app's `pixelfed://` scheme; this site redirects only to its own pages, so the next page shows
-a fixed `pixelfed://verifyEmail` link instead. A 404 where the web's sign-up form takes no sign-ups, and for
-someone signed in."""
+a fixed `pixelfed://verifyEmail` link instead. A 404 where in-app sign-up is not offered
+(signup_code.offered), and for someone signed in."""
 from urllib.parse import urlencode
 
 from flask import abort, g, request

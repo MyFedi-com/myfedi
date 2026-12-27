@@ -2,11 +2,11 @@
  * Pyroclast, a theme in ember colours.
  *
  * Loaded after Bootstrap and after app/static/styles.css, so plain
- * specificity usually wins; `!important` only where the base stylesheet uses it too.
+ * specificity usually wins.
  *
  * Three mode selectors, not two. app/templates/base.html emits <html> with NO
  * data-bs-theme attribute; app/static/js/set_theme.js stamps it from
- * localStorage, falling back to prefers-color-scheme. So the attribute is
+ * localStorage, falling back to the system's preference. So the attribute is
  * absent until JS runs, and absent forever if JS is off:
  *
  *   1. no attribute            -> :root, warm paper (safe against Bootstrap's

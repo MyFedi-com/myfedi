@@ -1,5 +1,6 @@
 """Followers-only content on profiles, bookmarks, alerts, read and hidden posts, and the API's lists of a person's
-content: only the author and accepted followers see it. Also what a profile shows of a private community.
+content: here the author and an accepted follower see it, and strangers and admins do not. Also what a profile shows of
+a private community.
 """
 from unittest.mock import patch
 

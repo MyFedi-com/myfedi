@@ -1,5 +1,5 @@
-"""Accessibility of the rendered pages' markup: labels, names and roles that a Lighthouse or axe scan checks, and the
-status announcements around votes."""
+"""Accessibility of the rendered pages' markup: labels, names and roles, the status announcements around votes, and the
+words and scripts only a member's page carries."""
 import re
 
 import pytest

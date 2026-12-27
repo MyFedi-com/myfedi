@@ -3,7 +3,7 @@ unchanged otherwise.
 
 It has four rules, chosen by the URL's shape: post, comment, community, and a fallthrough for any other shape. One class
 per rule, each with a match that rewrites and a lookup that misses, so the rewrite depends on the row and not on the
-shape alone.
+shape alone. A local community's URL is returned unchanged even though its row exists.
 """
 from app import db
 from app.utils import rewrite_href

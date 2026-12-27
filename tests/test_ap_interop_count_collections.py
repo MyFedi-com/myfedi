@@ -1,5 +1,6 @@
-"""Collections that give a count and no items: `following` on a Group, `liked` on a Person, and the inline `likes` and
-`dislikes` of local posts and comments and `shares` of posts, each also served at its own id.
+"""Collections that give a count and no items: `following` on a Group, `liked` on a Person (to anyone but its owner, who
+gets the items with a token), and the inline `likes` and `dislikes` of local posts and comments and `shares` of posts,
+each also served at its own id.
 """
 import pytest
 

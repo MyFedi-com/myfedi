@@ -5,7 +5,7 @@ mode (`data-bs-theme="dark"`, set by app/static/js/set_theme.js). Both images ar
 that matches; with no dark logo the page has the one image it always had. Only what pages show changes: og:image,
 favicons, the PWA manifest and the actor icon keep the logo, since nothing says which mode their reader is in.
 
-`logo_dark` is the upload (an SVG as uploaded, else a PNG of at most 100 pixels) and `logo_dark_152` what the header
+`logo_dark` is the upload (an SVG as uploaded, else a PNG at most 100 pixels wide) and `logo_dark_152` what the header
 shows of a raster upload, as `logo` and `logo_152` are for the logo. A domain with its own logo or dark logo
 takes its dark logo from its own row alone: a blank one is its own logo in dark mode, never the default domain's dark
 logo beside its own logo."""

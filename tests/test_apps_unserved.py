@@ -1,4 +1,4 @@
-"""interop/apps/unserved.py: the calls PieFed answered 404 or 405 in a harness run, folded and counted."""
+"""interop/apps/unserved.py: the calls PieFed answered 404, 405 or 5xx in a harness run, folded and counted."""
 import io
 
 from interop.apps import unserved

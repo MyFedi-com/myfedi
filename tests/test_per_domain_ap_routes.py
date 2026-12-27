@@ -1,7 +1,7 @@
 """ActivityPub and WebFinger routes find a local name on its own domain.
 
-`bob` and `art` are on the primary domain, the onion and a second federating domain, shop.example. The shop's rows come
-first in the tables, so a lookup that ignores the domain finds them and serves the wrong document. Each
+`bob` and `art` are on the primary domain, the onion and a second federating domain, shop.example. The primary domain's
+rows are made last, so a lookup that ignores the domain is likely to find another's and serve the wrong document. Each
 shop row differs from the primary domain's in what its document says, so that shows.
 """
 import json

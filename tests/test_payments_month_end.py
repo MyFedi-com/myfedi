@@ -1,6 +1,6 @@
-"""When a subscription ends, for every provider. A cancelled one ends with its current subscription month, or when what
-was paid for runs out if that is sooner. A whole refund ends it at once. A cancelled yearly plan's unused months are
-owed back pro rata.
+"""When a subscription ends, for every provider. One its member cancels here ends with its current subscription month,
+or when what was paid for runs out if that is sooner. A whole refund ends it at once. A cancelled yearly plan's unused
+months are owed back pro rata.
 """
 from datetime import datetime, timedelta
 from types import SimpleNamespace

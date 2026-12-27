@@ -1,9 +1,9 @@
 """An LD signature is honoured only for a document whose JSON it covers. RsaSignature2017 signs the URDNA2015 graph
 while the app reads the JSON keys, so a document can be changed without breaking its signature.
 
-The tampers below keep a genuine signature and must be refused, both by `LDSignature.verify_signature` and at each
-inbox path that accepts a document on an LD signature. The later tests cover what even a covering signature cannot
-vouch for: content, addressing and deletions are taken from the origin.
+The tampers below keep a genuine signature and must be refused, both by `LDSignature.verify_signature` and at each inbox
+path that accepts a document on an LD signature. The later tests cover what even a covering signature cannot vouch for:
+content and addressing are taken from the origin, and a Delete counts only once the origin no longer serves the object.
 """
 import copy
 import json

@@ -1,23 +1,14 @@
-"""The addresses and e-mail domains an admin refuses (Mastodon's `ip_blocks`, `email_domain_blocks` and
-`canonical_email_blocks`), for the admin's sign-up blocks page and every API.
+"""The IP addresses, e-mail domains and e-mail addresses an admin refuses, for the admin's sign-up blocks page and every
+API.
 
-- **IP blocks** are PieFed's IP bans (`IpBan`), which a ban with "ban IP address" makes too. One blocks a single
-  address: an account cannot be made from it (one made is banned at once) and nobody signs in from it
-  (`app.utils.user_ip_banned`, which the logins and sign-ups ask).
+- **IP blocks** are the site's IP bans (`IpBan`), which banning a user can make too. An account made from one is made
+  banned or refused, and nobody but the first account signs in from it.
 - **E-mail domain blocks** (`EmailDomainBlock`) refuse an address at that domain or under it.
-- **E-mail address blocks** (`CanonicalEmailBlock`) refuse one address in every spelling that reaches the same box:
-  lower case, with dots and anything after a `+` taken out of its local part, kept only as a SHA-256 digest, as
-  Mastodon keeps them.
+- **E-mail address blocks** (`CanonicalEmailBlock`) refuse one address in every spelling that reaches the same box, kept
+  as a SHA-256 digest. Either e-mail block holds at sign-up, at a change of address, at sign-in and for a live session.
 
-An address refused by either is refused at sign-up (the web form, every API, connected-account sign-up), when an
-account changes its address, at sign-in, and for a live session or token (as a ban is: `app.models.user_email_refused`);
-the first account never is (as a ban never stops it). Each address is compared in one normal form, its domain in IDNA
-(app.email_address); at sign-up an address whose domain cannot be read is refused.
-
-Managing them is 'manage blocklists', which reaches every domain (these lists do). Nobody may block their own address,
-nor make a block that would shut out an account they may not act on (an admin, the first account, a role holder but
-for an admin acting: app/permissions.py's hierarchy). An IP ban a user ban made is lifted with 'ban users', as the
-web's unban is (`IpBan.source`).
+Managing them takes 'manage blocklists'. Nobody may block their own address, nor shut out an account they may not act
+on.
 """
 import re
 

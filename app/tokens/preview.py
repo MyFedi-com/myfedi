@@ -1,8 +1,9 @@
 """The customizer's preview: a real page rendered with a draft token set applied, for the customizer to frame.
 
 - **Signed** for one owner's one draft on one domain, and short-lived (LIFETIME): the set's id, the owner, the draft's
-  timestamp and the domain's instance are in the signature; a newer draft, another domain or an expired link is a
-  plain 404, as is a site with no customizer set.
+  timestamp and the domain's instance are in the signature; another domain or an expired link is a plain 404, as is a
+  site with no customizer set. A newer draft is one for the page; what the page loads follows the newest draft while the
+  signer may still edit it.
 - **As nobody:** `DropPreviewCookies` removes the request's cookies before the app sees them, so no session is read,
   and the response carries no Set-Cookie. The page is rendered by a nested request for the owner's page, which
   inherits nothing of the visitor.

@@ -1,5 +1,5 @@
-"""`?content_type=galleries` lists a community's image posts, from any platform. The microblogs community offers it as
-a filter in its navigation, and other communities do not.
+"""`?content_type=galleries` lists a community's image and gallery posts, from any platform. The microblogs community
+offers it as a filter in its navigation, and other communities do not.
 """
 import re
 

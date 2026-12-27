@@ -1,4 +1,4 @@
-"""A synced community that an admin deletes is unfollowed and never added again."""
+"""A synced community that an admin deletes is unfollowed, and the sync never adds it again."""
 import inspect
 from unittest.mock import patch
 

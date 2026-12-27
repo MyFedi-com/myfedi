@@ -9,8 +9,7 @@ unnoticed: its decoders throw on one, and one bad element fails a whole list.
 Only the classes the named roots reach are kept (the models the API's answers are decoded into), with every enum.
 
 Only @JsonSerializable classes are read: a model with a fromJson written by hand (the token, TokenAPI) and every
-widget are left out, and a test checks those by hand. A field is left out when its @JsonKey excludes it from decoding
-or gives it a default."""
+widget are left out. A field is left out when its @JsonKey excludes it from decoding or gives it a default."""
 import json
 import os
 import re

@@ -1,7 +1,7 @@
 """FediTest node driver for the interop stack's PieFed. Writes go through the alpha API (interop.clients.PieFed); reads
-come from the database, because the alpha API shows neither follows nor who liked what. Anything not overridden here
-PieFed cannot do through those, and FediverseNode records it as skipped: announce (the alpha API has no boost),
-update and delete of notes, accept and reject of follow requests."""
+come from the database, because the alpha API lists no follows, and who voted only to moderators. Anything not
+overridden here PieFed cannot do through those, and FediverseNode records it as skipped: announce (the alpha API has no
+boost), accept and reject of follow requests."""
 import os
 import time
 from typing import Any

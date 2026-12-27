@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_front_page_view_filters.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: five communities that differ in privacy, home server and whether All and Popular show them, for
+tests of the front page's filters.
+"""
 import pytest
 from flask import g
 

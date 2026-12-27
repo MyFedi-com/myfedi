@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_local_only_actors_hidden.py that other test modules request (registered in tests/conftest.py)."""
+"""The world of tests/test_local_only_actors_hidden.py, which the fixtures in onion_hidden_on_clearnet.py build on
+(registered in tests/conftest.py).
+"""
 from types import SimpleNamespace
 
 import pytest

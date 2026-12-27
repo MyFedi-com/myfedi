@@ -1,7 +1,7 @@
-"""What runs around every web request: the names templates see, the before_request hooks (storefront, onion session,
-login, bot challenge, site globals) and the after_request hook that sets the security, CORS and cache headers.
-`register_request_hooks` installs it all; the order it registers hooks in is what makes them safe.
-"""
+"""What the app runs around a web request: the names templates see, the before_request hooks (storefront, onion session,
+login, bot challenge, site globals) and the after_request hooks (the security, CORS and cache headers, the storefront's
+links, the visit count). `register_request_hooks` installs them, in an order that matters: later hooks use what earlier
+ones set."""
 from datetime import datetime
 import os
 

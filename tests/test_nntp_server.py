@@ -1,4 +1,5 @@
-"""PieFedNNTPServer (app/nntp/server.py) refuses malformed client input with the NNTP errors its handler answers.
+"""PieFedNNTPServer (app/nntp/server.py): a user name holding NUL is refused as a failed login, an article carries the
+headers RFC 5536 makes mandatory, and OVER's fields are the ones LIST OVERVIEW.FMT names.
 
 The connection handler catches NNTPAuthenticationError around auth_user and nothing else, so any other exception
 out of it drops the connection without a reply.

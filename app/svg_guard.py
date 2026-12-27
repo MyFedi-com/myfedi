@@ -1,4 +1,5 @@
-"""Refuses SVG files whose entity declarations could expand, and drops those the sanitizer did not pass."""
+"""Refuses SVG files that declare entities or whose markup it cannot read plainly, and drops those the sanitizer did not
+pass."""
 from __future__ import annotations
 
 import os

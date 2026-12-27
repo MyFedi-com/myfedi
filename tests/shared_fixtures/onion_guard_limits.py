@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_onion_guard_limits.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixtures for tests of login limits and refusals: an onion domain and an account on it, a clock the test
+moves, LDAP on or off, and an app with rate limits.
+"""
 from types import SimpleNamespace
 from unittest.mock import patch
 

@@ -1,5 +1,5 @@
-"""Which posts go to which connected accounts: the one place that decides it, asked when a post is published or edited
-and again before each send."""
+"""Whether a post may go to a connected account: asked when a post is published or edited, again before each send, and
+when a hosted Bluesky account is filled with older posts."""
 from urllib.parse import urlsplit
 
 from flask_babel import _

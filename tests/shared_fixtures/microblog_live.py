@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_microblog_live.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixtures: the microblogs community, a local viewer and a remote author whose notes `live.toot()` creates,
+and a client that is not logged in.
+"""
 from types import SimpleNamespace
 
 import pytest

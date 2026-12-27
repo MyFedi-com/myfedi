@@ -1,4 +1,4 @@
-"""Upstream v1.9.3's second factor: setting up, confirming and removing TOTP on the Security page, the /auth/login/totp
+"""The second factor: setting up, confirming and removing TOTP on the Security page, the /auth/login/totp
 step after a password login, and the trusted-device cookie that skips that step.
 """
 from datetime import timedelta

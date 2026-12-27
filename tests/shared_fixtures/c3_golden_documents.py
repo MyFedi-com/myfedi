@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_c3_golden_documents.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: a primary domain whose site, account, community and feed have only fixed values, for tests that
+compare ActivityPub documents with stored copies.
+"""
 import pytest
 
 from app import cache, db

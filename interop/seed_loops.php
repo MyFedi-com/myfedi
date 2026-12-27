@@ -1,7 +1,7 @@
 <?php
-// Seed the harness Loops (run.sh pipes this into `php artisan tinker`): admin settings with federation on, OAuth keys,
-// a personal access client, users lucy and mia, remote video allowed from piefed.test, the relay subscription, mia's
-// API token as MIA=<token> and lucy's on the last line as TOKEN=<token>. Safe to repeat.
+// Seed the harness Loops (run.sh runs this with `php artisan tinker --execute`): admin settings with federation on,
+// OAuth keys, a personal access client, users lucy and mia, remote video allowed from piefed.test, the relay
+// subscription, mia's API token as MIA=<token> and lucy's on the last line as TOKEN=<token>. Safe to repeat.
 if (! App\Models\AdminSetting::where('key', 'federation.enableFederation')->exists()) {
     Artisan::call('db:seed', ['--class' => 'AdminSettingsSeeder', '--force' => true]);
 }

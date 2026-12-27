@@ -4,10 +4,10 @@ the thumbnail, and stores polls and events.
 Tests call `edit_post` directly with `user=`, so they need no login or request context. `from_scratch=False` is an edit
 by a user, and is what turns the clean-up of the old url, tags and poll on.
 
-A url not decided by its host or extension gets a HEAD request (`is_image_url`), so the route's content type picks the
-arm: `image/png` takes the image arm, which fetches no page, and `text/html` takes one of the others, which fetch it
-(unless the caller supplies the image url) and need a GET route too. `http_mock` fails a test that registers a route it
-never calls.
+A new url gets a HEAD request (`is_image_url`) whatever its host or extension; the post's existing url gets one only
+when those do not decide its type. For a new url the content type picks the arm: `image/png` takes the image arm, which
+fetches no page, and `text/html` one of the others, which fetch it (the last not when the caller supplies the image url)
+and need a GET route too. `http_mock` fails a test that registers a route it never calls.
 
 Thumbnails are written under `app/static/` of the working directory, which `chdir_upload` moves to a scratch one.
 """

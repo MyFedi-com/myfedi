@@ -1,5 +1,5 @@
-"""`api_log_user_in` (app/shared/auth.py), the API's password login. A user who is banned, or whose IP address or
-browser is banned, is refused with the same answer as a wrong password.
+"""`api_log_user_in` (app/shared/auth.py), the alpha API's password login. A user who is banned, or whose IP address or
+browser is banned, is refused with the same answer as a wrong password. User 1 is exempt from every ban.
 """
 import contextlib
 from types import SimpleNamespace

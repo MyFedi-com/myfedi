@@ -1,6 +1,6 @@
 """Lemmy 0.19's models, made from /api/alpha's. Alpha's began as Lemmy's, so most of a model is renamed fields; what
-Lemmy requires and PieFed has no such thing for gets the value that says "not here". Every function takes alpha's dict
-for the model and returns Lemmy's; tests/lemmy_app_contract.py checks each against the models Jerboa decodes."""
+Lemmy requires and PieFed has no such thing for gets the value that says "not here". Most functions take alpha's
+dict for a model and return Lemmy's; the tests check answers against Jerboa's models (tests/lemmy_app_contract.py)."""
 from datetime import datetime
 
 from app.rfc3339 import utc_z

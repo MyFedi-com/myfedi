@@ -1,7 +1,7 @@
 """`edit_community`, which announces an edited local community as an ActivityPub Update of its Group.
 
 The tests read the JSON body that respx captured. A delivery needs a moderator (`_seed`), an online community instance
-(`_make_deliverable`), and a follower: an instance with an inbox and a member of the community (`_follower`). The tests
+(`_make_deliverable`), and a follower: an instance with an inbox and a member of the community (`_follower`). Most tests
 that expect nothing to be sent still create a follower, but no route, because `http_mock` fails when a registered route
 is never called. They count `ActivityPubLog` rows: `post_request` writes one for every delivery it attempts.
 """

@@ -1,7 +1,7 @@
 # The interop harness: PieFed built from this tree beside the servers and client apps it is tested with, behind Caddy
-# with an internal CA on *.test names. Run via interop/run.sh, never by hand. Nothing here is published to the host network.
-# Its own project and pod: unnamed, it would be `pyfedi` like compose.test.yaml's stack, and each stack's `down`
-# would remove the other's containers.
+# with an internal CA on *.test names. Run via interop/run.sh, never by hand. Nothing here is published to the host
+# network. Its own project and pod: unnamed, it would be `pyfedi` like compose.test.yaml's stack, and each stack's
+# `down` would remove the other's containers.
 name: pyfedi-interop
 
 x-trust: &trust

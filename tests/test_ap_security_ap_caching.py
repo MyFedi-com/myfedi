@@ -1,7 +1,8 @@
 """What a shared cache may do with a public post or comment response.
 
-A public object is answered alike to every requester and varies on Accept alone. None of these views is cached
-server-side: Flask-Caching's @cache.cached keys on the URL alone, and a non-public object is answered per signer.
+Outside secure mode a public object is answered alike to every requester and varies on Accept alone. None of these views
+is cached server-side: Flask-Caching's @cache.cached takes no account of the headers, and a non-public object is
+answered per signer.
 """
 import pytest
 

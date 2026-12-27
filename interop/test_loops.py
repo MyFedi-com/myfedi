@@ -1,5 +1,5 @@
-"""Loops both ways: Loops lucy's videos reach PieFed with their thumbnail, alt text and title, and
-through the relay a video of mia's, whom nobody here follows; comments cross both ways; a delete arrives. PieFed
+"""Loops both ways: Loops lucy's videos reach PieFed with their thumbnail, alt text and title, and through the relay a
+video of mia's, whom nobody here follows yet; comments cross both ways; a delete arrives. PieFed
 alice's video-channel upload reaches lucy's Following feed as a Loops video, and a like and an edit follow it. A first
 Follow of a Loops account, which Loops drops, ends accepted. Every wait is bounded."""
 import os

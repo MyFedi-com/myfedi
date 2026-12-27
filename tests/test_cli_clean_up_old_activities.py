@@ -1,6 +1,5 @@
 """`flask clean_up_old_activities` (app/cli.py), run by email_notifs.sh, deletes ActivityPubLog rows older than 3 days.
-Admin -> Activities and the delivery checks read these rows, so a wrong comparison would either wipe recent ones or
-never prune.
+Admin -> Activities lists these rows, so a wrong comparison would either wipe recent ones or never prune.
 """
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo

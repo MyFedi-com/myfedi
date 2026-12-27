@@ -1,5 +1,5 @@
-"""The admin area in the modern UI: every page is a modern one, offers every action and field classic's does, and asks before
-an action a slip should not do. Each such action is a plain form, so all of it works without scripts."""
+"""The admin area in the modern UI: every page is a modern one, offers every action and field classic's does, and
+asks before an action a slip should not do. Each such action is a plain form."""
 import pytest
 
 from app import db

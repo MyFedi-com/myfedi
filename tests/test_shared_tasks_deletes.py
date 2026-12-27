@@ -2,8 +2,8 @@
 Undo of one), and the batch that deletes posts with a blocked image.
 
 A local community announces the Delete to its followers' instances and signs it, but microblog servers such as Mastodon
-get the author's own. A remote community is sent the user's own. A post's Delete also goes to the author's own
-followers, unless a moderator removed it. A private message's goes to its recipient.
+get the author's own. A remote community is sent the user's own. A post's Delete also goes to the followers of
+whoever deletes it, unless a reason is given, as for a moderator's removal. A private message's goes to its recipient.
 
 A delivery that fails is not raised: `post_request` stores an `ActivityPubLog` row for every attempt, even one with no
 inbox or to a route that isn't mocked. So a test that something was not sent counts those rows.

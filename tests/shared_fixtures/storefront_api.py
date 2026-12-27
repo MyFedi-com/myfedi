@@ -1,4 +1,4 @@
-"""Fixtures from tests/test_storefront_api.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: an onion domain served beside the canonical one."""
 import pytest
 
 from app import cache, db

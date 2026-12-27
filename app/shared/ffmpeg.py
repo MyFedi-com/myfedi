@@ -1,5 +1,5 @@
-"""ffprobe and ffmpeg in a sandbox: local files only, 60 s, 1 GiB of address space. A transcode gets a time limit that
-grows with the video's length instead, within one budget per upload."""
+"""ffprobe and ffmpeg in a sandbox: local files only, 1 GiB of address space, and 60 s for a probe or a picture. A
+transcode's limit grows with the video's length instead, up to an hour, and an HLS packaging's is its caller's."""
 import json
 import os
 import resource

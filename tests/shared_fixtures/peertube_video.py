@@ -1,4 +1,4 @@
-"""Fixtures from tests/peertube_video_fixtures.py that other test modules request (registered in tests/conftest.py)."""
+"""The fixtures that go with the helpers in tests/peertube_video_fixtures.py (registered in tests/conftest.py)."""
 import copy
 import uuid
 

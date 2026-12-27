@@ -1,6 +1,5 @@
 """Mutes, through Mastodon's mute, unmute, mutes and relationships: a muted account leaves the muter's timelines, and
-with its notifications their notifications, until it expires or is undone. A profile and a thread still show the muted,
-as Mastodon's do.
+with its notifications their notifications, until it expires or is undone. A profile and a thread still show the muted.
 """
 from datetime import timedelta
 from itertools import count

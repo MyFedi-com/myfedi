@@ -1,5 +1,6 @@
-"""The alpha API over HTTP: the post routes. They are driven through the test client, so each route's body runs and its
-response is validated against the schema it declares.
+"""The alpha API over HTTP: the post routes, except the scheduled-post ones (tests/test_api_scheduled_posts.py). They
+are driven through the test client, so each route's body runs and its response is validated against the schema it
+declares.
 """
 from datetime import datetime
 from unittest.mock import patch

@@ -1,17 +1,9 @@
-"""YouTube as a connected service.
+"""YouTube as a connected service, by Google OAuth with PKCE and offline access; the channel is the member's own.
 
-Google OAuth with PKCE and offline access, scope `youtube` (videos.update and videos.delete need it; upload alone would
-need only youtube.upload). The channel is the member's own (`channels?mine=true`). Access tokens last an hour and are
-refreshed with the refresh token; an `invalid_grant` means reconnect.
-
-What a post becomes: its uploaded video, uploaded whole through a resumable session (PUT of the stored original,
-streamed; an attempt that failed part way is carried on by the next), titled with the post's title, described with its
-text and link back, tagged with its tags, public and not made for kids. Edits change the title, description and tags;
-deletes delete. The poster frame becomes the thumbnail when YouTube takes it (best effort).
-
-Every Google project may upload 100 videos a day (reset at midnight Pacific), shared by every member whose copies go
-through it: a Redis counter by Pacific date keeps the count, and past it a copy waits for the next day (QuotaWait), as
-it does when YouTube itself answers that the quota is spent.
+A post's uploaded video goes whole through a resumable session, which a later attempt carries on, with the post's title,
+its text and link back, and its tags. Edits change those; deletes delete. The poster frame becomes the thumbnail when
+YouTube takes it. A Redis counter by Pacific date holds each Google project to its daily uploads: past them a copy waits
+for the next day (QuotaWait), as it does when YouTube answers that the quota is spent.
 """
 import base64
 import hashlib

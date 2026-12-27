@@ -1,4 +1,5 @@
-"""What a viewer has asked not to see, and the private communities they may."""
+"""What narrows a viewer's reads: the people, communities, instances and domains they blocked, the instances banned
+here, the languages they read, and the private communities they may."""
 from functools import cached_property
 
 from app.utils import blocked_communities, blocked_domains, blocked_or_banned_instances, blocked_users, \

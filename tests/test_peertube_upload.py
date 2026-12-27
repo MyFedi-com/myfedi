@@ -1,7 +1,7 @@
-"""Uploading a video from PeerTube's app, in parts or in one request. The post is made when the video's details come.
-Public and unlisted become public and internal a local-only post; private and password are refused. The web's rules hold
-for who may upload where and how much. Also resuming, cancelling, editing, deleting, chapters, and the copy sent to the
-uploader's connected YouTube channel.
+"""Uploading a video from PeerTube's app, in parts or in one request. The post is made once the video's bytes and
+details are both there. Public and unlisted become public and internal a local-only post; private and password are
+refused. The web's rules hold for who may upload where and how much. Also resuming, cancelling, editing, deleting,
+chapters, and the copy sent to the uploader's connected YouTube channel.
 """
 import io
 import json

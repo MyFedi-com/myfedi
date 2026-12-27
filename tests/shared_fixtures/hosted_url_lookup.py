@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_hosted_url_lookup.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixtures: the same account, community and feed names on two hosted domains, for tests of finding local rows
+by URL, and a mock that records every outbound HTTP request.
+"""
 import socket
 from types import SimpleNamespace
 

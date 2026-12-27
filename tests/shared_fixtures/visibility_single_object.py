@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_visibility_single_object.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: the world of make_visibility_world() on a public instance with the alpha API on, for tests of
+reading one post or reply.
+"""
 import pytest
 from flask import current_app, g
 

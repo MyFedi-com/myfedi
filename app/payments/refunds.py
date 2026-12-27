@@ -1,6 +1,6 @@
 """What a member who cancels a yearly plan is owed: their membership runs to the end of its current subscription month,
 and the rest of the year they paid for is refunded pro rata. Refunds are made by hand at the payment provider, so the
-holders of `manage monetization` are told the amount, and the member sees it too."""
+admins and the holders of `manage monetization` are told the amount, and the member sees it too."""
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 

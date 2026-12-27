@@ -8,12 +8,12 @@ Run in the harness, after `interop/run.sh up`:
 
 Each step drives a real Mastodon (bob) or PeerTube (carol) through its API and waits for the activity it sends to
 land in PieFed's incoming-activity log, which keeps the whole document while `site.log_activitypub_json` is on (this
-turns it on). Prints a JSON object: step name -> the documents logged for it, in order, each with the outcome PieFed
-gave it. A step whose activity never arrived maps to an empty list, so a gap shows in the output rather than
-stopping the run.
+turns it on). A step whose activity never arrives keeps what did arrive, maybe nothing, so a gap shows in the output
+rather than stopping the run.
 
-Per peer, the output is a whole recording: the peer's name and version (from its NodeInfo), the actor documents it
-served (its instance actor and every actor of a recorded document, with a Video's attributedTo), and the steps.
+Prints a JSON object of recordings, one per peer: its name and version (from its NodeInfo), the actor documents it
+served (its instance actor and every actor of a recorded document, with a Video's attributedTo), and the steps, each
+name with the documents logged for it, in order, and the outcome PieFed gave each.
 `--split` writes each to tests/fixtures/ap_documents/<peer>-<version>.recorded.json, where the tests read them."""
 import base64
 import email.utils

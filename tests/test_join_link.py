@@ -1,5 +1,6 @@
 """The Join link (`domain_config.join_url`), where the Join button and the site menu's Join lead. Blank means PieFed's
-own sign-up page. An admin may name a page on this site or another address.
+own sign-up, by way of the server chooser (/auth/instance_chooser). An admin may name a page on this site or another
+address.
 """
 import pytest
 from bs4 import BeautifulSoup

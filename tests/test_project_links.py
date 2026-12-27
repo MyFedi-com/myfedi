@@ -1,7 +1,7 @@
 """Where this server says its source code, bug tracker and get-involved page are (app/project_links.py).
 
 An admin sets three site-wide URLs on the site profile; a blank one means upstream PieFed's. The source URL is the AGPL
-compliance link, so it is used everywhere the server names its source: the footer, nodeinfo and the Mastodon API.
+compliance link: the footer, nodeinfo and the Mastodon API name it.
 Nodeinfo's homepage stays PieFed's.
 """
 import io

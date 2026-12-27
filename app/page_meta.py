@@ -4,11 +4,11 @@ Search engines flag a title under 15 characters and a description outside DESCRI
 Webmaster Tools' URL Inspection: "title length less than 15 characters"; "between 25 and 160 characters"). How these are
 met:
 
-- every page's <title> ends with the domain's name, "Memes – Example", unless the title already names the site (the home
-  and about pages do), and a page with no title is the name alone;
+- the <title> of a page built on a base template ends with the domain's name, "Memes – Example", unless the title
+  already names the site (the home and about pages do), and a page with no title is the name alone;
 - a description that is missing or shorter than DESCRIPTION_MIN starts with what the page is and where, "Memes, a
   community on Example. You know what to do.", for communities, profiles, posts, tags and topics;
-- descriptions are cut at DESCRIPTION_CUT characters, inside the 160 search engines show.
+- the descriptions made here are cut at DESCRIPTION_CUT characters, inside the 160 search engines show.
 
 og:title stays the page's own title: a link preview names the site separately (og:site_name).
 """

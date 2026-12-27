@@ -1,6 +1,7 @@
 /**
- * Signed-out pages: tells the server once an hour that this browser ran the page's script, for the admin home's count
- * of visitors that are browsers rather than crawlers (app/usage_stats.py, record_script_run).
+ * Signed-out pages: tells the server once an hour (on every page where the browser refuses storage) that this browser
+ * ran the page's script, for the admin's count of visitors that are browsers rather than crawlers (app/usage_stats.py,
+ * record_script_run).
  *
  * Every browser dependency is passed in, so the tests drive it all under node. Only the bootstrap at the bottom
  * touches real globals.

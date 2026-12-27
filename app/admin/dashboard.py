@@ -1,5 +1,5 @@
-"""The work waiting for the admin who opens the admin home page: one card per queue they may work, counting what waits
-in it within their scope (and the domain the picker has picked), each linking to the queue.
+"""The work waiting for the admin who opens the admin home page: a card for each queue they may work (the reports have a
+second, for those escalated), counting what waits within their scope and the picked domain, and linking to the queue.
 """
 from __future__ import annotations
 

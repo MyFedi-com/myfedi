@@ -1,8 +1,8 @@
 """A link (`<a href>`) sends a GET, so one to a route that answers only POST is a 405 for whoever clicks it.
 
-This scans every template's `<a>` tags for an `href` built with `url_for('<endpoint>' ...)` naming an endpoint whose
-rules all refuse GET. It matters most when a route is made POST-only, as a link to it is easily left behind. A link that
-posts through htmx (`hx-post`) is not a GET when clicked, so it passes.
+This scans every .html template's `<a>` tags for an `href` built with `url_for('<endpoint>' ...)` naming an endpoint
+whose rules all refuse GET. It matters most when a route is made POST-only, as a link to it is easily left behind. A
+link that posts through htmx (`hx-post`) is not a GET when clicked, so it passes.
 """
 import os
 import re

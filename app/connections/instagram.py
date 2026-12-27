@@ -1,17 +1,10 @@
-"""Instagram as a connected service, through both of its APIs.
+"""Instagram as a connected service, in two variants: `facebook_login`, an account linked to a Page the member manages,
+called through Facebook with the Page's token, and `instagram_login`, Instagram's own sign-in, whose token is renewed
+when it is used in its last week.
 
-Two ways in, each a variant of one service:
-
-* `facebook_login`: the Facebook app and sign-in (FACEBOOK_APP_ID), for an Instagram professional account linked to
-  a Page the member manages. Calls go to graph.facebook.com as Facebook's do (POST, method override, proof), with the
-  Page's token, which does not expire. Deletes sync (instagram_manage_contents).
-* `instagram_login`: Instagram's own sign-in (INSTAGRAM_APP_ID), no Page needed. Its long-lived token lasts 60 days
-  and is refreshed before then. No API deletes its posts: the author is told to delete by hand.
-
-No API edits a caption either, so copies are never edited. A post with pictures becomes one photo, or a carousel of up
-to ten. Instagram does not take the pictures: it fetches each from a public address, so PieFed serves each as a JPEG at
-a signed address on its main domain that works for an hour (`/connections/media/<token>.jpg`), padded into the aspect
-ratios Instagram allows.
+Copies are never edited, and only `facebook_login` deletes them: the author of another is told to delete it by hand. A
+post with pictures becomes one photo, or a carousel of up to ten. Instagram fetches each from PieFed: a JPEG at a signed
+address that works for an hour, padded into the aspect ratios allowed.
 """
 import io
 import time

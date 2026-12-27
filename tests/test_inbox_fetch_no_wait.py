@@ -1,6 +1,6 @@
-"""Fetches made while processing the inbox, and while detecting a relay, are not retried. `remote_object_to_json` sleeps
-for some seconds and tries again after a transport error, which suits housekeeping tasks but would hold up an inbox
-worker or an admin's page.
+"""Fetching a post, a relay's actor or key, or a feed's owners is not retried while the inbox is processed or a relay is
+added. By default `remote_object_to_json` sleeps for some seconds and tries again after a transport error, which suits
+housekeeping tasks but would hold up an inbox worker or an admin's page.
 """
 from unittest.mock import Mock
 

@@ -1,5 +1,5 @@
-"""/admin/messaging: every email the site sends, the admins' text for the built-in ones, and messages admins write to
-members. Replaces /admin/newsletter.
+"""/admin/messaging: the list of the site's built-in emails, the admins' own text for those they may reword, and the
+messages admins write to members. /admin/newsletter redirects here.
 """
 from contextlib import nullcontext
 

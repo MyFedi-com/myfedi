@@ -1,6 +1,7 @@
 """A person's own account from a Mastodon app beyond update_credentials: signing up (the web form's rules), the emailed
-check sent again, the profile (4.5's), avatar and banner removal, notes on others, OpenID Connect's userinfo, and the
-account features PieFed has no form of (featuring accounts, removing a follower), refused."""
+check sent again, the profile (4.5's), avatar and banner removal, notes on others, OpenID Connect's userinfo, and
+featuring an account one does not follow, refused.
+"""
 from unittest.mock import patch
 
 import pytest

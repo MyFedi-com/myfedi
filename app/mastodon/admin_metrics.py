@@ -7,7 +7,7 @@ person may not see, or one PieFed keeps nothing for, is left out, as Mastodon le
 
 What PieFed keeps decides each number:
 - `active_users` counts each account on the day it was last seen, so earlier days undercount;
-- `interactions` are others' upvotes, comments and boosts of posts by the accounts counted;
+- `interactions` are others' upvotes, and all comments and boosts, of posts by the accounts counted;
 - `resolved_reports` count by the day a report was last changed (`Report.updated`, set at resolution);
 - `retention` counts a cohort's accounts last seen on or after each period.
 """

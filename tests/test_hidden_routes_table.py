@@ -1,5 +1,5 @@
-"""The table behind the gate: every argument of every route is either in it, so the gate finds the row it names, or on
-the allow-list of arguments that name no account, community, post or reply.
+"""The table behind the gate: every argument of every route, a few exempt endpoints aside, is either in it, so the gate
+finds the row it names, or on the allow-list of arguments that need no gate.
 """
 from werkzeug.routing import IntegerConverter
 

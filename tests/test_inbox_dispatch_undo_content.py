@@ -1,8 +1,8 @@
 """The inbox dispatcher's Undo arm for content: undoing a Delete (of a post, a comment or a private message), a Like or
 Dislike, a boost and a chosen answer, and an Undo it cannot handle.
 
-`find_liked_object` runs for real, so the content is found by its `ap_id`. The functions that restore a post or comment
-and undo a vote or a boost are doubled; restoring a private message and clearing an answer run for real.
+For a Delete, `find_liked_object` runs for real, so the content is found by its `ap_id`. The functions that restore a
+post or comment and undo a vote or a boost are doubled; restoring a private message and clearing an answer run for real.
 """
 import contextlib
 

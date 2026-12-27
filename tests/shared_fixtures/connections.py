@@ -1,5 +1,6 @@
-"""Fixtures from tests/connections_fake.py and tests/test_connections.py that other test modules request (registered in
-tests/conftest.py)."""
+"""Shared fixtures: the fake outside service of tests/connections_fake.py turned on, and a poster with an account
+connected on it.
+"""
 from types import SimpleNamespace
 
 import pytest

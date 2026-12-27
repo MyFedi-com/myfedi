@@ -1,4 +1,4 @@
-"""The alpha API's lookups of an id a caller sent: one rule for every endpoint.
+"""The alpha API's lookups of a post, comment, community, user, feed or report id a caller sent; app.lemmy uses them.
 
 A row hidden on this storefront (app.local_only.found_here) is refused with the exception and text a row nobody holds
 gets, so an action's answer never tells the two apart, nor carries the hidden row.

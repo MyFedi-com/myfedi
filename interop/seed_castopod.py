@@ -1,6 +1,7 @@
 # Seed the harness Castopod: podcast `dave` with one published episode. Idempotent. Run inside piefed-web by run.sh
-# after `spark install:*` (it has python, httpx, Pillow, the harness CA and tests/fixtures/media). The podcast has no
-# API, so it goes through the admin forms; the episode goes through the REST API (restapi_* in compose.interop.yaml).
+# after `spark install:*` (it has python, httpx, Pillow, the harness CA and tests/fixtures/media). The API cannot make a
+# podcast, so that goes through the admin forms; the episode goes through the REST API (restapi_* in
+# compose.interop.yaml).
 # Prints one JSON line {"castopod_podcast": <actor URL>, "castopod_episode": <episode URL>}.
 import io
 import json

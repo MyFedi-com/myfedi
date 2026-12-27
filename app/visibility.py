@@ -1,7 +1,7 @@
 """Who may see a Post or PostReply, by its stored ActivityPub audience.
 
-One predicate in three shapes (Python, ORM, raw SQL) so every read surface asks the same question. No moderator
-exemption: moderators see followers-only content through the report queue's snapshot, nowhere else.
+One predicate in three shapes (Python, ORM, raw SQL), so the read surfaces ask the same question; only the Python one
+knows Mentions. No moderator exemption: a report keeps a copy of the reported text (`Report.targets`).
 """
 import re
 from dataclasses import dataclass

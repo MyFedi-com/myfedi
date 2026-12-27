@@ -1,14 +1,15 @@
-"""Random URLs through the link parsers of app/utils.py: domain_from_url, remove_tracking_from_link and the YouTube
-half of fixup_url. No input may raise, except that domain_from_url may on a NUL (a known defect, counted as skipped).
-The host that comes out must be the one that went in, apart from a leading `www.`, trailing dots and YouTube's hosts,
-which may stand for each other.
+"""Random URLs through the link parsers of app/utils.py: domain_from_url, remove_tracking_from_link and the YouTube half
+of fixup_url. No input may raise, except that domain_from_url may on a NUL (a known defect, counted as skipped). The
+host that comes out must be the one that went in, apart from a leading `www.`, trailing dots and YouTube's hosts, which
+may stand for each other.
 
 urlparse raises ValueError for some hosts (an unbalanced IPv6 bracket, or characters that change under NFKC). Those
-inputs are counted as `guarded`: the test asserts the function gave its safe answer. Every input must end in exactly
-one of the counts, so the loops cannot pass without checking anything.
+inputs are counted as `guarded`: the test asserts the function gave its safe answer. Every input must end in exactly one
+of the counts, so the loops cannot pass without checking anything.
 
 This is an ordinary test with a fixed seed. It uses atheris only to turn random bytes into values, because a real
-libFuzzer session does its own tracing and cannot run under coverage. That one is tests/fuzz/run_campaign.py.
+libFuzzer session does its own tracing and cannot run under coverage. Such sessions, of other code, are started with
+tests/fuzz/run_campaign.py.
 """
 import random
 from urllib.parse import urlparse

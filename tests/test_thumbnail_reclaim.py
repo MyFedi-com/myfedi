@@ -1,8 +1,8 @@
 """Deleting a post reclaims a thumbnail or a `file_path` that our server wrote. These are marked by
 `File.thumbnail_written_by_us` and `File.file_written_by_us`.
 
-Only new rows are marked. A path shaped like our thumbnailer's is no proof that we wrote it, so an unmarked row's file
-stays on disk. A file another record names is kept either way.
+A path shaped like our thumbnailer's is no proof that we wrote it, so the file of a peer's unmarked row stays on disk. A
+file another record names is kept either way.
 """
 import ast
 import functools

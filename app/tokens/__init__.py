@@ -12,8 +12,8 @@
   The viewer's settings (the `viewer` layer) come after all of them.
 
 Each of layers 2-4 falls back to a theme choice's counterpart when its owner has no published set of its own: the
-domain's default theme, a local community's `theme`, the viewer's `theme`. A shipped theme's counterpart is its file in
-`classic/`; a custom theme's is the set of owner kind `theme`.
+domain's default theme, a local community's `theme`, the viewer's `theme`. A profile has none. A shipped theme's
+counterpart is its file in `classic/`; a custom theme's is the set of owner kind `theme`.
 """
 from __future__ import annotations
 

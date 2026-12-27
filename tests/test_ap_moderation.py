@@ -1,8 +1,9 @@
 """Deleting and restoring posts and replies, and banning users, as the inbox does it: the functions in
 app/activitypub/util.py called directly, not through the dispatcher.
 
-Tests that reach `delete_post_or_comment` or `restore_post_or_comment` need `redis_lock_only_double`, not
-`redis_double`: both functions take redis locks, and releasing one runs a Lua script, which this fakeredis cannot do.
+Tests that reach `delete_post_or_comment` or `restore_post_or_comment` need a double that grants locks, such as
+`redis_lock_only_double`, not `redis_double`: both functions take redis locks, and releasing one runs a Lua script,
+which this fakeredis cannot do.
 """
 import contextlib
 

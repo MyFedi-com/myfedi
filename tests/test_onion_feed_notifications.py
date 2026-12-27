@@ -1,6 +1,6 @@
-"""A notification about a feed names the feed. An account of the primary domain that joined an onion feed,
-notifications on, must see nothing of it off the onion: not on the page, in the unread count, in the API's list or in
-the email.
+"""A notification about a feed names the feed. For an account of the primary domain that joined an onion feed,
+notifications on, the page off the onion must not name the feed or the post, and the unread count, the API's list and
+the email leave the notification out.
 """
 from datetime import timedelta
 from unittest.mock import patch

@@ -1,4 +1,6 @@
-"""OAuth 2 apps, codes and tokens: stored hashed, found only by their raw value, and revocable."""
+"""OAuth 2 apps, codes and tokens: secrets, codes and tokens are stored hashed, codes and tokens are found only by their
+raw value, and a token can be revoked.
+"""
 from datetime import timedelta
 from hashlib import sha256
 

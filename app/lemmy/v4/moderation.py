@@ -1,7 +1,7 @@
 """A moderator's and an admin's part of Lemmy 1.0's API: the reports, removing, locking and featuring, the vote lists,
-bans and the modlog, each over v3's code (app.lemmy.moderation) and alpha's handlers with their permission checks. Lemmy
-1.0 lists every kind of report in one queue and every kind of modlog entry in one log: each is read as v3 reads its
-parts, merged newest first."""
+bans, warnings and the modlog, over v3's code (app.lemmy.moderation), alpha's handlers and, for a warning,
+app.shared.account_state. Lemmy 1.0 lists every kind of report in one queue (newest first unless asked for the oldest)
+and every kind of modlog entry in one log, newest first: both are put together here."""
 from datetime import datetime
 
 from flask import g, request

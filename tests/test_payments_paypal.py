@@ -1,5 +1,5 @@
-"""The PayPal adapter, its webhook and its admin pages. All against mocks: nothing here has been run against PayPal
-itself.
+"""The PayPal adapter, its webhook and its admin pages. PayPal's API is always mocked, so nothing here proves that they
+work against PayPal itself.
 """
 import json
 from datetime import datetime, timedelta

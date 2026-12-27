@@ -1,6 +1,6 @@
-"""The web's vote routes take the direction as a path segment, so POST /post/<id>/comment/<x>/delete reaches post_vote
-with the direction 'comment'. Post.vote raises ValueError for it, which was a 500. A direction other than upvote,
-downvote or reversal is a 404.
+"""The web's vote routes take the direction as a path segment, so POST /post/<id>/comment/x/delete, where x is no id,
+reaches post_vote with the direction 'comment'. Post.vote would raise ValueError for it, a 500. A direction other than
+upvote, downvote or reversal is a 404.
 """
 import pytest
 

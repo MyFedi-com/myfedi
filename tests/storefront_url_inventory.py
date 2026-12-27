@@ -1,14 +1,12 @@
 """The deliberate federation and identity reads of SERVER_URL / SERVER_NAME in app/.
 
 repo-relative file -> enclosing function (qualified: `Class.method`, `outer.inner`; '<module>' at module level) ->
-how many direct reads of `config['SERVER_URL']` / `config['SERVER_NAME']` it makes on purpose. Each is an
-ActivityPub id, an actor or collection URL, a signature keyId, WebFinger or NodeInfo, a handle's domain, a value
-stored in the database as an identifier, or the canonical host in a "this is ours" test. None varies with the
-request's Host.
+how many direct reads of `config['SERVER_URL']` / `config['SERVER_NAME']` it makes on purpose. Most are an
+ActivityPub id, an actor URL, a handle's domain, a URL stored in the database, or the canonical host in a "this is
+ours" test; a few name the site itself, as in an invitation or an export. None varies with the request's Host.
 
-A presentation use (a page, a redirect, a media URL, RSS, an email sent during a request) is not listed: it calls
-`app.storefront.storefront_url()` instead. tests/test_storefront_url_inventory.py fails on any read that is not
-listed here.
+A presentation use (a page, a redirect, a media URL, RSS) calls `app.storefront.storefront_url()` instead, and is not
+listed. tests/test_storefront_url_inventory.py fails on any read that is not listed here.
 
 To add one: be sure it is identity, not presentation, then raise its count here. Say why beside it when the function's
 name does not.

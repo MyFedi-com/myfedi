@@ -1,6 +1,6 @@
 """People, search, resolving an object and the instances known, in Lemmy 1.0's API: a person, their posts and comments,
-the people list, a person's note, search, resolve_object and federated_instances, over alpha's handlers and v3's
-resolve, so what a person is shown is what alpha shows them."""
+the people list, a person's note, search, resolve_object and federated_instances, mostly over alpha's handlers
+and v3's resolve. The feeds a person made are read here, only those the reader may see."""
 from flask import request
 from marshmallow import EXCLUDE
 

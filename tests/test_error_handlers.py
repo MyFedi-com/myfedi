@@ -1,8 +1,8 @@
 """app/errors/handlers.py, plus app/admin/constants.py and the NNTP blueprint.
 
-The 401, 429 and 500 handlers run only when a request fails, and no route here fails by itself. A test cannot add one,
-because the app is session-scoped and takes no routes after its first request, and calling the handler directly skips
-the hook that sets `g.site`, which the templates need. So an existing route is made to fail (see `failing_request`).
+The 401, 429 and 500 handlers run only when a request fails. A test cannot add a failing route, because the app is
+session-scoped and takes no routes after its first request, and calling a handler directly skips the hook that sets
+`g.site`, which the layout of the 401 and 500 pages needs. So an existing route is made to fail (see `failing_request`).
 """
 import pytest
 from unittest.mock import patch

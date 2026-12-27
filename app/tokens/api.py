@@ -3,7 +3,7 @@
 Every route needs an OAuth token acting for a person, with `tokens:read` or `tokens:write` (the `tokens` scope covers
 both, `read` and `write` neither), and asks `app.tokens.sets.may_edit` for that person on every call. An owner the
 person may not edit is the same 404 as one that does not exist. Every set is validated by the server: a draft for types
-and bounds, a publish and a check for contrast too. Failures come back as 422 with `failures`.
+and bounds, a publish and a check for contrast too. Failures come back as `failures`, with a 422 except from a check.
 """
 from __future__ import annotations
 

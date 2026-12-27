@@ -1,13 +1,10 @@
 """Replies: a post's reply tree, and the comment listings, as a viewer may see them.
 
-- `thread_replies` and `reply_tree`/`reply_branch`: a post's thread as a tree, for the post page and the alpha API's
-  `get_post_replies`, through `app.post.util.post_replies` and `get_comment_branch`;
+- `thread_replies` and `reply_tree`/`reply_branch`: a post's thread as a tree, for the post page, the client APIs and
+  the ActivityPub client-to-server reads;
 - `comment_listing`: a flat listing (by liked, saved, search, author, community, or everything) or a conversation (a
-  post's or a reply's thread, a page at a time).
-
-The two reads disagree in places, each one named: `ThreadSpelling`, `BlockSpelling` and the two sort functions. Views
-and offset paging stay with the caller; a depth-first conversation is cut into pages here, because the tree decides
-which rows make a page.
+  post's or a reply's thread, a page at a time, cut here because the tree decides which rows make a page).
+The two disagree in places, each one named: `ThreadSpelling`, `BlockSpelling` and the two sort functions.
 """
 from dataclasses import dataclass
 from datetime import timedelta

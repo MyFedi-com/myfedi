@@ -1,2 +1,1 @@
-"""Database tables that app/models.py does not itself use. app/models.py loads each module, so the metadata is
-whole."""
+"""Database tables kept out of app/models.py, which imports each module here so that the metadata is whole."""

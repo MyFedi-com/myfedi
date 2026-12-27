@@ -3,8 +3,8 @@ thread's placeholder.
 
 Such a reply is cleaned up once and not every night: it is taken only while it still holds something to remove
 (`KEPT_REPLY_WORK`: an image, a report, a reminder, a mod-log link). It lets go of its image, and the File goes too
-unless another post or reply uses it. A round that removed replies is followed by another, so a wholly deleted thread
-goes in one night.
+unless another post or reply uses it. A round that removed replies is followed by another, so a thread whose
+replies are all deleted and old enough goes in one night.
 
 The task has its own connection (`get_task_session`), so rows are committed before it runs and read again by id after
 `db.session.expire_all()`.

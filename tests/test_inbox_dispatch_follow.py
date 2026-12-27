@@ -1,9 +1,9 @@
 """The inbox dispatcher's Follow arm, where the target is a community, a feed or a person. Covers who is refused, who is
 told so with a Reject, what is stored, and the Accept.
 
-A refused Follow of a community is answered with a Reject. A refused Follow of a feed or a person is only logged. The
-tests check the whole answer (its type, the id of the Follow it echoes, its actor and its key), because the peer matches
-on those.
+A refused Follow of one of our communities is answered with a Reject. A refused Follow of a feed or a person is
+only logged. The answer's type and the id of the Follow it echoes are checked, and in most tests its actor and key too,
+because the peer matches on those.
 """
 
 import pytest

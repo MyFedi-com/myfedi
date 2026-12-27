@@ -1,8 +1,8 @@
 """`create_post_reply`, which stores a remote reply, and `notify_about_post_reply`, which tells subscribers
 about one. Both are called directly.
 
-Every refusal returns None and stores nothing, so tests of one turn on the ActivityPub log (`ap_log`) and
-compare its message, which says which check refused. Both functions take a Redis lock, which the shared
+A refusal returns None and stores no reply, so most tests of one turn on the ActivityPub log (`ap_log`) and
+compare its message, which says which check refused. Telling subscribers takes a Redis lock, which the shared
 fakeredis fixture cannot serve, so `redis_lock_only_double` stands in for it.
 """
 import contextlib

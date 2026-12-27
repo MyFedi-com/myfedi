@@ -1,15 +1,11 @@
 """Who may do what, and on which domain.
 
-A user passes a permission check when they are user 1, hold the built-in Admin role, hold an unexpired instance-wide
-grant of a role carrying the permission, or -- for a scopable permission asked about an object -- hold an unexpired
-grant carrying it on the object's home domain.
+A user passes a check when they are user 1, hold the built-in Admin role, or hold an unexpired grant of a role whose
+permission reaches every domain or, for a scopable permission asked about an object, the object's home domain. `on=None`
+asks about the whole instance, so a check that does not name its object can only refuse a domain-scoped holder.
+`anywhere=True` asks whether they hold it on any domain: for menus and list routes, never the last check on an action.
 
-`on=None` asks about the whole instance: only instance-wide holders pass, so a check that does not name its object can
-only refuse a domain-scoped holder, never let one through. A menu asking "does this user hold it anywhere" says so with
-`anywhere=True`; nothing that authorises an action may.
-
-Answers are memoized per (permission, user, domain) under a per-user version that every change to the user's grants, or
-to a role they hold, bumps, so a revocation is seen on the next request on every worker.
+Answers are memoized under a per-user version (app.permission_cache), so a revocation is seen on the next request.
 """
 from typing import NamedTuple
 

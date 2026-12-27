@@ -1,7 +1,6 @@
-"""Media uploads end to end: alice, a moderator, uploads a video to a
-video_channel community and an audio file to a podcast community through the web form; the background worker probes
-each with ffprobe and publishes it; Caddy serves the file to a ranged request as 206 with CORS open. A file whose bytes
-are not media makes no post."""
+"""Media uploads end to end: alice, a moderator, uploads a video to a video_channel community and an audio file to a
+podcast community through the web form; the background worker probes each with ffprobe and publishes it; PieFed, through
+Caddy, answers a ranged request for the file with 206 and CORS open. A file whose bytes are not media makes no post."""
 import os
 import re
 import ssl

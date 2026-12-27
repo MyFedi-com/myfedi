@@ -1,8 +1,7 @@
 """Fail a branch for every security lint finding on a line it added.
 
-ruff's `S` rules (flake8-bandit) find many patterns in code that predates this gate, most of it upstream's, where a
-`noqa` on each would conflict with every upstream merge. So this judges only the lines a branch adds, as
-check_changed_line_coverage.py does for coverage.
+ruff's `S` rules (flake8-bandit) find many patterns in code that predates this gate. So this judges only the lines a
+branch adds, as check_changed_line_coverage.py does for coverage.
 
 Usage:
 

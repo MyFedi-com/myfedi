@@ -1,5 +1,5 @@
 """Marking a comment as the answer to a question, and unmarking it, from the web (app/post/routes.py). The question's
-author and the community's moderators may; the comment's own author may not.
+author, the community's moderators and admins may; the comment's own author may not.
 """
 import pytest
 from flask import g

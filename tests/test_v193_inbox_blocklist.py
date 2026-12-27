@@ -1,4 +1,4 @@
-"""v1.9.3's Blocklist actors in the inbox (app/activitypub/routes.py), in actor lookup (app/activitypub/actor_lookup.py)
+"""Blocklist actors in the inbox (app/activitypub/routes.py), in actor lookup (app/activitypub/actor_lookup.py)
 and in actor refresh (app/activitypub/actor.py).
 
 A remote account Follows one of our blocklists to subscribe its instance to the changes, and Undoes the Follow to stop.

@@ -1,9 +1,10 @@
-"""What an admin does, for the web's admin pages and every API that maps an admin endpoint onto them (one write, one
-permission check, whichever way it is asked).
+"""What an admin does, for the web's admin pages and the APIs that map an admin endpoint onto them: the lists, the
+permission questions and the writes both share.
 
-Each function takes the acting person (`actor`) instead of reading the session. Each list is what the web's admin page
-lists the person: the RBAC permission the page asks (app/permissions.py), narrowed to the domains they hold it on, with
-nothing hidden on this storefront (app/local_only.py).
+A list of accounts, applications, reports or posts takes the acting person (`actor`) instead of reading the session, and
+holds what the web's admin page lists them: narrowed to the domains they hold the page's permission on
+(app/permissions.py), with nothing hidden on this storefront (app/local_only.py). A write leaves the permission check to
+its caller.
 """
 from urllib.parse import urlsplit
 

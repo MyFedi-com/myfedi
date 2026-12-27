@@ -1,5 +1,5 @@
 """What a member does in Lemmy's API for the Jerboa app: posts, votes, comments, saves, read marks, hiding, reports,
-following and blocking. The requests go through the alpha API's handlers and answer in Lemmy 0.19.11's models, and
+following and blocking. Most requests go through the alpha API's handlers; they answer in Lemmy 0.19.11's models, and
 making a post or comment shares alpha's rate limit.
 """
 import uuid

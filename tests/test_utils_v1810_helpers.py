@@ -1,4 +1,4 @@
-"""Small helpers in app/utils.py that v1.8.10 added or changed."""
+"""Small helpers in app/utils.py: SQL files, emoji replacements, the servers a user joined, and the RSS cache time."""
 from types import SimpleNamespace
 
 import pytest

@@ -1,4 +1,6 @@
-"""Fixtures from tests/test_onion_feeds_hidden.py that other test modules request (registered in tests/conftest.py)."""
+"""Shared fixture: feeds owned by an onion account and by a primary-domain account, one of the onion account's filed
+under the primary domain.
+"""
 import pytest
 
 from app import db

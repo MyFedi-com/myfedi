@@ -1,12 +1,12 @@
 # This file is part of PieFed, which is licensed under the GNU Affero General Public License (AGPL) version 3.0.
 # You should have received a copy of the GPL along with this program. If not, see <http://www.gnu.org/licenses/>.
-"""The objects the whole app shares: the database, the caches, Celery, the limiter, the redis clients. They are made
-here and set up in `app.create_app`.
+"""The objects the whole app shares: the database, the caches, Celery, the limiter, the HTTP client. They are made here
+and set up in `app.create_app`, which also makes the redis clients.
 
 Modules import them from here, not from `app`: `app/__init__.py` imports every blueprint, so a module that names `app`
-is in an import cycle with all of them. This module may import only modules that import nothing of app/ but other such
-leaves (tests/test_import_cycles.py). `app` still offers these names (`from app import db`); the ones rebound while the
-app runs are read and written through to here (`app._AppPackage`).
+is in an import cycle with all of them. This module imports only modules that import nothing of app/ but other such
+leaves. `app` still offers these names (`from app import db`); the ones rebound while the app runs are read and written
+through to here (`app._AppPackage`).
 """
 from celery import Celery
 from flask import current_app, request, session

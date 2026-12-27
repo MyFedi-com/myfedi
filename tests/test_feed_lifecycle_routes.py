@@ -1,8 +1,8 @@
-"""app/feed/routes.py: making, editing and deleting a feed, its notifications, and leaving it. Where the routes send the
-user back to is tested in tests/test_redirect_back.py.
+"""app/feed/routes.py: making, editing and deleting a feed, its notifications, and leaving it. Where deleting,
+joining and leaving send the user back to is tested in tests/test_redirect_back.py.
 
-The test config turns CSRF off for forms, so the feed templates, which use the form's token, cannot be rendered. A GET
-that shows a form is tested with render_template patched, on the form it was handed. A real community address would make
+The test config turns CSRF off for forms, so the form pages, which use the form's token, cannot be rendered. A GET that
+shows a form is tested with render_template patched, on the form it was handed. A real community address would make
 form_communities_to_ids search for it over the network, so that is patched too.
 """
 import pytest
