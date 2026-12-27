@@ -1454,6 +1454,8 @@ communities, local-only content, the domain's rules) and writes through
   are known; `admin:*` map to a role (2.2), Pixelfed's `security:*` grant nothing.
   The consent page names each scope once: its label and code, or its code alone when it has no label;
   `read:statuses` and `write:statuses`, which a C2S client asks for, have labels.
+  Every answer sent to an app's redirect, a code or an error, names the server in `iss` (RFC 9207), as the metadata's
+  `authorization_response_iss_parameter_supported` says, so an app can refuse a code another server gave.
 - **Mastodon `/api/v1` and `/api/v2`** (W1, spec
   `2026-11-07-mastodon-client-api-design.md`, rulings M2 to M8): accounts,
   instance, timelines (home is people followed; each joined community is a list),

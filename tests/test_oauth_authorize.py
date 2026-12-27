@@ -276,3 +276,33 @@ def test_an_error_for_a_redirect_that_has_a_query_keeps_it_too(world):
     response = _approve(world, approve=False, client_id=registered.client_id, redirect_uri=with_query, scope='read')
     query = parse_qs(urlsplit(response.headers['Location']).query)
     assert query['app'] == ['1'] and query['error'] == ['access_denied'] and query['state'] == ['xyz']
+
+
+def test_every_answer_sent_to_an_app_names_this_server(world):
+    """RFC 9207: `iss` is the metadata's issuer, on a code, a refusal and an error alike, so an app sent here by
+    another server's sign-in page can tell whose code it holds."""
+    client = _signed_in(world)
+    data = {'csrf_token': csrf(world['flask'], client)}
+    allowed = client.post('/oauth/authorize', query_string=_query(world), data={**data, 'approve': 'y'})
+    denied = client.post('/oauth/authorize', query_string=_query(world), data={**data, 'deny': 'y'})
+    error = client.get('/oauth/authorize', query_string=_query(world, response_type='token'))
+    issuer = client.get('/.well-known/oauth-authorization-server').get_json()['issuer']
+    for field, response in [('code', allowed), ('error', denied), ('error', error)]:
+        query = _location_query(response)
+        assert field in query and query['iss'] == [issuer] and query['state'] == ['xyz']
+
+
+def test_the_answer_names_the_domain_asked(world, monkeypatch):
+    """Each hosted domain is an issuer of its own, as its metadata says."""
+    monkeypatch.setattr(routes, 'domain_base_url', lambda _domain: 'https://sister.example')
+    named = _location_query(_approve(world))['iss']
+    issuer = world['client'].get('/.well-known/oauth-authorization-server').get_json()['issuer']
+    assert issuer == 'https://sister.example/' and named == [issuer]
+
+
+def test_an_app_with_its_own_scheme_is_told_the_server_too(world):
+    own_scheme = 'com.example.app:/oauth/callback'
+    registered, _secret = tokens.register_app('Phone', [own_scheme], 'read', None)
+    response = _approve(world, client_id=registered.client_id, redirect_uri=own_scheme, scope='read')
+    assert response.headers['Location'].startswith(own_scheme + '?')
+    assert _location_query(response)['iss'] == [world['flask'].config['SERVER_URL'] + '/']
