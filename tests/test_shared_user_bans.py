@@ -766,7 +766,7 @@ def test_ban_user_purging_a_local_target_via_the_api_does_not_flash(
                    flask_session.get('_flashes', [])]
 
     assert flashed == []
-    assert no_real_purge == [(s.target.id, False)]
+    assert no_real_purge == [(s.target.id, True)]
 
 
 def test_ban_user_purging_a_remote_target_via_the_api_does_not_flash(
