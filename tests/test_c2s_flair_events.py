@@ -385,9 +385,16 @@ def test_an_event_link_to_a_banned_domain_is_refused_as_the_websites_form_refuse
              'Links to banned.example are not allowed.')
 
 
-def test_an_event_link_that_cannot_be_understood_is_refused(world):
-    _refused(_create(world, _event(world, onlineLink='https://[broken/meet')),
+@pytest.mark.parametrize('link', ['https://[broken/meet', 'https://banned%2Eexample/meet',
+                                  'https://\\banned.example/meet', 'https://banned\u3002example/meet', 'https:///meet'])
+def test_an_event_link_that_cannot_be_understood_or_whose_host_a_browser_reads_otherwise_is_refused(world, link):
+    _refused(_create(world, _event(world, onlineLink=link)),
              'This URL could not be understood. Please check it and try again.')
+
+
+def test_an_event_link_to_a_pages_dev_site_is_refused_while_the_setting_is_on(world):
+    _refused(_create(world, _event(world, onlineLink='https://soup.pages.dev/meet')),
+             'Links to soup.pages.dev are not allowed.')
 
 
 def test_attendees_left_null_mean_no_limit(world):

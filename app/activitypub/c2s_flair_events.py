@@ -13,8 +13,8 @@ from app.activitypub.c2s_refusal import Refused
 from app.ap_values import is_more_info_link
 from app.clock import utcnow
 from app.models import Community, CommunityFlair, CommunityFlairBlock, Post, User
-from app.url_checks import url_is_parseable
-from app.utils import domain_from_url, get_timezones
+from app.url_checks import url_is_storable
+from app.utils import domain_name_from_url, get_timezones, link_refused
 
 FLAIR_TYPE = 'lemmy:CommunityTag'
 EVENT_TYPE = 'Event'
@@ -97,19 +97,19 @@ def _zone(obj: dict) -> str:
 
 
 def _web_link(value, name: str) -> str | None:
-    """An http or https link of at most _LINK_MAX characters, None when not given; refused otherwise, and refused as the
-    website's form refuses one (url_field_is_acceptable): when it cannot be parsed, or its domain is banned."""
+    """An http or https link of at most _LINK_MAX characters, None when not given; refused otherwise, and refused as no
+    post may store or link to one: when it cannot be parsed or a browser would read its host differently
+    (url_is_storable), or its domain is refused (link_refused: banned, or a *.pages.dev site while that setting is on)."""
     if value is None or (isinstance(value, str) and not value.strip()):
         return None
     if not isinstance(value, str) or not value.strip().lower().startswith(('http://', 'https://')) or \
             len(value.strip()) > _LINK_MAX:
         raise Refused(f'{name} must start with http:// or https://', 400)
     link = value.strip()
-    if not url_is_parseable(link):
+    if not url_is_storable(link) or domain_name_from_url(link) is None:
         raise Refused('This URL could not be understood. Please check it and try again.', 400)
-    domain = domain_from_url(link, create=False)
-    if domain and domain.banned:
-        raise Refused(f'Links to {domain.name} are not allowed.', 400)
+    if link_refused(link):
+        raise Refused(f'Links to {domain_name_from_url(link)} are not allowed.', 400)
     return link
 
 
