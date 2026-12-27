@@ -994,8 +994,10 @@ def subscribe_feed(feed_id: int, subscribe, src, auth=None):
 
 
 def get_all_child_feed_ids(feed: Feed) -> List[int]:
-    # recurse down the feed tree, gathering all the feed IDs found
+    """The ids of `feed` and every feed below it, each once, even where parents form a loop."""
     feed_ids = [feed.id]
-    for child_feed in Feed.query.filter(Feed.parent_feed_id == feed.id):
-        feed_ids.extend(get_all_child_feed_ids(child_feed))
+    for feed_id in feed_ids:   # grows as the walk goes down
+        for (child_id,) in db.session.query(Feed.id).filter(Feed.parent_feed_id == feed_id).all():
+            if child_id not in feed_ids:
+                feed_ids.append(child_id)
     return feed_ids

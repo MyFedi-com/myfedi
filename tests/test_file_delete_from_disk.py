@@ -20,7 +20,7 @@ from sqlalchemy import text
 from app import db
 from app.models import File, Site, _records_naming, s3_key_from_url, s3_object_is_referenced_elsewhere
 from app.shared.upload import process_file_delete
-from tests.factories import make_community, make_instance, make_post, make_post_reply, make_user
+from tests.factories import make_community, make_instance, make_post, make_post_reply, make_site, make_user
 
 
 @pytest.fixture
@@ -1091,3 +1091,22 @@ def test_a_lookup_whose_posts_reach_the_bound_is_unsure(env, monkeypatch):
     db.session.commit()
     path = os.path.realpath('app/static/media/probe_longname_posted.png')
     assert _records_naming(path, None)[3] is True
+
+
+@pytest.mark.parametrize('url', ['https://[abc/x.png', 'https://{host}/static/media/%00.png'])
+@pytest.mark.parametrize('in_s3', [False, True])
+def test_a_url_that_cannot_be_read_names_no_file_and_stops_no_purge(app, db_session, monkeypatch, url, in_s3):
+    """A peer's avatar at such a URL made every purge of its account a ValueError, so its content stayed."""
+    make_site()
+    monkeypatch.setitem(app.config, 'S3_PUBLIC_URL', 'cdn.example.com')
+    monkeypatch.setattr('app.models._store_files_in_s3', lambda: in_s3)
+    url = url.format(host=app.config['SERVER_NAME'])
+    user = make_user(make_instance('peer.example'), 'peer')
+    post = make_post(make_community(), user, 'https://peer.example/p/1')
+    user.avatar = File(source_url=url)
+    db.session.commit()
+    assert File.local_path_for_url(url) is None
+    assert s3_key_from_url(url) is None
+    user.purge_content()
+    assert user.avatar_id is None
+    assert post.deleted is True

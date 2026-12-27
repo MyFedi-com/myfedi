@@ -6293,6 +6293,10 @@ def populate_child_feed_worker(feed_id, child_feed):
         server, feed = extract_domain_and_actor(child_feed)
         # a worker has no session: the primary domain's signed-in reader, who is never shown an onion feed
         new_feed = search_for_feed('~' + feed + '@' + server, retry=True, signed_in=True)
+        parent = db.session.get(Feed, feed_id)
+        if new_feed in (parent, *parent.ancestors()):   # a peer may list a feed as its own child, or two as each other's
+            current_app.logger.warning(f'Feed {feed_id} lists {child_feed!r} as its child, which is itself or above it')
+            return
         new_feed.parent_feed_id = feed_id
         db.session.commit()
     except Exception:

@@ -809,7 +809,10 @@ def s3_key_from_url(url):
     if not public:
         return None
     base = urlparse(f'https://{public}')
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+    except ValueError:   # a peer's URL such as 'https://[abc/x.png'
+        return None
     # Hosts are case-insensitive, so a peer echoing the same object back in a
     # different case names the same object. Keys are NOT, so the path is left
     # exactly as it reads.
@@ -1529,18 +1532,21 @@ class File(db.Model):
         `https://<our host>/models.py` had the application's own code unlinked
         when the File was deleted.
         """
-        parsed = urlparse(url)
-        if parsed.hostname != current_app.config['SERVER_NAME'] and \
-                parsed.netloc != current_app.config['SERVER_NAME'] and not is_hosted_url(url):
+        try:
+            parsed = urlparse(url)
+            if parsed.hostname != current_app.config['SERVER_NAME'] and \
+                    parsed.netloc != current_app.config['SERVER_NAME'] and not is_hosted_url(url):
+                return None
+            relative = unquote(parsed.path).lstrip('/')
+            if not relative:
+                return None
+            media_root = os.path.realpath(MEDIA_ROOT)
+            candidate = os.path.realpath(os.path.join(os.path.realpath('app'), relative))
+            if not candidate.startswith(media_root + os.sep):
+                return None
+            return candidate
+        except ValueError:   # a peer's URL that urlparse cannot read ('https://[abc/x.png'), or a NUL in its path
             return None
-        relative = unquote(parsed.path).lstrip('/')
-        if not relative:
-            return None
-        media_root = os.path.realpath(MEDIA_ROOT)
-        candidate = os.path.realpath(os.path.join(os.path.realpath('app'), relative))
-        if not candidate.startswith(media_root + os.sep):
-            return None
-        return candidate
 
     def wrote_its_source(self) -> bool:
         """Whether our upload code wrote the local file this record's `source_url` names: only our upload sites give a
@@ -6498,15 +6504,21 @@ class Feed(db.Model):
         a path never names a local namesake."""
         return_value = [storefront.path_name(self.machine_name, self.site_domain_id) if self.ap_id is None
                         else self.ap_id.lower()]
+        return_value.extend(parent_feed.machine_name for parent_feed in self.ancestors())
+        return '/'.join(reversed(return_value))
+
+    def ancestors(self) -> list['Feed']:
+        """The feeds above this one, nearest first. Ends at a feed already met: nothing in the database stops two feeds
+        from being each other's parent."""
+        found = []
+        seen = {self.id}
         parent_id = self.parent_feed_id
-        while parent_id is not None:
+        while parent_id is not None and parent_id not in seen:
+            seen.add(parent_id)
             parent_feed = db.session.get(Feed, parent_id)
-            if parent_feed is None:
-                break
-            return_value.append(parent_feed.machine_name)
+            found.append(parent_feed)   # never None: parent_feed_id is a foreign key
             parent_id = parent_feed.parent_feed_id
-        return_value = list(reversed(return_value))
-        return '/'.join(return_value)
+        return found
 
     def creator(self):
         owner = db.session.get(User, self.user_id)

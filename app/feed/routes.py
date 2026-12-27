@@ -558,14 +558,7 @@ def show_feed(feed):
     breadcrumbs = []
     existing_url = '/f'
 
-    parent_id = feed.parent_feed_id
-    parents = []
-    while parent_id:
-        parent_feed = db.session.get(Feed, parent_id)
-        parents.append(parent_feed)
-        parent_id = parent_feed.parent_feed_id
-
-    for parent_feed in reversed(parents):
+    for parent_feed in reversed(feed.ancestors()):
         breadcrumb = namedtuple("Breadcrumb", ['text', 'url'])
         breadcrumb.text = parent_feed.title
         breadcrumb.url = f'{existing_url}/{parent_feed.link()}'

@@ -315,31 +315,20 @@ def test_a_feed_the_actor_model_refuses_is_not_returned(app, db_session):
     assert initialise.call_count == 0
 
 
-def test_the_form_choices_list_every_feed_but_the_current_one(app, db_session):
-    """feeds_for_form and feeds_for_form_children, over a three-level tree.
-
-    Three levels are the minimum that shows the depth prefix growing: the
-    children carry '--' and the grandchildren '----', and a recursion that
-    passed the same depth down would give both the same.
-
-    The current feed is excluded at the CHILD level here, not the top, because
-    that exclusion is a separate statement in the recursive function and the
-    top-level one cannot reach it.
-    """
+def test_the_form_choices_list_the_tree_without_the_current_feed_and_what_is_below_it(app, db_session):
+    """Three levels, the fewest that show the depth prefix growing. The current feed is a child here: leaving it out
+    is a statement of its own in the recursive half."""
     instance, owner = _seed()
     top = _feed(owner, 'topfeed', title='Top')
     child = _feed(owner, 'childfeed', title='Child', parent_feed_id=top.id)
     _feed(owner, 'grandchildfeed', title='Grandchild', parent_feed_id=child.id)
 
     with app.test_request_context('/'):
-        choices = feeds_for_form(child.id, owner.id, primary_domain())
+        for_a_new_feed = [label for _, label in feeds_for_form(0, owner.id, primary_domain())]
+        for_the_child = [label for _, label in feeds_for_form(child.id, owner.id, primary_domain())]
 
-    labels = [label for _, label in choices]
-    assert labels[0] == 'None'
-    assert 'Top' in labels
-    assert '---- Grandchild' in labels
-    assert not any(label.endswith('Child') and 'Grand' not in label
-                   for label in labels[1:])
+    assert for_a_new_feed == ['None', 'Top', '-- Child', '---- Grandchild']
+    assert for_the_child == ['None', 'Top']
 
 
 def test_the_form_choices_skip_the_current_feed_at_the_top_level(app, db_session):

@@ -2126,6 +2126,15 @@ A passive web scan of a test instance found:
   answer; this server can still ask others.
 - **`/testredis` answered anyone.** It is for admins now, so an uptime monitor that asks it must use `/health`.
 
+### 3.6 From a review of the code's quality
+
+- **Two feeds that were each other's parent hung a web worker for every visit.** A member could make them, because the
+  edit form and the API offered a feed its own child as its parent, and so could a remote server, whose feed could list
+  itself as its child. A feed is no longer offered any feed below it, a remote feed's claim that would close a loop is
+  ignored, and `Feed.path`, a feed's page and the list of the feeds below one end where a loop is stored already.
+- **A picture address that cannot be parsed stopped a purge.** A remote account whose avatar was at an address such as
+  `https://[abc/x.png` could not be purged: the error left its content up. Such an address now names no file of ours.
+
 ## 4. Other fixes by area
 
 The 1,103 `fix` commits are summarised here by theme. The counts below are

@@ -19,12 +19,14 @@ from app.utils import feed_tree, get_request
 
 
 def feeds_for_form(current_feed: int, user_id: int, domain: DomainInfo) -> List[Tuple[int, str]]:
-    """The parent choices for a feed of `domain`: the owner's feeds on that domain only."""
+    """The parent choices for a feed of `domain`: the owner's feeds on that domain, but neither the feed itself nor any
+    below it, which would make a loop of parents."""
     result = [(0, _('None'))]
     feeds = feed_tree(user_id, domain)
     for feed in feeds:
-        if feed['feed'].id != current_feed:
-            result.append((feed['feed'].id, feed['feed'].title))
+        if feed['feed'].id == current_feed:
+            continue
+        result.append((feed['feed'].id, feed['feed'].title))
         if feed['children']:
             result.extend(feeds_for_form_children(feed['children'], current_feed, 1))
     return result
@@ -40,8 +42,9 @@ def refuse_bad_parent(form):
 def feeds_for_form_children(feeds, current_feed: int, depth: int) -> List[Tuple[int, str]]:
     result = []
     for feed in feeds:
-        if feed['feed'].id != current_feed:
-            result.append((feed['feed'].id, '--' * depth + ' ' + feed['feed'].title))
+        if feed['feed'].id == current_feed:
+            continue
+        result.append((feed['feed'].id, '--' * depth + ' ' + feed['feed'].title))
         if feed['children']:
             result.extend(feeds_for_form_children(feed['children'], current_feed, depth + 1))
     return result
