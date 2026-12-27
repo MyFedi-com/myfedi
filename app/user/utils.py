@@ -376,7 +376,7 @@ def _get_user_posts_and_replies(user, page):
             reply_select += f" AND (community_id IS NULL OR community_id NOT IN ({private}))"
     else:
         # Everyone else sees only non-deleted posts/replies, and none in a private community they do not belong to
-        # (D5). NOT EXISTS keeps a row with no community (D10). The visibility
+        # (D5). NOT EXISTS keeps a row with no community (D10). Post.private only marks microblogs; the visibility
         # predicate appended below decides the audience.
         member_of = ','.join(intlist_to_strlist(community_membership_private(viewer_id))) if viewer_id else ''
         carve_out = f" AND pc.id NOT IN ({member_of})" if member_of else ''

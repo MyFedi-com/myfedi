@@ -72,14 +72,14 @@ def sort_tag_posts(posts, sort: str):
 
 def tag_post_query(tag: Tag, category: str = '', category_id: int | None = None, notes: bool = False):
     """The posts a tag page lists for the current viewer, unordered: (query, content_filters). `notes` adds
-    microblog notes (Post.microblog), as the modern tag page does (owner 2026-12-12; spec
+    microblog notes (marked by Post.private), as the modern tag page does (owner 2026-12-12; spec
     2026-12-12-tag-and-server-discovery-design.md TD4); the classic page and the RSS feed leave them out."""
     posts = Post.query.join(Community, Community.id == Post.community_id). \
         join(post_tag, post_tag.c.post_id == Post.id).filter(post_tag.c.tag_id == tag.id). \
         filter(Community.banned == False, Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
                listable_clause(Post))
     if not notes:
-        posts = posts.filter(Post.microblog.is_not(True))
+        posts = posts.filter(Post.private == False)
     posts = without_local_only(posts, Post)
 
     if current_user.is_anonymous or current_user.ignore_bots == 1:
@@ -232,7 +232,7 @@ def show_tag_rss(tag):
         posts = Post.query.join(Community, Community.id == Post.community_id). \
             join(post_tag, post_tag.c.post_id == Post.id).filter(post_tag.c.tag_id == tag.id). \
             filter(Community.banned == False, Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
-                   Post.microblog.is_not(True), listable_clause(Post))
+                   Post.private == False, listable_clause(Post))
         posts = without_local_only(posts, Post, visible=local_only_visible_rss())
 
         if current_user.is_anonymous or current_user.ignore_bots == 1:
@@ -324,7 +324,7 @@ def tag_follow_or_feature(tag, action):
     refused = False
     try:
         act(current_user.id, tag)
-    except featured.TooMany:
+    except Exception:   # too_many, the only refusal
         refused = True
     if request.headers.get('HX-Request') and ui.is_modern() and ui.page_is_modern():
         # the modern UI's button, swapped for the new state (spec 2026-12-12-tag-and-server-discovery-design.md)
@@ -434,7 +434,7 @@ def tag_cloud(type=None, category_id=None):
         join(Post, Post.id == post_tag.c.post_id). \
         join(Community, Community.id == Post.community_id). \
         filter(in_scope, Post.deleted == False,
-               Post.status > POST_STATUS_REVIEWING, Post.microblog.is_not(True),
+               Post.status > POST_STATUS_REVIEWING, Post.private == False,
                listable_clause(Post), Community.banned == False). \
         filter(readable_communities)
     tags_query = without_local_only(tags_query, Post).group_by(Tag.id)   # names and counts alike (spec §3.4)
@@ -478,7 +478,7 @@ def tag_cloud(type=None, category_id=None):
                 in_scope,
                 Post.deleted == False,
                 Post.status > POST_STATUS_REVIEWING,
-                Post.microblog.is_not(True),
+                Post.private == False,
                 listable_clause(Post),
                 Community.banned == False,
                 readable_communities
@@ -512,7 +512,7 @@ def tag_posts(tag_id):
     posts = Post.query.join(Community, Community.id == Post.community_id). \
         join(post_tag, post_tag.c.post_id == Post.id).filter(post_tag.c.tag_id == tag_id). \
         filter(Community.banned == False, Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
-               Post.microblog.is_not(True), listable_clause(Post))
+               Post.private == False, listable_clause(Post))
     posts = without_local_only(posts, Post)
 
     if current_user.is_authenticated:

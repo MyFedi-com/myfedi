@@ -288,7 +288,7 @@ def test_an_anonymous_reader_never_sees_bot_deleted_or_private_posts(app, db_ses
     _post_on(domain, community, alice, title='bot', from_bot=True)
     _post_on(domain, community, alice, title='deleted', deleted=True)
     _post_on(domain, community, alice, title='reviewing', status=POST_STATUS_REVIEWING)
-    _post_on(domain, community, alice, title='microblog', microblog=True)
+    _post_on(domain, community, alice, title='microblog', private=True)
     _post_on(domain, banned_community, alice, title='banned community')
     client = app.test_client()
 
@@ -659,7 +659,7 @@ def test_the_feed_never_carries_bot_deleted_or_private_posts(app, db_session):
     _post_on(domain, community, alice, title='bot', from_bot=True)
     _post_on(domain, community, alice, title='deleted', deleted=True)
     _post_on(domain, community, alice, title='reviewing', status=POST_STATUS_REVIEWING)
-    _post_on(domain, community, alice, title='microblog', microblog=True)
+    _post_on(domain, community, alice, title='microblog', private=True)
     _post_on(domain, private_community, alice, title='private community')
     _post_on(domain, banned_community, alice, title='banned community')
 

@@ -71,9 +71,11 @@ def may_arrive_pinned(user: User, community: Community) -> bool:
 def new_post(user: User, community: Community, request_json: dict, announce_id=None, backfill=False):
     object_type = request_json['object'].get('type')
     microblog = False
+    private = False
     name = request_json['object'].get('name')
     # Microblog posts; a null name is no name (D258), and a blank one is none on a media object (C4)
     if name is None or (object_type in MEDIA_URL_KIND and isinstance(name, str) and not name.strip()):
+        private = True
         if 'content' in request_json['object'] and request_json['object']['content'] is not None:
             title = ""
             microblog = True
@@ -81,6 +83,12 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
             title = object_type
         else:
             return None
+        if 'to' in request_json and len(request_json['to']) >= 1:
+            if 'https://www.w3.org/ns/activitystreams#Public' in request_json['to']:
+                private = False
+        if 'cc' in request_json and len(request_json['cc']) >= 1:
+            if 'https://www.w3.org/ns/activitystreams#Public' in request_json['cc']:
+                private = False
     else:
         title = request_json['object']['name'].strip()
         if object_type in MEDIA_OBJECT_TYPES:  # C4: Post.title holds 255 characters
@@ -95,6 +103,7 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
                 nsfl=request_json['object']['nsfl'] if 'nsfl' in request_json['object'] else nsfl_in_title,
                 content_warning=content_warning_from(request_json['object']),
                 ai_generated=request_json['object']['genAI'] if 'genAI' in request_json['object'] else False,
+                private=private,
                 visibility=visibility,
                 ap_id=request_json['object']['id'],
                 quote_ap_id=quote_id_from(request_json['object']),

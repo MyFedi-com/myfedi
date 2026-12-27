@@ -408,7 +408,8 @@ class TestPrivateCommunitiesInOthers:
     viewer who is not a member of it.
 
     `Community.private` is invite-only real access control ("only members
-    can view. no federation.", app/models.py:594). The Others query used to filter only on banned /
+    can view. no federation.", app/models.py:594) -- NOT `Post.private`,
+    the microblog marker. The Others query used to filter only on banned /
     gone_forever / name, so every authenticated user was shown every
     private community's title and ap_domain in the "new post" picker, and
     could select one as a post destination. The disclosure and the

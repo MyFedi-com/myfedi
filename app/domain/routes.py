@@ -64,7 +64,7 @@ def show_domain(domain_id):
             if current_user.is_anonymous or current_user.ignore_bots == 1:
                 posts = Post.query.join(Community, Community.id == Post.community_id). \
                     filter(Post.from_bot == False, Post.domain_id == domain.id, Community.banned == False,
-                           Post.deleted == False, Post.status > POST_STATUS_REVIEWING, Post.microblog.is_not(True),
+                           Post.deleted == False, Post.status > POST_STATUS_REVIEWING, Post.private == False,
                            listable_clause(Post)). \
                     order_by(desc(Post.posted_at))
             else:
@@ -151,7 +151,7 @@ def show_domain_rss(domain_id):
             posts = Post.query.join(Community, Community.id == Post.community_id). \
                 filter(Post.from_bot == False, Post.domain_id == domain.id, Community.banned == False,
                        Post.deleted == False, Post.status > POST_STATUS_REVIEWING, Community.private == False,
-                       Post.microblog.is_not(True), listable_clause(Post))
+                       Post.private == False, listable_clause(Post))
             posts = without_local_only(posts, Post, visible=local_only_visible_rss()).order_by(
                 desc(Post.posted_at)).limit(20).all()
             # One entry per url: a domain's feed is its links, and cross-posts of one link would repeat it (D756's

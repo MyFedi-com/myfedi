@@ -5,8 +5,12 @@ subscribed feed, the topic feeds, the user feeds and the home RSS route all call
 rather than a copy of its SQL, so a restructure of the WHERE clause cannot pass them
 by. The observable behaviour is the list of post ids the function returns.
 
-`Post.microblog` marks a microblog, set by `new_post()` for any object with no `name`
-(tests/test_post_microblog_marker.py).
+Background: `Post.private` is the microblog marker, set by `new_post()`
+(app/models.py:1834-1835) for any object with no `name`. It is NOT a followers-only
+flag; `create_post()` (app/activitypub/util.py ~2498) refuses `followers` and
+`direct` visibility before `new_post()` is ever reached, so no non-public object
+becomes a Post at all. `tests/test_post_private_is_only_the_microblog_marker.py`
+pins that.
 """
 
 import uuid
@@ -82,7 +86,7 @@ def test_microblog_is_in_the_feed_when_the_viewer_follows_its_author(app, subscr
 def test_microblog_is_in_the_feed_when_the_viewer_follows_its_booster(app, subscribed):
     """Deliberate earlier behaviour: a boosted microblog appears via the booster.
 
-    The boost disjunct carries no MICROBLOG_GATE, and must not acquire one -- gating
+    The boost disjunct carries no p.private gate, and must not acquire one -- gating
     it excluded every ingested Mastodon post from the feed, which is the regression
     tests/test_feed_boost_visibility.py exists to prevent.
     """
@@ -185,7 +189,7 @@ def test_subscribed_feed_runs_for_a_viewer_with_no_follows_at_all(app, subscribe
 
 
 class TestTheMicroblogGateBindsToTheWholeCommunityDisjunct:
-    """The parentheses in `((community_disjunct) AND p.microblog is not true)`.
+    """The parentheses in `((community_disjunct) AND p.private is false)`.
 
     `community_sql` is a raw SQL string built by the caller, and
     `app/main/routes.py:124-132` builds four of them. Three contain a top-level
@@ -195,11 +199,11 @@ class TestTheMicroblogGateBindsToTheWholeCommunityDisjunct:
 
     SQL binds `AND` tighter than `OR`, so dropping them turns
 
-        ((c.private is false OR c.id IN (B)) AND p.microblog is not true)
+        ((c.private is false OR c.id IN (B)) AND p.private is false)
 
     into
 
-        (c.private is false  OR  (c.id IN (B) AND p.microblog is not true))
+        (c.private is false  OR  (c.id IN (B) AND p.private is false))
 
     and the first branch admits rows with no microblog gate at all. The assertion
     below is on a microblog in a community that matches ONLY that first branch, so

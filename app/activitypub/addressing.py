@@ -23,7 +23,8 @@ def activitypub_visibility(obj: dict) -> str:
     """Classify an object's audience, by its own `to` and `cc`, as 'public', 'unlisted', 'followers' or 'direct'.
 
     Pass the object, never the wrapping activity: create_resolved_object() wraps a boosted object in an activity with
-    no addressing.
+    no addressing. Post.private is no substitute: new_post() sets it for a titleless object unless the activity's own
+    `to` or `cc` names Public, so an unlisted post can be stored with private=False.
     """
     to = _addressing_list(obj, 'to')
     cc = _addressing_list(obj, 'cc')

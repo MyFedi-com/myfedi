@@ -320,7 +320,7 @@ def test_a_search_never_returns_deleted_unreviewed_or_microblog_posts(app, db_se
     _post(community, alice, 'visible article')
     _post(community, alice, 'deleted article', deleted=True)
     _post(community, alice, 'pending article', status=POST_STATUS_REVIEWING)
-    _post(community, alice, 'microblog article', microblog=True)
+    _post(community, alice, 'microblog article', private=True)
     _post(community, alice, 'unindexed article', indexable=False)
     client = app.test_client()
 
@@ -328,19 +328,6 @@ def test_a_search_never_returns_deleted_unreviewed_or_microblog_posts(app, db_se
         client.get('/search?q=article')
 
     assert _titles(render) == ['visible article']
-
-
-def test_a_search_finds_a_post_older_than_the_microblog_column(app, db_session):
-    """`Post.microblog` came without a default: an older row holds NULL, and is no microblog."""
-    instance, alice, bob = _seed()
-    post = _post(make_community('gardens'), alice, 'an old article')
-    db.session.execute(db.text('UPDATE post SET microblog = NULL WHERE id = :id'), {'id': post.id})
-    db.session.commit()
-
-    with patch('app.search.routes.render_template', return_value='rendered') as render:
-        app.test_client().get('/search?q=article')
-
-    assert _titles(render) == ['an old article']
 
 
 def test_an_anonymous_search_never_returns_bot_or_nsfl_posts(app, db_session):

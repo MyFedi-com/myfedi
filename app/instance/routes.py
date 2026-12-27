@@ -259,14 +259,14 @@ def instance_posts(instance_domain):
         abort(404)
 
     if current_user.is_anonymous:
-        # D806: microblogs are left out, as the search and domain listings do
+        # D806: Post.private is left out, as the search and domain listings do
         posts = Post.query.filter(Post.instance_id == instance.id, Post.from_bot == False, Post.nsfw == False,
                                   Post.nsfl == False, Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
-                                  Post.microblog.is_not(True), listable_clause(Post))
+                                  Post.private == False, listable_clause(Post))
         content_filters = {}
     else:
         posts = Post.query.filter(Post.instance_id == instance.id, Post.deleted == False,
-                                  Post.status > POST_STATUS_REVIEWING, Post.microblog.is_not(True),
+                                  Post.status > POST_STATUS_REVIEWING, Post.private == False,
                                   listable_clause(Post))
 
         if current_user.ignore_bots == 1:

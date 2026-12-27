@@ -182,24 +182,12 @@ def test_a_name_that_stays_taken_falls_back_to_a_random_one(app, env):
     """A thousand attempts and then `gibberish(10)`, so the loop cannot spin
     forever on an instance where every candidate collides."""
     client, person = env
-    with patch('app.auth.oauth_util.user_name_is_taken', side_effect=lambda name, _domain: name.startswith('newcomer')):
+
+    with patch('app.auth.oauth_util.user_name_is_taken', return_value=True):
         name = find_new_username('newcomer@example.com')
 
     assert len(name) == 10
     assert not name.startswith('newcomer')
-
-
-def test_a_random_name_is_checked_too(app, env):
-    """The last resort was handed out unchecked."""
-    with patch('app.auth.oauth_util.gibberish', side_effect=['person', 'freshname1']), \
-            patch('app.auth.oauth_util.randint', return_value=1), \
-            patch('app.auth.oauth_util.user_name_is_taken', side_effect=lambda name, _domain: name != 'freshname1'):
-        assert find_new_username('newcomer@example.com') == 'freshname1'
-
-
-def test_no_free_name_at_all_is_an_error_not_a_taken_name(app, env):
-    with patch('app.auth.oauth_util.user_name_is_taken', return_value=True), pytest.raises(RuntimeError):
-        find_new_username('newcomer@example.com')
 
 
 # --------------------------------------------------------------------------

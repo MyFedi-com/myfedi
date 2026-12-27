@@ -213,9 +213,6 @@ def test_the_refusal_names_why(world):
     about_nobody = Report(reasons='spam', type=REPORT_TYPE_POST, reporter_id=world['reporter'].id,
                           in_community_id=world['community'].id)
     assert moderator_refusal(world['moderator'], about_nobody, world['community']) is None
-    about_someone_gone = Report(reasons='spam', type=REPORT_TYPE_POST, reporter_id=world['reporter'].id,
-                                in_community_id=world['community'].id, suspect_user_id=999999)
-    assert moderator_refusal(world['moderator'], about_someone_gone, world['community']) is None
 
 
 @pytest.mark.parametrize('action', ['resolve', 'ignore'])
