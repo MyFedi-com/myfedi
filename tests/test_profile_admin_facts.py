@@ -5,6 +5,8 @@ tests are what would catch the gate being loosened (to `current_user.is_authenti
 
 The account is homed on domain X. A visitor, a member, and a holder of 'administer all users' on domain Y see none of
 the facts; a holder of it on X and an Admin see all of them, in both UIs."""
+import re
+
 import pytest
 
 from app import db
@@ -23,6 +25,12 @@ REPUTATION = 4321
 
 # Text only the facts block emits (the labels and the values)
 FACTS = [IP, REFERRER, 'IP and country code', 'Referer', str(REPUTATION)]
+
+
+def shows(page, fact):
+    """Whether `page` has `fact` by itself, not as part of a longer word or number: a stylesheet's address carries its
+    modification time (`?changed=1798343452.4321914`), whose digits may hold the reputation's."""
+    return re.search(rf'(?<![\w.]){re.escape(fact)}(?!\w)', page) is not None
 
 
 @pytest.fixture
@@ -95,7 +103,7 @@ def profile(world, ui, kind):
 @pytest.mark.parametrize('kind', ['visitor', 'member', 'holder on Y'])
 def test_the_facts_are_hidden_from_who_may_not_administer_the_account(world, ui, kind):
     page = profile(world, ui, kind)
-    assert [fact for fact in FACTS if fact in page] == []
+    assert [fact for fact in FACTS if shows(page, fact)] == []
     assert 'm-admin-facts' not in page
 
 
@@ -103,6 +111,6 @@ def test_the_facts_are_hidden_from_who_may_not_administer_the_account(world, ui,
 @pytest.mark.parametrize('kind', ['holder on X', 'Admin'])
 def test_the_facts_are_shown_to_who_administers_the_accounts_domain(world, ui, kind):
     page = profile(world, ui, kind)
-    assert [fact for fact in FACTS if fact not in page] == []
+    assert [fact for fact in FACTS if not shows(page, fact)] == []
     assert f'{IP} ({COUNTRY})' in page
     assert ('m-admin-facts' in page) == (ui == 'modern')   # the right template rendered
