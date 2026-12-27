@@ -36,6 +36,15 @@ This repo is application code only and must stay deployment agnostic:
 - Libraries and tooling stay as up to date as possible: take new releases of dependencies and tools promptly,
   rather than pinning to old versions.
 
+## Code comments
+
+Comments must follow these patterns:
+
+1. A **file header** describes the file's role in the application.
+2. A **class header** documents the class's usage and architecture.
+3. A **function header** documents how, why and when to use the function.
+4. **In-code comments** are avoided, unless one explains why an unusual technical decision was made.
+
 ## Tests and lint
 
 - `./scripts/run_tests.sh [pytest args]`: runs the suite in disposable podman-compose containers (`compose.test.yaml`); also
