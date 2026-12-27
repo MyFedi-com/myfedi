@@ -480,8 +480,8 @@ def test_ban_user_purging_a_local_target_deletes_it_through_the_purge_task(
     stamped and purge_user_then_delete is dispatched with the flush flag the
     caller supplied.
 
-    flush_cdn is False on the API path (:148 sets it unconditionally), which
-    is what the second element of the recorded call asserts.
+    The API offers no choice about the CDN, so it always asks for the purge,
+    which is what the second element of the recorded call asserts.
 
     NO REQUEST CONTEXT, deliberately. This test used to push one, and its
     docstring used to say why: before commit fd5b9bcd, :171 read
@@ -508,7 +508,7 @@ def test_ban_user_purging_a_local_target_deletes_it_through_the_purge_task(
                  SRC_API, bearer(s.admin))
 
     db.session.expire_all()
-    assert no_real_purge == [(s.target.id, False)]
+    assert no_real_purge == [(s.target.id, True)]
     assert db.session.get(User, s.target.id).deleted_by == s.admin.id
     assert db.session.query(ModLog).one().action == 'delete_user'
 
@@ -599,9 +599,7 @@ def test_ban_user_purging_passes_remove_data_for_a_remote_target_too(
 
 def test_ban_user_purging_a_local_target_flashes_on_the_web(
         app, db_session, no_real_purge):
-    """:171-173. The web form path also carries flush_cdn from
-    `input.flush.data` (:155), which the API path hardcodes False -- so
-    _BanForm sets flush=True and the recorded call asserts it."""
+    """The web form carries the admin's own choice about the CDN, `input.flush.data`."""
     s = _seed_ban_scenario(target_local=True)
 
     with web_ctx(app, s.admin):
@@ -615,6 +613,17 @@ def test_ban_user_purging_a_local_target_flashes_on_the_web(
     assert flashed == [
         f'{s.target.display_name()} has been banned, deleted and all their '
         f'content deleted. This might take a few minutes.']
+
+
+def test_ban_user_on_the_web_purges_without_the_cdn_when_the_box_is_left_clear(
+        app, db_session, no_real_purge):
+    s = _seed_ban_scenario(target_local=True)
+
+    with web_ctx(app, s.admin):
+        with _recording_task_selector():
+            ban_user(_BanForm(s.target.id, purge=True, reason='spam', flush=False), SRC_WEB, None)
+
+    assert no_real_purge == [(s.target.id, False)]
 
 
 def test_ban_user_purging_a_remote_target_flashes_the_shorter_message(

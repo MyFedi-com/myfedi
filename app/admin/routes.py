@@ -3623,7 +3623,7 @@ def admin_users_mass_ban():
                 purge=SimpleNamespace(data=form.purge.data),
                 ip_address=SimpleNamespace(data=False),
                 reason=SimpleNamespace(data=form.reason.data),
-                flush=SimpleNamespace(data=False),
+                flush=SimpleNamespace(data=True),
             )
             ban_user(ban_form, SRC_WEB, None, quiet=True)
             count += 1

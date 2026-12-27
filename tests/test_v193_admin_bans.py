@@ -112,6 +112,17 @@ def test_mass_ban_passes_over_an_account_this_admin_may_not_ban(app, admin):
     assert not db.session.get(User, other_admin.id).banned and db.session.get(User, spammer.id).banned
 
 
+def test_mass_ban_deleting_content_purges_the_cdn_too(app, admin):
+    """The page has no box for the CDN, so an edge must not go on serving what it deleted."""
+    spammer = make_user(make_instance('spam.example'), 'spammer')
+    db.session.commit()
+
+    with patch('app.shared.user.purge_remote_user_then_delete') as purge:
+        admin.client.post('/admin/users/mass_ban', {'users_to_ban': spammer.ap_profile_id, 'purge': 'y'})
+
+    purge.assert_called_once_with(spammer.id, flush=True)
+
+
 def test_mass_ban_with_nothing_typed_bans_nobody(app, admin):
     response = admin.client.post('/admin/users/mass_ban', {'users_to_ban': ''})
     assert response.status_code == 200

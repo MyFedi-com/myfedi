@@ -158,7 +158,9 @@ def subscribe_user(person_id: int, subscribe, src, auth=None):
 
 
 def ban_user(input, src, auth=None, quiet=False):
-    """`quiet`: no flash per account, for a bulk ban that sums them up itself (usability D19)."""
+    """Ban an account, from the website or an API, and delete its content when asked to; 403 unless the banner may.
+    Only the website's ban form asks whether to purge the CDN too. Every other caller must have it purged, or an edge
+    goes on serving what was deleted. `quiet`: no flash per account, for a bulk ban that sums them up itself."""
     if src == SRC_API:
         user = authorise_api_user(auth, return_type='model')
         to_ban: User = db.session.get(User, input['person_id'])
@@ -166,7 +168,7 @@ def ban_user(input, src, auth=None, quiet=False):
         ban_ip_address = input['ban_ip_address']
         reason = input['reason']
         expires_at = input.get('expires_at', None)
-        flush_cdn = False
+        flush_cdn = True
     else:
         user = current_user
         to_ban = db.session.get(User, input.person_id)

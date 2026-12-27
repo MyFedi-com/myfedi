@@ -2380,7 +2380,7 @@ Residues of earlier fixes, found after the register was closed:
 
 - **Removing a user's content without purging the CDN purged it all the same**, for the avatar, the cover and the
   pictures of posts and replies, one request each. It purges nothing now, and with the purge asked for it makes one
-  for all of it.
+  for all of it. A ban through the API or the mass ban page, where there is no choice to make, always purges.
 - **Removing a community's icon or banner deleted its file twice**, and purged the CDN twice.
 
 ### Fixes in the feature tracks
