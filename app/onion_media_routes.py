@@ -1,12 +1,11 @@
-"""`GET /onion_media/<sig>/<key>`: remote media for onion pages, from the disk cache (onion media proxy spec
-2026-10-19, sections 3.2 to 3.4 and 3.6).
+"""`GET /onion_media/<sig>/<key>`: remote media for onion pages, from the disk cache.
 
 Onion only, and only for URLs the server signed (`remote_for`), so it is not an open proxy. A hit answers with an empty
-body and `X-Accel-Redirect` naming the cached file, which Caddy's onion site serves itself (Range, ETag), so no
-gunicorn slot is held while the bytes go out. A miss is decided by the URL's extension, since the type is not known
-before the fetch: an image (or an unknown extension) is filled in the request when one of the two in-request slots is
-free and no other fill is reading from its host, and anything else is queued to the `onion_media` Celery queue with a 503 and `Retry-After`. A refused or failed
-URL answers 404 and the browser shows its broken-media box.
+body and `X-Accel-Redirect` naming the cached file, which Caddy's onion site serves itself (Range, ETag), so no gunicorn
+slot is held while the bytes go out. A miss is decided by the URL's extension, since the type is not known before the
+fetch: an image (or an unknown extension) is filled in the request when one of the two in-request slots is free and no
+other fill is reading from its host, and anything else is queued to the `onion_media` Celery queue with a 503 and
+`Retry-After`. A refused or failed URL answers 404 and the browser shows its broken-media box.
 """
 import contextlib
 import os
@@ -22,7 +21,7 @@ from app.onion_media_fill import SLOT_SLACK, fill, give_back, host_key, is_banne
 bp = Blueprint('onion_media', __name__)
 
 INFLIGHT_KEY = 'onion_media:inflight:{}'
-INFLIGHT_SLOTS = 2              # in-request fills at once across all workers, so a cold page cannot hold every slot
+INFLIGHT_SLOTS = 2              # across all workers, so a cold page cannot hold every slot
 INFLIGHT_SECONDS = 20           # a slot outlives the 15 s fill deadline, and a killed worker's slot frees itself
 REQUEST_FILL_SECONDS = 15
 RETRY_IMAGE = 10
@@ -33,6 +32,9 @@ TOUCH_AFTER = 3600              # a hit refreshes an mtime older than this: Cadd
 
 @bp.route('/onion_media/<sig>/<key>', methods=['GET'])
 def onion_media(sig, key):
+    """Serve one signed remote file from the cache, filling or queueing it on a miss. 404 on clearnet, for a bad
+    signature, and for a dead or banned URL, all alike.
+    """
     if not is_onion_request():
         abort(404)
     remote = remote_for(sig, key)
@@ -40,7 +42,7 @@ def onion_media(sig, key):
         abort(404)
     path = cached_file(remote)
     if path is not None:
-        if is_banned(remote):           # banned since it was cached
+        if is_banned(remote):
             abort(404)
     else:
         if url_kind(remote) == 'av':
@@ -80,7 +82,10 @@ def _take_request_slots(remote: str) -> list[tuple[str, str]] | None:
 
 
 def _queued(remote: str, retry_after: int) -> Response:
-    if not queue_fill(remote):          # the onion store is down: nothing was queued, so no retry would help
+    """Queue the fill and answer 503 with `Retry-After`. 404 when the onion store is down: nothing was queued, so no
+    retry would help.
+    """
+    if not queue_fill(remote):
         abort(404)
     return Response('', status=503, mimetype='text/plain', headers={'Retry-After': str(retry_after)})
 

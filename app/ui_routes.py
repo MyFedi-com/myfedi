@@ -1,7 +1,8 @@
-"""The modern UI's own pages (plan P0 tasks 7 and 8): switching UI, and the style guide.
+"""The `ui` blueprint, which the modern UI's pages are on: switching UI and the style guide here, the rest in the
+modules imported at the end.
 
-`POST /ui/switch` takes a CSRF token and `ui`, `classic` or `modern`; anything else is a 400. It is open to visitors
-too (their choice is a cookie that lasts the browser session); a member's is also saved on their account.
+`POST /ui/switch` takes a CSRF token and `ui`, `classic` or `modern`; anything else is a 400. It is open to visitors too
+(their choice is a cookie that lasts the browser session); a member's is also saved on their account.
 """
 from __future__ import annotations
 
@@ -19,13 +20,13 @@ from app.utils import back, render_template
 from app.modern_globals import register as register_modern_globals
 
 bp = Blueprint('ui', __name__)
-# the modern templates' names that read the app's higher layers (app.modern_globals): set once this module, and so
-# the app's modules, are loaded
+# Here, as the names read the app's higher layers: this module is loaded after them
 bp.record_once(lambda state: register_modern_globals(state.app))
 
 
 @bp.route('/ui/switch', methods=['POST'])
 def switch():
+    """Put this browser, and a member's account, in the UI the form names, then go back to the page."""
     try:
         validate_csrf(request.form.get('csrf_token'))
     except ValidationError:
@@ -50,9 +51,9 @@ def styleguide():
     return render_template('ui/modern/styleguide.html', title=_('Style guide'), roles=ROLES, pairs=pairs)
 
 
-import app.timeline_routes  # noqa: E402,F401  (Microblog mode's pages, on this blueprint: modern UI P2)
+import app.timeline_routes  # noqa: E402,F401  (registers Microblog mode's pages on this blueprint)
 
-import app.tube_routes  # noqa: E402,F401  (Tube mode's pages, on this blueprint: modern UI P3)
+import app.tube_routes  # noqa: E402,F401  (registers Tube mode's pages on this blueprint)
 
-import app.profile_routes  # noqa: E402,F401  (profile customization's routes, on this blueprint: modern UI P4)
-import app.theme_routes  # noqa: E402,F401  (the plain-form token editor, on this blueprint: modern UI P5)
+import app.profile_routes  # noqa: E402,F401  (registers profile customization's routes on this blueprint)
+import app.theme_routes  # noqa: E402,F401  (registers the plain-form token editor on this blueprint)

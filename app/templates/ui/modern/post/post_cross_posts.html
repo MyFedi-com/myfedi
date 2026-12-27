@@ -1,5 +1,5 @@
-{#- A post's crossposts (post.post_cross_posts; plan P1 task 8): a list, as a page of its own when opened by its link,
-    a fragment for htmx. -#}
+{#- A post's crossposts (post.post_cross_posts): a list, as a page of its own when opened by its link, a fragment for
+    htmx. -#}
 {% extends 'ui/modern/_fragment.html' if request.headers.get('HX-Request') else 'ui/modern/base.html' %}
 {% block app_content %}
 {% if not request.headers.get('HX-Request') -%}

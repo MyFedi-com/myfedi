@@ -1,3 +1,5 @@
+{# Asks before a community is deleted (admin.admin_community_delete): what goes with it, how long it can still be
+   restored, and its name typed to confirm. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

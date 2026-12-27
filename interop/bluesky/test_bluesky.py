@@ -1,4 +1,4 @@
-"""Connected accounts P2, end to end (spec 2026-11-13-connected-accounts-design.md §9): the harness PieFed connects a
+"""Connected accounts, end to end: the harness PieFed connects a
 Bluesky account on the harness PDS by atproto OAuth, a microblog goes there with its hashtag facet, its deletion
 follows, and disconnecting revokes the tokens. Run by `interop/run.sh bluesky` in the bluesky-runner container
 (Playwright: the PDS's sign-in page is a web app)."""
@@ -42,7 +42,7 @@ def browser_page():
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = browser.new_context(ignore_https_errors=True).new_page()
-        page.on('dialog', lambda dialog: dialog.accept())   # Disconnect asks first (confirm_first)
+        page.on('dialog', lambda dialog: dialog.accept())   # Disconnect asks first
         yield page
         browser.close()
 
@@ -112,7 +112,7 @@ def test_a_microblog_goes_to_bluesky_and_its_deletion_follows(connected, did, ht
     connected.goto(f"{PIEFED}/post/{post['id']}")
     assert 'Posted' in connected.inner_text('#crossposts')
 
-    # spec 19.2: PieFed chose the record key (a TID), and a retry asks getRecord whether an earlier attempt made it
+    # PieFed chose the record key (a TID), and a retry asks getRecord whether an earlier attempt made it
     rkey = record['uri'].rsplit('/', 1)[-1]
     assert len(rkey) == 13
 

@@ -1,29 +1,29 @@
-"""The bot challenge (app/anoobis.py) in front of every page a signed-out client asks for, not only the views that
-carry `check_anoobis`: crawlers that never solve it read the pages nobody had decorated (the home page and its
+"""The bot challenge (app/anoobis.py) in front of every page a signed-out client asks for, not only the views that carry
+`check_anoobis`: crawlers that never solve it would otherwise read the pages nobody had decorated (the home page and its
 paging, the community and topic lists, CMS pages).
 
 Denying by default, as app/login_gate.py does: every GET or HEAD from a signed-out client goes through
 `anoobis.decision()` unless it is one of these:
 
 - what login_gate opens on every storefront (`OPEN`): signing up and in, the about and privacy pages, the challenge
-  itself, robots.txt, health checks, webhooks, static files; so a visitor without JavaScript can still sign in, as
-  the challenge page tells them to;
+  itself, robots.txt, health checks, webhooks, static files; so a visitor without JavaScript can still sign in, as the
+  challenge page tells them to;
 - the challenge's hidden link (`main.anoobis_more`), which decides for itself;
-- a customizer preview's nested request for its owner's page (login_gate `_previewing`), made with nobody signed in
-  once `app.tokens.preview.render` has checked the preview's signature;
-- what other software reads with no browser: ActivityPub (the federation blueprint, and the pages that answer it with
-  a document when asked for one), the APIs (`/api/`, and the app blueprints in MACHINE_BLUEPRINTS), RSS feeds and
-  other views that check their own token (`has_own_login_gate`), `/.well-known/`.
+- a customizer preview's nested request for its owner's page (login_gate `_previewing`), made with nobody signed in once
+  `app.tokens.preview.render` has checked the preview's signature;
+- what other software reads with no browser: ActivityPub (the federation blueprint, and the pages that answer it with a
+  document when asked for one), the APIs (`/api/`, and the app blueprints in MACHINE_BLUEPRINTS), RSS feeds and other
+  views that check their own token (`has_own_login_gate`), `/.well-known/`.
 
-An exempt request, and any request but a GET or HEAD, from an ancient browser (the classifier's `/v1/ancient`) goes
-to the tarpit all the same (the Owner, 2026-12-13): only static files and the hidden link are not asked about.
-On the sign-in and sign-up pages any other signal the classifier answers with does the same.
+An exempt request, and any request but a GET or HEAD, from an ancient browser (the classifier's `/v1/ancient`) goes to
+the tarpit all the same: only static files and the hidden link are not asked about. On the sign-in and sign-up pages any
+other signal the classifier answers with does the same.
 
-A request no route matches is guarded too, since the 404 handler serves CMS pages whatever the request asks for: only
-a path under UNROUTED_OPEN is not. An ActivityPub Accept header does not open one (anybody can send it, and the CMS
-page would still be served). `decision()` lets a client with a pass, a member and an onion visitor through, and with
-a classifier, a verified search engine. It is asked once per request: the answer is kept in `g.anoobis_decision`,
-which `check_anoobis` on a view uses rather than asking (and counting a verdict) again.
+A request no route matches is guarded too, since the 404 handler serves CMS pages whatever the request asks for: only a
+path under UNROUTED_OPEN is not. An ActivityPub Accept header does not open one (anybody can send it, and the CMS page
+would still be served). `decision()` lets a client with a pass, a member and an onion visitor through, and with a
+classifier, a verified search engine. It is asked once per request: the answer is kept in `g.anoobis_decision`, which
+`check_anoobis` on a view uses rather than asking (and counting a verdict) again.
 """
 from __future__ import annotations
 
@@ -41,6 +41,9 @@ UNROUTED_OPEN = ('/api/', '/static/', '/.well-known/', '/nodeinfo/')
 
 
 def _exempt() -> bool:
+    """Whether this request is one of the exceptions the file header lists. It reads the endpoint, not the Accept header
+    alone, so nobody opens a page by claiming to be a server.
+    """
     if request.path.startswith('/api/') or request.path.startswith('/.well-known/'):
         return True
     endpoint = request.endpoint
@@ -55,8 +58,7 @@ def _exempt() -> bool:
     return getattr(current_app.view_functions.get(endpoint), 'has_own_login_gate', False)
 
 
-# Not asked about an ancient browser either: files a page loads, which no page was served to it to load (static files
-# are as cheap as the tarpit's redirect), and the challenge's hidden link, which decides for itself.
+# The files a page loads are as cheap to serve as the tarpit's redirect; the challenge's hidden link decides for itself.
 NOT_ASKED = frozenset({'static', 'bootstrap.static', 'onion_media.onion_media', 'c2s_video.c2s_video', 'custom_themes.stylesheet',
                        'custom_themes.script', 'custom_themes.theme_file', 'main.anoobis_more'})
 
@@ -75,8 +77,7 @@ def challenge_signed_out():
     if not current_app.config['ANOOBIS'] or not current_user.is_anonymous:
         return None
     if request.method not in ('GET', 'HEAD') or _exempt():
-        # Open to every client, but not to an ancient browser (the Owner, 2026-12-13: tarpitted everywhere). A POST
-        # is sent on with a 303, so the client asks the tarpit with a GET.
+        # A POST is sent on with a 303, so the client asks the tarpit with a GET.
         if request.endpoint in NOT_ASKED or not anoobis.ancient_elsewhere():
             return None
         return _send(anoobis.tarpit_url(), 303 if request.method not in ('GET', 'HEAD') else 302)
@@ -87,6 +88,7 @@ def challenge_signed_out():
 
 
 def _send(target: str, status: int = 302):
+    """A redirect to `target`; for an htmx request, an empty 204 with HX-Redirect, which moves the whole page."""
     if request.headers.get('HX-Request'):
         response = make_response('', 204)
         response.headers['HX-Redirect'] = target

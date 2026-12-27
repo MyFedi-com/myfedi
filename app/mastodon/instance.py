@@ -1,6 +1,5 @@
-"""Mastodon's instance documents, v1 and v2, for the domain asked (spec 2026-11-07-mastodon-client-api-design §3.2).
-An app reads one before anyone signs in, to size its composer and uploads. Built from what the caller counted
-(nodeinfo's usage), so this module needs no route."""
+"""Mastodon's instance documents, v1 and v2, for the domain asked. An app reads one before anyone signs in, to size its
+composer and uploads. Built from what the caller counted (nodeinfo's usage), so this module needs no route."""
 from flask import current_app, g
 
 from app.profiles import PINS_MAX
@@ -14,10 +13,9 @@ from app.models import Language
 from app.project_links import project_links
 from app.storefront import domain_authority, open_registrations, registration_mode_on
 
-# The Mastodon release whose API PieFed answers, raised as the phases add what it has (plan W1): apps choose their
-# features by it, so it never claims an endpoint that is not here yet. 4.3.0 and its API level 2 (grouped
-# notifications); 4.4's level 6 would offer quote-policy settings PieFed cannot keep, and 4.5's level 7 quote posting
-# (spec 2026-11-07-mastodon-client-api-design §10)
+# The Mastodon release whose API PieFed answers. Apps choose their features by it, so it never claims an endpoint that
+# is not here: 4.3.0 and API level 2 (grouped notifications). 4.4's level 6 would offer quote-policy settings PieFed
+# cannot keep, and 4.5's level 7 quote posting
 MASTODON_COMPAT = '4.3.0'
 MASTODON_API_VERSION = 2
 MAX_CHARACTERS = 5000
@@ -28,12 +26,13 @@ LOGO = '/static/images/piefed_logo_icon_t_512.png'
 
 
 def version() -> str:
+    """The version apps read: the compatible Mastodon release first, as they parse it, then PieFed's own."""
     return f"{MASTODON_COMPAT} (compatible; PieFed {current_app.config['VERSION']})"
 
 
 def streaming_urls(domain, name: str) -> dict:
-    """`{name: url}` naming where apps stream from on `domain` (spec §9.7): STREAMING_URL with `{domain}` replaced by
-    the domain's own name; nothing while it is empty, or on an onion domain, which is not streamed to."""
+    """`{name: url}` naming where apps stream from on `domain`: STREAMING_URL with `{domain}` replaced by the domain's
+    own name; nothing while it is empty, or on an onion domain, which is not streamed to."""
     url = current_app.config['STREAMING_URL']
     if not url or domain.is_onion:
         return {}
@@ -41,11 +40,13 @@ def streaming_urls(domain, name: str) -> dict:
 
 
 def _languages() -> list[str]:
+    """The site's language as a list of codes; English when none is set."""
     language = db.session.get(Language, g.site.language_id) if g.site.language_id else None
     return [language.code] if language is not None and language.code else ['en']
 
 
 def _configuration() -> dict:
+    """The limits apps size their composer and uploads by, the same in both documents."""
     size = current_app.config['MAX_CONTENT_LENGTH']
     return {
         'accounts': {'max_featured_tags': MAX_FEATURED_TAGS, 'max_pinned_statuses': PINS_MAX},
@@ -56,7 +57,7 @@ def _configuration() -> dict:
                               'video_matrix_limit': 2304000},
         'polls': {'max_options': 10, 'max_characters_per_option': 50, 'min_expiration': 300,
                   'max_expiration': 2629746},
-        'translation': {'enabled': bool(current_app.config['TRANSLATE_ENDPOINT'])},   # app.mastodon.status_extras
+        'translation': {'enabled': bool(current_app.config['TRANSLATE_ENDPOINT'])},
     }
 
 
@@ -66,11 +67,12 @@ def _contact(domain) -> str:
 
 
 def _registration(domain) -> tuple[bool, bool]:
+    """(whether sign-up is open on the domain, whether an admin approves each)."""
     return open_registrations(domain), registration_mode_on(domain) == 'RequireApplication'
 
 
 def instance_v1(domain, usage: dict) -> dict:
-    """GET /api/v1/instance: what it said before (title, uri, stats, registrations), and the rest of Mastodon's."""
+    """The document of GET /api/v1/instance."""
     enabled, approval = _registration(domain)
     return {
         'uri': domain_authority(domain), 'title': domain_site_name(domain, g.site),
@@ -90,7 +92,7 @@ def _vapid(domain) -> dict:
 
 
 def instance_v2(domain, usage: dict) -> dict:
-    """GET /api/v2/instance; Tusky needs its `domain` and `version`."""
+    """The document of GET /api/v2/instance; Tusky needs its `domain` and `version`."""
     enabled, approval = _registration(domain)
     return {
         'domain': domain_authority(domain), 'title': domain_site_name(domain, g.site), 'version': version(),

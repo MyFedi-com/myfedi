@@ -1,11 +1,9 @@
-"""Status ids (plan W1.2). Posts and comments are both statuses but have their own id sequences, so a status id is a
-snowflake: the second since 2000 at which it was posted (`posted_at`), above one bit for the table and the whole row
-id (31 bits).
+"""Status ids. Posts and comments are both statuses but have their own id sequences, so a status id is a snowflake: the
+second since 2000 at which it was posted (`posted_at`), above one bit for the table and the whole row id (31 bits).
 
 Ids grow with time whichever table they come from, as Tusky orders its home timeline by id, and fit in 63 bits until
-2068. A remote server's claimed time moves where a post sorts, never which row an id finds. Every one is at least
-2**32: the ids below are chat messages' (app.mastodon.chats).
-"""
+2068. A remote server's claimed time moves where a post sorts, never which row an id finds. Every one is at least 2**32:
+the ids below are chat messages' (app.mastodon.chats)."""
 from datetime import datetime, timedelta
 
 from app.extensions import db
@@ -15,8 +13,8 @@ EPOCH = datetime(2000, 1, 1)
 _ROW_BITS = 31
 _ROW_MASK = (1 << _ROW_BITS) - 1
 _MAX_SECONDS = (1 << (63 - _ROW_BITS - 1)) - 1
-_TABLES = (Post, PostReply)   # the bit above the row id: 0 a post, 1 a comment
-CHAT_IDS = 1 << (_ROW_BITS + 1)   # below it, a chat message's id (no post or comment is posted at second 0)
+_TABLES = (Post, PostReply)  # indexed by the bit above the row id
+CHAT_IDS = 1 << (_ROW_BITS + 1)  # below it is a chat message's id
 
 
 def _seconds(row) -> int:
@@ -26,10 +24,12 @@ def _seconds(row) -> int:
 
 
 def status_id(row: Post | PostReply) -> str:
+    """The id an app is given for a post or comment."""
     return str(_seconds(row) << (_ROW_BITS + 1) | kind_of(row) << _ROW_BITS | row.id)
 
 
 def _parse(raw: str) -> int | None:
+    """The number of an id, or None for text that is none."""
     if not raw or not raw.isdigit() or len(raw) > 19:
         return None
     value = int(raw)
@@ -48,6 +48,7 @@ def kind_of(row) -> int:
 
 
 def posted(row) -> datetime:
+    """When a row was posted. A comment may lack posted_at, and then has only created_at."""
     return row.posted_at or row.created_at
 
 

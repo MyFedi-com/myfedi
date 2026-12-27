@@ -1,7 +1,6 @@
-"""The small reads Mastodon apps make at startup and from their menus (plan W1.2; inventory in plan W1.0): lists (M2:
-a community the person joined), custom emojis, preferences, followed tags, read markers, suggestions, the
-announcement, the instance's rules and the notifications policy. An app shows a 404 as an error or an empty screen.
-"""
+"""The small reads Mastodon apps make at startup and from their menus: lists (a community the person joined), custom
+emojis, preferences, followed tags, read markers, suggestions, the announcement, the instance's rules and the
+notifications policy. An app shows a 404 as an error or an empty screen, so what PieFed lacks is answered empty."""
 from urllib.parse import urlencode
 
 from flask import g, jsonify, request
@@ -20,11 +19,13 @@ _PG_INT_MAX = 2 ** 31 - 1
 
 
 def _list(community: Community) -> dict:
+    """Mastodon's List of a community the person joined."""
     return {'id': str(community.id), 'title': community.title or community.name, 'replies_policy': 'list',
             'exclusive': False}
 
 
 def _joined():
+    """The communities the person joined and is not banned from."""
     return db.session.query(Community).join(CommunityMember, CommunityMember.community_id == Community.id).filter(
         CommunityMember.user_id == g.oauth_user.id, CommunityMember.is_banned == False)
 
@@ -32,6 +33,7 @@ def _joined():
 @bp.route('/api/v1/lists')
 @require_oauth('read:lists')
 def lists():
+    """The communities the person joined, as lists."""
     joined = _joined().order_by(Community.title, Community.name)
     return jsonify([_list(community) for community in joined if not hidden_here(community, True)])
 
@@ -39,6 +41,7 @@ def lists():
 @bp.route('/api/v1/lists/<int:list_id>')
 @require_oauth('read:lists')
 def one_list(list_id):
+    """One of them."""
     community = _joined().filter(Community.id == list_id).first() if list_id <= _PG_INT_MAX else None
     if community is None or hidden_here(community, True):
         return jsonify({'error': 'Record not found'}), 404
@@ -63,19 +66,20 @@ def custom_emojis():
 @bp.route('/api/v1/preferences')
 @require_oauth('read:accounts')
 def preferences():
+    """Mastodon's defaults: PieFed keeps no such preferences."""
     return jsonify({'posting:default:visibility': 'public', 'posting:default:sensitive': False,
                     'posting:default:language': None, 'reading:expand:media': 'default',
                     'reading:expand:spoilers': False})
 
 
-FOLLOWED_TAGS_LIMIT, FOLLOWED_TAGS_MOST = 100, 200   # Mastodon's
+FOLLOWED_TAGS_LIMIT, FOLLOWED_TAGS_MOST = 100, 200
 
 
 @bp.route('/api/v1/followed_tags')
 @require_oauth('read:follows')
 def followed_tags():
-    """The hashtags the person follows (R7), newest tag id first; `max_id` is a position in that order (a tag id),
-    with Mastodon's Link to the next page."""
+    """The hashtags the person follows, newest tag id first; `max_id` is a position in that order (a tag id), with
+    Mastodon's Link to the next page."""
     raw = request.args.get('limit', '')
     limit = min(max(int(raw), 1), FOLLOWED_TAGS_MOST) if raw.isdigit() and len(raw) < 10 else FOLLOWED_TAGS_LIMIT
     tags = Tag.query.filter(Tag.id.in_(featured.followed_tag_ids(g.oauth_user.id)))
@@ -93,15 +97,15 @@ def followed_tags():
 @bp.route('/api/v1/markers')
 @require_oauth('read:statuses')
 def markers():
-    """No read positions are kept yet: an empty object, which every app takes as no marker."""
+    """No read positions are kept: an empty object, which every app takes as no marker."""
     return jsonify({})
 
 
 @bp.route('/api/v1/markers', methods=['POST'])
 @require_oauth('write:statuses')
 def save_markers():
-    """An app saves where its reader got to (Mastodon Android does on leaving a timeline): kept nowhere yet, so the
-    answer holds no markers, as reading them back would."""
+    """An app saves where its reader got to (Mastodon Android does on leaving a timeline): kept nowhere, so the answer
+    holds no markers, as reading them back would."""
     return jsonify({})
 
 
@@ -112,7 +116,7 @@ def suggestions_v2():
     return jsonify([])
 
 
-ANNOUNCEMENT_ID = '1'   # the site's one announcement (its admin's banner)
+ANNOUNCEMENT_ID = '1'
 
 
 @bp.route('/api/v1/announcements')
@@ -140,10 +144,10 @@ _SUMMARY = {'pending_requests_count': 0, 'pending_notifications_count': 0}
 @bp.route('/api/v2/notifications/policy')
 @require_oauth('read:notifications')
 def notification_policy():
+    """The one policy there is (POLICY)."""
     return jsonify(POLICY)
 
 
-# PieFed filters no notification into a pending queue: every kind is accepted
 POLICY = {'for_not_following': 'accept', 'for_not_followers': 'accept', 'for_new_accounts': 'accept',
           'for_private_mentions': 'accept', 'for_limited_accounts': 'accept', 'summary': _SUMMARY}
 
@@ -151,6 +155,7 @@ POLICY = {'for_not_following': 'accept', 'for_not_followers': 'accept', 'for_new
 @bp.route('/api/v1/notifications/policy')
 @require_oauth('read:notifications')
 def notification_policy_v1():
+    """The same policy in the shape of its v1 route."""
     return jsonify({'filter_not_following': False, 'filter_not_followers': False, 'filter_new_accounts': False,
                     'filter_private_mentions': False, 'summary': _SUMMARY})
 
@@ -158,6 +163,7 @@ def notification_policy_v1():
 @bp.route('/api/v1/tags/<name>')
 @require_oauth('read', optional=True)
 def hashtag(name):
+    """One hashtag."""
     tag = find_tag(name)
     if tag is None:
         return jsonify({'error': 'Record not found'}), 404
@@ -170,7 +176,7 @@ def find_tag(name: str) -> Tag | None:
 
 
 def tag_entity(tag: Tag) -> dict:
-    """Mastodon's Tag, with whether the person asking follows and features it (R7; neither for nobody)."""
+    """Mastodon's Tag, with whether the person asking follows and features it (neither when nobody is signed in)."""
     base = domain_base_url(current_storefront())
     viewer = g.get('oauth_user')
     following = featuring = False

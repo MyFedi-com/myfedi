@@ -1,5 +1,5 @@
-"""The instance actor (/actor) as the follower of proactively synced channels and podcasts (interop D24). A Follow
-from /actor puts no user in the community: Accept and Reject only change the discovery_sync row."""
+"""The instance actor (/actor) as the follower of proactively synced channels and podcasts. A Follow from /actor puts no
+user in the community: Accept and Reject only change the discovery_sync row."""
 import uuid
 from datetime import timedelta
 
@@ -11,16 +11,17 @@ from app.discovery import FOLLOW_RETRY_DAYS, SYNC_FAILED, SYNC_NONE, SYNC_PENDIN
 from app.discovery.instance_answers import instance_actor_url
 from app.federation_urls import activity_id, instance_actor_signing
 from app.models import utcnow
-from app.storefront import primary_domain   # the sync is the primary domain's housekeeping
+from app.storefront import primary_domain
 
 
 def _signing():
     """The primary domain's instance actor key (Site row 1's) and keyId; MissingInstanceKey when it has none, before
-    anything is sent or the row changes."""
+    anything is sent or the row changes. The sync belongs to the primary domain."""
     return instance_actor_signing(primary_domain())
 
 
 def follow_activity(row) -> dict:
+    """The Follow a sync row stands for, with the same id every time, so that an Undo or a re-send names the first."""
     return {'actor': instance_actor_url(), 'to': [row.follow_target], 'object': row.follow_target, 'type': 'Follow',
             'id': activity_id('follow', primary_domain(), row.follow_uuid)}
 

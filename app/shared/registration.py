@@ -37,14 +37,13 @@ def deny_registration(applicant: User, actor: User) -> bool:
     add_to_modlog('deny_registration', actor=actor, link_text=applicant.user_name,
                   site_domain_id=home_domain_id(applicant))
     db.session.delete(registration)
-    # the notifications the application caused go with it, and each admin's unread count with them (D1360)
+    # the notifications the application caused go with it, and each admin's unread count with them
     notifications = db.session.execute(
         delete(Notification)
         .where(Notification.author_id == applicant.id)
         .returning(Notification.user_id, Notification.read)
     ).all()
     decrement_unread_counts([n.user_id for n in notifications if not n.read])
-    # the account goes, so the name is free again
     applicant.deleted = True
     applicant.delete_dependencies()
     db.session.delete(applicant)

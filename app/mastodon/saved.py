@@ -1,10 +1,9 @@
-"""What a person keeps, listed for a Mastodon app: their bookmarks, their favourites (M5: their upvotes), and the
-accounts and domains they block. Mastodon's domain block is PieFed's instance block (a link domain's block,
-DomainBlock, is another thing), made and lifted through app.shared.site.
+"""What a person keeps, listed for a Mastodon app: their bookmarks, their favourites (their upvotes), and the accounts
+and domains they block. Mastodon's domain block is PieFed's instance block (a link domain's block, DomainBlock, is
+another thing), made and lifted through app.shared.site.
 
 Each list is paged by when the thing was kept (app.mastodon.keyed). A status the person may no longer read, or an
-account or server hidden on this domain, is left out.
-"""
+account or server hidden on this domain, is left out."""
 from flask import g, jsonify, request
 
 from app.extensions import db
@@ -24,6 +23,7 @@ from app.utils import Authorised
 
 
 def _statuses(sources: list[Kept]):
+    """A page of the statuses kept that the person may still read."""
     rows, link = page(sources, request.args)
     shown = [row for row in rows if readable(row, g.oauth_user.id)]
     response = jsonify(Page(g.oauth_user, shown).statuses(shown))
@@ -35,6 +35,7 @@ def _statuses(sources: list[Kept]):
 @bp.route('/api/v1/bookmarks')
 @require_oauth('read:bookmarks')
 def bookmarks():
+    """The person's bookmarks."""
     me = g.oauth_user.id
     posts = db.session.query(Post, PostBookmark.created_at, PostBookmark.id).join(
         PostBookmark, PostBookmark.post_id == Post.id).filter(PostBookmark.user_id == me)
@@ -47,6 +48,7 @@ def bookmarks():
 @bp.route('/api/v1/favourites')
 @require_oauth('read:favourites')
 def favourites():
+    """The posts and comments the person upvoted."""
     me = g.oauth_user.id
     posts = db.session.query(Post, PostVote.created_at, PostVote.id).join(PostVote, PostVote.post_id == Post.id).filter(
         PostVote.user_id == me, PostVote.effect > 0)
@@ -60,6 +62,7 @@ def favourites():
 @bp.route('/api/v1/blocks')
 @require_oauth('read:blocks')
 def blocks():
+    """The accounts the person blocks."""
     query = db.session.query(User, UserBlock.created_at, UserBlock.id).join(
         UserBlock, UserBlock.blocked_id == User.id).filter(UserBlock.blocker_id == g.oauth_user.id)
     people, link = page([Kept(query, UserBlock.created_at, UserBlock.id)], request.args, 40, 80)
@@ -75,6 +78,7 @@ def blocks():
 @bp.route('/api/v1/domain_blocks')
 @require_oauth('read:blocks')
 def domain_blocks():
+    """The domains of the servers the person blocks."""
     query = db.session.query(Instance, InstanceBlock.created_at, InstanceBlock.instance_id).join(
         InstanceBlock, InstanceBlock.instance_id == Instance.id).filter(InstanceBlock.user_id == g.oauth_user.id)
     servers, link = page([Kept(query, InstanceBlock.created_at, InstanceBlock.instance_id)], request.args, 100, 200)
@@ -85,6 +89,7 @@ def domain_blocks():
 
 
 def _domain() -> str:
+    """The domain the request names, normalised, or ''."""
     body = request.get_json(silent=True) if request.is_json else None
     fields = body if isinstance(body, dict) else {**request.args, **request.form}
     value = fields.get('domain')
@@ -92,6 +97,7 @@ def _domain() -> str:
 
 
 def _server(domain: str) -> Instance | None:
+    """The server of that domain, or None for one unknown or hidden here."""
     server = Instance.query.filter(Instance.domain == domain).first() if domain else None
     return server if server is not None and instance_visible_here(server.id) else None
 
@@ -107,7 +113,7 @@ def block_domain():
     if server is None:
         return jsonify({'error': 'Validation failed: no server of that domain is known here'}), 422
     try:
-        block_remote_instance(server.id, SRC_API, Authorised(g.oauth_user))   # refuses the person's own instance
+        block_remote_instance(server.id, SRC_API, Authorised(g.oauth_user))  # refuses the person's own instance
     except Exception as error:
         return failure(error)
     return jsonify({})

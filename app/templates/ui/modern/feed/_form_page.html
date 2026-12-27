@@ -1,4 +1,5 @@
-{#- Create, edit or copy a feed: the same form (feed.feed_new, feed_edit, feed_copy). A page sets `heading`. -#}
+{#- The base of the create, edit and copy pages of a feed, which share one form (feed.feed_new, feed_edit, feed_copy). A
+    page sets `heading`. Takes `form`. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
 {% block app_content %}

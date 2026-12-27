@@ -1,5 +1,5 @@
-"""Notifications in PeerTube's API (spec 2026-11-09-peertube-login-design §3, ruling P3). Only these kinds are listed,
-as the official app fails the whole list on one unknown type:
+"""Notifications in PeerTube's API. Only these kinds are listed, as the official app fails the whole list on one unknown
+type:
 
 - a new post by someone or in somewhere the person follows, when it is a video: 1 NEW_VIDEO_FROM_SUBSCRIPTION;
 - a comment on their post or a reply to their comment, on a video: 2 NEW_COMMENT_ON_MY_VIDEO;
@@ -23,7 +23,7 @@ from app.shared import user as shared_user
 
 NEW_VIDEO_FROM_SUBSCRIPTION, NEW_COMMENT_ON_MY_VIDEO, NEW_FOLLOW, COMMENT_MENTION = 1, 2, 10, 11
 KINDS = (*POST_TYPES, *COMMENT_TYPES, NOTIF_MENTION, NOTIF_FOLLOW)
-MAX_READ = 300   # the newest notifications looked at: each is checked as it is shown
+MAX_READ = 300   # the newest looked at, as each is checked when it is shown
 MAX_IDS = 100
 
 
@@ -38,11 +38,13 @@ def _actor(actor: User | Community) -> dict:
 
 
 def _video_info(post: Post) -> dict:
+    """PeerTube's short form of a video."""
     return {'id': post.id, 'uuid': entities.video_uuid(post), 'shortUUID': entities.video_uuid(post),
             'name': post.title or ''}
 
 
 def _comment(reply: PostReply, author: User) -> dict:
+    """PeerTube's short form of a comment, its author and its video."""
     return {'id': reply.id, 'threadId': reply.root_id or reply.id, 'account': _actor(author),
             'video': _video_info(reply.post)}
 
@@ -66,6 +68,7 @@ def _typed(notification: Notification, author: User, subject) -> dict | None:
 
 
 def _listed(unread_only: bool) -> list[dict]:
+    """The person's newest notifications that PeerTube has a type for, those of people they muted left out."""
     user = g.oauth_user
     query = Notification.query.filter(Notification.user_id == user.id, Notification.notif_type.in_(KINDS))
     if muted := shared_user.muted_ids(user.id, notifications_only=True):
@@ -93,7 +96,8 @@ def _types() -> set[int] | None:
 @bp.route('/api/v1/users/me/notifications')
 @signed_in()
 def list_notifications():
-    start, count = entities.window()   # a count of 0: the unread badge's total alone
+    """The notifications, by `unread` and `typeOneOf`. A count of 0 asks for the total alone, for the unread badge."""
+    start, count = entities.window()
     listed = _listed(request.args.get('unread', '').lower() == 'true')
     if (types := _types()) is not None:
         listed = [item for item in listed if item['type'] in types]
@@ -101,6 +105,7 @@ def list_notifications():
 
 
 def _recount(user: User) -> None:
+    """Set the person's unread count again after a change, and commit."""
     user.unread_notifications = Notification.query.filter_by(user_id=user.id, read=False).count()
     db.session.commit()
 
@@ -129,6 +134,7 @@ def read_some():
 @bp.route('/api/v1/users/me/notifications/read-all', methods=['POST'])
 @signed_in('write')
 def read_all():
+    """Mark every notification read, those of kinds not listed here too."""
     db.session.execute(text('UPDATE notification SET read = true WHERE user_id = :user_id'),
                        {'user_id': g.oauth_user.id})
     _recount(g.oauth_user)

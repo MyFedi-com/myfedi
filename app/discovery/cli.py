@@ -1,4 +1,4 @@
-"""Discovery CLI commands (interop D24). Registered from app/cli.py's register()."""
+"""Discovery CLI commands. Registered from app/cli.py's register()."""
 import click
 from flask import current_app
 
@@ -10,6 +10,7 @@ from app.discovery.timing import timed
 
 
 def register_discovery_commands(app) -> None:
+    """Add the discovery commands to the app's Flask CLI."""
     @app.cli.command('refresh_discovery')
     def refresh_discovery_command():
         """Refresh the discovery directory from SepiaSearch, index.castopod.org, Mastodon and Pixelfed directories."""
@@ -30,7 +31,7 @@ def register_discovery_commands(app) -> None:
             polls = enqueue_polls()
         click.echo(f'polls queued: {polls}')
         with timed('sync people'):
-            people = reconcile_people()   # Pixelfed seeding (spec 2026-10-29)
+            people = reconcile_people()
         click.echo(f"people added: {people['added']}, dropped: {people['dropped']}, "
                    f"refollowed: {people['refollowed']}, failed hosts: {', '.join(people['failed_hosts']) or 'none'}")
         with timed('queue people polls'):

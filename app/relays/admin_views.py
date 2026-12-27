@@ -1,4 +1,5 @@
-"""The admin relays page (spec: Admin and CLI). Lives on the admin blueprint."""
+"""The admin relays page: subscribing to, retrying and removing relays, and how long relayed posts are kept. Lives on
+the admin blueprint."""
 from datetime import timedelta
 
 from flask import abort, flash, g, redirect, request, url_for
@@ -20,6 +21,8 @@ from app.utils import login_required, permission_required, render_template, set_
 @login_required
 @permission_required('change instance settings')
 def admin_federation_relays():
+    """Lists the relays with their posts of the last day, and handles the page's three forms, told apart by which button
+    was sent."""
     add_form, action_form, settings_form = RelayAddForm(), RelayActionForm(), RelaySettingsForm()
     if request.method == 'POST':
         if add_form.relay_add.data and add_form.validate_on_submit():

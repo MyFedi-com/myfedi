@@ -1,5 +1,4 @@
-"""Harness only: a stand-in for Relay by Loops (joinloops/relay, d6c013cbd) on https://relay.test (spec
-2026-10-30 §3.5, ruling L4). The published relay cannot run: its inbox job (App\\Jobs\\ProcessInboxActivity), its
+"""Harness only: a stand-in for Relay by Loops (joinloops/relay, d6c013cbd) on https://relay.test. The published relay cannot run: its inbox job (App\\Jobs\\ProcessInboxActivity), its
 AuthController and its migrations are not in the repository. This speaks the JSON the published RelayActor builds
 (app/Services/RelayActor.php: the Application actor, Accept wrapping the Follow, Announce of the bare object URI):
 
@@ -36,6 +35,7 @@ KEY_FILE, SUBSCRIBERS_FILE = os.path.join(STATE, 'key.pem'), os.path.join(STATE,
 
 
 def _key():
+    """The relay's signing key, made on the first run and kept in STATE."""
     if os.path.exists(KEY_FILE):
         with open(KEY_FILE, 'rb') as f:
             return serialization.load_pem_private_key(f.read(), password=None)
@@ -47,6 +47,7 @@ def _key():
 
 
 def _subscribers():
+    """The subscribers a former container saved in STATE; empty on the first run."""
     if os.path.exists(SUBSCRIBERS_FILE):
         with open(SUBSCRIBERS_FILE) as f:
             return json.load(f)
@@ -54,6 +55,8 @@ def _subscribers():
 
 
 def _save_subscribers():
+    """Write `subscribers` to STATE. Call it after every change, by a rename so that a stop part way leaves the old
+    file."""
     with open(SUBSCRIBERS_FILE + '.tmp', 'w') as f:
         json.dump(subscribers, f)
     os.replace(SUBSCRIBERS_FILE + '.tmp', SUBSCRIBERS_FILE)
@@ -68,6 +71,7 @@ http = httpx.Client(timeout=15, follow_redirects=False)
 
 
 def actor_document():
+    """The Application actor the published RelayActor builds, which peers fetch for the key and the inbox."""
     return {'@context': ['https://www.w3.org/ns/activitystreams', 'https://w3id.org/security/v1'],
             'id': ACTOR, 'type': 'Application', 'preferredUsername': 'relay', 'name': 'Loops Relay',
             'summary': 'Harness stand-in for Relay by Loops.', 'inbox': ACTOR + '/inbox', 'outbox': ACTOR + '/outbox',
@@ -77,6 +81,7 @@ def actor_document():
 
 
 def announce(object_uri, announce_uuid):
+    """The Announce of a bare object URI, as the published relay sends it; also served at its own id."""
     return {'@context': 'https://www.w3.org/ns/activitystreams', 'id': f'{ACTOR}/activities/{announce_uuid}',
             'type': 'Announce', 'actor': ACTOR,
             'published': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
@@ -84,6 +89,7 @@ def announce(object_uri, announce_uuid):
 
 
 def signed_post(inbox, activity):
+    """Deliver `activity` to `inbox` with an HTTP signature. A failure is only logged: this relay never retries."""
     body = json.dumps(activity).encode()
     parts = urlsplit(inbox)
     date = email.utils.formatdate(usegmt=True)
@@ -102,17 +108,21 @@ def signed_post(inbox, activity):
 
 
 def delivery_inbox(actor_id):
+    """Where to deliver to an actor: its server's shared inbox if it has one. Fetches the actor."""
     document = http.get(actor_id, headers={'Accept': 'application/activity+json'}).json()
     return (document.get('endpoints') or {}).get('sharedInbox') or document['inbox']
 
 
 def addressed_publicly(activity):
+    """Whether the activity or its object is addressed to the public collection: the relay repeats nothing else."""
     obj = activity.get('object') if isinstance(activity.get('object'), dict) else {}
     audience = [*(activity.get('to') or []), *(activity.get('cc') or []), *(obj.get('to') or [])]
     return PUBLIC in audience
 
 
 def handle(activity):
+    """Act on one received activity (see the module docstring). A Create from a server that has not subscribed is
+    ignored."""
     kind, actor = activity.get('type'), activity.get('actor')
     if kind == 'Follow' and isinstance(actor, str):
         subscribers[actor] = delivery_inbox(actor)
@@ -125,7 +135,7 @@ def handle(activity):
         _save_subscribers()
     elif kind == 'Create' and addressed_publicly(activity):
         if not any(urlsplit(s).netloc == urlsplit(actor or '').netloc for s in subscribers):
-            return   # only subscribed servers may post through the relay
+            return
         obj = activity.get('object')
         object_uri = obj.get('id') if isinstance(obj, dict) else obj
         announce_uuid = str(uuid.uuid4())
@@ -137,6 +147,8 @@ def handle(activity):
 
 
 class Handler(BaseHTTPRequestHandler):
+    """The relay's HTTP side: its actor, collections and nodeinfo on GET, its inbox on POST. An activity is answered
+    202 before it is handled. GET /subscribers is for inspecting the harness only."""
     def _json(self, status, data):
         body = json.dumps(data).encode()
         self.send_response(status)
@@ -161,7 +173,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {'version': '2.0', 'software': {'name': 'loops-relay', 'version': '1.0.0'},
                                     'protocols': ['activitypub'], 'services': {'inbound': [], 'outbound': []},
                                     'openRegistrations': False, 'usage': {'users': {'total': 1}}, 'metadata': {}})
-        if path == '/subscribers':   # harness inspection only
+        if path == '/subscribers':
             return self._json(200, subscribers)
         return self._json(404, {'error': 'not found'})
 

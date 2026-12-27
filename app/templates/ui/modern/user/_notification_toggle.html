@@ -1,5 +1,6 @@
-{#- Notifications about a person's new posts (plan P1 task 9): a toggle in a form; htmx swaps it for the route's
-    answer, and without scripts the route sends the browser back. -#}
+{#- Notifications about a person's new posts: a toggle in a form; htmx swaps it for the route's answer, and without
+    scripts the route sends the browser back. Included by user/show_profile.html, user/show_upvoted.html and
+    user/alerts.html, and rendered again by app/shared/user.py. Takes `user`. -#}
 {% set on = user.notify_new_posts(current_user.id) -%}
 <form method="post" action="/user/{{ user.id }}/notification" class="m-inline-form"
       hx-post="/user/{{ user.id }}/notification" hx-trigger="submit throttle:1s" hx-swap="outerHTML">

@@ -1,13 +1,15 @@
-"""Mastodon's streams (spec §9.3, §9.5): their names over WebSocket and SSE, what each asks of a token, and the
-WebSocket's subscribe and unsubscribe messages. Plain data: nothing here needs the app."""
+"""Mastodon's streams: their names over WebSocket and SSE, what each asks of a token, and the WebSocket's subscribe and
+unsubscribe messages. Plain data: nothing here needs the app."""
 import json
 from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Kind:
-    person: bool            # a person's token is needed (not nobody, not an app's own)
-    scope: str              # what the token must cover (`read` covers each)
-    param: str | None = None   # 'tag' or 'list'
+    """What a stream is: whether it needs a person's token (not nobody's, nor an app's own), the scope that token must
+    cover, its parameter ('tag' or 'list'), and which of the timeline's posts it takes."""
+    person: bool
+    scope: str
+    param: str | None = None
     local: bool = False
     remote: bool = False
     media: bool = False
@@ -33,7 +35,7 @@ SSE_PATHS = {'user': 'user', 'user/notification': 'user:notification', 'public':
              'public/local': 'public:local', 'public/remote': 'public:remote', 'hashtag': 'hashtag',
              'hashtag/local': 'hashtag:local', 'list': 'list', 'direct': 'direct'}
 
-MAX_TAG = 256          # Tag.name's length
+MAX_TAG = 256  # Tag.name's length
 MAX_LIST_ID = 2 ** 31 - 1
 
 
@@ -47,11 +49,14 @@ class Refused(Exception):
 
 @dataclass(frozen=True)
 class Subscription:
+    """One stream a connection asked for, with its parameter: the tag in lower case, or the list's id. Made by
+    `subscription`, which checks both."""
     name: str
-    param: str | None = None   # the tag, lower case, or the list's id
+    param: str | None = None
 
     @property
     def kind(self) -> Kind:
+        """What the stream is."""
         return STREAMS[self.name]
 
     @property

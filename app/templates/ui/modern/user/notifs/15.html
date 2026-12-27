@@ -1,3 +1,4 @@
-{#- Notification type 15 (plan P1 task 12; classic user/notifs/15.html). -#}
+{#- A notification of type 15 (NOTIF_MODERATION): a moderator or admin acted on something of theirs, with the reason
+    when there is one. -#}
 {% extends 'ui/modern/user/notifs/_row.html' %}
 {% block detail %}{% if notification.targets.reason %}<p class="m-hint">{{ _('Reason: %(reason)s', reason=notification.targets.reason) }}</p>{% endif %}{% endblock %}

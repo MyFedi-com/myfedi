@@ -1,4 +1,5 @@
-{#- A list of accounts or communities to look into (admin.admin_votes). -#}
+{#- Accounts that downvoted one person in a burst (admin.admin_votes_serial_downvoters), a report linked from
+    votes.html. -#}
 {% extends 'ui/modern/admin/_page.html' %}
 {% set active_child = 'admin_votes' %}
 {% block heading %}{{ _('Serial downvoters') }}{% endblock %}

@@ -1,9 +1,7 @@
-{#- The boost control (modern UI P2 task 3). Import `with context`.
-
-    boost(post, label='')
-      A real form posting to post.post_boost or post.post_unboost (back=1 without scripts); htmx swaps the control for
-      the route's answer, this same macro. Pressed when the viewer has boosted the post. Offered where a boost can reach
-      other servers (boostable); the route refuses the rest anyway. The count shows per MU23, as the score does. -#}
+{#- The boost control. Import `with context`. -#}
+{# A real form posting to post.post_boost or post.post_unboost (`back=1` without scripts); htmx swaps the control for
+    the route's answer, this same macro. Pressed when the viewer has boosted the post. Offered where a boost can reach
+    other servers (boostable); the route refuses the rest anyway. The count shows by the same rule as the score. -#}
 {% macro boost(post, label='') -%}
 {% set boosters = (post.post_boosts or []) | map(attribute='user_id') | list -%}
 {% set mine = current_user.is_authenticated and current_user.id in boosters -%}

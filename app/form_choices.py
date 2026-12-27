@@ -13,6 +13,7 @@ def select_choices(choices) -> list[SelectChoice]:
 
 
 def _choice(choice, optgroup=None) -> SelectChoice:
+    """One choice in any of the forms `select_choices` takes, as a SelectChoice."""
     if isinstance(choice, SelectChoice):
         return choice
     if isinstance(choice, (tuple, list)):

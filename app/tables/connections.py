@@ -6,13 +6,13 @@ from app.extensions import db
 
 
 class SocialConnection(db.Model):
-    """A member's account on another service that their posts are published to (connected accounts, spec
-    2026-11-13). The tokens are sealed under CONNECTIONS_SECRETS_KEY (app.connections.tokens), never stored plain."""
+    """A member's account on another service that their posts are published to. The tokens are sealed under
+    CONNECTIONS_SECRETS_KEY (app.connections.tokens), never stored plain."""
     __tablename__ = 'social_connection'
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
     service = db.Column(db.String(20), nullable=False)          # app.connections.SERVICES key
-    variant = db.Column(db.String(20))                          # Instagram: facebook_login | instagram_login (C6)
+    variant = db.Column(db.String(20))                          # Instagram: facebook_login | instagram_login
     remote_id = db.Column(db.String(255), nullable=False)       # DID, Page id, IG user id, channel id
     remote_name = db.Column(db.String(255), nullable=False, default='')   # handle, Page or channel name, for display
     sealed_tokens = db.Column(db.Text, nullable=False)
@@ -21,13 +21,12 @@ class SocialConnection(db.Model):
     reauth_at = db.Column(db.DateTime)   # since when it is `reauth`: a service may allow its data only so long after
     last_error = db.Column(db.String(255))
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
-    # which app issued its tokens (spec 18, C10, C11): the domain whose own app it was (NULL: the instance's), and
-    # that app's client id, so a different app later means the member connects again
+    # which app issued its tokens: the domain whose own app it was (NULL: the instance's), and that app's client id, so
+    # a different app later means the member connects again
     app_domain_id = db.Column(db.Integer, db.ForeignKey('site_domain.id', ondelete='SET NULL'))
     app_client_id = db.Column(db.String(255))
-    # Bluesky (ATProto spec 2026-11-23 §5; variant hosted | oauth): the one account the member's likes, replies and
-    # follows go out as; whether posts written outside PieFed come in as theirs; and a hosted account's place: active
-    # | waiting | deactivated | moved
+    # Bluesky (variant hosted | oauth): the one account the member's likes, replies and follows go out as; whether posts
+    # written outside PieFed come in as theirs; and a hosted account's place: active | waiting | deactivated | moved
     is_identity = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
     import_own = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
     slot_state = db.Column(db.String(12))
@@ -47,9 +46,9 @@ class SocialCrosspost(db.Model):
     post_id = db.Column(db.Integer, db.ForeignKey('post.id', ondelete='CASCADE'), nullable=False, index=True)
     connection_id = db.Column(db.Integer, db.ForeignKey('social_connection.id', ondelete='SET NULL'), index=True)
     service = db.Column(db.String(20), nullable=False)
-    variant = db.Column(db.String(20))       # the connection's, when sent: which API can delete it (C6)
-    # waiting (chosen, post not published) | queued | sent | failed | deleted | skipped | manual (delete by hand)
-    # | unconfirmed (its publishing call got no answer: it may be there, spec 19.2)
+    variant = db.Column(db.String(20))       # the connection's, when sent: which API can delete it
+    # waiting (chosen, post not published) | queued | sent | failed | deleted | skipped | manual (delete by hand) |
+    # unconfirmed (its publishing call got no answer: it may be there)
     state = db.Column(db.String(20), nullable=False, default='waiting', index=True)
     remote_id = db.Column(db.String(512))
     remote_url = db.Column(db.String(1024))
@@ -58,7 +57,7 @@ class SocialCrosspost(db.Model):
     last_error = db.Column(db.String(255))
     sent_at = db.Column(db.DateTime)
     edited_at = db.Column(db.DateTime)
-    progress = db.Column(db.JSON)            # what attempts at sending it have done so far (Progress, spec 19.2)
+    progress = db.Column(db.JSON)            # what attempts at sending it have done so far (Progress)
 
     post = db.relationship('Post', backref=db.backref('social_crossposts', passive_deletes=True))
     connection = db.relationship('SocialConnection', backref=db.backref('crossposts', passive_deletes=True))
@@ -67,9 +66,9 @@ class SocialCrosspost(db.Model):
 
 
 class AtprotoRecord(db.Model):
-    """An ATProto record that is not a post's copy (ATProto spec §5), either way: a reply, like, repost, follow or
-    block a member's identity made (out), or a post or reply that came in. A write whose row exists is not sent
-    again, and a record that comes in under a URI of ours is our own echo."""
+    """An ATProto record that is not a post's copy, either way: a reply, like, repost, follow or block a member's
+    identity made (out), or a post or reply that came in. A write whose row exists is not sent again, and a record that
+    comes in under a URI of ours is our own echo."""
     __tablename__ = 'atproto_record'
     id = db.Column(db.Integer, primary_key=True)
     uri = db.Column(db.String(512), nullable=False, unique=True)    # at://<did>/<collection>/<rkey>
@@ -81,13 +80,13 @@ class AtprotoRecord(db.Model):
     connection_id = db.Column(db.Integer, db.ForeignKey('social_connection.id', ondelete='CASCADE'), index=True)
     post_id = db.Column(db.Integer, db.ForeignKey('post.id', ondelete='CASCADE'), index=True)
     post_reply_id = db.Column(db.Integer, db.ForeignKey('post_reply.id', ondelete='CASCADE'), index=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), index=True)   # followed, blocked
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), index=True)
     vote_kind = db.Column(db.String(10))
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
 
 
 class AtprotoCursor(db.Model):
-    """Where the Jetstream consumer is in the stream (ATProto spec §5, §7): one row, its `seq`."""
+    """Where the Jetstream consumer is in the stream: one row, its `seq`."""
     __tablename__ = 'atproto_cursor'
     id = db.Column(db.Integer, primary_key=True)
     seq = db.Column(db.BigInteger, nullable=False, default=0)
@@ -95,13 +94,14 @@ class AtprotoCursor(db.Model):
 
 
 class ConnectionApp(db.Model):
-    """A domain's own developer app for connected accounts (spec 18, C8), used by its members instead of the
-    instance's. The client id is public; the secret (or a Bluesky key) is sealed under CONNECTIONS_SECRETS_KEY."""
+    """A domain's own developer app for connected accounts, used by its members instead of the instance's. `kind` is one
+    of app.connections.apps.KINDS. The client id is public; the secret (or a Bluesky key) is sealed under
+    CONNECTIONS_SECRETS_KEY."""
     __tablename__ = 'connection_app'
     id = db.Column(db.Integer, primary_key=True)
     site_domain_id = db.Column(db.Integer, db.ForeignKey('site_domain.id', ondelete='CASCADE'), nullable=False,
                                index=True)
-    kind = db.Column(db.String(20), nullable=False)   # app.connections.apps.KINDS
+    kind = db.Column(db.String(20), nullable=False)
     client_id = db.Column(db.String(255), nullable=False)
     sealed_secret = db.Column(db.Text, nullable=False)
     updated_at = db.Column(db.DateTime, nullable=False, default=utcnow, onupdate=utcnow)

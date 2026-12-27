@@ -52,7 +52,7 @@
                     <a href="#" tabindex="-1" aria-hidden="true" class="markdown_editor_enabler create_post_markdown_editor_enabler" data-id="about">{{ _('Enable markdown editor') }}</a>
                 {% endif %}
             {% endif %}
-            {# four label and text pairs: folded away until one is filled in or asked for (usability M12) #}
+            {# four label and text pairs: folded away until one is filled in or asked for #}
             {% set extra_filled = form.extra_label_1.data or form.extra_text_1.data or form.extra_label_2.data or form.extra_text_2.data or form.extra_label_3.data or form.extra_text_3.data or form.extra_label_4.data or form.extra_text_4.data %}
             <details class="mt-2 mb-3" id="extra_fields"{{ ' open' if extra_filled }}>
                 <summary>{{ _('Profile fields') if extra_filled else _('Add a profile field') }}</summary>
@@ -86,8 +86,8 @@
             <small class="field_hint">{{ _('Provide a square image that looks good when small.') }}</small>
             {% if user.avatar_id %}
                 <p><a href="{{ user.avatar_image() }}" class="btn btn-sm btn-primary showElement" data-id="avatar_image">{{ _('View image') }}</a>
-                   {# D1041: no href -- the route is POST-only now, because as a GET
-                      a forged <img> deleted the viewer's avatar. #}
+                   {# No href: the route is POST-only, as a forged image on another page could GET it and delete the
+                      viewer's avatar. #}
                    <a href="#" class="btn btn-sm btn-primary"
                       hx-post="{{ url_for('user.remove_avatar') }}"
                       hx-target="#avatar_image"

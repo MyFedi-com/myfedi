@@ -1,3 +1,6 @@
+{# The hosts and guests of a podcast episode, after its poster's name on the post page. `byline` is
+   podcast_byline(post) (app/discovery/credits.py). `credit_link` links a credit that has an address and names the
+   rest. -#}
 {% macro credit_link(credit) -%}
 {% if credit.href %}<a href="{{ credit.href }}">{{ credit.name }}</a>{% else %}{{ credit.name }}{% endif %}
 {%- endmacro -%}

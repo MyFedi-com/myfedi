@@ -1,4 +1,4 @@
-"""Pixelfed's in-app sign-up, its API half (ruling R5; Pixelfed v0.15.2's AppRegisterController::verifyCode and
+"""Pixelfed's in-app sign-up, its API half (Pixelfed v0.15.2's AppRegisterController::verifyCode and
 onboarding): the app checks the code mailed by the web step (app.main.app_signup), then sends it again with a
 username, a name and a password.
 
@@ -35,23 +35,26 @@ from app.referral import caps as referral_caps, referral_mode_on, referrer_for, 
 from app.storefront import current_storefront, public_registration_open
 from app.user.profile_text import set_profile_text
 
-DEFAULT_SCOPES = ('read', 'write', 'follow', 'push')   # Pixelfed's
-TOKEN_SECONDS = 31536000   # tokens here do not expire; the app wants a lifetime, and refreshes after it
-MAX_NAME = 50              # Pixelfed's max_name_length
-APP_REDIRECT = 'pixelfed://login'   # what the app records as its client's redirect
-REGISTER_LIMIT = '300 per day;10 per 5 minutes'   # per IP: the web form's
+DEFAULT_SCOPES = ('read', 'write', 'follow', 'push')
+TOKEN_SECONDS = 31536000  # tokens here do not expire; the app wants a lifetime, and refreshes after it
+MAX_NAME = 50  # Pixelfed's max_name_length
+APP_REDIRECT = 'pixelfed://login'  # what the app records as its client's redirect
+REGISTER_LIMIT = '300 per day;10 per 5 minutes'  # per IP, as the web form's
 
 
 def _closed():
+    """The 404 of a Pixelfed with in-app sign-up off."""
     return jsonify({'error': 'Signing up in the app is not offered here: sign up on the web'}), 404
 
 
 def _fields() -> dict:
+    """The request's fields: a JSON object, else the form."""
     body = request.get_json(silent=True)
     return body if isinstance(body, dict) else request.form.to_dict()
 
 
 def _text(fields: dict, name: str) -> str:
+    """A text field, trimmed; '' when it is missing or not text."""
     value = fields.get(name)
     return value.strip() if isinstance(value, str) else ''
 
@@ -62,10 +65,12 @@ def _invalid(field: str, message: str):
 
 
 def _signed_in() -> bool:
+    """Whether the request carries a bearer token."""
     return bearer_credentials(request.headers.get('Authorization')) is not None
 
 
 def _code_fields(fields: dict):
+    """(address, code, None), or (None, None, the refusal) when either is malformed."""
     address, code = signup_code.normalised(fields.get('email')), _text(fields, 'verify_code')
     if not address or '@' not in address:
         return None, None, _invalid('email', 'The email field must be a valid email address.')
@@ -76,6 +81,7 @@ def _code_fields(fields: dict):
 
 @bp.route('/api/auth/app-code-verify', methods=['POST'])
 def app_code_verify():
+    """Checks a mailed code without using it up."""
     if not signup_code.offered() or _signed_in():
         return _closed()
     address, code, refusal = _code_fields(_fields())
@@ -106,6 +112,7 @@ def _client(fields: dict):
 
 @bp.route('/api/auth/onboarding', methods=['POST'])
 def onboarding():
+    """Makes the account and answers its token (see the file's header)."""
     if not signup_code.offered() or _signed_in():
         return _closed()
     fields = _fields()
@@ -132,21 +139,21 @@ def onboarding():
             user, _answer, usable = register_user_from_api(data, address_checked=True, captcha_checked=True)
     except HTTPException:
         raise
-    except Exception as refused:   # the web form's refusals, each a bare Exception carrying its reason
+    except Exception as refused:  # the web form's refusals, each a bare Exception carrying its reason
         reason = str(refused)
         field = reason.split(':', 1)[0] if ':' in reason else 'username'
         return _invalid({'user_name': 'username', 'real_email': 'email'}.get(field, field), reason)
     signup_code.code_used(address)
     if name:
         set_profile_text(user, name, None)
-    if not (usable and tokens.usable_user(user)):   # made, but not yet able to sign in (an application waits, or the address is banned)
+    if not (usable and tokens.usable_user(user)):  # an application waits, or the address is banned
         return jsonify({'status': 'error', 'code': 'account_created_token_failed',
                         'message': 'Your account was created but we could not sign you in automatically. Please sign in '
                                    'with your email and password once it can be used.'})
     answer = {'status': 'success', 'domain': current_storefront().domain, 'token_type': 'Bearer',
               'expires_in': TOKEN_SECONDS, 'scope': scopes,
               'user': {'pid': str(user.id), 'username': user.user_name}}
-    if registered is None:   # Pixelfed's older path: a client of the person's own, its secret answered once
+    if registered is None:  # Pixelfed's older path: a client of the person's own, its secret answered once
         registered, secret = tokens.register_app('Pixelfed', [APP_REDIRECT], ' '.join(scopes), None)
         answer['client_secret'] = secret
     access, refresh = tokens.issue_token(registered, user, ' '.join(scopes))
@@ -156,18 +163,16 @@ def onboarding():
     return jsonify(answer)
 
 
-# Pixelfed's pre-flight and admin invites (spec 2026-11-30-peertube-pixelfed-completion §14.8) ------------------------
-
-INVITE_LIMIT = '20 per 120 minutes'   # per IP: Pixelfed's throttle on verify and uc
-EMAIL_CHECK_LIMIT = '10 per day'      # per IP: Pixelfed's on ec
+INVITE_LIMIT = '20 per 120 minutes'  # per IP: Pixelfed's throttle on verify and uc
+EMAIL_CHECK_LIMIT = '10 per day'  # per IP: Pixelfed's on ec
 NO_INVITES = 'Invites are not offered here'
 
 
 @bp.route('/api/v1.1/auth/iarpfc')
 def in_app_preflight():
     """ApiV1Dot1Controller::inAppRegistrationPreFlightCheck: `open` when anyone may sign up on this domain without a
-    referral code (the web form's registration, an application included), `iara` false: Pixelfed's older in-app
-    sign-up (iar, a link mailed) is not offered; its code sign-up is (R5, /api/v2.1/config's mobile_registration)."""
+    referral code (the web form's registration, an application included), `iara` false: Pixelfed's older in-app sign-up
+    (iar, a link mailed) is not offered; its code sign-up is (/api/v2.1/config's mobile_registration)."""
     storefront = current_storefront()
     return jsonify({'open': public_registration_open(storefront) and not referral_mode_on(g.site), 'iara': False})
 
@@ -176,11 +181,11 @@ def _invite_referrer():
     """The account whose referral code the request's `token` is, usable to sign up here now; else None. Pixelfed's
     admin invites are PieFed's referral codes: offered only in referral-code mode, on a domain that takes a code."""
     if not referral_mode_on(g.site) or not takes_referral_codes(current_storefront()) or _signed_in() or \
-            current_storefront().is_onion or is_onion_request():   # the onion's sign-up is the web form's (§12.3)
+            current_storefront().is_onion or is_onion_request():  # the onion's sign-up is the web form's
         return None
     token = _fields().get('token')
     referrer = referrer_for(token if isinstance(token, str) else None, current_storefront())
-    db.session.rollback()   # referrer_for locks the referrer's row for a sign-up; nothing is signed up here
+    db.session.rollback()  # referrer_for locks the referrer's row for a sign-up; nothing is signed up here
     return referrer
 
 
@@ -204,9 +209,8 @@ def invite_verify():
     used up or is refused here is 404, one answer for each."""
     if _invite_referrer() is None:
         return jsonify({'error': NO_INVITES}), 404
-    # The site's cap, never the referrer's own: anyone holding a code may ask, and an organizer's larger quota would
-    # tell them which tier its owner pays for (spec 2026-12-17 D3; security review 2026-12-17). Signups are still
-    # limited by the referrer's own caps, in referrer_for.
+    # The site's cap, never the referrer's own: anyone holding a code may ask, and a larger quota would tell them which
+    # tier its owner pays for. referrer_for still limits sign-ups by the referrer's own caps.
     per_code, _per_user = referral_caps()
     return jsonify({'message': None, 'max_uses': per_code or None, 'sev': False})
 
@@ -226,7 +230,7 @@ def invite_username_check():
 @limiter.limit(EMAIL_CHECK_LIMIT, exempt_when=is_trusted_request)
 def invite_email_check():
     """apiEmailCheck: an address the web form takes (its form, and not refused by a sign-up block). Whether an account
-    has it is not said here, as the code sign-up does not (R5): the web form says so when the account is made."""
+    has it is not said here, as the code sign-up does not: the web form says so when the account is made."""
     if _invite_referrer() is None:
         return jsonify({'error': NO_INVITES}), 404
     address = _text(_fields(), 'email')

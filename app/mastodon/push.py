@@ -1,10 +1,9 @@
-"""Mastodon's Web Push subscription (owner ruling 2026-11-09: push notifications, clearnet only; app/webpush.py).
+"""Mastodon's Web Push subscription (app/webpush.py sends to it).
 
 An app with the `push` scope subscribes its token: POST /api/v1/push/subscription with the push service's endpoint and
 keys, which notifications it wants (`data[alerts][...]`) and from whom (`data[policy]`); GET, PUT and DELETE read,
 change and end it. One subscription per token. Never on an onion storefront, as a notification would leave through a
-third party's service. The endpoint must be https on a public address and not ours (webpush.acceptable_endpoint).
-"""
+third party's service. The endpoint must be https on a public address and not ours (webpush.acceptable_endpoint)."""
 from flask import g, jsonify, request
 
 from app import webpush
@@ -20,7 +19,7 @@ POLICIES = ('all', 'followed', 'follower', 'none')
 
 
 class _Refused(Exception):
-    pass
+    """A subscription refused; its text is the reason shown to the app."""
 
 
 def _body() -> dict:
@@ -41,16 +40,19 @@ def _body() -> dict:
 
 
 def _truthy(value) -> bool:
+    """Whether a field's value means yes."""
     return value is True or str(value).lower() in ('1', 'true')
 
 
 def _data(body: dict, current: PushSubscription | None) -> tuple[dict, str]:
+    """The alerts and policy a request asks for, over the `current` subscription's when changing one. `piefed`, every
+    kind the website lists, is kept only once asked for, so Mastodon's apps see their own alerts alone."""
     data = body.get('data') if isinstance(body.get('data'), dict) else {}
     asked = data.get('alerts') if isinstance(data.get('alerts'), dict) else {}
     alerts = dict(current.alerts) if current is not None else {name: False for name in ALERTS}
     alerts.update({name: _truthy(asked[name]) for name in ALERTS if name in asked})
-    if 'piefed' in asked:   # every kind the website lists (spec 2026-12-24-c2s-notification-kinds-design W4); kept
-        alerts['piefed'] = _truthy(asked['piefed'])   # only once asked, so Mastodon's apps see their alerts alone
+    if 'piefed' in asked:
+        alerts['piefed'] = _truthy(asked['piefed'])
     policy = data.get('policy', current.policy if current is not None else 'all')
     if policy not in POLICIES:
         raise _Refused(f'Validation failed: {policy!r} is not a policy')
@@ -58,13 +60,14 @@ def _data(body: dict, current: PushSubscription | None) -> tuple[dict, str]:
 
 
 def _keys(subscription: dict) -> tuple[str, str, str]:
+    """The endpoint and keys to encrypt for, refused when they could not be used."""
     endpoint = subscription.get('endpoint')
     keys = subscription.get('keys') if isinstance(subscription.get('keys'), dict) else {}
     p256dh, auth = keys.get('p256dh'), keys.get('auth')
     if not webpush.acceptable_endpoint(endpoint):
         raise _Refused('Validation failed: the endpoint must be an https address of a push service')
     try:
-        webpush.encrypt(b'', p256dh, auth)   # a key that is no P-256 point, or no auth secret, cannot be encrypted for
+        webpush.encrypt(b'', p256dh, auth)  # a key that is no P-256 point, or no auth secret, cannot be encrypted for
         if len(webpush.unb64(auth)) != 16:
             raise ValueError('auth')
     except (TypeError, ValueError, AttributeError):
@@ -73,15 +76,18 @@ def _keys(subscription: dict) -> tuple[str, str, str]:
 
 
 def _entity(subscription: PushSubscription) -> dict:
+    """Mastodon's WebPushSubscription."""
     return {'id': str(subscription.id), 'endpoint': subscription.endpoint, 'standard': False,
             'alerts': subscription.alerts, 'policy': subscription.policy, 'server_key': webpush.server_key()}
 
 
 def _mine() -> PushSubscription | None:
+    """The token's subscription, or None."""
     return PushSubscription.query.filter_by(token_id=g.oauth_token.id).first()
 
 
 def _clearnet_only():
+    """The refusal on an onion storefront, or None."""
     if current_storefront().is_onion:
         return jsonify({'error': 'Push notifications are not available on this address'}), 422
     return None
@@ -90,6 +96,7 @@ def _clearnet_only():
 @bp.route('/api/v1/push/subscription', methods=['POST'])
 @require_oauth('push')
 def subscribe():
+    """Subscribes the token, in place of any subscription it had."""
     if (refusal := _clearnet_only()) is not None:
         return refusal
     body = _body()
@@ -109,6 +116,7 @@ def subscribe():
 @bp.route('/api/v1/push/subscription')
 @require_oauth('push')
 def get_subscription():
+    """The token's subscription."""
     subscription = _mine()
     if subscription is None:
         return jsonify({'error': 'Record not found'}), 404
@@ -118,6 +126,7 @@ def get_subscription():
 @bp.route('/api/v1/push/subscription', methods=['PUT'])
 @require_oauth('push')
 def update_subscription():
+    """Changes the alerts and policy of the token's subscription."""
     if (refusal := _clearnet_only()) is not None:
         return refusal
     subscription = _mine()
@@ -134,6 +143,7 @@ def update_subscription():
 @bp.route('/api/v1/push/subscription', methods=['DELETE'])
 @require_oauth('push')
 def unsubscribe():
+    """Ends the token's subscription."""
     PushSubscription.query.filter_by(token_id=g.oauth_token.id).delete()
     db.session.commit()
     return jsonify({})

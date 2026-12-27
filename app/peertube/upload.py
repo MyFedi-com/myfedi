@@ -1,6 +1,6 @@
-"""Uploading a video in PeerTube's API (plan W2.3, spec 2026-11-10-peertube-upload-design §2, §3): the resumable
-upload PeerTube's own app uses, then the video's details, and deleting it. Who may upload where is the web's rule
-(app.shared.media.can_upload_media); the post is made by app.shared.video_uploads, through make_post.
+"""Uploading a video in PeerTube's API: the resumable upload PeerTube's own app uses, then the video's
+details, and deleting it. Who may upload where is the web's rule (app.shared.media.can_upload_media); the post is made
+by app.shared.video_uploads, through make_post.
 
     POST /api/v1/videos/upload-resumable        start: {filename, name, channelId}, X-Upload-Content-Length -> 201
     PUT  /api/v1/videos/upload-resumable?upload_id=  a part (Content-Range) -> 308 with what is held, or 200 at the end
@@ -28,21 +28,24 @@ from app.utils import Authorised
 from app.tube_routes import media_editor_in_good_standing
 
 UPLOAD_PATH = '/api/v1/videos/upload-resumable'
-DETAILS = ('name', 'description', 'privacy', 'nsfw', 'tags')   # what PieFed keeps; PeerTube's others it has no use for
+DETAILS = ('name', 'description', 'privacy', 'nsfw', 'tags')   # what PieFed keeps of PeerTube's
 PART = re.compile(r'bytes (\d{1,15})-(\d{1,15})/(\d{1,15})')
 WHOLE = re.compile(r'bytes \*/(\d{1,15})')
 
 
 def _refusal(refused: Refused):
+    """A Refused as PeerTube's problem."""
     return problem(refused.status, refused.code, str(refused))
 
 
 def _json() -> dict:
+    """The request's JSON object, empty when it is not one."""
     fields = request.get_json(silent=True)
     return fields if isinstance(fields, dict) else {}
 
 
 def _details(fields: dict) -> dict:
+    """The details PieFed keeps, among those sent."""
     return {name: fields[name] for name in DETAILS if name in fields}
 
 
@@ -55,23 +58,27 @@ def _held(upload: VideoUpload):
 
 
 def _finished(upload: VideoUpload):
+    """The answer of a finished upload: its post's ids, or a pending uuid while it has no post."""
     post = db.session.get(Post, upload.post_id) if upload.post_id else None
     uuid = video_uuid(post) if post is not None else video_uploads.pending_uuid(upload)
     return jsonify(video={'id': post.id if post is not None else upload.id, 'shortUUID': uuid, 'uuid': uuid})
 
 
 def _own_upload() -> VideoUpload | None:
+    """The upload `upload_id` names, if it is this person's."""
     found = VideoUpload.query.filter_by(upload_id=request.args.get('upload_id', '')).first()
     return found if found is not None and found.user_id == g.oauth_user.id else None
 
 
 def _no_upload():
+    """The 404 for an upload that is missing or someone else's."""
     return problem(404, 'not_found', 'No such upload')
 
 
 @bp.route(UPLOAD_PATH, methods=['POST'])
 @signed_in('write')
 def start_upload():
+    """Begin a resumable upload to a channel the person may upload to; its address is in Location."""
     fields = _json()
     size = request.headers.get('X-Upload-Content-Length', '')
     if not size.isdigit() or not 0 < int(size) < 10 ** 15:
@@ -98,6 +105,8 @@ def start_upload():
 @bp.route(UPLOAD_PATH, methods=['PUT'])
 @signed_in('write')
 def upload_part():
+    """Take the next part, or answer how much is held. A part that starts elsewhere is not taken: the app resumes from
+    what the 308 says. The last part makes the post when the start carried the details."""
     upload = _own_upload()
     if upload is None:
         return _no_upload()
@@ -115,20 +124,20 @@ def upload_part():
     if total != upload.size or last < first or last >= upload.size:
         return problem(400, 'invalid_request', 'The part is not within the upload')
     if first != upload.received:
-        return _held(upload)   # a part from elsewhere than what is held: the app resumes from what this says
+        return _held(upload)
     if request.content_length != last - first + 1:
         return problem(400, 'invalid_request', 'Content-Length is the part\'s length')
     try:
         video_uploads.receive(upload, first, request.stream, last - first + 1)
         if upload.finished_at is None:
             return _held(upload)
-        if upload.details and 'privacy' in upload.details:   # the start carried the details: made now
+        if upload.details and 'privacy' in upload.details:
             video_uploads.make_post(upload, upload.details)
     except Refused as refused:
         return _refusal(refused)
-    except MediaRefused as refused:   # the file's first bytes are no video, or it is too big
+    except MediaRefused as refused:
         return problem(400, 'invalid_request', str(refused))
-    except Exception as error:   # make_post's other refusals: a ban, the community gone
+    except Exception as error:
         return failure(error)
     return _finished(upload)
 
@@ -136,6 +145,7 @@ def upload_part():
 @bp.route(UPLOAD_PATH, methods=['DELETE'])
 @signed_in('write')
 def cancel_upload():
+    """Drop an unfinished upload and its file."""
     upload = _own_upload()
     if upload is None:
         return _no_upload()
@@ -185,7 +195,7 @@ def upload_whole():
     try:
         video_uploads.receive(upload, 0, file.stream, size)
         video_uploads.make_post(upload, details)
-    except Exception as refused:   # Refused, MediaRefused (no video's first bytes), or make_post's: a ban, the community
+    except Exception as refused:
         db.session.rollback()
         video_uploads.remove(upload)
         if isinstance(refused, Refused):
@@ -217,7 +227,7 @@ def update_video(video_id):
         _edit(post, _details(fields))
     except Refused as refused:
         return _refusal(refused)
-    except MediaRefused as refused:   # the file's first bytes are no video, or it is too big
+    except MediaRefused as refused:
         return problem(400, 'invalid_request', str(refused))
     except Exception as error:
         return failure(error)
@@ -227,7 +237,7 @@ def update_video(video_id):
 @bp.route('/api/v1/videos/<video_id>/chapters', methods=['PUT'])
 @signed_in('write')
 def update_chapters(video_id):
-    """The video's chapters, checked as the web form's are (app/media_captions.py; modern UI P3 task 6)."""
+    """The video's chapters, checked as the web form's are (app.media_captions)."""
     post = _owned(video_id)
     if post is None:
         return _no_video()
@@ -246,6 +256,7 @@ def update_chapters(video_id):
 @bp.route('/api/v1/videos/<video_id>', methods=['DELETE'])
 @signed_in('write')
 def delete_video(video_id):
+    """Delete the person's own video, or its upload when it has no post yet."""
     upload = video_uploads.pending_upload(video_id, g.oauth_user)
     if upload is not None and upload.post_id is None:
         video_uploads.remove(upload)
@@ -273,19 +284,20 @@ def _owned(video_id: str):
 
 
 def _no_video():
+    """The 404 for a video that is missing or someone else's."""
     return problem(404, 'not_found', 'No such video of yours')
 
 
 def _edit(post, details: dict) -> None:
     """Edit the post's title, body, NSFW and tags as the alpha API's edit does. Its privacy may change while its media
     processes, since until then it is neither published nor federated (the app sends its defaults on its own as the
-    upload ends, then the person's choice); once published it is fixed (Amendment B)."""
+    upload ends, then the person's choice); once published it is fixed."""
     if 'privacy' in details:
         internal = video_uploads.checked_privacy(details['privacy']) == video_uploads.INTERNAL
         if internal != bool(post.local_only):
             if post.status != POST_STATUS_PROCESSING:
                 raise Refused(400, 'invalid_request', 'A video\'s privacy is fixed once it is published')
-            # recomputed, never just cleared: a local-only domain's (the onion's) content stays stamped (review)
+            # recomputed, never just cleared: a local-only domain's content stays local-only
             post.local_only = internal or content_local_only(post.author, post.community)
     tags = details.get('tags')
     payload = {'title': str(details.get('name') or post.title)[:255],
@@ -301,8 +313,8 @@ def _edit(post, details: dict) -> None:
 @bp.route('/api/v1/videos/privacies')
 @signed_in(optional=True)
 def privacies():
-    """The privacies the upload form offers: those an upload keeps (ruling U1). Unlisted is taken but made public, so
-    it is not offered as if it were kept."""
+    """The privacies the upload form offers: those an upload keeps. Unlisted is taken but made public, so it is not
+    offered as if it were kept."""
     return jsonify({str(video_uploads.PUBLIC): 'Public', str(video_uploads.INTERNAL): 'Internal'})
 
 

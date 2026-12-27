@@ -1,10 +1,11 @@
-"""Inbound quote posts (C2, docs/superpowers/specs/2026-10-12-ap-interop-c2-quote-posts-design.md): the local row a
-post or comment quotes, and whether the viewer sees it as a card or as a plain link.
+"""Inbound quote posts: the local row a post or comment quotes, and whether the viewer sees it as a card or as a plain
+link.
 
-Lookups are cached per request in `g.quote_targets`. `prime_quotes`, a before_render_template receiver, fills the
-cache for every quoting row in a template's context with one query per table, so a feed of quoting posts does not
-look each one up. What `_shows_card` needs of the viewer and of the site's bans is cached per request too
-(`g.quote_viewer`, `g.quote_banned_instances`), so a page of cards does not repeat those lookups per card."""
+Lookups are cached per request in `g.quote_targets`. `prime_quotes`, a before_render_template receiver, fills the cache
+for every quoting row in a template's context with one query per table, so a feed of quoting posts does not look each
+one up. What `_shows_card` needs of the viewer and of the site's bans is cached per request too (`g.quote_viewer`,
+`g.quote_banned_instances`), so a page of cards does not repeat those lookups per card.
+"""
 import re
 from collections import defaultdict
 
@@ -26,8 +27,9 @@ _LOCAL_PATH = re.compile(r'/(post|comment)/(\d+)')
 
 
 def resolve_quotes(ids: set[str]) -> dict:
-    """Quoted id -> local Post or PostReply, for those of `ids` this instance has (by ap_id, or a local
-    /post/<id> or /comment/<id> URL)."""
+    """Quoted id -> local Post or PostReply, for those of `ids` this instance has (by ap_id, or a /post/<id> or
+    /comment/<id> URL of the federating domain that owns the row).
+    """
     if not ids:
         return {}
     found = {p.ap_id: p for p in db.session.query(Post).filter(Post.ap_id.in_(ids))}
@@ -36,7 +38,6 @@ def resolve_quotes(ids: set[str]) -> dict:
         found.update({r.ap_id: r for r in db.session.query(PostReply).options(selectinload(PostReply.post))
                       .filter(PostReply.ap_id.in_(rest))})
     for quoted_id in ids - found.keys():
-        # a /post/<id> or /comment/<id> URL of the federating domain that owns the row (plan C3)
         domain = federating_domain_of_url(quoted_id)
         prefix = domain_base_url(domain) if domain is not None else None
         match = _LOCAL_PATH.fullmatch(quoted_id[len(prefix):]) if prefix and quoted_id.startswith(prefix) else None
@@ -48,7 +49,9 @@ def resolve_quotes(ids: set[str]) -> dict:
 
 
 def _cache() -> dict:
-    # Celery workers and CLI loops keep one app context for life, so only a request gets a cache (g dies with it).
+    """This request's {quoted id: row or None}. Celery workers and CLI loops keep one app context for life, so only a
+    request gets a cache (g dies with it).
+    """
     if not has_request_context():
         return {}
     if 'quote_targets' not in g:
@@ -82,6 +85,9 @@ def _site_banned_instances() -> set:
 
 
 def _quoting_rows(context: dict) -> list:
+    """The posts and comments in a template's context that quote something, looked for in its lists, dicts, comment
+    trees and paginations.
+    """
     rows, stack, seen = [], list(context.values()), set()
     while stack:
         value = stack.pop()
@@ -96,7 +102,7 @@ def _quoting_rows(context: dict) -> list:
                 if 'comment' in value:  # a comment-tree node: {'comment': row, 'replies': [...]}
                     stack.append(value['comment'])
                     stack.extend(value.get('replies') or [])
-                elif type(value) in (dict, defaultdict):  # e.g. show_post's more_replies; not config or session
+                elif type(value) in (dict, defaultdict):  # not a subclass, such as config or session
                     stack.extend(value.values())
             elif isinstance(value, (list, tuple)):
                 stack.extend(value)
@@ -106,6 +112,7 @@ def _quoting_rows(context: dict) -> list:
 
 
 def prime_quotes(sender, template, context, **extra):
+    """The before_render_template receiver: look up everything the context's rows quote, at once."""
     cache = _cache()
     missing = {row.quote_ap_id for row in _quoting_rows(context)} - cache.keys()
     if missing:
@@ -114,6 +121,7 @@ def prime_quotes(sender, template, context, **extra):
 
 
 def quote_target(item):
+    """The local row `item` quotes, or None. It may be one the viewer must not see: ask `quote_state`."""
     cache = _cache()
     if item.quote_ap_id not in cache:
         cache[item.quote_ap_id] = resolve_quotes({item.quote_ap_id}).get(item.quote_ap_id)
@@ -121,6 +129,9 @@ def quote_target(item):
 
 
 def _shows_card(item, q, user) -> bool:
+    """Whether `user` may see `q` as a card inside `item`: only what they could open on its own page, and nothing by an
+    author or in a community they block or this site bans. The checks follow show_post's.
+    """
     uid = int(user.get_id() or 0)
     post = q if isinstance(q, Post) else q.post
     if q.deleted or post.deleted:
@@ -141,10 +152,10 @@ def _shows_card(item, q, user) -> bool:
         return False
     if post.status < POST_STATUS_PUBLISHED and uid != post.user_id:  # refuse_unpublished_post: the author's alone
         return False
-    for flag in ('nsfw', 'nsfl'):  # R4: only a signed-in viewer set to Show sees a sensitive card
+    for flag in ('nsfw', 'nsfl'):  # only a signed-in viewer set to Show sees a sensitive card
         if getattr(post, flag) and (not uid or getattr(user, 'hide_' + flag) != 0 or user_in_restricted_country(user)):
             return False
-    if q.author.is_local() and not is_open(q):  # spec ruling 2: our own object needs our approval
+    if q.author.is_local() and not is_open(q):  # our own object needs our approval
         column = {'post_id': q.id} if isinstance(q, Post) else {'post_reply_id': q.id}
         if db.session.query(QuoteAuthorization.id).filter_by(quoting_uri=item.ap_id, **column).first() is None:
             return False

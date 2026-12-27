@@ -1,6 +1,8 @@
-{#- The modern chrome (plan P0 task 4, mockups Main and Mobile): the brand and one of the domain's taglines at random,
-    then at the far end the search, the mode pill (MU24) and the tools; and the main navigation. Plain links and one form: it works with scripts off (MU1). On a phone the same markup lays out as a
-    header and a bottom bar, by CSS alone. -#}
+{#- The modern chrome, included by base.html: the brand and one of the domain's taglines at random, then at the far end
+    the search, the mode pill and the tools; and the main navigation. Plain links and forms, so it works with scripts
+    off; the two buttons drawn hidden need modern_chrome.js, which shows them and keeps their choices. On a phone the
+    same markup lays out as a header and a bottom bar, by CSS alone. Takes `mode` and `cs`, the CSRF token, from
+    base.html; `community` and `view_actor` choose where Create post goes. -#}
 <header class="m-header">
   <a class="m-brand" href="/">
     {%- if branding.header_logo and not low_bandwidth %}<img src="{{ branding.header_logo }}" alt="" width="32" height="32">{% endif -%}
@@ -23,7 +25,7 @@
     {%- if current_user.is_anonymous %}
     <a class="m-button m-join" href="{{ g.site.join_url or '/auth/instance_chooser' }}">{{ _('Join') }}</a>
     {%- endif %}
-    {#- the colour scheme: system, light, dark in turn; shown by modern_chrome.js, which names the one in use #}
+    {#- Drawn hidden, since it does nothing until modern_chrome.js shows it. #}
     <button type="button" class="m-tool m-scheme" id="m-scheme" hidden data-choice="auto"
             data-auto="{{ _('Color scheme: system') }}" data-light="{{ _('Color scheme: light') }}" data-dark="{{ _('Color scheme: dark') }}">
       <svg class="m-icon m-scheme-auto" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg>
@@ -35,15 +37,14 @@
   </div>
 </header>
 <nav class="m-rail" id="m-rail" data-token-role="surface text" aria-label="{{ _('Main') }}">
-  {#- collapses the menu to its icons on a wide screen; shown by modern_chrome.js, which keeps the choice #}
+  {#- Hidden for the same reason. #}
   <button type="button" class="m-nav m-nav-more m-rail-toggle" id="m-rail-toggle" hidden data-collapsed="false"
           data-collapse="{{ _('Collapse menu') }}" data-expand="{{ _('Expand menu') }}"><svg class="m-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="m15 10-2 2 2 2"/></svg><span>{{ _('Collapse menu') }}</span></button>
   {%- set home = {'microblog': '/timeline', 'tube': '/tube'}.get(mode, '/') %}
   <a class="m-nav" href="{{ home }}"{{ ' aria-current="page"'|safe if request.path == home }}><svg class="m-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>{{ _('Home') }}</span></a>
   <a class="m-nav m-nav-more" href="/communities"{{ ' aria-current="page"'|safe if request.path == '/communities' }}><svg class="m-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="M16 4a4 4 0 0 1 0 8"/><path d="M22 21a7 7 0 0 0-4-6.3"/></svg><span>{{ _('Communities') }}</span></a>
   <a class="m-nav m-nav-more" href="/explore"{{ ' aria-current="page"'|safe if request.path == '/explore' }}><svg class="m-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16.2 7.8-2.1 6.3-6.3 2.1 2.1-6.3z"/></svg><span>{{ _('Explore') }}</span></a>
-  {#- hashtags (spec 2026-12-12 TD6, TD7): the directory for everyone; the ones a member follows, the newest 5, below
-      it. A phone's bottom bar and the collapsed rail keep the directory only. #}
+  {#- A phone's bottom bar and the collapsed rail keep the directory only, without the followed hashtags. #}
   <a class="m-nav m-nav-more" href="/tags"{{ ' aria-current="page"'|safe if request.path == '/tags' }}><svg class="m-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/></svg><span>{{ _('Hashtags') }}</span></a>
   {%- for tag_row in rail_followed_tags() %}
   {%- set tag_href = url_for('tag.show_tag', tag=tag_row.name) %}
@@ -51,7 +52,7 @@
   {%- endfor %}
   <a class="m-nav m-nav-search" href="/search"{{ ' aria-current="page"'|safe if request.path == '/search' }}><svg class="m-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span>{{ _('Search') }}</span></a>
   {% if current_user.is_authenticated -%}
-    {#- The number counts what is aimed at the member; new posts from their bells alone are a dot (calm reading §5) #}
+    {#- The number counts what is aimed at the member; new posts from their bells alone are a dot. #}
     {% set unread, subscriptions_waiting = notification_badge(current_user) -%}
     <a class="m-nav m-nav-alerts" href="/notifications"{{ ' aria-current="page"'|safe if request.path == '/notifications' }}><svg class="m-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span>{{ _('Notifications') }}</span>{% if unread %}<span class="m-badge"><span aria-hidden="true">{{ unread }}</span><span class="m-visually-hidden">, {{ ngettext('%(num)d unread', '%(num)d unread', unread) }}</span></span>{% elif subscriptions_waiting %}<span class="m-badge m-badge-dot"><span class="m-visually-hidden">, {{ _('new posts from your subscriptions') }}</span></span>{% endif %}</a>
     <a class="m-nav m-nav-more" href="/bookmarks"{{ ' aria-current="page"'|safe if request.path == '/bookmarks' }}><svg class="m-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg><span>{{ _('Bookmarks') }}</span></a>

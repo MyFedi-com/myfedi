@@ -1,13 +1,17 @@
-// The sign-in and registration pages' extras (modern UI; classic's are in scripts.js): the browser's time zone in its
-// hidden field, a button that shows the password being typed, and signing in with a passkey. Both forms work without
-// any of it. What goes wrong is said in the page, in the passkey button's alert region.
+/**
+ * The sign-in and registration pages' extras in the modern UI; classic's are in scripts.js. Both forms work without
+ * any of it.
+ */
+
 const DAYS = 60 * 60 * 24;
 
+/** The value of one cookie in a document.cookie string, or ''. */
 export function cookieValue(cookies, name) {
     const found = cookies.split(';').map((cookie) => cookie.trim()).find((cookie) => cookie.startsWith(`${name}=`));
     return found ? decodeURIComponent(found.slice(name.length + 1)) : '';
 }
 
+/** Puts the browser's time zone in the form's hidden field. */
 export function setupTimezone(document, zone) {
     const field = document.querySelector('input[type="hidden"][name="timezone"]');
     if (field && zone) {
@@ -15,6 +19,7 @@ export function setupTimezone(document, zone) {
     }
 }
 
+/** The button that shows the password being typed. */
 export function setupReveal(document) {
     const button = document.querySelector('[data-reveal]');
     if (!button) {
@@ -28,6 +33,7 @@ export function setupReveal(document) {
     });
 }
 
+/** The JSON answer to `body` posted as JSON. */
 async function posted(fetch, url, body) {
     const response = await fetch(url, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -35,7 +41,7 @@ async function posted(fetch, url, body) {
     return response.json();
 }
 
-// Where to go once signed in. A refusal the server worded is thrown as `said`.
+/** Signs in with a passkey and resolves to where to go next. A refusal the server worded is thrown as `said`. */
 export async function signIn(box, username, redirect, { fetch, startAuthentication }) {
     const options = await posted(fetch, box.dataset.options, { username });
     if (options.error) {
@@ -49,6 +55,10 @@ export async function signIn(box, username, redirect, { fetch, startAuthenticati
     return answer.redirectTo;
 }
 
+/**
+ * Wires the passkey button. The account is the name typed, else the one in the `passkey` cookie. What goes wrong is
+ * said in the page, in the button's alert region.
+ */
 export function setupPasskey(document, location, tools) {
     const box = document.getElementById('passkey_login');
     if (!box) {

@@ -1,8 +1,8 @@
-"""gpodder sync's episode actions (spec §5, ruling G3). Only the newest of each action on each episode is kept, by the
-time the app says it was taken (an older one sent late changes nothing), and at most MAX_KEPT per person, the oldest
-received going first. A pull answers what was received at or after `since`. A play of an episode that is a post here
-(its guid our feed's <guid>, the post's ActivityPub id, or its URL the post's media) marks the post read for the
-person, if they may read it."""
+"""gpodder sync's episode actions. Only the newest of each action on each episode is kept, by the time the app says
+it was taken (an older one sent late changes nothing), and at most MAX_KEPT per person, the oldest received going
+first. A pull answers what was received at or after `since`. A play of an episode that is a post here (its guid our
+feed's <guid>, the post's ActivityPub id, or its URL the post's media) marks the post read for the person, if they
+may read it."""
 import re
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -22,7 +22,7 @@ from app.shared.post import mark_post_read
 from app.storefront import canonical_link, is_local_host
 
 ACTIONS = frozenset(('download', 'delete', 'play', 'new'))
-DROPPED = frozenset(('flattr',))   # gpodder.net's, which nothing here pays
+DROPPED = frozenset(('flattr',))   # accepted and ignored
 MAX_ACTIONS = 1000   # in one upload
 MAX_KEPT = 20000     # per person
 TIME_FORMAT = '%Y-%m-%dT%H:%M:%S'
@@ -30,7 +30,7 @@ LOCAL_POST = re.compile(r'/post/(\d+)/?')
 
 
 class Refused(ValueError):
-    pass
+    """An uploaded action that is not valid; the message is the answer's."""
 
 
 def _url(value, name: str) -> tuple[str, str]:
@@ -41,6 +41,7 @@ def _url(value, name: str) -> tuple[str, str]:
 
 
 def _count(item: dict, name: str) -> int | None:
+    """A field in whole seconds, or None when absent; Refused otherwise."""
     value = item.get(name)
     if value is None:
         return None
@@ -50,6 +51,7 @@ def _count(item: dict, name: str) -> int | None:
 
 
 def _time(value) -> datetime:
+    """The action's time as naive UTC, now when it has none; Refused when unreadable."""
     if value is None:
         return utcnow()
     try:
@@ -87,6 +89,7 @@ def _parsed(item, update_urls: list) -> dict | None:
 
 
 def _digest(url: str) -> str:
+    """The fixed-length key an episode's URL is stored under."""
     return sha256(url.encode()).hexdigest()
 
 
@@ -106,6 +109,7 @@ def _keep(user: User, parsed: dict, now: datetime) -> None:
 
 
 def _prune(user: User) -> None:
+    """Delete the person's actions beyond MAX_KEPT, the oldest received first."""
     stale = select(GpodderEpisodeAction.id).where(GpodderEpisodeAction.user_id == user.id) \
         .order_by(GpodderEpisodeAction.received_at.desc(), GpodderEpisodeAction.id.desc()).offset(MAX_KEPT)
     GpodderEpisodeAction.query.filter(GpodderEpisodeAction.id.in_(stale)).delete(synchronize_session=False)
@@ -127,6 +131,7 @@ def _post(parsed: dict) -> Post | None:
 
 
 def _mark_read(user: User, parsed: dict) -> None:
+    """Mark the episode's post read for a play, if it is a post here that the person may read."""
     post = _post(parsed) if parsed['action'] == 'play' else None
     if post is not None and readable(post, user.id):
         mark_post_read([post.id], True, user.id)
@@ -135,6 +140,8 @@ def _mark_read(user: User, parsed: dict) -> None:
 @bp.route('/api/2/episodes/<username>.json', methods=['POST'])
 @signed_in
 def upload_episode_actions(username):
+    """Keep the uploaded actions, all or none: one bad action refuses the lot. Answers the time to pull from next and
+    the URLs that were trimmed."""
     items, update_urls = json_body(None), []
     if not isinstance(items, list) or len(items) > MAX_ACTIONS:
         return bad_request(f'The body is a list of up to {MAX_ACTIONS} actions')
@@ -156,6 +163,7 @@ def upload_episode_actions(username):
 
 
 def _answer(row: GpodderEpisodeAction) -> dict:
+    """A stored action in gpodder's JSON, absent fields left out."""
     answer = {'podcast': row.podcast, 'episode': row.episode, 'action': row.action,
               'timestamp': row.timestamp.strftime(TIME_FORMAT)}
     for name in ('guid', 'device', 'started', 'position', 'total'):
@@ -167,6 +175,8 @@ def _answer(row: GpodderEpisodeAction) -> dict:
 @bp.route('/api/2/episodes/<username>.json')
 @signed_in
 def pull_episode_actions(username):
+    """The actions received since `since`, oldest first, for one podcast or device when asked; with `aggregated`, only
+    each episode's newest."""
     since = since_time(request.args.get('since', '0'))
     if since is None:
         return bad_request('since is a time in whole seconds')
@@ -180,7 +190,7 @@ def pull_episode_actions(username):
     rows = rows.order_by(GpodderEpisodeAction.timestamp, GpodderEpisodeAction.id).all()
     if request.args.get('aggregated', '').lower() == 'true':
         newest = {}
-        for row in rows:   # oldest first, so the newest of each episode is left
+        for row in rows:
             newest[row.episode_digest] = row
         rows = sorted(newest.values(), key=lambda row: (row.timestamp, row.id))
     return jsonify({'actions': [_answer(row) for row in rows], 'timestamp': timestamp})

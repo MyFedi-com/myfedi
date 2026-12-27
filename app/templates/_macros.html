@@ -11,6 +11,7 @@
 {% if item.local_only %}<span class="badge text-bg-secondary" title="{{ _('Not shared with other servers') }}">{{ _('Local') }}</span>{% endif %}
 {%- endmacro %}
 
+{# The badge of a post or comment that only its author's followers can see. `item` is a Post or a PostReply. -#}
 {% macro followers_only_badge(item) -%}
 {% if item.visibility == 'followers' %}<span class="badge text-bg-secondary" title="{{ _('Only followers of the author can see this') }}">{{ _('Followers only') }}</span>{% endif %}
 {%- endmacro %}
@@ -34,7 +35,7 @@
             {% if user.avatar_id and not low_bandwidth and not collapsed -%}
                 <img data-src="{{ user.avatar_thumbnail() }}" alt="" class="lazy-load {{ 'gif' if user.avatar_thumbnail().endswith('.gif') }}" decoding="async" referrerpolicy="no-referrer" />
             {% endif -%}
-            {% if user.ap_domain == 'bsky.app' -%}{# an ATProto account (spec 2026-11-23 §7): @handle, and a Bluesky badge #}
+            {% if user.ap_domain == 'bsky.app' -%}{# an ATProto account: @handle, and a Bluesky badge #}
             {% if user.title %}{{ user|name_emoji }}{% if add_domain %} <span class="text-muted">@{{ user.user_name }}</span>{% endif %}{% else %}@{{ user.user_name }}{% endif %}
             {%- else -%}
             {{ user|name_emoji }}{% if add_domain and not user.is_local() %}<span class="text-muted">@{{ user.ap_domain }}</span>{% endif %}

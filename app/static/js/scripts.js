@@ -1,5 +1,5 @@
 // set_theme.js defines setTheme on classic pages. The modern UI's compatibility shell loads this file without it, and
-// a bare `!setTheme` there is a ReferenceError that stopped the whole file, every setup below included.
+// a bare `!setTheme` there is a ReferenceError that would stop the whole file.
 if (typeof setTheme === 'undefined') {
     const setTheme = theme => {
         if (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches) {
@@ -23,8 +23,10 @@ function runSetups(setups) {
 }
 
 // fires after DOM is ready for manipulation
-// The "Go to side pane" skip link is in every page's layout, but not every page has a side pane: a skip link
-// with no target strands keyboard users, so it goes where #side_pane is missing.
+/**
+ * Removes the "Go to side pane" skip link where the page has no side pane: the link is in every page's layout, and
+ * one with no target strands keyboard users.
+ */
 function setupSkipLinks() {
     const link = document.getElementById('skip_to_side_pane');
     if (link && !document.getElementById('side_pane')) {
@@ -216,8 +218,6 @@ function setupPostTeaserHandler() {
         };
     });
 }
-
-// setupPostTypeSwitcher, which carried the composer across a post-type switch in cookies, is compose_drafts.js now.
 
 function setupSelectNavigation() {
     document.querySelectorAll("select.navigate_on_change").forEach(select => {
@@ -975,8 +975,10 @@ function setupTimeTracking() {
 var currentPost;                        // keep track of which is the current post. Set by mouse movements (see const votableElements) and by J and K key presses
 var showCurrentPost = false;    // when true, the currently selected post will be visibly different from the others. Set to true by J and K key presses
 
-// Single-key shortcuts act only when the member has not turned them off (Settings, WCAG 2.1.4) and nothing that
-// takes typing has focus: a field, a list box or rich-text editing.
+/**
+ * Whether a single-key shortcut may act: only when the member has not turned them off (Settings, WCAG 2.1.4) and
+ * nothing that takes typing has focus: a field, a list box or rich-text editing.
+ */
 function singleKeyShortcutsAllowed() {
     var active = document.activeElement;
     if (document.body.dataset.shortcuts === 'off' || !active) {
@@ -1742,8 +1744,8 @@ window.addEventListener('beforeinstallprompt', function (e) {
     }
 });
 
-// The modern UI's compatibility shell has no install button: without this check the line below threw, and the
-// file stopped there, before copyIcon and checkmark were defined.
+// The modern UI's compatibility shell has no install button: without the `?.` this line would throw there, and stop
+// the file before copyIcon and checkmark are defined.
 document.getElementById('btn_add_home_screen')?.addEventListener('click', function () {
     // iOS doesn't support beforeinstallprompt, so show manual instructions
     if (/iPad|iPhone|iPod/.test(navigator.userAgent)) {
@@ -1809,8 +1811,10 @@ function setupPopupCommunitySidebar() {
     }
 }
 
-// A blurred image on the post page is shown by the first activation of its link -- a click, or Enter on the
-// focused link, which a listener on the img would miss; the next activation opens it as usual
+/**
+ * Makes the first activation of a blurred image's link show the image and the next open it as usual. It listens on
+ * the link, not the img, which would miss Enter on the focused link.
+ */
 function setupBlurredPostImages() {
     document.querySelectorAll('.post_image a, .post_link_gallery a').forEach(function(link) {
         const img = link.querySelector('img.blur');
@@ -2126,7 +2130,7 @@ function hookupCommunityFilter() {
     }
 }
 
-// The community picker (_community_picker.html) is the menu's list on a page, so it gets the menu's filter.
+/** The community picker (_community_picker.html) is the menu's list on a page, so it gets the menu's filter. */
 function setupCommunityPicker() {
     const picker = document.getElementById('community_picker');
     if (picker) {
@@ -2134,8 +2138,10 @@ function setupCommunityPicker() {
     }
 }
 
-// Filter the .community-item rows under `root` by `filterInput`, hiding .community-section headers left empty.
-// Scoped to `root` because the menu and a page's picker can both be in the document.
+/**
+ * Filters the .community-item rows under `root` by `filterInput`, hiding .community-section headers left empty.
+ * Scoped to `root` because the menu and a page's picker can both be in the document. `clearButton` may be null.
+ */
 function bindCommunityFilter(filterInput, root, clearButton) {
     const communityItems = root.querySelectorAll('.community-item');
     const communitySections = root.querySelectorAll('.community-section');
@@ -2756,8 +2762,10 @@ function setupReactionDialog() {
         });
     }
 
-    // the search box (spec 2026-12-10-favourite-emoji): as the member types, every custom emoji the site knows that
-    // matches, in place of the category grid; an empty box brings the chosen category back
+    /**
+     * The search box: as the member types, shows every custom emoji the site knows that matches, in place of the
+     * category grid; an empty box brings the chosen category back.
+     */
     function setupEmojiSearch() {
         var input = dialogContents.querySelector('#emoji_picker_search');
         var results = dialogContents.querySelector('.emoji-search-results');

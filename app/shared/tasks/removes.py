@@ -63,7 +63,7 @@ def remove_object(session, user_id, object, community_id=None):
         community = session.query(Community).filter_by(id=community_id).one()
 
     if community.local_only or community.private or community.is_gone() or \
-            not (community.instance_id and community.instance.online()):   # is_gone: interop C1 item 10
+            not (community.instance_id and community.instance.online()):   # a deleted Group takes nothing
         return
 
     if community_never_held(object, community):

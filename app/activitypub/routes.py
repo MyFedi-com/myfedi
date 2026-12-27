@@ -10,7 +10,7 @@ from flask import request, current_app, abort, jsonify, json, g, url_for, redire
 from flask_babel import _
 from flask_login import current_user
 from furl import furl
-# SQLAlchemy's, not psycopg2's: this is the one a lost race on a unique constraint raises (D1433)
+# SQLAlchemy's, not psycopg2's: this is the one a lost race on a unique constraint raises
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import and_, desc, exists, not_, or_, text, func, select, union_all, literal_column
 
@@ -73,7 +73,7 @@ import app.community.live as community_live
 import app.microblog_feed as microblog_feed
 import app.profile_privacy as profile_privacy
 # The module, not the name: app.community.routes reaches this file through app.activitypub.signature before
-# show_community is defined (U-circular-import)
+# show_community is defined (import cycle)
 import app.community.routes as community_routes
 import app.fediverse_preview as fediverse_preview
 import app.plain_names as plain_names
@@ -118,7 +118,7 @@ import app.shared.user as shared_user   # the module: app.shared.user reaches th
 # The module, not the names: app.shared.tasks.pages reaches this file through
 # app.activitypub.signature before they are defined (import cycle: shared.tasks.pages)
 import app.shared.tasks.pages as shared_pages
-import app.shared.feed as shared_feed   # the module, as app.reads.posts imports it
+import app.shared.feed as shared_feed
 # The module, not the name: app.user.routes reaches this file through
 # app.activitypub.signature before show_profile is defined (import cycle: user.routes)
 import app.user.routes as user_routes
@@ -143,14 +143,13 @@ import app.shared.blocklist as shared_blocklist   # the module: it reaches this 
 from app.profiles import pinnable, pins_of
 from app.activitypub import c2s_reading
 
-# D160/D180/D195 (owner ruling): one Cache-Control policy for every ActivityPub document served here, by kind.
-# A miss (404 or 410) is never cached, so a peer asking before an object exists does not keep the answer.
+# One Cache-Control policy for every ActivityPub document served here, by kind. A miss (404 or 410) is never cached, so
+# a peer asking before an object exists does not keep the answer.
 AP_CACHE_ACTOR = 'public, max-age=300'
 AP_CACHE_CONTENT = 'public, max-age=120'
 AP_CACHE_COLLECTION = 'public, max-age=60'
 AP_CACHE_MISS = 'no-store'
 
-# D173 (owner ruling): an outbox is an OrderedCollection naming its pages, each ?page=N an OrderedCollectionPage
 OUTBOX_PAGE_SIZE = 50
 
 POSTGRES_INTEGER_MAX = 2 ** 31 - 1   # an integer primary key's range: a larger number names no row
@@ -161,7 +160,7 @@ URI_SCHEME = re.compile(r'[A-Za-z][A-Za-z0-9+.-]*:')
 def paged_outbox(outbox_id: str, total: int, items_from, extra: str = '') -> dict:
     """The outbox document a request asks for. `items_from(offset, limit)` lists one page's items. The collection itself
     carries its first page inline, for peers that read no further than it. `extra` follows each page's number in its
-    address (a comments read's `&sort=`, spec 2026-12-24-c2s-sort-search-design R2). 400 for a malformed `page`."""
+    address (a comments read's `&sort=`). 400 for a malformed `page`."""
     page = request.args.get('page')
     last = max(1, -(-total // OUTBOX_PAGE_SIZE))
     if page is None:
@@ -188,6 +187,8 @@ def paged_outbox(outbox_id: str, total: int, items_from, extra: str = '') -> dic
 
 @bp.after_request
 def ap_miss_is_not_cached(response):
+    """Keep every 404 and 410 of this blueprint out of caches, so a peer asking before an object exists does not keep
+    the answer."""
     if response.status_code in (404, 410):
         response.headers['Cache-Control'] = AP_CACHE_MISS
     return response
@@ -262,9 +263,9 @@ def _url_names(resource: str, row) -> bool:
 
 @cache.memoize(timeout=60)
 def process_webfinger_request(resource, host):
-    """WebFinger's answer to `resource` asked of `host`, one of our domains. Each federating domain answers only for
-    its own rows, named on it (plan C3): a resource on another of our domains is that domain's to answer, so it is the
-    404 an unknown one gets, and a local-only domain (the onion) answers none."""
+    """WebFinger's answer to `resource` asked of `host`, one of our domains. Each federating domain answers only for its
+    own rows, named on it: a resource on another of our domains is that domain's to answer, so it is the 404 an
+    unknown one gets, and a local-only domain (the onion) answers none."""
 
     feed = False
     blocklist = False
@@ -333,8 +334,8 @@ def process_webfinger_request(resource, host):
     elif not feed:
         # look for the User first, then the Community, then the Feed that matches
         type = 'Person'
-        # not alt_user_name: that is the private-voting pseudonym, and resolving it would name its owner (D166)
-        # the name on the domain the resource names, not on every domain that holds it
+        # not alt_user_name: that is the private-voting pseudonym, and resolving it would name its owner the name on the
+        # domain the resource names, not on every domain that holds it
         user_clause = local_clause(User, f'{actor.strip()}@{domain}')
         community_clause = local_clause(Community, f'{actor.strip()}@{domain}')
         object = User.query.filter(user_clause).filter_by(deleted=False, banned=False).filter(
@@ -392,9 +393,9 @@ def process_webfinger_request(resource, host):
     return resp
 
 
-# The discovery documents below describe the federating domain the request came in on (plan C3): its URLs, its name
-# and its own accounts and content. Each is cached per host (storefront_cache_key), so one domain's copy never answers
-# another, and a local-only domain (the onion) answers none of them.
+# The discovery documents below describe the federating domain the request came in on: its URLs, its name and its own
+# accounts and content. Each is cached per host (storefront_cache_key), so one domain's copy never answers another, and
+# a local-only domain (the onion) answers none of them.
 
 @bp.route('/.well-known/nodeinfo')
 @cache.cached(timeout=3600, key_prefix=storefront_cache_key)
@@ -421,7 +422,7 @@ def host_meta():
 @bp.route('/.well-known/host-meta.json')
 @cache.cached(timeout=600, key_prefix=storefront_cache_key)
 def host_meta_json():
-    """The JRD form of host-meta (RFC 6415 section 3), the same lrdd template as the XML route above (C1 item 9)."""
+    """The JRD form of host-meta (RFC 6415 section 3), the same lrdd template as the XML route above."""
     resp = jsonify({'links': [{'rel': 'lrdd',
                                'template': 'https://' + domain_authority(federating_storefront()) +
                                            '/.well-known/webfinger?resource={uri}'}]})
@@ -454,7 +455,7 @@ def nodeinfo_response(document: dict):
 # per agent class and path, and says it varies by agent.
 @bp.route('/nodeinfo/2.0')
 @bp.route('/nodeinfo/2.0.json')
-@bp.route(client_identity.PIXELFED_NODEINFO)   # Pixelfed's own path, which its app reads (ruling X1)
+@bp.route(client_identity.PIXELFED_NODEINFO)
 @cache.cached(timeout=3600, key_prefix=client_identity.nodeinfo_cache_key)
 def nodeinfo2():
     domain = federating_storefront()
@@ -476,7 +477,7 @@ def nodeinfo2():
         },
         "metadata": {}
     }
-    if client_identity.is_pixeldroid():   # its config, without which it stops (ruling S6); the repository is ours
+    if client_identity.is_pixeldroid():   # PixelDroid stops without its config; the repository is ours
         nodeinfo_data["metadata"] = {"nodeName": g.site.name,
                                      "software": {"homepage": "https://join.piefed.social",
                                                   "repo": project_links().source_url},
@@ -529,13 +530,13 @@ def api_v1_instance():
 @bp.route('/api/v2/instance')
 @cache.cached(timeout=3600, key_prefix=storefront_cache_key)
 def api_v2_instance():
-    """Mastodon's, which an app reads before anyone signs in (plan W1.1)."""
+    """Mastodon's, which an app reads before anyone signs in."""
     domain = federating_storefront()
     return jsonify(mastodon_instance.instance_v2(domain, nodeinfo_usage(domain)))
 
 
 @bp.route('/api/v1/instance/domain_blocks')
-@cache.cached(timeout=600, key_prefix=storefront_cache_key)   # per host, and none on a local-only one, as above
+@cache.cached(timeout=600, key_prefix=storefront_cache_key)
 def domain_blocks():
     federating_storefront()   # a local-only domain lists no server's blocks
     use_allowlist = get_setting('use_allowlist', False)
@@ -554,7 +555,7 @@ def domain_blocks():
 
 
 @bp.route('/api/v3/federated_instances')
-@cache.cached(timeout=600, key_prefix=storefront_cache_key)   # per host, and none on a local-only one, as above
+@cache.cached(timeout=600, key_prefix=storefront_cache_key)
 def lemmy_federated_instances():
     federating_storefront()   # a local-only domain lists no peers
     instances = Instance.query.filter(Instance.id.not_in(hosted_instance_ids()), Instance.gone_forever == False).all()
@@ -605,8 +606,8 @@ def user_profile(actor):
             user = User.query.filter_by(ap_profile_id=f'{current_app.config["SERVER_URL"]}/u/{name.lower()}',
                                         deleted=False, banned=False, ap_id=None).first()
         if user is None and is_activitypub_request():
-            # S3.2: 410 tells peers to purge a deleted account; a ban can be lifted, so it stays a 404. Account deletion
-            # sets both flags, so `deleted` decides.
+            # 410 tells peers to purge a deleted account; a ban can be lifted, so it stays a 404. Account deletion sets
+            # both flags, so `deleted` decides.
             gone = User.query.filter(local, User.deleted.is_(True)).first()
             if gone is not None and not user_local_only(gone) and not owned_elsewhere(gone):
                 return tombstone_response(gone.public_url(), 'Service' if gone.bot else 'Person')
@@ -623,13 +624,13 @@ def user_profile(actor):
                 resp.content_type = ap_media_type()
                 return resp
             elif (user.deleted or user.banned) and current_user.is_anonymous:
-                abort(404)  # what show_profile answers the same GET
+                abort(404)
             else:
                 return ''
         if is_activitypub_request():
             home = owner_domain(user)
             base = domain_base_url(home)
-            actor_data = person_document(user)   # one builder for this route and a profile change's Update (P4)
+            actor_data = person_document(user)
             resp = jsonify(actor_document(actor_data))
             resp.content_type = ap_media_type()
             resp.headers.set('Cache-Control', AP_CACHE_ACTOR)
@@ -640,7 +641,6 @@ def user_profile(actor):
         else:
             if fediverse_preview.wants_preview() and user.ap_id is None and not user.deleted and not user.banned \
                     and not user_local_only(user) and not owned_elsewhere(user):
-                # what the ActivityPub branch above serves an unsigned fetch, as a page a link preview reads
                 return fediverse_preview.preview_response(
                     '@' + user.lemmy_link(), _('An account on %(site)s', site=g.site.name))
             return user_routes.show_profile(user)
@@ -657,7 +657,7 @@ def resolve_remote_handle(actor: str):
     a banned instance's included, is None."""
     if is_activitypub_request():
         return None
-    if '@' not in actor:   # an ATProto handle or DID: one stored for anyone, one looked up for a signed-in reader
+    if '@' not in actor:
         try:
             return atproto_actors.find(actor, fetch_new=current_user.is_authenticated)
         except Exception:
@@ -671,9 +671,9 @@ def resolve_remote_handle(actor: str):
 
 
 def local_actor_user(actor: str) -> User:
-    """The local user an actor collection (`/u/<actor>/...`) belongs to, else abort with what user_profile answers
-    an ActivityPub request: 410 for a deleted account (S3.2), 404 for a banned, unknown, remote or local-only one. The
-    name is matched case-insensitively, as user_profile matches it."""
+    """The local user an actor collection (`/u/<actor>/...`) belongs to, else abort with what user_profile answers an
+    ActivityPub request: 410 for a deleted account, 404 for a banned, unknown, remote or local-only one. The name is
+    matched case-insensitively, as user_profile matches it."""
     local = local_clause(User, actor.strip())
     user = User.query.filter(local, User.deleted.is_(False), User.banned.is_(False)).first()
     if user is not None and not user_local_only(user) and not owned_elsewhere(user):
@@ -683,9 +683,8 @@ def local_actor_user(actor: str) -> User:
 
 
 def count_only_collection(collection_id: str, total: int | None):
-    """A user's followers or following collection (interop C1 item 6, owner ruling): the real count and no items, as
-    D175 serves a community's followers, so no follower or followed account is disclosed. A `total` of None leaves
-    the count out too: a person who discloses none of their followers (spec 2026-11-26-profile-privacy)."""
+    """A user's followers or following collection: the real count and no items, so no follower or followed account is
+    disclosed. A `total` of None leaves the count out too: a person who discloses none of their followers."""
     collection = {"@context": default_context(), "type": "OrderedCollection", "id": collection_id,
                   "orderedItems": []}
     if total is not None:
@@ -698,26 +697,25 @@ def count_only_collection(collection_id: str, total: int | None):
 
 
 def user_outbox_rows(user: User, owner: bool = False):
-    """One row per post or comment of local `user` that a logged-out viewer may see (interop C1 item 7), as (kind, id,
-    posted_at) with kind 'post' or 'reply'. A subquery: the count and each page select from it. The caller has refused a
-    banned or deleted `user` (local_actor_user).
+    """One row per post or comment of local `user` that a logged-out viewer may see, as (kind, id, posted_at) with kind
+    'post' or 'reply'. A subquery: the count and each page select from it. The caller has refused a banned or deleted
+    `user` (local_actor_user).
 
     Listed: what is public, as post_to_page and comment_model_to_json address everything to Public. Left out: what is
     deleted, under review or local-only, or in a private, local-only or banned community, and a comment whose post is. A
     community that deleted itself (Community.is_gone) stays readable. The user's microblog feed setting narrows it
     further (app.microblog_feed): their microblogs only, their other posts too at `community`, comments only at `all`.
 
-    `owner`: the outbox its owner reads with a token (C2S, spec 2026-12-18-c2s-api-design §3), whatever their feed
-    setting. It adds their followers-only microblog posts; their comments under any followers-only microblog post they
-    can still open (spec 2026-12-19-c2s-inbox-read-design I6); and what stays on this server, unless this storefront
-    hides it or it is in a private community they are not a member of, or are banned from (spec
-    2026-12-20-c2s-outbox-local-only-design L1, L2), which readers_create never addresses to Public (L3)."""
+    `owner`: the outbox its owner reads with a token, whatever their feed setting. It adds their followers-only
+    microblog posts; their comments under any followers-only microblog post they can still open; and what stays on this
+    server, unless this storefront hides it or it is in a private community they are not a member of, or are banned
+    from, which readers_create never addresses to Public."""
     shown = and_(visible_to_clause(Post, None), listable_clause(Post))
     own_followers_only = and_(Post.visibility == VISIBILITY_FOLLOWERS,
                               Post.community_id.in_(microblog_feed.microblog_community_ids()))
     if owner:
         shown = or_(shown, own_followers_only)
-    if owner:   # L1, L2: what stays on this server too, as far as its owner may still see it
+    if owner:
         member = exists().where(CommunityMember.community_id == Community.id, CommunityMember.user_id == user.id,
                                 CommunityMember.is_banned.isnot(True))
         stays = [or_(Community.private.isnot(True), member), not_(hidden_here_clause(Post, True))]
@@ -732,13 +730,13 @@ def user_outbox_rows(user: User, owner: bool = False):
     if not owner and not microblog_feed.shows_replies(user):
         return posts.subquery()
     replies_shown = and_(visible_to_clause(Post, None), visible_to_clause(PostReply, None), listable_clause(PostReply))
-    if owner:   # under their own followers-only posts, or under one they can still open (I6, the Owner, 2026-12-19)
+    if owner:
         replies_shown = or_(replies_shown, and_(own_followers_only, visible_to_clause(Post, user.id),
                                                 PostReply.visibility == VISIBILITY_FOLLOWERS))
     replies = (select(literal_column("'reply'").label('kind'), PostReply.id.label('id'),
                       PostReply.posted_at.label('posted_at'))
                .join(Post, Post.id == PostReply.post_id)
-               .join(Community, Community.id == Post.community_id)   # as the view routes judge it: post.community
+               .join(Community, Community.id == Post.community_id)
                .where(PostReply.user_id == user.id, PostReply.deleted == False, Post.deleted == False,
                       Post.status > POST_STATUS_REVIEWING, replies_shown, Community.banned.isnot(True),
                       *((not_(hidden_here_clause(PostReply, True)),) if owner else (PostReply.local_only.isnot(True),)),
@@ -747,29 +745,28 @@ def user_outbox_rows(user: User, owner: bool = False):
 
 
 def user_outbox_page(rows, offset: int, limit: int, owner=None) -> list[dict]:
-    """One page of a user outbox, newest first, as Create activities. One bounded query picks the page's rows out of
-    the union (the (user_id, posted_at DESC) indexes serve both halves), then one query per kind loads them. `owner`:
-    the owner reading their own view, whose items name their comments (C1 of 2026-12-20-c2s-comments-read-design)."""
+    """One page of a user outbox, newest first, as Create activities. One bounded query picks the page's rows out of the
+    union (the (user_id, posted_at DESC) indexes serve both halves), then one query per kind loads them. `owner`: the
+    owner reading their own view, whose items name their comments."""
     page = db.session.execute(select(rows.c.kind, rows.c.id)
                               .order_by(desc(rows.c.posted_at).nulls_last(), desc(rows.c.id), rows.c.kind)
                               .offset(offset).limit(limit)).all()
     posts = {post.id: post for post in Post.query.filter(Post.id.in_([row.id for row in page if row.kind == 'post']))}
     replies = {reply.id: reply for reply in
                PostReply.query.filter(PostReply.id.in_([row.id for row in page if row.kind == 'reply']))}
-    # a row purged between the two queries is left out, not a KeyError (Task 10 review M3)
+    # a row purged between the two queries is left out, not a KeyError
     loaded = [(posts if row.kind == 'post' else replies).get(row.id) for row in page]
     return [readers_create(obj, owner) for obj in loaded if obj is not None]
 
 
 @bp.route('/u/<actor>/outbox', methods=['GET'])
 def user_outbox(actor):
-    # D177 (owner ruling): a browser asking for a collection is sent to the page of the actor it belongs to,
-    # as the actor endpoints negotiate
+    # A browser asking for a collection is sent to the page of the actor it belongs to, as the actor endpoints negotiate
     if not is_activitypub_request():
         return redirect(url_for('activitypub.user_profile', actor=actor))
     user = local_actor_user(actor)
     owner = False
-    if 'Authorization' in request.headers:   # C2S (spec 2026-12-18-c2s-api-design §3): its owner's, widened
+    if 'Authorization' in request.headers:
         owner = c2s_reading.reads_own_outbox(user)
         if not isinstance(owner, bool):
             return owner   # a token that does not check out, or the owner's without read:statuses
@@ -780,7 +777,7 @@ def user_outbox(actor):
     outbox = paged_outbox(f"{user.public_url()}/outbox", total,
                           lambda offset, limit: user_outbox_page(rows, offset, limit, user if owner else None))
     if owner:
-        outbox['@context'] = default_context() + [c2s_terms(user)]   # its items' `comments` (C1)
+        outbox['@context'] = default_context() + [c2s_terms(user)]
     resp = jsonify(outbox)
     resp.content_type = ap_media_type()
     resp.headers.set('Cache-Control', 'private, no-store' if owner else AP_CACHE_COLLECTION)
@@ -790,9 +787,9 @@ def user_outbox(actor):
 
 @bp.route('/u/<actor>/inbox', methods=['GET'])
 def read_user_inbox(actor):
-    """The owner reads their inbox (C2S stage 2, spec 2026-12-19-c2s-inbox-read-design §5): their feed, built on
-    request, as an OrderedCollection whose pages run newest first by a `max_id` cursor."""
-    if not is_activitypub_request():   # D177, as the outbox
+    """The owner reads their inbox: their feed, built on request, as an OrderedCollection whose pages run newest first
+    by a `max_id` cursor."""
+    if not is_activitypub_request():
         return redirect(url_for('activitypub.user_profile', actor=actor))
     user = local_actor_user(actor)
     if (refused := c2s_reading.inbox_reader_refused(user)) is not None:
@@ -818,14 +815,14 @@ def read_user_inbox(actor):
 @bp.route('/u/<actor>/outbox', methods=['POST'])
 @require_oauth()
 def post_outbox(actor):
-    """The C2S outbox POST (spec 2026-12-18-c2s-api-design §2): the token's person's own outbox, else 403."""
+    """The C2S outbox POST: the token's person's own outbox, else 403."""
     return c2s.post_outbox(local_actor_user(actor), readers_create)
 
 
 @bp.route('/u/<actor>/featured', methods=['GET'])
 def user_featured(actor):
-    """The person's pinned posts (modern UI P4, MU19): the actor's `featured`, an OrderedCollection in their order, as
-    Mastodon serves and reads one. Only posts still open to anyone are named, whatever was pinned."""
+    """The person's pinned posts: the actor's `featured`, an OrderedCollection in their order, as Mastodon serves and
+    reads one. Only posts still open to anyone are named, whatever was pinned."""
     if not is_activitypub_request():
         return redirect(url_for('activitypub.user_profile', actor=actor))
     user = local_actor_user(actor)
@@ -855,8 +852,7 @@ def community_profile(actor):
         community: Community = Community.query.filter(local_clause(Community, actor),
                                                       Community.banned.is_(False)).first()
         if community is None and actor.lower() == MICROBLOGS_COMMUNITY_NAME:
-            # every domain has a microblogs community, made on first use; the onion's is the primary's (spec
-            # 2026-12-09-per-domain-microblogs-design.md)
+            # every domain has a microblogs community, made on first use; the onion's is the primary's
             community = find_microblogging_community(current_storefront())
         actor = community.name if community is not None else actor.lower()   # the stored name, whatever the casing
     if community is not None:
@@ -876,18 +872,17 @@ def community_profile(actor):
             if fediverse_preview.wants_preview() and community.ap_id is None and not community.local_only \
                     and not community.private and not community_local_only(community) \
                     and not owned_elsewhere(community):
-                # what the ActivityPub branch above serves an unsigned fetch, as a page a link preview reads
                 return fediverse_preview.preview_response(
                     community.lemmy_link(), _('A community on %(site)s', site=g.site.name))
             return community_routes.show_community(community, merged=merged_view(actor, community))
     else:
-        # A server view of the microblogs community (spec 2026-10-08), HTML only: an ActivityPub request for an @ path
-        # was refused with 400 above
+        # A server view of the microblogs community, HTML only: an ActivityPub request for an @ path was refused with
+        # 400 above
         server_view = community_live.microblog_server_view(actor) if '@' in actor else None
         if server_view is not None:
             return community_routes.show_community(find_microblogging_community(current_storefront()),
                                                    from_instance=server_view)
-        # A bare name, for a reader without instance details: one they joined, else any (spec 2026-11-19)
+        # A bare name, for a reader without instance details: one they joined, else any
         resolved = None if '@' in actor or is_activitypub_request() or plain_names.instance_details_shown() \
             else plain_names.resolve_community_name(actor)
         if resolved is not None:
@@ -906,22 +901,22 @@ def community_profile(actor):
 
 
 def merged_view(actor: str, community):
-    """The same-named communities a bare `/c/<actor>` shows together with `community`, `community` first; None when
-    it shows `community` alone (spec 2026-11-19, "The merged view")."""
+    """The same-named communities a bare `/c/<actor>` shows together with `community`, `community` first; None when it
+    shows `community` alone."""
     members = plain_names.merged_view_members(actor)
     return members if len(members) > 1 and members[0].id == community.id else None
 
 
 @bp.route('/c/<actor>/subscribe', methods=['GET'])
 def community_profile_subscribe(actor):
-    # For use by FEP 3b86, activity intents. See webfinger(). The community page, where
-    # Join is a CSRF-checked form: community.subscribe is POST-only (D994 sibling).
+    # For use by FEP 3b86, activity intents. See webfinger(). The community page, where Join is a CSRF-checked form:
+    # community.subscribe is POST-only.
     return redirect(url_for('activitypub.community_profile', actor=actor))
 
 
 def _unsigned_relay_forward(request, request_json, saved_json, activity_type):
-    """The answer to a forward an accepted relay HTTP-signed whose body carries no verifiable LD signature, or None
-    when no accepted relay signed it (spec 2026-10-13)."""
+    """The answer to a forward an accepted relay HTTP-signed whose body carries no verifiable LD signature, or None when
+    no accepted relay signed it."""
     relay = relay_inbound.relay_for_forwarded(request)
     if relay is None:
         return None
@@ -959,7 +954,7 @@ def shared_inbox():
         log_incoming_ap('', APLOG_NOTYPE, APLOG_FAILURE, saved_json, 'Missing minimum expected fields in JSON')
         return '', 200
 
-    # interop C1 item 8: the checks below read one type each. request_json stays as sent, for the LD signature.
+    # The checks below read one type each. request_json stays as sent, for the LD signature.
     typed_json = normalise_activity_types(request_json)
     if typed_json is None:
         log_incoming_ap(request_json['id'], APLOG_NOTYPE, APLOG_FAILURE, saved_json, NO_STRING_TYPE_MESSAGE)
@@ -976,7 +971,7 @@ def shared_inbox():
                                 'Missing minimum expected fields in JSON Announce object')
             return '', 200
 
-        # by its domain, any federating one of ours (plan C3): a prefix would take a lookalike host for ours
+        # by its domain, any federating one of ours: a prefix would take a lookalike host for ours
         if 'actor' in object and is_federating_url(object['actor']):
             log_incoming_ap(id, APLOG_DUPLICATE, APLOG_IGNORED, saved_json,
                             'Activity about local content which is already present')
@@ -992,8 +987,8 @@ def shared_inbox():
         if not instance_allowed(actor_host):
             return '', 403
 
-    # Something is sending same activity multiple times. A Follow or vote goes on to its signature check, so that a
-    # duplicate one is parked only once verified (R-UNDORELEASE, _park_duplicate)
+    # A Follow or vote goes on to its signature check, so that a duplicate one is parked only once verified
+    # (_park_duplicate)
     if typed_json['type'] not in DEFERRABLE_TYPES and \
             app_pkg.redis_client.exists(activity_dedupe_key(id, request_json['actor'])):
         log_incoming_ap(id, APLOG_DUPLICATE, APLOG_IGNORED, saved_json, UNVERIFIED_DUPLICATE_MESSAGE)
@@ -1010,7 +1005,7 @@ def shared_inbox():
         log_incoming_ap(id, APLOG_NOTYPE, APLOG_FAILURE, saved_json, 'Precheck failed: ' + str(e))
         return '', 400
 
-    answered = relay_inbound.relay_actor_gate(request, typed_json)   # after the precheck; relays (spec 2026-10-08): never a User row
+    answered = relay_inbound.relay_actor_gate(request, typed_json)   # after the precheck; a relay never gets a User row
     if answered is not None:
         return answered
 
@@ -1021,7 +1016,7 @@ def shared_inbox():
         account_deletion = True
         actor = db.session.query(User).filter_by(ap_profile_id=request_json['actor'].lower()).first()
         if not actor:
-            # interop C1 item 10: a known Group deleting itself goes to the dispatcher, which verifies it at the origin
+            # A known Group deleting itself goes to the dispatcher, which verifies it at the origin
             actor = db.session.query(Community).filter_by(ap_profile_id=request_json['actor'].lower()).first()
             account_deletion = False
             if not actor:
@@ -1040,7 +1035,7 @@ def shared_inbox():
     #    return '', 200
 
     bounced = False
-    ld_signed = False   # R-LDDOWNGRADE: accepted on an LD signature, so content comes from the origin
+    ld_signed = False   # accepted on an LD signature, so content comes from the origin
     try:
         verify_with_key_refresh(request, actor, POST_REQUIRED)
     except VerificationError as e:
@@ -1069,10 +1064,11 @@ def shared_inbox():
             log_incoming_ap(id, APLOG_NOTYPE, APLOG_FAILURE, saved_json, 'Could not verify HTTP signature: ' + str(e))
             return '', 400
 
-    relay = relay_inbound.relay_for_forwarded(request) if bounced else None   # relays: a Mastodon-style relay signs forwards
-    # S2.2: signed with the actor's key, but a keyId on another host is accepted only when the body carries the actor's
-    # LD signature or an accepted relay made the HTTP signature. Compared as origins: another port is another server,
-    # and an IDN host is one in either spelling
+    # A Mastodon-style relay signs its forwards itself
+    relay = relay_inbound.relay_for_forwarded(request) if bounced else None
+    # Signed with the actor's key, but a keyId on another host is accepted only when the body carries the actor's LD
+    # signature or an accepted relay made the HTTP signature. Compared as origins: another port is another server, and
+    # an IDN host is one in either spelling
     key_host = comparable_authority(request_key_id(request) or '')
     if not bounced and key_host != comparable_authority(actor.ap_profile_id):
         current_app.logger.info(f'Signature keyId host {key_host} differs from actor host '
@@ -1085,8 +1081,8 @@ def shared_inbox():
                 return '', 400
 
     # Remembered only once the signature has verified, so a forged request reusing a genuine activity's id cannot make
-    # this instance drop the genuine one. The claim also decides between two deliveries verified at once. I1:
-    # `http_signed` means the actor's own key over HTTP: not bounced, not an LD signature, not via a relay
+    # this instance drop the genuine one. The claim also decides between two deliveries verified at once. `http_signed`
+    # means the actor's own key over HTTP: not bounced, not an LD signature, not via a relay
     http_signed = not bounced and not ld_signed and relay is None
     if not claim_activity(id, request_json['actor']):
         _park_duplicate(id, request_json['actor'], typed_json, request, http_signed)
@@ -1105,7 +1101,7 @@ def shared_inbox():
             actor.instance.failures = 0
         # the address is the audit trail, so it is written whenever it changes, not held to the minute above; a bounced
         # activity blanks it
-        if actor.instance_id and not request.environ.get(PARKED_RERUN_ENVIRON):   # a re-run has no sender address (M6)
+        if actor.instance_id and not request.environ.get(PARKED_RERUN_ENVIRON):   # a re-run has no sender address
             address = '' if bounced else audit_field(ip_address())
             if address is not KEEP and address != actor.instance.ip_address:
                 apply_audit(actor.instance, 'ip_address', address)
@@ -1135,14 +1131,14 @@ def shared_inbox():
 
         return ''
     except Exception:
-        release_activity(id, request_json['actor'])   # R-DEDUPEUNDO: never handed on, so the retry must be processed
+        release_activity(id, request_json['actor'])   # never handed on, so the retry must be processed
         raise
 
 
 @bp.route('/actor/inbox', methods=['POST'])
 def instance_actor_inbox():
-    """/actor's own inbox (interop D24 proactive sync): the actor document advertises it, and a peer that ignores
-    sharedInbox delivers a synced channel's Accept and posts here."""
+    """/actor's own inbox: the actor document advertises it, and a peer that ignores sharedInbox delivers a synced
+    channel's Accept and posts here."""
     return shared_inbox()
 
 
@@ -1172,16 +1168,17 @@ SIGNATURE_FAILURE_MESSAGES = ('Precheck failed', 'Could not verify LD signature'
 
 
 def _park_duplicate(activity_id, actor, typed_json, request, http_signed) -> None:
-    """Park a verified Follow or vote dropped as a duplicate, for DEFERRED_SECONDS (R-UNDORELEASE). PeerTube sends
-    Undo(X) and a new X reusing X's id at once; when the new one lands first, the Undo's release runs it again
-    (_release_undone). One per id: a later duplicate replaces it.
+    """Park a verified Follow or vote dropped as a duplicate, for DEFERRED_SECONDS. PeerTube sends Undo(X) and a new X
+    reusing X's id at once; when the new one lands first, the Undo's release runs it again (_release_undone). One per
+    id: a later duplicate replaces it.
 
-    Only an HTTP-signed copy whose signature covers its time (I1): anyone holding an LD-signed copy could deliver it.
-    The release runs it only if signed no earlier than the Undo (parked_request), so a retry of the old activity cannot
+    Only an HTTP-signed copy whose signature covers its time: anyone holding an LD-signed copy could deliver it. The
+    release runs it only if signed no earlier than the Undo (parked_request), so a retry of the old activity cannot
     reverse a later Undo.
 
     Only a duplicate of an id accepted from this actor as this type (mark_accepted) is parked, at most
-    DEFERRED_MAX_BYTES stored (M4), and at most DEFERRED_PER_HOST per sending host in DEFERRED_SECONDS (I2)."""
+    DEFERRED_MAX_BYTES stored, and at most DEFERRED_PER_HOST per sending host in DEFERRED_SECONDS.
+    """
     body = request.get_data()
     duplicate_signed_at = signed_at(request) if http_signed else None
     if typed_json['type'] not in DEFERRABLE_TYPES or len(body) > DEFERRED_MAX_BYTES or duplicate_signed_at is None \
@@ -1192,8 +1189,8 @@ def _park_duplicate(activity_id, actor, typed_json, request, http_signed) -> Non
                        'body': base64.b64encode(body).decode('ascii'), 'signed_at': duplicate_signed_at})
     if len(blob) > DEFERRED_MAX_BYTES:
         return
-    # A fixed window (review I2): the TTL is set only when the counter is created, in the same transaction as the
-    # INCR, so a host that keeps parking cannot keep its window open
+    # A fixed window: the TTL is set only when the counter is created, in the same transaction as the INCR, so a host
+    # that keeps parking cannot keep its window open
     counter = app_pkg.redis_client.pipeline()
     counter.set(deferred_count_key(actor), 0, ex=DEFERRED_SECONDS, nx=True)
     counter.incr(deferred_count_key(actor))
@@ -1217,7 +1214,7 @@ def _release_undone(undo, announced, types) -> None:
 @celery.task
 def rerun_parked_request(parked):
     """Run a parked inbox request again, as it was sent: shared_inbox checks its signature and claims its id anew. An
-    answer other than success is logged (M6), as shared_inbox leaves no row for some, a 429 for one."""
+    answer other than success is logged, as shared_inbox leaves no row for some, a 429 for one."""
     body = base64.b64decode(parked['body'])
     with current_app.test_request_context(parked['path'], method='POST', base_url=current_app.config['SERVER_URL'],
                                           headers=parked['headers'], input_stream=io.BytesIO(body),
@@ -1231,9 +1228,9 @@ def rerun_parked_request(parked):
 
 def _follow_request_sender(session, follow_uri: str):
     """The member who sent the Follow an Accept or Reject names only by its id, or None when the id names no request
-    held here. The id ends in the uuid of a CommunityJoinRequest (a.gup.pe answers a community join so; older ids end in
-    its number) or of a UserFollowRequest (audit F3). The caller must still look the request up by the answering actor:
-    this does not check who may answer."""
+    held here. The id ends in the uuid of a CommunityJoinRequest (a.gup.pe answers a community join so; older ids end
+    in its number) or of a UserFollowRequest. The caller must still look the request up by the answering actor: this
+    does not check who may answer."""
     token = follow_uri.split('/')[-1]
     try:
         request_uuid = uuid.UUID(token)
@@ -1250,6 +1247,8 @@ def _follow_request_sender(session, follow_uri: str):
 
 
 def _ld_signature_verifies(request_json, actor) -> bool:
+    """Whether `request_json` carries an LD signature that `actor`'s stored key verifies. It pops `signature` from the
+    document (LDSignature.verify_signature), so a caller that logs the document copies it first."""
     if 'signature' not in request_json:
         return False
     try:
@@ -1326,29 +1325,29 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
     with current_app.app_context():
         session = get_task_session()
         token = current_relay_id.set(relay_id)   # new_post records it as post.relay_id; reset in the finally
-        signed_at_token = current_signed_at.set(signed_time)   # an Undo's, for parked_request (R-UNDORELEASE)
+        signed_at_token = current_signed_at.set(signed_time)   # an Undo's, for parked_request
         ld_token = current_ld_signed.set(ld_signed)   # log_incoming_ap marks this delivery's rows unreplayable
         as_sent_token = current_as_sent.set(None)   # set below once the dispatched copy is final
         try:
             # patch_db_session makes all db.session.whatever() use the session created with get_task_session, to guarantee proper connection clean-up at the end of the task.
             # although process_inbox_request uses session instead of db.session, many of the functions it calls, like find_actor_or_create_cached, do not which makes this necessary.
             with patch_db_session(session):
-                # interop C1 item 8: dispatch reads one type each, on a copy; raw_json is what was sent, and is what
-                # the logs store. First, so the relay filter and the LD downgrade below read the type dispatch uses.
+                # Dispatch reads one type each, on a copy; raw_json is what was sent, and is what the logs store. First,
+                # so the relay filter and the LD downgrade below read the type dispatch uses.
                 raw_json = request_json
                 request_json = normalise_activity_types(raw_json)
-                had_array_type = request_json is not raw_json   # saved_json below
+                had_array_type = request_json is not raw_json
                 if request_json is None:
                     log_incoming_ap(raw_json.get('id', ''), APLOG_NOTYPE, APLOG_FAILURE,
                                     raw_json if store_ap_json else None, NO_STRING_TYPE_MESSAGE)
                     return
-                if relay_id is not None:   # relays: a forwarded activity is kept only when top-level and wanted
+                if relay_id is not None:   # a forwarded activity is kept only when top-level and wanted
                     allowed, reason = relay_inbound.relayed_activity_allowed(request_json)
                     if not allowed:
                         log_incoming_ap(request_json.get('id', ''), APLOG_NOTYPE, APLOG_IGNORED,
                                         raw_json if store_ap_json else None, reason)
                         return
-                if ld_signed:   # R-LDDOWNGRADE: an LD signature vouches for who and which object, not content
+                if ld_signed:   # an LD signature vouches for who and which object, not content
                     verified, reason = verify_ld_accepted_activity(request_json)
                     if verified is None:
                         log_incoming_ap(request_json.get('id', ''), APLOG_NOTYPE, APLOG_FAILURE,
@@ -1386,12 +1385,12 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                         aplog_type = {'Announce': APLOG_ANNOUNCE, 'Accept': APLOG_ACCEPT, 'Reject': APLOG_REJECT}[request_json['type']]
                         log_incoming_ap(id, aplog_type, APLOG_FAILURE, saved_json, 'Actor was not a user, feed or a community')
                         return
-                    if community is not None and community.is_gone():   # interop C1 item 10: no undelete path
+                    if community is not None and community.is_gone():   # no undelete path
                         log_incoming_ap(id, APLOG_NOTYPE, APLOG_IGNORED, saved_json, GROUP_DELETED_MESSAGE)
                         return
                 else:
-                    # Interop C1 item 2: an Update of an actor refreshes a known actor; it never creates one. An Update
-                    # of a bare URL may be one too (its object is fetched later), so its signer is not created either
+                    # An Update of an actor refreshes a known actor; it never creates one. An Update of a bare URL may
+                    # be one too (its object is fetched later), so its signer is not created either
                     update_object = request_json['object'] if request_json['type'] == 'Update' else None
                     actor_update = isinstance(update_object, str) or (isinstance(update_object, dict)
                                                                       and update_object.get('type') in ACTOR_UPDATE_TYPES)
@@ -1408,11 +1407,11 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                     if actor and isinstance(actor, User):
                         user = actor
                     elif actor and isinstance(actor, Community):  # Process a few activities from NodeBB and a.gup.pe
-                        if actor.is_gone():   # interop C1 item 10: no undelete path, so nothing more from it is processed
+                        if actor.is_gone():   # no undelete path, so nothing more from it is processed
                             log_incoming_ap(id, APLOG_NOTYPE, APLOG_IGNORED, saved_json, GROUP_DELETED_MESSAGE)
                             return
                         if request_json['type'] == 'Delete' and _id_of(request_json['object']).lower() == actor.profile_id():
-                            delete_remote_group(actor, id, saved_json)   # interop C1 item 10: verified at the origin first
+                            delete_remote_group(actor, id, saved_json)
                             return
                         if request_json['type'] == 'Add' or request_json['type'] == 'Remove':
                             log_incoming_ap(id, APLOG_ADD, APLOG_IGNORED, saved_json, 'NodeBB Topic Management')
@@ -1438,7 +1437,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                     if blocklist:
                         _process_blocklist_announce(request_json, blocklist, id, saved_json)
                         return
-                    if twin := podcast_twin_user(community):   # D24 R2: a podcast's boost is a person's, not its community's
+                    if twin := podcast_twin_user(community):   # A podcast's boost is a person's, not its community's
                         community, user = None, twin
                     if isinstance(request_json['object'], str):
                         # it logs its own outcome on every path
@@ -1455,14 +1454,13 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                         process_announced_objects(request_json, request_json['object']['orderedItems'], id, saved_json,
                                                   store_ap_json, ld_signed)
                         return
-                    # D52's refusal comes before the S4 check, so an object with neither actor nor id logs it
+                    # This refusal comes before the origin check, so an object with neither actor nor id logs it
                     if not feed and 'actor' not in request_json['object']:
                         log_incoming_ap(id, APLOG_ANNOUNCE, APLOG_FAILURE, saved_json, 'Announce object has no actor')
                         return
-                    # S4: an inner activity from another host is not trusted on the Group's signature alone, and one
-                    # without a usable id is refused (R-INNERID), before its actor is looked up, so that actor is never
-                    # fetched or stored. announce_verified: apply_delayed_delete re-dispatches an Announce this check
-                    # already deferred.
+                    # An inner activity from another host is not trusted on the Group's signature alone, and one without
+                    # a usable id is refused before its actor is looked up, so that actor is never fetched or stored.
+                    # announce_verified: apply_delayed_delete re-dispatches an Announce this check already deferred.
                     if not announce_verified:
                         verified_inner, refusal = verify_announced_inner(request_json, community, ld_signed)
                         if refusal == ANNOUNCED_DELETE_DEFERRED:
@@ -1489,14 +1487,14 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                     else:
                         user = None
 
-                    # The gate only checked the outer activity; every arm below reads the inner one's id and type (D127)
+                    # The gate only checked the outer activity; every arm below reads the inner one's id and type
                     if 'id' not in request_json['object'] or 'type' not in request_json['object']:
                         log_incoming_ap(id, APLOG_ANNOUNCE, APLOG_FAILURE, saved_json, 'Announce object has no id or type')
                         return
 
                     # A feed's Announce leaves user and community None. Only Add/Remove act on the feed itself, and
-                    # Create/Update refuse this case on their own; every other arm needs a user or community (D115).
-                    # An Undo of the feed's own Add/Remove acts on the feed too (interop C1 item 3).
+                    # Create/Update refuse this case on their own; every other arm needs a user or community. An Undo of
+                    # the feed's own Add/Remove acts on the feed too.
                     undoes_feed_change = request_json['object']['type'] == 'Undo' and \
                         isinstance(request_json['object'].get('object'), dict) and \
                         request_json['object']['object'].get('type') in ('Add', 'Remove')
@@ -1534,7 +1532,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                             reject_follow = True
                         else:
                             # check if user is banned from this community
-                            user_banned = user_banned_from_community(user.id, community.id)  # D995
+                            user_banned = user_banned_from_community(user.id, community.id)
                             if user_banned:
                                 log_incoming_ap(id, APLOG_FOLLOW, APLOG_FAILURE, saved_json, 'Remote user has been banned')
                                 reject_follow = True
@@ -1558,9 +1556,9 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                                 session.commit()
                                 cache.delete_memoized(community_membership, user, community)
                                 community.invalidate_following_instances()
-                                mark_accepted(core_activity, announced)   # R-UNDORELEASE: an Undo may release it
-                            # send accept message to acknowledge the follow - again, if they are already a member, as
-                            # a peer that lost our Accept retries the Follow (D66, owner ruling)
+                                mark_accepted(core_activity, announced)   # an Undo may release it
+                            # send accept message to acknowledge the follow - again, if they are already a member, as a
+                            # peer that lost our Accept retries the Follow
                             accept = {"@context": default_context(), "actor": community.public_url(),
                                       "to": [user.public_url()],
                                       "object": {"actor": user.public_url(), "to": None,
@@ -1574,14 +1572,14 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                     elif isinstance(target, Feed):
                         feed = target
                         if feed_local_only(feed):
-                            # it does not exist to other servers: no Accept, and no Reject either, which would tell
-                            # that it does (task 7)
+                            # it does not exist to other servers: no Accept, and no Reject either, which would tell that
+                            # it does
                             log_incoming_ap(id, APLOG_FOLLOW, APLOG_FAILURE, saved_json,
                                             'Local only cannot be followed by remote users')
                             return
                         if not feed.public:
                             # no Reject: a Follow of a feed nobody holds gets no answer, so one would tell that a
-                            # private feed exists (task 7, review M1)
+                            # private feed exists
                             log_incoming_ap(id, APLOG_FOLLOW, APLOG_FAILURE, saved_json, 'Feed is not public')
                             return
                         already_member = feed_membership(user, feed) == SUBSCRIPTION_MEMBER
@@ -1591,8 +1589,8 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                             feed.subscriptions_count += 1
                             session.commit()
                             cache.delete_memoized(feed_membership, user, feed)
-                            mark_accepted(core_activity, announced)   # R-UNDORELEASE
-                        # send accept message to acknowledge the follow - again for an existing member (D66)
+                            mark_accepted(core_activity, announced)
+                        # send accept message to acknowledge the follow - again for an existing member
                         accept = {"@context": default_context(), "actor": feed.public_url(),
                                   "to": [user.public_url()],
                                   "object": {"actor": user.public_url(), "to": None, "object": feed.public_url(),
@@ -1647,7 +1645,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                                 local_user.ap_followers_url = local_user.public_url() + '/followers'
                             session.add(new_follower)
                             session.commit()
-                            mark_accepted(core_activity, announced)   # R-UNDORELEASE
+                            mark_accepted(core_activity, announced)
                             if auto_accept:
                                 accept = {"@context": default_context(), "actor": local_user.public_url(),
                                           "to": [remote_user.public_url()],
@@ -1683,7 +1681,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
 
                             log_incoming_ap(id, APLOG_FOLLOW, APLOG_SUCCESS, saved_json)
                         elif existing_follower.is_accepted:
-                            # D66 (owner ruling): a peer that lost our Accept retries the Follow, so send it again
+                            # A peer that lost our Accept retries the Follow, so send it again
                             accept = {"@context": default_context(), "actor": local_user.public_url(),
                                       "to": [remote_user.public_url()],
                                       "object": {"actor": remote_user.public_url(), "to": None,
@@ -1701,7 +1699,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
 
                 # Accept: remote server is accepting our previous follow request
                 if core_activity['type'] == 'Accept':
-                    ours, sync_row = instance_actor_answer(core_activity, actor_id)   # D24 proactive sync
+                    ours, sync_row = instance_actor_answer(core_activity, actor_id)
                     if ours:
                         if sync_row is None:
                             log_incoming_ap(id, APLOG_ACCEPT, APLOG_IGNORED, saved_json,
@@ -1725,7 +1723,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                         log_incoming_ap(id, APLOG_ACCEPT, APLOG_FAILURE, saved_json, 'Could not find recipient of Accept')
                         return
 
-                    if person_followed := podcast_person_follow_target(community, requestor_user):  # D24 R2
+                    if person_followed := podcast_person_follow_target(community, requestor_user):
                         community, user = None, person_followed
                     if community:
                         join_request = session.query(CommunityJoinRequest).filter_by(user_id=requestor_user.id, community_id=community.id).first()
@@ -1795,7 +1793,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
 
                 # Reject: remote server is rejecting our previous follow request
                 if core_activity['type'] == 'Reject':
-                    ours, sync_row = instance_actor_answer(core_activity, actor_id)   # D24 proactive sync
+                    ours, sync_row = instance_actor_answer(core_activity, actor_id)
                     if ours:
                         if sync_row is None:
                             log_incoming_ap(id, APLOG_REJECT, APLOG_IGNORED, saved_json,
@@ -1822,7 +1820,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                         log_incoming_ap(id, APLOG_REJECT, APLOG_IGNORED, saved_json, 'Reject of an object that is not a Follow')
                         return
 
-                    if person_followed := podcast_person_follow_target(community, requestor_user):  # D24 R2
+                    if person_followed := podcast_person_follow_target(community, requestor_user):
                         community, user = None, person_followed
                     if requestor_user:
                         if community:
@@ -1885,8 +1883,8 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                             log_incoming_ap(id, APLOG_CREATE, APLOG_FAILURE, saved_json,
                                             f'Could not verify unsigned request from source: {unverified_reason}')
                             return
-                        # interop C1 item 8: the fetched object may carry an array type. In place, so that
-                        # request_json, which is core_activity unless announced, sees it too
+                        # The fetched object may carry an array type. In place, so that request_json, which is
+                        # core_activity unless announced, sees it too
                         fetched = normalise_activity_types({'object': core_activity['object']})
                         if fetched is None:
                             log_incoming_ap(id, APLOG_CREATE, APLOG_FAILURE, saved_json, NO_STRING_TYPE_MESSAGE)
@@ -1912,15 +1910,14 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                         if (core_activity['object']['type'] == 'Note' and 'name' in core_activity['object'] and  # Poll Votes
                                 'inReplyTo' in core_activity['object'] and 'attributedTo' in core_activity['object'] and
                                 not 'published' in core_activity['object']):
-                            if instance_banned(user.instance.domain):  # as process_poll_vote does
+                            if instance_banned(user.instance.domain):
                                 log_incoming_ap(id, APLOG_CREATE, APLOG_IGNORED, saved_json, 'Cannot rate this')
                                 return
                             post_being_replied_to =Post.get_by_ap_id(core_activity['object']['inReplyTo'])
                             poll_data = session.get(Poll, post_being_replied_to.id) if post_being_replied_to else None
-                            # D116 (owner ruling): a vote-shaped Note that matches no poll falls through to be
-                            # processed as ordinary content
+                            # A vote-shaped Note that matches no poll falls through to be processed as ordinary content
                             if poll_data:
-                                if not can_create_post_reply(user, post_being_replied_to.community):  # PERM-2
+                                if not can_create_post_reply(user, post_being_replied_to.community):
                                     log_incoming_ap(id, APLOG_CREATE, APLOG_FAILURE, saved_json,
                                                     'Not allowed to vote in this poll')
                                     return
@@ -1938,7 +1935,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                                                     'Poll vote for an unknown choice')
                                 return
                         if not announced and not community:
-                            community = find_community(request_json, author=user)  # D24 R2: the signed sender
+                            community = find_community(request_json, author=user)  # the signed sender
                             if not community:
                                 if process_chat(user, store_ap_json, core_activity, session):
                                     return
@@ -1950,12 +1947,12 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                                 return
 
                         object_type = core_activity['object']['type']
-                        if object_type in NEW_CONTENT_TYPES:  # create or update a post (C4)
+                        if object_type in NEW_CONTENT_TYPES:  # create or update a post
                             process_new_content(user, community, store_ap_json, request_json, announced)
                             return
                         elif object_type == 'Group' and core_activity['type'] == 'Update':  # update community/category info
-                            # Interop C1 item 2: the document must describe the community this activity is for, and a
-                            # remote Group's document comes only from the Group (it announced this, or sent it itself)
+                            # The document must describe the community this activity is for, and a remote Group's
+                            # document comes only from the Group (it announced this, or sent it itself)
                             if not names_actor(core_activity['object'].get('id'), community):
                                 log_incoming_ap(id, APLOG_UPDATE, APLOG_FAILURE, saved_json, 'Update of another Group refused')
                             elif community.is_local() and not community.is_moderator(user):
@@ -1964,13 +1961,13 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                                 log_incoming_ap(id, APLOG_UPDATE, APLOG_FAILURE, saved_json,
                                                 'Update of a remote Group not sent by the Group')
                             elif community.is_local():
-                                # Final review M1: the update is applied first, so that the relay carries our own actor
-                                # document, never the moderator's raw fields
+                                # The update is applied first, so that the relay carries our own actor document, never
+                                # the moderator's raw fields
                                 refresh_community_profile_task(community.id, core_activity['object'])
                                 community = db.session.get(Community, community.id, populate_existing=True)
                                 log_incoming_ap(id, APLOG_UPDATE, APLOG_SUCCESS, saved_json)
-                                # R3 fix 2: our own Update, so none of the moderator's top-level fields (id, addressing,
-                                # LD signature) go out under our signature
+                                # Our own Update, so none of the moderator's top-level fields (id, addressing, LD
+                                # signature) go out under our signature
                                 announce_activity_to_followers(community, user, {
                                     'id': activity_id('update', community),
                                     'type': 'Update',
@@ -2048,18 +2045,17 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                     else:
                         log_incoming_ap(id, APLOG_DELETE, APLOG_FAILURE, saved_json, 'Delete object has no id')
                         return
-                    # interop C1 item 10 (Amendment A): a Group's moderator or an admin of its host may delete it too
-                    # (Lemmy's shape). Only the Group the Delete names is looked up, and authority is asked of that
-                    # Group alone
+                    # A Group's moderator or an admin of its host may delete it too (Lemmy's shape). Only the Group the
+                    # Delete names is looked up, and authority is asked of that Group alone
                     target_group = session.query(Community).filter_by(ap_profile_id=_id_of(ap_id).lower()).first()
                     if target_group is not None:
                         if target_group.is_gone():
                             log_incoming_ap(id, APLOG_DELETE, APLOG_IGNORED, saved_json, GROUP_DELETED_MESSAGE)
                         elif announced and (community is None or community.id != target_group.id):
-                            # only the Group relays a Delete of itself; a same-host Announce skips the S4 check
+                            # only the Group relays a Delete of itself; a same-host Announce skips the origin check
                             log_incoming_ap(id, APLOG_DELETE, APLOG_FAILURE, saved_json, ANNOUNCED_GROUP_DELETE_REFUSED)
                         elif may_delete_group(user.ap_profile_id, target_group):
-                            delete_remote_group(target_group, id, saved_json)   # still verified at the origin
+                            delete_remote_group(target_group, id, saved_json)
                         else:
                             log_incoming_ap(id, APLOG_DELETE, APLOG_FAILURE, saved_json, 'Delete of a Group is '
                                             'accepted only from the Group, its moderators or an admin of its host')
@@ -2071,8 +2067,8 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                             log_incoming_ap(id, APLOG_DELETE, APLOG_IGNORED, saved_json,
                                             'Activity about local content which is already deleted')
                         else:
-                            # v1.9.3 refuses every Delete Announced by another community. Not taken here:
-                            # verify_announced_inner has checked such a Delete at the object's origin
+                            # A Delete Announced by another community is accepted: verify_announced_inner has checked it
+                            # at the object's origin
                             reason = core_activity['summary'] if 'summary' in core_activity else ''
                             # A followers-only object's Create is never relayed (process_new_content), so neither is its
                             # Delete
@@ -2090,7 +2086,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                                             f"Delete: PM {ap_id} deleted")
                         else:
                             log_incoming_ap(id, APLOG_DELETE, APLOG_IGNORED, saved_json, f"Delete: cannot find {ap_id}")
-                    else:   # contracts §6: an Announced Delete of what is not here (Mbin relays an account's) was silent
+                    else:   # an Announced Delete of what is not here (Mbin relays an account's)
                         log_incoming_ap(id, APLOG_DELETE, APLOG_IGNORED, saved_json, f"Delete: cannot find {ap_id}")
                     return
 
@@ -2113,7 +2109,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                 if core_activity['type'] == 'Flag':  # Reported content
                     reported = find_reported_object(core_activity['object'])
                     if reported:
-                        # process_report records only some kinds of target (D1401)
+                        # process_report records only some kinds of target
                         if process_report(user, reported, core_activity, session):
                             log_incoming_ap(id, APLOG_REPORT, APLOG_SUCCESS, saved_json)
                         else:
@@ -2206,12 +2202,12 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                         post = resolve_remote_post_from_search(core_activity['object'].replace('/context', ''))
                     if origin_community and target_community and post:
                         if post.community_id != origin_community.id:
-                            # R-MOVEBIND: the permission below is asked of the origin, so the post must be there, or a
-                            # moderator of any community could move any post
+                            # The permission below is asked of the origin, so the post must be there, or a moderator of
+                            # any community could move any post
                             log_incoming_ap(id, APLOG_MOVE, APLOG_FAILURE, saved_json,
                                             'Move origin is not the post\'s community')
                         elif not is_open(post):
-                            # Amendment B (S7.4): a followers-only post is never moved to a new audience
+                            # a followers-only post is never moved to a new audience
                             log_incoming_ap(id, APLOG_MOVE, APLOG_FAILURE, saved_json,
                                             'A followers-only post cannot be moved')
                         elif user.id == post.user_id or origin_community.is_moderator(user) or (origin_community.instance_id == user.instance_id and origin_community.is_instance_admin(user)):
@@ -2221,7 +2217,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                             add_to_modlog('move_post', actor=user, target_user=post.author, reason='',
                                           community=target_community, post=post,
                                           link_text=shorten_string(post.title), link=f'post/{post.id}')
-                            if origin_community.is_local():   # the post is open: refused above otherwise
+                            if origin_community.is_local():
                                 announce_activity_to_followers(origin_community, user, request_json)
                             log_incoming_ap(id, APLOG_MOVE, APLOG_SUCCESS, saved_json,
                                             f'{user.user_name} moved post to {target_community.link()}')
@@ -2296,7 +2292,6 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                                 auto_ban = True
 
                             if not already_banned:
-                                # ban_user records the ban on an InstanceBan row; the account's own ban is set here
                                 blocked.banned = True
                                 blocked.banned_until = parse_ban_expiry(core_activity)   # None: permanent
                                 ban_user(blocker, blocked, None, core_activity)
@@ -2346,8 +2341,8 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
 
                 if core_activity['type'] == 'Undo':
                     if isinstance(core_activity['object'], str):
-                        # AS2: the object may be the URI of the activity undone (audit F3). Resolved only to an
-                        # activity this instance took from the Undo's own actor; anything else is refused below.
+                        # AS2: the object may be the URI of the activity undone. Resolved only to an activity this
+                        # instance took from the Undo's own actor; anything else is refused below.
                         undone = resolve_undone(core_activity['object'], _id_of(core_activity.get('actor')))
                         if undone is None:
                             log_incoming_ap(id, APLOG_NOTYPE, APLOG_FAILURE, saved_json,
@@ -2379,7 +2374,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                                 session.delete(join_request)
                             session.commit()
                             cache.delete_memoized(community_membership, user, community)
-                            if member or join_request:   # R-UNDORELEASE: a re-sent Follow may reuse the id
+                            if member or join_request:   # a re-sent Follow may reuse the id
                                 _release_undone(core_activity, announced, FOLLOW_TYPES)
                             log_incoming_ap(id, APLOG_UNDO_FOLLOW, APLOG_SUCCESS, saved_json)
                             return
@@ -2394,7 +2389,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                                 session.delete(join_request)
                             session.commit()
                             cache.delete_memoized(feed_membership, user, feed)
-                            if member or join_request:   # R-UNDORELEASE
+                            if member or join_request:
                                 _release_undone(core_activity, announced, FOLLOW_TYPES)
                             log_incoming_ap(id, APLOG_UNDO_FOLLOW, APLOG_SUCCESS, saved_json)
                             return
@@ -2411,14 +2406,14 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                         if isinstance(target, User):
                             local_user = target
                             remote_user = user
-                            # S1.1: any inbound row, so a pending (None) or rejected (False) request can be withdrawn
-                            # too; is_inward keeps their Undo from touching OUR outward follow of them (same pair)
+                            # Any inbound row, so a pending (None) or rejected (False) request can be withdrawn too;
+                            # is_inward keeps their Undo from touching OUR outward follow of them (same pair)
                             follower = session.query(UserFollower).filter_by(local_user_id=local_user.id,
                                                                     remote_user_id=remote_user.id, is_inward=True).first()
                             if follower:
                                 session.delete(follower)
                                 session.commit()
-                                _release_undone(core_activity, announced, FOLLOW_TYPES)   # R-UNDORELEASE
+                                _release_undone(core_activity, announced, FOLLOW_TYPES)
                                 log_incoming_ap(id, APLOG_UNDO_FOLLOW, APLOG_SUCCESS, saved_json)
                             return
                         if not target:
@@ -2461,7 +2456,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                         target_ap_id = core_activity['object']['object']
                         if core_activity['object']['type'] == 'EmojiReact':
                             # An EmojiReact is stored as the user's vote carrying its emoji (process_upvote); its Undo
-                            # takes back only such a vote, and only while it carries the emoji named (interop C1 item 3)
+                            # takes back only such a vote, and only while it carries the emoji named
                             post_or_comment, undone = undo_reaction(target_ap_id, user,
                                                                     core_activity['object'].get('content'))
                             if post_or_comment and not undone:
@@ -2482,7 +2477,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                             undone = held is not None
                             post_or_comment = undo_vote(comment, post, target_ap_id, user)
                         if post_or_comment:
-                            if undone:   # R-UNDORELEASE: a re-sent Like may reuse the id
+                            if undone:   # a re-sent Like may reuse the id
                                 _release_undone(core_activity, announced, VOTE_TYPES)
                             log_incoming_ap(id, APLOG_UNDO_VOTE, APLOG_SUCCESS, saved_json)
                             if not announced and post_or_comment.visibility in OPEN_VISIBILITIES:
@@ -2519,7 +2514,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                             post = Post.get_by_ap_id(target_ap_id)
                             if post is None:
                                 post_reply = PostReply.get_by_ap_id(target_ap_id)
-                        # The reason travels on the inner Lock; the outer Undo's is a fallback (D111)
+                        # The reason travels on the inner Lock; the outer Undo's is a fallback
                         reason = core_activity['object'].get('summary') or core_activity.get('summary', '')
                         if post:
                             # When Announced, the inner actor is unverified so only the post's own community can vouch for it
@@ -2561,7 +2556,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                             core_activity['object']['cc'] = []
 
                         unblocker = user
-                        unblocked_ap_id = _id_of(core_activity['object'].get('object')).lower()   # as Block above
+                        unblocked_ap_id = _id_of(core_activity['object'].get('object')).lower()
                         if not unblocked_ap_id:
                             log_incoming_ap(id, APLOG_USERBAN, APLOG_FAILURE, saved_json, 'Block object is not an actor ID')
                             return
@@ -2569,7 +2564,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                         if not unblocked:
                             log_incoming_ap(id, APLOG_USERBAN, APLOG_IGNORED, saved_json, 'Does not exist here')
                             return
-                        if 'target' not in core_activity['object']:   # a person's unblock (Mastodon): as Block above
+                        if 'target' not in core_activity['object']:   # a person's unblock (Mastodon)
                             block = session.query(UserBlock).filter_by(blocker_id=unblocker.id,
                                                                         blocked_id=unblocked.id).first()
                             if block:
@@ -2643,8 +2638,8 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                             log_incoming_ap(id, APLOG_LOCK, APLOG_SUCCESS, saved_json)
                         return
 
-                    # Interop C1 item 3: an Undo of an Add runs the Remove, an Undo of a Remove runs the Add, with the
-                    # original handlers' authority checks. `user` is the signed Undo's actor, never the inner one's.
+                    # An Undo of an Add runs the Remove, an Undo of a Remove runs the Add, with the original handlers'
+                    # authority checks. `user` is the signed Undo's actor, never the inner one's.
                     if core_activity['object']['type'] == 'Add':
                         process_remove(core_activity['object'], user, community, feed, announced, id, saved_json,
                                        session, undo=True, relay=core_activity)
@@ -2655,7 +2650,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                                     session, undo=True, relay=core_activity)
                         return
 
-                    if core_activity['object']['type'] == 'Flag':  # Withdraw a report (interop C1 item 3)
+                    if core_activity['object']['type'] == 'Flag':
                         result, message = withdraw_flag(user, core_activity['object'], session)
                         log_incoming_ap(id, APLOG_REPORT, result, saved_json, message)
                         return
@@ -2687,10 +2682,11 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
 def process_announced_objects(request_json, objects, id, saved_json, store_ap_json, ld_signed=False):
     """Process each object of an Announce of a list or OrderedCollection as its own single-object Announce.
 
-    D54 (owner ruling): a nested list or collection is refused rather than recursed into, and at most
-    ANNOUNCE_MAX_OBJECTS objects are processed, the excess logged. `ld_signed` goes with each, so every object of
-    an LD-accepted Announce gets the R-LDANNOUNCE refetch."""
-    # an item's type may be an array (interop C1 item 8): a collection among its entries makes it one
+    A nested list or collection is refused rather than recursed into, and at most ANNOUNCE_MAX_OBJECTS objects are
+    processed, the excess logged. `ld_signed` goes with each, so every object of an LD-accepted Announce is fetched
+    again from its origin.
+    """
+    # an item's type may be an array: a collection among its entries makes it one
     if any(isinstance(obj, list) or (isinstance(obj, dict) and any(
             kind in ('Collection', 'OrderedCollection')
             for kind in (obj['type'] if isinstance(obj.get('type'), list) else [obj.get('type')])))
@@ -2704,17 +2700,18 @@ def process_announced_objects(request_json, objects, id, saved_json, store_ap_js
         # Convert each object into an identical Announce activity containing just that object
         fake_activity = request_json.copy()
         fake_activity['object'] = obj
-        # Process the Announce (with single object) as normal; ld_signed only when set (rolling deploy)
+        # ld_signed is passed only when set: a worker still running the previous code would reject it (rolling deploy)
         process_inbox_request(fake_activity, store_ap_json, **({'ld_signed': True} if ld_signed else {}))
 
 
 @celery.task
 def apply_delayed_delete(announce_json, store_ap_json, community_id):
-    """Apply a moderator's Announced cross-origin Delete once cross_origin_delete_delay has passed (spec Amendment A).
+    """Apply a moderator's Announced cross-origin Delete once cross_origin_delete_delay has passed.
 
     Dropped when the object is already gone here, or is now in a community other than the announcing one
-    (`community_id`), beyond its moderators (R-SAMECOMMUNITY). Otherwise the Announce goes back through the dispatcher,
-    past the S4 check that deferred it, so the Delete is recorded as the moderator's removal."""
+    (`community_id`), beyond its moderators. Otherwise the Announce goes back through the dispatcher, past the origin
+    check that deferred it, so the Delete is recorded as the moderator's removal.
+    """
     with current_app.app_context():
         saved_json = announce_json if store_ap_json else None
         object_id = _id_of(announce_json['object'].get('object'))
@@ -2743,7 +2740,7 @@ def process_delete_request(request_json, store_ap_json, ld_signed=False):
         try:
             with patch_db_session(session):
                 # this function processes self-deletes (retain case here, as user_removed_from_remote_server() uses a JSON request)
-                # interop C1 item 8: the log keeps the document as sent; everything below reads the normalised copy
+                # the log keeps the document as sent; everything below reads the normalised copy
                 raw_json = request_json
                 saved_json = raw_json if store_ap_json else None
                 id = raw_json['id']
@@ -2751,7 +2748,7 @@ def process_delete_request(request_json, store_ap_json, ld_signed=False):
                 if request_json is None:
                     log_incoming_ap(id, APLOG_DELETE, APLOG_FAILURE, saved_json, NO_STRING_TYPE_MESSAGE)
                     return
-                if ld_signed:   # R-LDDOWNGRADE: an LD-signed self-delete needs the origin to have stopped serving the actor
+                if ld_signed:   # an LD-signed self-delete needs the origin to have stopped serving the actor
                     verified, reason = verify_ld_accepted_activity(request_json)
                     if verified is None:
                         log_incoming_ap(id, APLOG_DELETE, APLOG_FAILURE, saved_json, f'LD-signed activity dropped: {reason}')
@@ -2796,9 +2793,9 @@ def announce_activity_to_followers(community: Community, creator: User, activity
     if creator.banned:
         return
 
-    # A copy, so the caller's dict is untouched (D138), without a peer's bto and bcc, which AS2 §7 removes before
-    # delivery. The inner object keeps its own @context only when it differs from the envelope's: it may define a peer's
-    # extension terms (audit F6).
+    # A copy, so the caller's dict is untouched, without a peer's bto and bcc, which AS2 §7 removes before delivery. The
+    # inner object keeps its own @context only when it differs from the envelope's: it may define a peer's extension
+    # terms.
     envelope_context = default_context()
     activity = {key: value for key, value in without_blind_addressing(activity).items()
                 if key != '@context' or value != envelope_context}
@@ -2856,26 +2853,24 @@ def announce_activity_to_followers(community: Community, creator: User, activity
         db.session.add_all(batched)
         db.session.commit()
 
-    # send announce_activity via redis pub/sub to piefed_notifs service, none for one of our domains (plan C4)
+    # send announce_activity via redis pub/sub to piefed_notifs service, none for one of our domains
     publish_async_posts(send_async)
 
 
 @bp.route('/c/<actor>/outbox', methods=['GET'])
 def community_outbox(actor):
     actor = actor.strip()
-    # D177, as user_outbox above
     if not is_activitypub_request():
         return redirect(url_for('activitypub.community_profile', actor=actor))
     community: Community = Community.query.filter(local_clause(Community, actor), Community.banned.is_(False)).first()
     if community is not None:
         if community_local_only(community) or owned_elsewhere(community):
-            abort(404)   # as community_profile: a local-only community does not exist to other servers
+            abort(404)
         if community.local_only or community.private:
             abort(403)
         listed = Post.query.filter(Post.community_id == community.id, Post.deleted == False,
                                    Post.status > POST_STATUS_REVIEWING, Post.local_only.isnot(True),
                                    listable_clause(Post))
-        # sticky posts first, newest first within each
         ordered = listed.order_by(desc(Post.sticky).nulls_last(), desc(Post.posted_at), desc(Post.id))
 
         community_data = paged_outbox(
@@ -2895,13 +2890,12 @@ def community_outbox(actor):
 @bp.route('/c/<actor>/featured', methods=['GET'])
 def community_featured(actor):
     actor = actor.strip()
-    # D177, as user_outbox above
     if not is_activitypub_request():
         return redirect(url_for('activitypub.community_profile', actor=actor))
     community = Community.query.filter(local_clause(Community, actor), Community.banned.is_(False)).first()
     if community is not None:
         if community_local_only(community) or owned_elsewhere(community):
-            abort(404)   # as community_profile
+            abort(404)
         if community.local_only or community.private:
             abort(403)
         posts = Post.query.filter_by(community_id=community.id, sticky=True, deleted=False).filter(
@@ -2930,15 +2924,14 @@ def community_featured(actor):
 @bp.route('/c/<actor>/moderators', methods=['GET'])
 def community_moderators_route(actor):
     actor = actor.strip()
-    # D177, as user_outbox above
     if not is_activitypub_request():
         return redirect(url_for('activitypub.community_profile', actor=actor))
     community = Community.query.filter(local_clause(Community, actor), Community.banned.is_(False)).first()
     if community is not None:
         if community_local_only(community) or owned_elsewhere(community):
-            abort(404)   # as community_profile
+            abort(404)
         if community.local_only or community.private:
-            abort(403)   # S3.4: as the community actor document; these never federate
+            abort(403)
         moderator_ids = community_moderators(community.id)
         # a local-only moderator (one made before add_mod_to_community refused it) does not exist to other servers
         moderators = db.session.query(User).filter(User.id.in_([mod.user_id for mod in moderator_ids]),
@@ -2966,21 +2959,20 @@ def community_moderators_route(actor):
 @bp.route('/c/<actor>/followers', methods=['GET'])
 def community_followers(actor):
     actor = actor.strip()
-    # D177, as user_outbox above
     if not is_activitypub_request():
         return redirect(url_for('activitypub.community_profile', actor=actor))
     community = Community.query.filter(local_clause(Community, actor), Community.banned.is_(False)).first()
     if community is not None:
         if community_local_only(community) or owned_elsewhere(community):
-            abort(404)   # as community_profile
+            abort(404)
         if community.local_only or community.private:
-            abort(403)   # S3.4: as the community actor document; these never federate
+            abort(403)
         result = {
             "@context": default_context(),
             "id": community_collection_id(community, 'followers'),
             "type": "Collection",
             "totalItems": community_members(community.id),
-            "items": []  # D175: intended (owner ruling) - a real count, but the member list is private
+            "items": []  # a real count, but the member list is private
         }
         resp = jsonify(result)
         resp.content_type = ap_media_type()
@@ -2993,8 +2985,8 @@ def community_followers(actor):
 
 @bp.route('/c/<actor>/following', methods=['GET'])
 def community_following(actor):
-    """Interop C5: a community follows nothing, so its following collection is always empty, count-only as the
-    rest. Looked up and refused exactly as community_followers."""
+    """A community follows nothing, so its following collection is always empty, count-only as the rest. Looked up and
+    refused exactly as community_followers."""
     actor = actor.strip()
     if not is_activitypub_request():
         return redirect(url_for('activitypub.community_profile', actor=actor))
@@ -3009,7 +3001,6 @@ def community_following(actor):
 @bp.route('/u/<actor>/followers', methods=['GET'])
 def user_followers(actor):
     actor = actor.strip()
-    # D177, as user_outbox above
     if not is_activitypub_request():
         return redirect(url_for('activitypub.user_profile', actor=actor))
     user = local_actor_user(actor)
@@ -3020,20 +3011,20 @@ def user_followers(actor):
 
 @bp.route('/u/<actor>/following', methods=['GET'])
 def user_following(actor):
+    """Who a local user follows: the count alone to anyone, the pages of accounts to the owner reading with a token."""
     actor = actor.strip()
-    # D177, as user_outbox above
     if not is_activitypub_request():
         return redirect(url_for('activitypub.user_profile', actor=actor))
     user = local_actor_user(actor)
     following = f"{user.public_url()}/following"
-    if bearer_credentials(request.headers.get('Authorization')) is None:   # anyone: the count (interop C1 item 6)
+    if bearer_credentials(request.headers.get('Authorization')) is None:
         return count_only_collection(following, user_following_count(user.id))
-    if (refused := c2s_reading.following_reader_refused(user)) is not None:   # C2S stage 4, spec 2026-12-19 F5
+    if (refused := c2s_reading.following_reader_refused(user)) is not None:
         return refused
-    if 'page' not in request.args:   # F1
+    if 'page' not in request.args:
         document = {"@context": default_context(), "type": "OrderedCollection", "id": following,
                     "first": f"{following}?page=true"}
-    else:   # F2-F4
+    else:
         rows, cursor, more = c2s_reading.following_page(user, OUTBOX_PAGE_SIZE)
         this_page = f"{following}?page=true" + (f"&max_id={cursor}" if cursor is not None else '')
         document = {"@context": default_context(), "type": "OrderedCollectionPage", "id": this_page,
@@ -3049,20 +3040,21 @@ def user_following(actor):
 
 @bp.route('/u/<actor>/liked', methods=['GET'])
 def user_liked(actor):
+    """What a local user liked: the count alone to anyone, the pages of posts and comments to the owner reading with a
+    token."""
     actor = actor.strip()
-    # D177, as user_outbox above
     if not is_activitypub_request():
         return redirect(url_for('activitypub.user_profile', actor=actor))
     user = local_actor_user(actor)
-    if bearer_credentials(request.headers.get('Authorization')) is None:   # anyone: the count (interop C5)
+    if bearer_credentials(request.headers.get('Authorization')) is None:
         return count_only_collection(f"{user.public_url()}/liked", user_liked_count(user))
-    if (refused := c2s_reading.liked_reader_refused(user)) is not None:   # C2S stage 3, spec 2026-12-19-c2s-liked-read L5
+    if (refused := c2s_reading.liked_reader_refused(user)) is not None:
         return refused
     liked = f"{user.public_url()}/liked"
-    if 'page' not in request.args:   # L1
+    if 'page' not in request.args:
         document = {"@context": default_context(), "type": "OrderedCollection", "id": liked,
                     "first": f"{liked}?page=true"}
-    else:   # L2-L4
+    else:
         rows, cursor, more = c2s_reading.liked_page(user, OUTBOX_PAGE_SIZE)
         this_page = f"{liked}?page=true" + (f"&max_id={cursor}" if cursor is not None else '')
         document = {"@context": default_context(), "type": "OrderedCollectionPage", "id": this_page,
@@ -3080,13 +3072,13 @@ def user_liked(actor):
 
 @bp.route('/u/<actor>/bookmarks', methods=['GET'])
 def user_bookmarks(actor):
-    """The owner reads their saves (C2S stage 22, spec 2026-12-24-c2s-votes-boosts-saves-design S2): the saved posts
-    and comments as the timelines list them, newest saved first, keyset-paged as the liked read."""
+    """The owner reads their saves: the saved posts and comments as the timelines list them, newest saved first,
+    keyset-paged as the liked read."""
     actor = actor.strip()
-    if not is_activitypub_request():   # D177, as the outbox
+    if not is_activitypub_request():
         return redirect(url_for('activitypub.user_profile', actor=actor))
     user = local_actor_user(actor)
-    if (refused := c2s_reading.saves_reader_refused(user)) is not None:   # as L5
+    if (refused := c2s_reading.saves_reader_refused(user)) is not None:
         return refused
     address = bookmarks_url(user)
     context = default_context() + [c2s_terms(user)]
@@ -3104,10 +3096,10 @@ def user_bookmarks(actor):
 
 @bp.route('/u/<actor>/search', methods=['GET'])
 def user_search(actor):
-    """The owner searches posts or people among what this server holds (C2S stage 23, spec
-    2026-12-24-c2s-sort-search-design R3), as the website's search finds them, in numbered pages."""
+    """The owner searches posts or people among what this server holds, as the website's search finds them, in numbered
+    pages."""
     actor = actor.strip()
-    if not is_activitypub_request():   # D177: a browser goes to the website's search
+    if not is_activitypub_request():
         return redirect(url_for('search.run_search'))
     user = local_actor_user(actor)
     if (refused := c2s_reading.search_reader_refused(user)) is not None:
@@ -3131,10 +3123,9 @@ def user_search(actor):
 
 @bp.route('/u/<actor>/tag', methods=['GET'])
 def user_tag(actor):
-    """The posts with a hashtag, as the website's tag page shows them to the owner (C2S stage 26, spec
-    2026-12-25-c2s-links-design L5), newest first in numbered pages."""
+    """The posts with a hashtag, as the website's tag page shows them to the owner, newest first in numbered pages."""
     actor = actor.strip()
-    if not is_activitypub_request():   # D177: a browser goes to the website's tag page
+    if not is_activitypub_request():
         return redirect(url_for('tag.show_tag', tag=c2s_reading.tag_name())) if c2s_reading.tag_name() else abort(404)
     user = local_actor_user(actor)
     if (refused := c2s_reading.tag_reader_refused(user)) is not None:
@@ -3155,8 +3146,8 @@ def user_tag(actor):
 @bp.route('/u/<actor>/proxy', methods=['POST'])
 @require_oauth()
 def post_user_proxy(actor):
-    """The owner opens what an address names, held here or fetched from its own server (C2S stage 26, spec
-    2026-12-25-c2s-links-design L2-L4): this server's view of it, as the owner's reads show it."""
+    """The owner opens what an address names, held here or fetched from its own server: this server's view of it, as the
+    owner's reads show it."""
     user = local_actor_user(actor.strip())
     if (refused := c2s_proxy.proxy_refused(user)) is not None:
         return refused
@@ -3182,28 +3173,28 @@ def post_user_proxy(actor):
 
 @bp.route('/u/<actor>/notifications', methods=['GET'])
 def user_notifications(actor):
-    """The owner reads their notifications (C2S stage 5, spec 2026-12-19-c2s-notifications-read-design), of every kind
-    the website lists, each as notification_item gives it, newest first by a `max_id` cursor. Read-only."""
+    """The owner reads their notifications, of every kind the website lists, each as notification_item gives it, newest
+    first by a `max_id` cursor. Read-only."""
     actor = actor.strip()
-    if not is_activitypub_request():   # D177, as the outbox
+    if not is_activitypub_request():
         return redirect(url_for('activitypub.user_profile', actor=actor))
     user = local_actor_user(actor)
-    if (refused := c2s_reading.notifications_reader_refused(user)) is not None:   # N5
+    if (refused := c2s_reading.notifications_reader_refused(user)) is not None:
         return refused
     notifications = notifications_url(user)
     context = default_context() + [c2s_terms(user)]
-    if 'page' not in request.args:   # N1
+    if 'page' not in request.args:
         document = {"@context": default_context() + [{**c2s_terms(user), **UNREAD_ITEMS_TERM}],
                     "type": "OrderedCollection", "id": notifications,
                     "first": f"{notifications}?page=true",
-                    "unreadItems": c2s_reading.unread_notifications_count(user)}   # spec 2026-12-21-c2s-media-design M6
-    else:   # N2-N4
+                    "unreadItems": c2s_reading.unread_notifications_count(user)}
+    else:
         told, cursor, last, more = c2s_reading.notifications_page(user, OUTBOX_PAGE_SIZE)
         this_page = f"{notifications}?page=true" + (f"&max_id={cursor}" if cursor is not None else '')
         items, seen = [], set()
         for notification, author, subject in told:
             item = notification_item(user, notification, author, subject)
-            if item['id'] not in seen:   # a comment that both replies and mentions is one item (N4)
+            if item['id'] not in seen:   # a comment that both replies and mentions is one item
                 seen.add(item['id'])
                 items.append(item)
         document = {"@context": context, "type": "OrderedCollectionPage", "id": this_page,
@@ -3218,23 +3209,22 @@ def user_notifications(actor):
 
 
 def notification_item(user, notification, author, subject) -> dict:
-    """One notification as an activity (N4). A new follower or follow request is their Follow of the owner, with the
-    follower embedded; a reply, a mention or a watched person's, community's or topic's new post is the Create of the
-    comment or post; any other kind (a message, a ban, a report, ...) is an Object with the website's text and link
-    (spec 2026-12-24-c2s-notification-kinds-design W2). Each names its kind (W1); `unread` marks an unread one;
-    `notification` is the row's address, which a Read names (spec 2026-12-20-c2s-notifications-read-state-design R1)."""
+    """One notification as an activity. A new follower or follow request is their Follow of the owner, with the follower
+    embedded; a reply, a mention or a watched person's, community's or topic's new post is the Create of the comment
+    or post; any other kind (a message, a ban, a report, ...) is an Object with the website's text and link. Each
+    names its kind; `unread` marks an unread one; `notification` is the row's address, which a Read names."""
     if notification.notif_type in c2s_reading.FOLLOW_KINDS:
         item = {"id": notification_url(user, notification.id), "type": "Follow",
                 "actor": reader_media.person_inline(author, reader_media.reader_base(user)),
                 "object": user.public_url(), "published": ap_datetime(notification.created_at)}
     elif isinstance(subject, (Post, PostReply)):
         item = readers_create(subject, user)
-    else:   # a message, or a kind with no activity of its own (spec 2026-12-24-c2s-notification-kinds-design W2)
+    else:
         item = {"id": notification_url(user, notification.id), "type": "Object", "name": notification.title or '',
                 "published": ap_datetime(notification.created_at)}
         if notification.url:
             item['url'] = urljoin(f'{domain_base_url(owner_domain(user))}/', notification.url)
-    item['notificationKind'] = NOTIFICATION_KIND_NAMES[notification.notif_type]   # W1
+    item['notificationKind'] = NOTIFICATION_KIND_NAMES[notification.notif_type]
     item['notification'] = notification_url(user, notification.id)
     if not notification.read:
         item['unread'] = True
@@ -3242,7 +3232,7 @@ def notification_item(user, notification, author, subject) -> dict:
 
 
 def _owner_collection(document: dict):
-    """An owner read's answer: ActivityStreams, never cached by anyone else (K6, as N1)."""
+    """An owner read's answer: ActivityStreams, never cached by anyone else."""
     resp = jsonify(document)
     resp.content_type = ap_media_type()
     resp.headers.set('Cache-Control', 'private, no-store')
@@ -3251,22 +3241,23 @@ def _owner_collection(document: dict):
 
 
 def community_item(user, community, joined: bool) -> dict:
-    """A community as an owner read lists it (spec 2026-12-20-c2s-communities-read-design K2): a Group with its id as
-    this server names it everywhere, name, title, description and icon, its page, the address of its posts as the
-    owner is shown them, and whether the owner belongs to it."""
+    """A community as an owner read lists it: a Group with its id as this server names it everywhere, name, title,
+    description and icon, its page, the address of its posts as the owner is shown them, and whether the owner
+    belongs to it."""
     item = {"type": "Group", "id": community.public_url(), "preferredUsername": community.name,
             "name": community.title or community.name, "url": community.local_url(),
             "posts": community_posts_url(user, community), "joined": joined}
     if community.description_html:
         item['summary'] = community.description_html
     if (icon := reader_media.reader_image(community.icon if community.icon_id is not None else None,
-                                          reader_media.reader_base(user))) is not None:   # media M4
+                                          reader_media.reader_base(user))) is not None:
         item['icon'] = icon
     return item
 
 
 def _community_collection(user, address: str, rows, cursor, more: bool, joined, query: str = ''):
-    """K3 and K4's collection, or its page: `joined` says for each community whether the owner belongs to it."""
+    """A list of communities as a collection, or its page: `joined` says for each community whether the owner belongs to
+    it."""
     context = default_context() + [c2s_terms(user)]
     extra = f"&q={quote(query)}" if query else ''
     if 'page' not in request.args:
@@ -3282,12 +3273,12 @@ def _community_collection(user, address: str, rows, cursor, more: bool, joined, 
 
 @bp.route('/u/<actor>/communities', methods=['GET'])
 def user_communities(actor):
-    """The communities the owner joined (C2S stage 6, spec 2026-12-20-c2s-communities-read-design K3), by title."""
+    """The communities the owner joined, by title."""
     actor = actor.strip()
-    if not is_activitypub_request():   # D177, as the outbox
+    if not is_activitypub_request():
         return redirect(url_for('activitypub.user_profile', actor=actor))
     user = local_actor_user(actor)
-    if (refused := c2s_reading.communities_reader_refused(user, 'read:follows')) is not None:   # K6
+    if (refused := c2s_reading.communities_reader_refused(user, 'read:follows')) is not None:
         return refused
     rows, cursor, more = c2s_reading.joined_communities_page(user, OUTBOX_PAGE_SIZE) if 'page' in request.args \
         else ([], None, False)
@@ -3297,7 +3288,7 @@ def user_communities(actor):
 
 @bp.route('/u/<actor>/communities/all', methods=['GET'])
 def user_community_directory(actor):
-    """The communities this server knows that the owner may see (K4), most members first; `q` searches them."""
+    """The communities this server knows that the owner may see, most members first; `q` searches them."""
     actor = actor.strip()
     if not is_activitypub_request():
         return redirect(url_for('activitypub.user_profile', actor=actor))
@@ -3311,8 +3302,8 @@ def user_community_directory(actor):
 
 @bp.route('/u/<actor>/communities/<int:community_id>', methods=['GET'])
 def user_community_posts(actor, community_id):
-    """A community's posts as the owner is shown them (K5), newest first or in `sort`'s order (R1), joined or not; 404
-    for one they may not see."""
+    """A community's posts as the owner is shown them, newest first or in `sort`'s order, joined or not; 404 for one
+    they may not see."""
     actor = actor.strip()
     if not is_activitypub_request():
         return redirect(url_for('activitypub.user_profile', actor=actor))
@@ -3325,7 +3316,7 @@ def user_community_posts(actor, community_id):
     address = community_posts_url(user, community)
     context = default_context() + [c2s_terms(user)]
     sort = request.args.get('sort')
-    if sort is not None:   # R1: in that order, in numbered pages
+    if sort is not None:
         if sort not in c2s_reading.POST_SORTS:
             return c2s_reading.unknown('sort')
         return _sorted_posts(context, address, sort, community)
@@ -3342,12 +3333,12 @@ def user_community_posts(actor, community_id):
 
 
 def _shown_communities(user, query) -> list:
-    """The communities of `query` the owner may see (K4's gates), for a feed's or a topic's `communities` (G2, G5)."""
+    """The communities of `query` the owner may see, for a feed's or a topic's `communities`."""
     return c2s_reading.visible_communities(user).filter(Community.id.in_(query)).all()
 
 
 def feed_item(user, feed) -> dict:
-    """A feed as an owner read lists it (spec 2026-12-26-c2s-feeds-topics-design G2)."""
+    """A feed as an owner read lists it."""
     ids = c2s_feeds.feed_community_ids(feed)
     shown = {community.id: community for community in _shown_communities(user, ids)}
     item = {"type": "Feed", "id": feed.public_url(), "preferredUsername": feed.name,
@@ -3357,7 +3348,7 @@ def feed_item(user, feed) -> dict:
             "communities": [community_item(user, shown[i], c2s_reading.is_joined(user, shown[i])) for i in ids if i in shown]}
     if feed.description_html:
         item['summary'] = feed.description_html
-    if feed.description:   # the Markdown an editor starts from, as a post's source (G2)
+    if feed.description:   # the Markdown an editor starts from, as a post's source
         item['source'] = {'content': feed.description, 'mediaType': 'text/markdown'}
     if (icon := reader_media.reader_image(feed.icon if feed.icon_id is not None else None,
                                           reader_media.reader_base(user))) is not None:
@@ -3366,7 +3357,7 @@ def feed_item(user, feed) -> dict:
 
 
 def _topic_item(user, node: dict) -> dict:
-    """A topic of the tree (G5): its posts' address, name, machine name, communities and sub-topics."""
+    """A topic of the tree: its posts' address, name, machine name, communities and sub-topics."""
     topic = node['topic']
     communities = sorted(_shown_communities(user, db.session.query(Community.id).filter(Community.topic_id == topic.id)),
                          key=lambda community: ((community.title or community.name).lower(), community.id))
@@ -3377,9 +3368,9 @@ def _topic_item(user, node: dict) -> dict:
 
 
 def _feed_read(actor, scope: str):
-    """(the owner of a feed or topic read, None), or (None, the redirect or refusal to answer instead) (G12)."""
+    """(the owner of a feed or topic read, None), or (None, the redirect or refusal to answer instead)."""
     actor = actor.strip()
-    if not is_activitypub_request():   # D177, as the outbox
+    if not is_activitypub_request():
         return None, redirect(url_for('activitypub.user_profile', actor=actor))
     user = local_actor_user(actor)
     if (refused := c2s_reading.feeds_reader_refused(user, scope)) is not None:
@@ -3388,6 +3379,7 @@ def _feed_read(actor, scope: str):
 
 
 def _feed_list(actor, address_of, page_of):
+    """The collection at `address_of(user)` of the feeds `page_of` gives, or one of its pages, for an owner read."""
     user, refused = _feed_read(actor, 'read:follows')
     if refused is not None:
         return refused
@@ -3407,18 +3399,18 @@ def _feed_list(actor, address_of, page_of):
 
 @bp.route('/u/<actor>/feeds/own', methods=['GET'])
 def user_feeds(actor):
-    """The feeds the owner made or subscribed to (G3), by title."""
+    """The feeds the owner made or subscribed to, by title."""
     return _feed_list(actor, feeds_url, c2s_feeds.own_feeds_page)
 
 
 @bp.route('/u/<actor>/feeds/all', methods=['GET'])
 def user_feed_directory(actor):
-    """The feeds this server lists for the owner (G3), by title."""
+    """The feeds this server lists for the owner, by title."""
     return _feed_list(actor, feed_directory_url, c2s_feeds.feed_directory_page)
 
 
 def _posts_collection(user, address: str, page_of):
-    """K5's collection of posts, or its page, for a feed's or a topic's posts (G4, G6)."""
+    """A collection of posts, or its page, for a feed's or a topic's posts."""
     context = default_context() + [c2s_terms(user)]
     if 'page' not in request.args:
         return _owner_collection({"@context": context, "type": "OrderedCollection", "id": address,
@@ -3434,7 +3426,7 @@ def _posts_collection(user, address: str, page_of):
 
 @bp.route('/u/<actor>/feeds/<int:feed_id>', methods=['GET'])
 def user_feed_posts(actor, feed_id):
-    """A feed's posts as the owner is shown them (G4), newest first; 404 for one they may not read."""
+    """A feed's posts as the owner is shown them, newest first; 404 for one they may not read."""
     user, refused = _feed_read(actor, 'read:statuses')
     if refused is not None:
         return refused
@@ -3447,7 +3439,7 @@ def user_feed_posts(actor, feed_id):
 
 @bp.route('/u/<actor>/topics', methods=['GET'])
 def user_topics(actor):
-    """The topic tree (G5), one page."""
+    """The topic tree, one page."""
     user, refused = _feed_read(actor, 'read:follows')
     if refused is not None:
         return refused
@@ -3458,7 +3450,7 @@ def user_topics(actor):
 
 @bp.route('/u/<actor>/topics/<int:topic_id>', methods=['GET'])
 def user_topic_posts(actor, topic_id):
-    """A topic's posts as the owner is shown them (G6), newest first; 404 for an id that names none."""
+    """A topic's posts as the owner is shown them, newest first; 404 for an id that names none."""
     user, refused = _feed_read(actor, 'read:statuses')
     if refused is not None:
         return refused
@@ -3470,14 +3462,13 @@ def user_topic_posts(actor, topic_id):
 
 
 def _listed(user, place: str, rows: list) -> list[dict]:
-    """`rows` as an owner read lists them, as the owner's keyword filters for `place` show them (spec
-    2026-12-26-c2s-mutes-filters-design F8)."""
+    """`rows` as an owner read lists them, as the owner's keyword filters for `place` show them."""
     return c2s_mutes.screened(user, place, rows, [readers_create(row, user) for row in rows])
 
 
 def _sorted_posts(context: list, address: str, sort: str, community=None):
-    """A sorted read of a community's posts or the joined communities' posts (spec 2026-12-24-c2s-sort-search-design
-    R1, R4): the collection, naming its first page and the sorts, or a numbered page."""
+    """A sorted read of a community's posts or the joined communities' posts: the collection, naming its first page and
+    the sorts, or a numbered page."""
     sorted_address = f"{address}?sort={sort}"
     if 'page' not in request.args:
         return _owner_collection({"@context": context, "type": "OrderedCollection", "id": sorted_address,
@@ -3493,13 +3484,13 @@ def _sorted_posts(context: list, address: str, sort: str, community=None):
 
 
 def _person_read(actor):
-    """(the owner, the person the `id` argument names, None) for P2-P4, or (None, None, the redirect or refusal to answer
-    instead); 404 for a person the owner may not see."""
+    """(the owner, the person the `id` argument names, None) for a read of another person, or (None, None, the redirect
+    or refusal to answer instead); 404 for a person the owner may not see."""
     actor = actor.strip()
-    if not is_activitypub_request():   # D177, as the outbox
+    if not is_activitypub_request():
         return None, None, redirect(url_for('activitypub.user_profile', actor=actor))
     user = local_actor_user(actor)
-    if (refused := c2s_reading.person_reader_refused(user)) is not None:   # P5
+    if (refused := c2s_reading.person_reader_refused(user)) is not None:
         return None, None, refused
     person = c2s_reading.seen_person(request.args.get('id'))
     if person is None:
@@ -3509,7 +3500,7 @@ def _person_read(actor):
 
 @bp.route('/u/<actor>/person', methods=['GET'])
 def user_person(actor):
-    """A person as the owner is shown them (C2S stage 19, spec 2026-12-23-c2s-profiles-design P2)."""
+    """A person as the owner is shown them."""
     user, person, refused = _person_read(actor)
     if refused is not None:
         return refused
@@ -3517,7 +3508,8 @@ def user_person(actor):
 
 
 def _person_collection(user, address: str, page_of):
-    """P3 and P4's collection, or its page: `page_of` gives the rows, the cursor and whether more remain."""
+    """A person's posts or comments as a collection, or its page: `page_of` gives the rows, the cursor and whether more
+    remain."""
     context = default_context() + [c2s_terms(user)]
     if 'page' not in request.args:
         return _owner_collection({"@context": context, "type": "OrderedCollection", "id": address,
@@ -3533,7 +3525,7 @@ def _person_collection(user, address: str, page_of):
 
 @bp.route('/u/<actor>/person/posts', methods=['GET'])
 def user_person_posts(actor):
-    """A person's posts as the owner is shown them (P3), newest first."""
+    """A person's posts as the owner is shown them, newest first."""
     user, person, refused = _person_read(actor)
     if refused is not None:
         return refused
@@ -3543,7 +3535,7 @@ def user_person_posts(actor):
 
 @bp.route('/u/<actor>/person/comments', methods=['GET'])
 def user_person_comments(actor):
-    """A person's comments as the owner is shown them (P4), newest first."""
+    """A person's comments as the owner is shown them, newest first."""
     user, person, refused = _person_read(actor)
     if refused is not None:
         return refused
@@ -3554,60 +3546,59 @@ def user_person_comments(actor):
 @bp.route('/u/<actor>/media', methods=['POST'])
 @require_oauth()
 def post_user_media(actor):
-    """An upload to the owner's `uploadMedia` (C2S stage 20, spec 2026-12-23-c2s-media-upload-design U3)."""
+    """An upload to the owner's `uploadMedia`."""
     return c2s_media.post_upload(local_actor_user(actor))
 
 
 def _media_reader(actor):
-    """(the owner, None) for U2 and U4, or (None, the refusal to answer instead)."""
+    """(the owner, None) for a read of their uploads or upload limits, or (None, the refusal to answer instead)."""
     actor = actor.strip()
     user = local_actor_user(actor)
-    if (refused := c2s_reading.media_reader_refused(user)) is not None:   # U10
+    if (refused := c2s_reading.media_reader_refused(user)) is not None:
         return None, refused
     return user, None
 
 
 @bp.route('/u/<actor>/media', methods=['GET'])
 def user_media(actor):
-    """What an upload and a post may be (U2), to the owner."""
+    """What an upload and a post may be, to the owner."""
     user, refused = _media_reader(actor)
     return refused if refused is not None else c2s_media.limits_answer()
 
 
 @bp.route('/u/<actor>/media/<int:file_id>', methods=['GET'])
 def user_upload(actor, file_id):
-    """One of the owner's uploads as its `Image` (U4)."""
+    """One of the owner's uploads as its `Image`."""
     user, refused = _media_reader(actor)
     return refused if refused is not None else c2s_media.upload_answer(user, file_id)
 
 
-# How many of a collection's items are unread (spec 2026-12-21-c2s-media-design M6), in stage 5's namespace (c2s_terms)
 UNREAD_ITEMS_TERM = {'unreadItems': {'@id': 'c2s:unreadItems', '@type': 'xsd:nonNegativeInteger'}}
 
 
 def timeline_item(user, address: str, entry) -> dict:
-    """A timeline's entry as an activity (spec 2026-12-21-c2s-timelines-read-design T4): the Create of its post or
-    comment, or, for a boost, the booster's Announce of the post, holding the post itself."""
+    """A timeline's entry as an activity: the Create of its post or comment, or, for a boost, the booster's Announce of
+    the post, holding the post itself."""
     if entry.kind != 'boost':
         return readers_create(entry.reply or entry.post, user)
     return {"id": f"{address}#boost-{entry.row_id}", "type": "Announce",
-            "actor": reader_media.person_inline(entry.booster, reader_media.reader_base(user)),   # media M3
+            "actor": reader_media.person_inline(entry.booster, reader_media.reader_base(user)),
             "published": ap_datetime(entry.at), "object": readers_create(entry.post, user)['object']}
 
 
 @bp.route('/u/<actor>/timelines/<any(following, local, federated, communities):collection>', methods=['GET'])
 def user_timeline(actor, collection):
-    """One of the website's timelines, or the posts of the communities on the owner's front page, as an owner read (C2S
-    stage 16, spec 2026-12-21-c2s-timelines-read-design T2-T5), newest first; `communities` also takes a `sort` (R1)."""
+    """One of the website's timelines, or the posts of the communities on the owner's front page, as an owner read,
+    newest first; `communities` also takes a `sort`."""
     actor = actor.strip()
-    if not is_activitypub_request():   # D177, as the outbox
+    if not is_activitypub_request():
         return redirect(url_for('activitypub.user_profile', actor=actor))
     user = local_actor_user(actor)
-    if (refused := c2s_reading.timelines_reader_refused(user)) is not None:   # T8
+    if (refused := c2s_reading.timelines_reader_refused(user)) is not None:
         return refused
     address = timeline_url(user, collection)
     context = default_context() + [c2s_terms(user)]
-    sort = request.args.get('sort') if collection == 'communities' else None   # R1: the timelines take none
+    sort = request.args.get('sort') if collection == 'communities' else None
     if sort is not None:
         if sort not in c2s_reading.POST_SORTS:
             return c2s_reading.unknown('sort')
@@ -3616,7 +3607,7 @@ def user_timeline(actor, collection):
         collection_document = {"@context": context, "type": "OrderedCollection", "id": address,
                                "first": f"{address}?page=true"}
         if collection == 'communities':
-            collection_document['sorts'] = list(c2s_reading.POST_SORTS)   # R4
+            collection_document['sorts'] = list(c2s_reading.POST_SORTS)
         return _owner_collection(collection_document)
     if collection == 'communities':
         rows, cursor, more = c2s_reading.joined_posts_page(user, OUTBOX_PAGE_SIZE)
@@ -3636,7 +3627,7 @@ def user_timeline(actor, collection):
 
 @bp.route('/u/<actor>/tube/<any(trending, recent, subscriptions, local):collection>', methods=['GET'])
 def user_tube(actor, collection):
-    """One of Tube's lists as an owner read (T6, T7): videos and audio, in the website's order, in numbered pages."""
+    """One of Tube's lists as an owner read: videos and audio, in the website's order, in numbered pages."""
     actor = actor.strip()
     if not is_activitypub_request():
         return redirect(url_for('activitypub.user_profile', actor=actor))
@@ -3662,27 +3653,27 @@ def user_tube(actor, collection):
 
 @bp.route('/u/<actor>/posts/<int:post_id>/comments', methods=['GET'])
 def user_post_comments(actor, post_id):
-    """A post's comments as the owner is shown them (C2S stage 7, spec 2026-12-20-c2s-comments-read-design C2-C5): depth
-    first, each level oldest first or in `sort`'s order (R2), in numbered pages; 404 for a post they may not open."""
+    """A post's comments as the owner is shown them: depth first, each level oldest first or in `sort`'s order, in
+    numbered pages; 404 for a post they may not open."""
     actor = actor.strip()
-    if not is_activitypub_request():   # D177: a browser goes to the post's page
+    if not is_activitypub_request():
         return redirect(url_for('activitypub.post_ap', post_id=post_id))
     user = local_actor_user(actor)
-    if (refused := c2s_reading.comments_reader_refused(user)) is not None:   # C5
+    if (refused := c2s_reading.comments_reader_refused(user)) is not None:
         return refused
     post = c2s_reading.seen_post(user, post_id)
     if post is None:
         abort(404)
     address = comments_url(user, post)
     sort = request.args.get('sort')
-    if sort is not None and sort not in c2s_reading.COMMENT_SORTS:   # R2
+    if sort is not None and sort not in c2s_reading.COMMENT_SORTS:
         return c2s_reading.unknown('sort')
     thread = c2s_reading.post_thread(user, post, sort or 'old')
     extra = f"&sort={sort}" if sort is not None else ''
-    if 'page' not in request.args:   # the collection names its first page and lists nothing itself (C2)
+    if 'page' not in request.args:
         document = {"type": "OrderedCollection", "id": address + (f"?sort={sort}" if sort is not None else ''),
                     "totalItems": len(thread), "first": f"{address}?page=1{extra}",
-                    "sorts": list(c2s_reading.COMMENT_SORTS), "defaultSort": c2s_reading.default_comment_sort(user)}   # R4
+                    "sorts": list(c2s_reading.COMMENT_SORTS), "defaultSort": c2s_reading.default_comment_sort(user)}
     else:
         document = paged_outbox(address, len(thread),
                                 lambda offset, limit: _listed(user, 'comments', thread[offset:offset + limit]),
@@ -3693,10 +3684,9 @@ def user_post_comments(actor, post_id):
 
 @bp.route('/u/<actor>/conversations', methods=['GET'])
 def user_conversations(actor):
-    """The owner's direct message conversations (C2S stage 11, spec 2026-12-20-c2s-messages-design M2, M3), the newest
-    activity first; `with` names one person's (M6)."""
+    """The owner's direct message conversations, the newest activity first; `with` names one person's."""
     actor = actor.strip()
-    if not is_activitypub_request():   # M7: a browser goes to the website's chat
+    if not is_activitypub_request():
         return redirect(url_for('chat.chat_home'))
     user = local_actor_user(actor)
     if (refused := c2s_reading.messages_reader_refused(user)) is not None:
@@ -3707,7 +3697,7 @@ def user_conversations(actor):
         return _owner_collection({"@context": default_context() + [{**c2s_terms(user), **UNREAD_ITEMS_TERM}],
                                   "type": "OrderedCollection", "id": address,
                                   "first": f"{address}?page=true",
-                                  "unreadItems": c2s_reading.unread_conversations_count(user)})   # media M6
+                                  "unreadItems": c2s_reading.unread_conversations_count(user)})
     this_page = f"{address}?page=true"
     if 'with' in request.args:
         rows, more = c2s_reading.conversation_with(user, request.args['with']), False
@@ -3724,10 +3714,9 @@ def user_conversations(actor):
 
 @bp.route('/u/<actor>/blocked', methods=['GET'])
 def user_blocked(actor):
-    """The people the owner blocks (C2S stage 12, spec 2026-12-20-c2s-block-report-design B2; FEP-c648), for them
-    alone."""
+    """The people the owner blocks (FEP-c648), for them alone."""
     actor = actor.strip()
-    if not is_activitypub_request():   # a browser goes to the website's own list
+    if not is_activitypub_request():
         return redirect(url_for('user.user_settings_filters'))
     user = local_actor_user(actor)
     if (refused := c2s_reading.blocked_reader_refused(user)) is not None:
@@ -3746,7 +3735,6 @@ def user_blocked(actor):
     return _owner_collection(document)
 
 
-# F2, F6: each list's term, and the scope that reads it (spec 2026-12-26-c2s-mutes-filters-design §4.5a)
 _MUTES_SCOPES = {'blockedCommunities': 'read:blocks', 'blockedServers': 'read:blocks', 'blockedWebsites': 'read:blocks',
                  'muted': 'read:mutes', 'filters': 'read:filters'}
 _MUTES_PATHS = {path.removeprefix('blocked/'): term for term, path in MUTES_TERMS.items()}
@@ -3756,10 +3744,10 @@ _MUTES_LAST_PAGE = 1000
 @bp.route('/u/<actor>/blocked/<any(communities, servers, websites):mutes_list>', methods=['GET'])
 @bp.route('/u/<actor>/<any(muted, filters):mutes_list>', methods=['GET'])
 def user_mutes(actor, mutes_list):
-    """The owner's blocks of communities, servers or websites, the people they mute, or their keyword filters (C2S
-    stage 27, spec 2026-12-26-c2s-mutes-filters-design F2, F6), for them alone, the latest first, in numbered pages."""
+    """The owner's blocks of communities, servers or websites, the people they mute, or their keyword filters, for them
+    alone, the latest first, in numbered pages."""
     actor = actor.strip()
-    if not is_activitypub_request():   # a browser goes to the website's own page
+    if not is_activitypub_request():
         return redirect(url_for('user.user_settings_filters'))
     user = local_actor_user(actor)
     term = _MUTES_PATHS[mutes_list]
@@ -3789,7 +3777,7 @@ def user_mutes(actor, mutes_list):
 
 @bp.route('/u/<actor>/filters/<int:filter_id>', methods=['GET'])
 def user_filter(actor, filter_id):
-    """One of the owner's keyword filters (F6), for them alone; 404 for any other."""
+    """One of the owner's keyword filters, for them alone; 404 for any other."""
     actor = actor.strip()
     if not is_activitypub_request():
         return redirect(url_for('user.user_settings_filters'))
@@ -3806,7 +3794,7 @@ def user_filter(actor, filter_id):
 
 @bp.route('/u/<actor>/conversations/<int:conversation_id>', methods=['GET'])
 def user_conversation(actor, conversation_id):
-    """One conversation's messages (M4, M5), newest first; 404 for one the owner is not in."""
+    """One conversation's messages, newest first; 404 for one the owner is not in."""
     actor = actor.strip()
     if not is_activitypub_request():
         return redirect(url_for('chat.chat_home', conversation_id=conversation_id))
@@ -3831,9 +3819,9 @@ def user_conversation(actor, conversation_id):
 
 @bp.route('/u/<actor>/featured_tags', methods=['GET'])
 def user_featured_tags(actor):
-    """R7: the hashtags a local person features, as Mastodon's featuredTags collection."""
+    """The hashtags a local person features, as Mastodon's featuredTags collection."""
     actor = actor.strip()
-    if not is_activitypub_request():   # D177, as user_outbox above
+    if not is_activitypub_request():
         return redirect(url_for('activitypub.user_profile', actor=actor))
     user = local_actor_user(actor)
     return whole_collection(featured_collections.collection_url(user, featured_collections.TAGS_COLLECTION),
@@ -3842,9 +3830,9 @@ def user_featured_tags(actor):
 
 @bp.route('/u/<actor>/endorsements', methods=['GET'])
 def user_endorsements(actor):
-    """R7: the accounts a local person features, by actor id, as Mastodon's endorsements collection."""
+    """The accounts a local person features, by actor id, as Mastodon's endorsements collection."""
     actor = actor.strip()
-    if not is_activitypub_request():   # D177, as user_outbox above
+    if not is_activitypub_request():
         return redirect(url_for('activitypub.user_profile', actor=actor))
     user = local_actor_user(actor)
     return whole_collection(featured_collections.collection_url(user, featured_collections.ENDORSEMENTS_COLLECTION),
@@ -3887,7 +3875,7 @@ def comment_ap(comment_id):
         if refusal is not None:
             return refusal
         reply_data = comment_model_to_json(reply) if request.method == 'GET' else []
-        if request.method == 'GET' and not is_open(reply):   # S6: who it is for, as send_reply pushed it
+        if request.method == 'GET' and not is_open(reply):   # who it is for, as send_reply pushed it
             addressed_as_pushed(reply_data, reply)
         resp = jsonify(reply_data)
         resp.content_type = ap_media_type()
@@ -3900,7 +3888,8 @@ def comment_ap(comment_id):
 
 @bp.route('/comment/<int:comment_id>/<any(likes, dislikes):collection>', methods=['GET'])
 def comment_count_collection_ap(comment_id, collection):
-    # GET only (D192). Only a local comment advertises these ids, as post_count_collection_ap.
+    """The count-only collection a local comment embeds, refused as the comment itself is. Only a local comment
+    advertises these ids, as post_count_collection_ap says of posts."""
     if not is_activitypub_request():
         return redirect(url_for('activitypub.comment_ap', comment_id=comment_id))
     reply = db.session.get(PostReply, comment_id) or abort(404)
@@ -3913,16 +3902,16 @@ def comment_count_collection_ap(comment_id, collection):
 
 
 def former_type_of_post(post: Post) -> str:
-    """The ActivityStreams type `post` was federated as, for its Tombstone's formerType (S3.3). It asks post_to_page, as
-    a poll without an end time or an event without a start goes out as a Page."""
+    """The ActivityStreams type `post` was federated as, for its Tombstone's formerType. It asks post_to_page, as a poll
+    without an end time or an event without a start goes out as a Page."""
     return post_to_page(post)['type']
 
 
 def tombstone_response(ap_id: str, former_type: str, private: bool = False):
     """410 Gone with an ActivityPub Tombstone for deleted content.
 
-    `private` is for a non-public object, whose Tombstone only an entitled signer sees (S6): a shared cache must not
-    keep it, or it would tell the next, unsigned requester that the object existed."""
+    `private` is for a non-public object, whose Tombstone only an entitled signer sees: a shared cache must not keep it,
+    or it would tell the next, unsigned requester that the object existed."""
     resp = jsonify({'@context': default_context(), 'id': ap_id, 'type': 'Tombstone', 'formerType': former_type})
     resp.status_code = 410
     resp.content_type = ap_media_type()
@@ -3945,21 +3934,22 @@ def pushed_addressing(obj) -> dict:
 
 
 def pushed_addressees(obj) -> list[str]:
-    """Everyone a local followers-only post or comment was pushed to: the author's followers and its cc (S6)."""
+    """Everyone a local followers-only post or comment was pushed to: the author's followers and its cc."""
     return addressees_of(pushed_addressing(obj))
 
 
 def followers_entitled(obj) -> bool:
-    """True when this GET's signer may see `obj`, a local author's followers-only post or comment (S6).
+    """True when this GET's signer may see `obj`, a local author's followers-only post or comment.
 
-    Whoever was pushed it may fetch it (R-FETCHEQPUSH): an accepted follower, a user it answers or Mentions, or a signer
-    on the host of either."""
+    Whoever was pushed it may fetch it: an accepted follower, a user it answers or Mentions, or a signer on the host of
+    either.
+    """
     return (obj.visibility == VISIBILITY_FOLLOWERS and obj.author.is_local() and
             audience_entitles(pushed_addressees(obj), signed_requester_actor(), local_actor=obj.author))
 
 
 def addressed_as_pushed(document: dict, obj) -> dict:
-    """`document`, a non-public post or comment served to an entitled signer (S6), addressed as send_post or send_reply
+    """`document`, a non-public post or comment served to an entitled signer, addressed as send_post or send_reply
     pushed it, with no community audience and nothing Public, so a fetch tells a peer no more than the push."""
     document.update(pushed_addressing(obj))
     document.pop('audience', None)
@@ -3969,7 +3959,7 @@ def addressed_as_pushed(document: dict, obj) -> dict:
 
 def stays_here(obj: Post | PostReply) -> bool:
     """Whether `obj` stays on this server: stamped local-only, under a post stamped so, or in a local-only or private
-    community (spec 2026-12-20-c2s-outbox-local-only-design L3)."""
+    community."""
     post = obj if isinstance(obj, Post) else obj.post
     community = post.community
     return bool(obj.local_only or post.local_only or community.local_only or community.private)
@@ -3977,26 +3967,26 @@ def stays_here(obj: Post | PostReply) -> bool:
 
 def readers_create(obj, owner=None) -> dict:
     """The Create of `obj` as an owner's C2S read lists it (`_readers_create`); with the `owner` reading, its object
-    names the address of its post's comments as they are shown them (spec 2026-12-20-c2s-comments-read-design C1)."""
+    names the address of its post's comments as they are shown them."""
     activity = _readers_create(obj)
     if owner is not None:
         activity['object']['comments'] = comments_url(owner, obj if isinstance(obj, Post) else obj.post)
-        reader_media.for_reader(activity, obj, owner)   # spec 2026-12-21-c2s-media-design M2, M3, M5
-        activity['object'].update(c2s.reader_state(obj, owner))   # spec 2026-12-24-c2s-votes-boosts-saves-design V1, B3, S1
+        reader_media.for_reader(activity, obj, owner)
+        activity['object'].update(c2s.reader_state(obj, owner))
     return activity
 
 
 def _readers_create(obj) -> dict:
-    """The Create of `obj` as an owner's C2S read lists it (spec 2026-12-19-c2s-inbox-read-design I4). An open object is
-    as the public outbox renders it, but one that stays on this server is addressed to its community alone, never Public
-    (L3 of 2026-12-20-c2s-outbox-local-only-design). A followers-only one is never to Public and names no community
-    audience: a local one is addressed as it was pushed, a remote one to its author's followers."""
+    """The Create of `obj` as an owner's C2S read lists it. An open object is as the public outbox renders it, but one
+    that stays on this server is addressed to its community alone, never Public. A followers-only one is never to
+    Public and names no community audience: a local one is addressed as it was pushed, a remote one to its author's
+    followers."""
     if is_open(obj):
         if not stays_here(obj):
             return create_activity_of(obj)
         document = post_to_page(obj) if isinstance(obj, Post) else comment_model_to_json(obj)
-        document.update({'to': [obj.community.public_url()], 'cc': [],   # only the author approves a quote, as for a
-                         'interactionPolicy': {'canQuote': {'automaticApproval': [obj.author.public_url()]}}})   # followers-only one
+        document.update({'to': [obj.community.public_url()], 'cc': [],   # only the author approves a quote
+                         'interactionPolicy': {'canQuote': {'automaticApproval': [obj.author.public_url()]}}})
         document.pop('searchableBy', None)
         return create_activity_of(obj, document)
     document = post_to_page(obj) if isinstance(obj, Post) else comment_model_to_json(obj)
@@ -4009,8 +3999,8 @@ def _readers_create(obj) -> dict:
 
 
 def ap_media_type() -> str:
-    """The content type to serve an ActivityPub document as (interop C1 item 5): the AS2 JSON-LD form when the Accept
-    header prefers application/ld+json (plain, or with the activitystreams profile) to application/activity+json, else
+    """The content type to serve an ActivityPub document as: the AS2 JSON-LD form when the Accept header prefers
+    application/ld+json (plain, or with the activitystreams profile) to application/activity+json, else
     application/activity+json. app/request_hooks.py adds the `Vary: Accept` this needs."""
     ranges = accepted_media_ranges(request.headers.get('Accept', ''))
     ld = max((quality for media_type, params, quality in ranges
@@ -4023,8 +4013,8 @@ def ap_media_type() -> str:
 def ap_content_headers(resp, obj):
     """Cache-Control and Vary for a served post or comment, or a post's replies or context collection.
 
-    A non-public object is served only to an entitled signer (S6), so no shared cache may store it. A public one is
-    answered alike to every requester, so it varies on Accept alone."""
+    A non-public object is served only to an entitled signer, so no shared cache may store it. A public one is answered
+    alike to every requester, so it varies on Accept alone."""
     if not is_open(obj):
         resp.headers.update(PRIVATE_HEADERS)
         return
@@ -4034,7 +4024,7 @@ def ap_content_headers(resp, obj):
 
 @bp.route('/private_message/<int:message_id>')
 def private_message_ap(message_id):
-    """A DM's id (S3.5), served only to its recipient or a signer on the recipient's host. A browser is sent to the
+    """A DM's id, served only to its recipient or a signer on the recipient's host. A browser is sent to the
     conversation when its reader may see it. Anything else (missing, deleted, not ours, not entitled) is the same 404,
     so a refusal never confirms a message exists. HEAD is answered from this GET by Flask."""
     message = db.session.get(ChatMessage, message_id)
@@ -4095,7 +4085,7 @@ def post_ap(post_id):
             if request.method == 'GET':
                 post_data = post_to_page(post)
                 post_data['@context'] = default_context()
-                if not is_open(post):   # S6: who it is for, as send_post pushed it
+                if not is_open(post):   # who it is for, as send_post pushed it
                     addressed_as_pushed(post_data, post)
             else:  # HEAD request
                 post_data = []
@@ -4124,7 +4114,7 @@ def post_nice(community_name, post_id, slug):
 
 @bp.route('/post/<int:post_id>/replies', methods=['GET'])
 def post_replies_ap(post_id):
-    # GET only: Flask answers a HEAD itself by running this and dropping the body (D192)
+    # GET only: Flask answers a HEAD itself by running this and dropping the body
     if is_activitypub_request():
         post = db.session.get(Post, post_id) or abort(404)
         refusal = post_ap_refusal(post)   # a local-only or private community's post is refused there (403)
@@ -4143,7 +4133,7 @@ def post_replies_ap(post_id):
 
 
 def count_collection_response(collection: dict, obj):
-    """Serve the count-only collection an object embeds (interop C5), with the object's own cache headers."""
+    """Serve the count-only collection an object embeds, with the object's own cache headers."""
     resp = jsonify({'@context': default_context(), **collection})
     resp.content_type = ap_media_type()
     ap_content_headers(resp, obj)
@@ -4152,8 +4142,8 @@ def count_collection_response(collection: dict, obj):
 
 @bp.route('/post/<int:post_id>/<any(likes, dislikes, shares):collection>', methods=['GET'])
 def post_count_collection_ap(post_id, collection):
-    # GET only: Flask answers a HEAD itself (D192). Only a local post advertises these ids; a remote post's counts
-    # live on its own server, and ours would be partial.
+    """The count-only collection a local post embeds, refused as the post itself is. Only a local post advertises these
+    ids; a remote post's counts live on its own server, and ours would be partial."""
     if not is_activitypub_request():
         return redirect(url_for('activitypub.post_ap', post_id=post_id))
     post = db.session.get(Post, post_id) or abort(404)
@@ -4167,10 +4157,9 @@ def post_count_collection_ap(post_id, collection):
 
 @bp.route('/post/<int:post_id>/context', methods=['GET'])
 def post_ap_context(post_id):
-    # D192, as post_replies_ap above
     if is_activitypub_request():
         post = db.session.get(Post, post_id) or abort(404)
-        refusal = post_ap_refusal(post)   # as post_replies_ap
+        refusal = post_ap_refusal(post)
         if refusal is not None:
             return refusal
         replies = PostReply.query.filter_by(post_id=post_id, deleted=False).filter(
@@ -4195,10 +4184,11 @@ def post_ap_context(post_id):
 
 @bp.route('/activities/<type>/<id>')
 def activities_json(type, id):
-    """A logged outbound activity, for whoever its own addressing entitles (security track S0.2).
+    """A logged outbound activity, for whoever its own addressing entitles.
 
-    No @cache.cached: the answer depends on who signed the request. A refusal is the same 404 as a miss."""
-    activity_id = f"{domain_base_url(current_storefront())}/activities/{type}/{id}"   # this domain's own
+    No @cache.cached: the answer depends on who signed the request. A refusal is the same 404 as a miss.
+    """
+    activity_id = f"{domain_base_url(current_storefront())}/activities/{type}/{id}"
     activity = ActivityPubLog.query.filter_by(activity_id=activity_id).first()
     activity_json = json.loads(activity.activity_json) if activity and activity.activity_json else None
     if isinstance(activity_json, dict) and activity_json:
@@ -4211,7 +4201,7 @@ def activities_json(type, id):
             return resp
         actor_url = activity_json.get('actor')
         named_actor = find_actor_by_url(actor_url) if isinstance(actor_url, str) and actor_url else None
-        # only OUR actor has followers we can enumerate; a stored remote one must not open rule 4
+        # only OUR actor has followers we can enumerate, so a stored remote one entitles nobody as its follower
         local_actor = named_actor if named_actor and named_actor.is_local() else None
         if audience_entitles(addressees, signed_requester_actor(), local_actor):
             resp = jsonify(served)
@@ -4219,7 +4209,7 @@ def activities_json(type, id):
             resp.headers.update(PRIVATE_HEADERS)
             return resp
     elif type == 'create' and (created := c2s_reading.created_here(activity_id)) is not None:
-        resp = jsonify(created)   # a C2S Create, served from its object (spec 2026-12-18-c2s-api-design §2.5)
+        resp = jsonify(created)
         resp.content_type = ap_media_type()
         resp.headers['Cache-Control'] = AP_CACHE_CONTENT
         return resp
@@ -4263,7 +4253,7 @@ def process_new_content(user, community, store_ap_json, request_json, announced)
     activity_json = {**activity_json, 'id': shorten_string(activity_json['id'], 100)}
 
     if community is None:
-        # community was not found earlier - this means the incoming post is from a microblogging platform, or (D24) a
+        # community was not found earlier - this means the incoming post is from a microblogging platform, or a
         # top-level episode from a Castopod podcast, which belongs in the podcast's own community (replies do not)
         route = None if in_reply_to else podcast_route_for(user)
         if route is PODCAST_DROP:   # a banned podcast's episode is dropped, not leaked into microblogs
@@ -4279,12 +4269,12 @@ def process_new_content(user, community, store_ap_json, request_json, announced)
                 return
             if user.id == post.user_id or post.community.is_moderator(user) or post.community.is_instance_admin(user):
                 if can_create_post(user, community):
-                    if update_post_from_activity(post, activity_json) is False:     # and nothing is relayed
+                    if update_post_from_activity(post, activity_json) is False:
                         log_incoming_ap(id, APLOG_UPDATE, APLOG_FAILURE, saved_json, 'Edit holds a blocked phrase')
                         return
                     log_incoming_ap(id, APLOG_UPDATE, APLOG_SUCCESS, saved_json)
                     # never relayed: a followers-only body, relayed content, and a PeerTube Video's Update, which comes
-                    # with every view-count change (C4)
+                    # with every view-count change
                     if not announced and post.visibility in OPEN_VISIBILITIES and current_relay_id.get() is None \
                             and activity_json['object'].get('type') != 'Video':
                         announce_activity_to_followers(post.community, post.author, request_json)
@@ -4296,7 +4286,7 @@ def process_new_content(user, community, store_ap_json, request_json, announced)
                 return
         else:
             object_type = activity_json['object'].get('type')
-            if object_type in MEDIA_OBJECT_TYPES:  # C4
+            if object_type in MEDIA_OBJECT_TYPES:
                 if activity_json['type'] == 'Update':  # PeerTube Updates videos often (views); only a Create creates
                     log_incoming_ap(id, APLOG_UPDATE, APLOG_IGNORED, saved_json, 'Update of unknown media object')
                     return
@@ -4315,7 +4305,7 @@ def process_new_content(user, community, store_ap_json, request_json, announced)
                         else:
                             log_incoming_ap(id, APLOG_CREATE, APLOG_SUCCESS, saved_json)
 
-                        if not announced and post.visibility in OPEN_VISIBILITIES and current_relay_id.get() is None:   # relayed content is never re-broadcast
+                        if not announced and post.visibility in OPEN_VISIBILITIES and current_relay_id.get() is None:
                             announce_activity_to_followers(community, user, request_json)
                         return
                     else:  # The post was not allowed - send a 'Delete' to remove it from the remote instance
@@ -4340,11 +4330,11 @@ def process_new_content(user, community, store_ap_json, request_json, announced)
                 return
             if user.id == reply.user_id or reply.community.is_moderator(user) or reply.community.is_instance_admin(user):
                 if can_create_post_reply(user, community):
-                    if update_post_reply_from_activity(reply, activity_json) is False:  # and nothing is relayed
+                    if update_post_reply_from_activity(reply, activity_json) is False:
                         log_incoming_ap(id, APLOG_UPDATE, APLOG_FAILURE, saved_json, 'Edit holds a blocked phrase')
                         return
                     log_incoming_ap(id, APLOG_UPDATE, APLOG_SUCCESS, saved_json)
-                    if not announced and reply.visibility in OPEN_VISIBILITIES and current_relay_id.get() is None:   # relayed content is never re-broadcast
+                    if not announced and reply.visibility in OPEN_VISIBILITIES and current_relay_id.get() is None:
                         announce_activity_to_followers(reply.community, reply.author, request_json)
                 else:
                     log_incoming_ap(id, APLOG_UPDATE, APLOG_FAILURE, saved_json, 'User cannot create reply in Community')
@@ -4365,7 +4355,7 @@ def process_new_content(user, community, store_ap_json, request_json, announced)
                         else:
                             log_incoming_ap(id, APLOG_CREATE, APLOG_SUCCESS, saved_json)
 
-                        if not announced and reply.visibility in OPEN_VISIBILITIES and current_relay_id.get() is None:   # relayed content is never re-broadcast
+                        if not announced and reply.visibility in OPEN_VISIBILITIES and current_relay_id.get() is None:
                             announce_activity_to_followers(community, user, request_json)
                     else:  # The reply was not allowed - send a 'Delete' to remove it from the remote instance
                         # OR the reply might be a mastodon post - we should retrieve the parent post.
@@ -4389,8 +4379,8 @@ def process_new_content(user, community, store_ap_json, request_json, announced)
 
 
 def process_actor_update(user: User, actor_json: dict, id, saved_json):
-    """Interop C1 item 2: apply a remote actor's pushed Update of itself at once, from the pushed document. One that
-    describes anyone but the signed actor is refused, and so is one for a local actor.
+    """Apply a remote actor's pushed Update of itself at once, from the pushed document. One that describes anyone but
+    the signed actor is refused, and so is one for a local actor.
 
     The task is called directly: refresh_user_profile defers it, and this already runs in the inbox worker."""
     if user.is_local():
@@ -4414,7 +4404,7 @@ def names_alias(target: User, old: User) -> bool:
     if target.is_local():
         aliases = target.also_known_as or []
     else:
-        document = remote_object_to_json(target.ap_profile_id, retry_delay=0)   # inbox: no sleep (D775)
+        document = remote_object_to_json(target.ap_profile_id, retry_delay=0)   # inbox: no sleep
         aliases = (document or {}).get('alsoKnownAs') or []
         if not isinstance(aliases, list):
             aliases = [aliases]
@@ -4446,7 +4436,7 @@ def process_account_move(user: User, move_json: dict, id, saved_json):
 
 
 VOTE_ALREADY_CAST = 'Vote already cast'
-# contracts §6: an Accept no follow request here matches (one answered twice, or one we never sent)
+# An Accept no follow request here matches: one answered twice, or one we never sent
 ACCEPT_OF_NO_REQUEST = 'Accept of a Follow this server holds no request for'
 
 
@@ -4477,7 +4467,7 @@ def process_upvote(user, store_ap_json, request_json, announced):
                 votes_cast_today(user.id) < current_app.config['VOTE_QUOTA']:
             before = vote_state(liked, user)
             if before is not None and before[0] > 0 and (not emoji or emoji == before[1]):
-                # contracts §6: a Like says what the vote is; only an Undo takes it back (Post.vote toggles)
+                # a Like says what the vote is; only an Undo takes it back (Post.vote toggles)
                 log_incoming_ap(id, APLOG_LIKE, APLOG_IGNORED, saved_json, VOTE_ALREADY_CAST)
                 return
             liked.vote(user, 'upvote', emoji)
@@ -4485,7 +4475,7 @@ def process_upvote(user, store_ap_json, request_json, announced):
             if after is not None and after != before:   # R-UNDORELEASE: only a vote it made or changed (M3)
                 mark_accepted(request_json, announced)
             log_incoming_ap(id, APLOG_LIKE, APLOG_SUCCESS, saved_json)
-            if not announced and liked.visibility in OPEN_VISIBILITIES:  # as process_new_content (interop D7)
+            if not announced and liked.visibility in OPEN_VISIBILITIES:
                 announce_activity_to_followers(liked.community, user, request_json, can_batch=True)
         else:
             log_incoming_ap(id, APLOG_LIKE, APLOG_IGNORED, saved_json, 'Cannot upvote this')
@@ -4507,15 +4497,15 @@ def process_downvote(user, store_ap_json, request_json, announced):
         if isinstance(liked, (Post, PostReply)) and user.id not in blocked_users(liked.author.id) and \
                 votes_cast_today(user.id) < current_app.config['VOTE_QUOTA']:
             before = vote_state(liked, user)
-            if before is not None and before[0] < 0:   # as process_upvote: a second Dislike changes nothing
+            if before is not None and before[0] < 0:   # a second Dislike changes nothing
                 log_incoming_ap(id, APLOG_DISLIKE, APLOG_IGNORED, saved_json, VOTE_ALREADY_CAST)
                 return
             liked.vote(user, 'downvote', None)
             after = vote_state(liked, user)
-            if after is not None and after != before:   # R-UNDORELEASE: only a vote it made or changed (M3)
+            if after is not None and after != before:
                 mark_accepted(request_json, announced)
             log_incoming_ap(id, APLOG_DISLIKE, APLOG_SUCCESS, saved_json)
-            if not announced and liked.visibility in OPEN_VISIBILITIES:  # as process_new_content (interop D7)
+            if not announced and liked.visibility in OPEN_VISIBILITIES:
                 announce_activity_to_followers(liked.community, user, request_json, can_batch=True)
         else:
             log_incoming_ap(id, APLOG_DISLIKE, APLOG_IGNORED, saved_json, 'Cannot downvote this')
@@ -4539,7 +4529,7 @@ def process_poll_vote(user, store_ap_json, request_json, announced):
         log_incoming_ap(id, APLOG_RATE, APLOG_FAILURE, saved_json, 'Unfound object ' + ap_id)
         return
     if not instance_banned(user.instance.domain):
-        if not can_create_post_reply(user, post.community):  # PERM-2
+        if not can_create_post_reply(user, post.community):
             log_incoming_ap(id, APLOG_RATE, APLOG_FAILURE, saved_json, 'Not allowed to vote in this poll')
             return
         poll = db.session.get(Poll, post.id)
@@ -4548,7 +4538,7 @@ def process_poll_vote(user, store_ap_json, request_json, announced):
         if choice:
             poll.vote_for_choice(choice.id, user.id)
             log_incoming_ap(id, APLOG_RATE, APLOG_SUCCESS, saved_json)
-            if not announced and post.visibility in OPEN_VISIBILITIES:  # as process_new_content: no relay of a followers-only poll
+            if not announced and post.visibility in OPEN_VISIBILITIES:  # a followers-only poll is never relayed
                 announce_activity_to_followers(post.community, user, request_json)
         else:
             log_incoming_ap(id, APLOG_RATE, APLOG_FAILURE, saved_json, 'Unfound poll choice ' + choice_text)
@@ -4592,8 +4582,8 @@ def process_question_answer(user, store_ap_json, request_json, announced):
 
 
 def may_moderate(community: Community, actor) -> bool:
-    """The authority an inbound Add or Remove asks of its actor, and so does an Undo of either: a moderator of
-    the community, or an admin of the community's instance (interop C1 item 3)."""
+    """The authority an inbound Add or Remove asks of its actor, and so does an Undo of either: a moderator of the
+    community, or an admin of the community's instance."""
     return community.is_moderator(actor) or community.is_instance_admin(actor)
 
 
@@ -4639,8 +4629,7 @@ def _process_blocklist_announce(request_json, blocklist, id, saved_json):
 
 def collection_ids(community: Community, collection: str) -> set[str]:
     """What an Add or Remove may name as `community`'s `featured` or `moderators` collection: the URL stored for it, and
-    for a local community the id its Group document publishes, as not every local one has a stored URL (contracts
-    §6)."""
+    for a local community the id its Group document publishes, as not every local one has a stored URL."""
     stored = community.ap_featured_url if collection == 'featured' else community.ap_moderators_url
     ids = {stored} if stored else set()
     if community.is_local():
@@ -4651,9 +4640,9 @@ def collection_ids(community: Community, collection: str) -> set[str]:
 def process_add(core_activity, user, community, feed, announced, id, saved_json, session, undo=False, relay=None):
     """An Add: make a moderator, sticky a post, or add a community to a feed.
 
-    `undo` is set when this runs for an Undo of a Remove (interop C1 item 3). A target that is already in the
-    added state is then a logged no-op, not a second write. `relay` is the activity a community of ours announces
-    when this is done (relay_moderation): the Undo, for an Undo; the Add itself otherwise."""
+    `undo` is set when this runs for an Undo of a Remove. A target that is already in the added state is then a logged
+    no-op, not a second write. `relay` is the activity a community of ours announces when this is done
+    (relay_moderation): the Undo, for an Undo; the Add itself otherwise."""
     if not announced and not feed:
         community = find_community(core_activity)
     if feed and isinstance(core_activity.get('object'), dict) and 'id' in core_activity['object']:
@@ -4681,7 +4670,7 @@ def process_add(core_activity, user, community, feed, announced, id, saved_json,
         else:
             log_incoming_ap(id, APLOG_ADD, APLOG_FAILURE, saved_json, 'Cannot find community to add to feed')
     elif community:
-        if community.is_gone():   # interop C1 item 10: read-only, moderator changes included
+        if community.is_gone():
             log_incoming_ap(id, APLOG_ADD, APLOG_IGNORED, saved_json, GROUP_DELETED_MESSAGE)
             return
         if not may_moderate(community, user):
@@ -4747,9 +4736,9 @@ def process_add(core_activity, user, community, feed, announced, id, saved_json,
 def process_remove(core_activity, user, community, feed, announced, id, saved_json, session, undo=False, relay=None):
     """A Remove: demote a moderator, unsticky a post, or take a community out of a feed.
 
-    `undo` is set when this runs for an Undo of an Add (interop C1 item 3). A target that is already in the
-    removed state is then a logged no-op. A feed's Remove (Undo or not) of a community it does not list is a
-    logged no-op too: its auto-unsubscribe loop does not run for it. `relay` is as process_add's."""
+    `undo` is set when this runs for an Undo of an Add. A target that is already in the removed state is then a logged
+    no-op. A feed's Remove (Undo or not) of a community it does not list is a logged no-op too: its auto-unsubscribe
+    loop does not run for it. `relay` is as process_add's."""
     if not announced and not feed:
         community = find_community(core_activity)
     if feed and isinstance(core_activity.get('object'), dict) and 'id' in core_activity['object']:
@@ -4783,7 +4772,6 @@ def process_remove(core_activity, user, community, feed, announced, id, saved_js
                         if not community_to_remove.is_local():  # this is a remote community, so activitypub is needed
                             if not community_to_remove.instance.gone_forever:
                                 follow_id = activity_id('follow', fm_user)
-                                # D89 (owner ruling): the original Follow's id
                                 join_request = session.query(CommunityJoinRequest).filter_by(user_id=fm_user.id,
                                                                                     community_id=community_to_remove.id).first()
                                 if join_request:
@@ -4816,7 +4804,7 @@ def process_remove(core_activity, user, community, feed, announced, id, saved_js
         else:
             log_incoming_ap(id, APLOG_REMOVE, APLOG_FAILURE, saved_json, 'Cannot find community to remove from feed')
     elif community:
-        if community.is_gone():   # interop C1 item 10: read-only, moderator changes included
+        if community.is_gone():
             log_incoming_ap(id, APLOG_REMOVE, APLOG_IGNORED, saved_json, GROUP_DELETED_MESSAGE)
             return
         if not may_moderate(community, user):
@@ -4832,7 +4820,6 @@ def process_remove(core_activity, user, community, feed, announced, id, saved_js
         moderators_urls = collection_ids(community, 'moderators')
         if target.lower() in {url.lower() for url in featured_urls}:
             post = Post.get_by_ap_id(core_activity['object'])
-            # The featured collection holds only this community's posts: one elsewhere is not found here
             if post and post.community_id == community.id:
                 if undo and not post.sticky:
                     log_incoming_ap(id, APLOG_REMOVE, APLOG_IGNORED, saved_json, 'Undo: post is not sticky')
@@ -4895,7 +4882,7 @@ def process_remove(core_activity, user, community, feed, announced, id, saved_js
 def process_chat(user, store_ap_json, core_activity, session):
     saved_json = core_activity if store_ap_json else None
     id = core_activity['id']
-    # A Page or Note reaches here through the Create/Update arm's fallback; label the row by what arrived (D130)
+    # A Page or Note reaches here through the Create/Update arm's fallback; label the row by what arrived
     log_type = APLOG_CHATMESSAGE if core_activity['object']['type'] == 'ChatMessage' else APLOG_CREATE
     sender = session.get(User, user.id)
     recipient_ap_id = None
@@ -4911,7 +4898,7 @@ def process_chat(user, store_ap_json, core_activity, session):
             recipient_ap_id = core_activity['object']['to'][0]
         
     # A Note or Page reaches here only as the Create/Update arm's fallback, and a False return sends it on to be
-    # processed as content, which logs its own outcome: a decline is a failure only for a ChatMessage (P3)
+    # processed as content, which logs its own outcome: a decline is a failure only for a ChatMessage
     declined_chat = log_type == APLOG_CHATMESSAGE
 
     if recipient_ap_id == None:
@@ -4953,7 +4940,7 @@ def process_chat(user, store_ap_json, core_activity, session):
                         return True
             # Find existing conversation to add to
             existing_conversation = Conversation.find_existing_conversation(recipient=recipient, sender=sender)
-            if not existing_conversation:   # a request, unless the recipient follows the sender (spec §6)
+            if not existing_conversation:   # a request, unless the recipient follows the sender
                 existing_conversation = membership.start_conversation(sender, recipient)
             # Save ChatMessage to DB
             encrypted = core_activity['object']['encrypted'] if 'encrypted' in core_activity['object'] else None
@@ -4966,7 +4953,7 @@ def process_chat(user, store_ap_json, core_activity, session):
             if updated_message and (updated_message.sender_id != sender.id or updated_message.recipient_id != recipient.id):
                 log_incoming_ap(id, APLOG_CHATMESSAGE, APLOG_FAILURE, saved_json, 'Message belongs to a different sender or recipient')
                 return True
-            emoji = remote_emoji(core_activity['object'], sender.instance_id, session)   # custom_emoji
+            emoji = remote_emoji(core_activity['object'], sender.instance_id, session)
             if not updated_message:
                 new_message = ChatMessage(sender_id=sender.id, recipient_id=recipient.id,
                                           conversation_id=existing_conversation.id,
@@ -5001,7 +4988,7 @@ def process_chat(user, store_ap_json, core_activity, session):
 
             membership.message_sent(existing_conversation.id, sender.id)
             publish_sse_event(f"messages:{recipient.id}", json.dumps({'conversation': existing_conversation.id}))
-            if membership.notifies(existing_conversation.id, recipient.id):   # not a request of theirs, nor muted
+            if membership.notifies(existing_conversation.id, recipient.id):
                 targets_data = {'gen': '0', 'conversation_id': existing_conversation.id, 'message_id': message_id}
                 notify = Notification(title=shorten_string(notification_text + sender.display_name()),
                                       url=f'/chat/{existing_conversation.id}#message_{message_id}',
@@ -5040,7 +5027,7 @@ def feed_profile(actor, feed_owner=None):
     if feed is not None:
         if is_activitypub_request():
             # a local-only feed does not exist to other servers, a feed is its own domain's, and a private one answers
-            # as one nobody holds: no AP client is a member (task 7)
+            # as one nobody holds: no AP client is a member
             if feed_local_only(feed) or owned_elsewhere(feed) or not feed.public:
                 abort(404)
             base = f'{owner_base(feed)}/f/{actor}'
@@ -5108,7 +5095,7 @@ def feed_profile(actor, feed_owner=None):
             return resp
         else:  # browser request - return html
             if not feed_readable_by(feed, current_user.id if current_user.is_authenticated else None):
-                abort(404)   # as for a feed nobody holds, before show_feed's own decorators answer (task 7)
+                abort(404)   # as for a feed nobody holds, before show_feed's own decorators answer
             return feed_routes.show_feed(feed)
     else:
         abort(404)
@@ -5125,7 +5112,6 @@ def feed_outbox(actor):
     # but I dont think it makes sense to have the Add/Remove activities in a list
     # for a Feed, so for now this will just be the same as the /following collection
     actor = actor.strip()
-    # D177, as user_outbox above
     if not is_activitypub_request():
         return redirect(url_for('activitypub.feed_profile', actor=actor))
     if '@' in actor:
@@ -5135,16 +5121,14 @@ def feed_outbox(actor):
         feed: Feed = actor_to_feed(actor)
 
     # unknown feed - 404 rather than crashing on feed.public below; a local-only feed is unknown there too, and a
-    # private one answers as one nobody holds (task 7)
+    # private one answers as one nobody holds
     if feed is None or feed_local_only(feed) or owned_elsewhere(feed) or not feed.public:
         abort(404)
 
-    # the feed's communities, newest item first, withholding local-only and private ones
     listed = db.session.query(Community).join(FeedItem, FeedItem.community_id == Community.id).filter(
         FeedItem.feed_id == feed.id, Community.local_only.isnot(True), Community.private.isnot(True),
         federating_clause(Community))
     ordered = listed.order_by(desc(FeedItem.id))
-    # D185 (owner ruling): an OrderedCollection, as community_outbox is; paged as it is (D173)
     result = paged_outbox(feed.ap_outbox_url, listed.count(),
                           lambda offset, limit: [c.public_url() for c in ordered.offset(offset).limit(limit).all()])
     resp = jsonify(result)
@@ -5157,7 +5141,6 @@ def feed_outbox(actor):
 @bp.route('/f/<actor>/following', methods=['GET'])
 def feed_following(actor):
     actor = actor.strip()
-    # D177, as user_outbox above
     if not is_activitypub_request():
         return redirect(url_for('activitypub.feed_profile', actor=actor))
     if '@' in actor:
@@ -5166,7 +5149,6 @@ def feed_following(actor):
     else:
         feed: Feed = actor_to_feed(actor)
 
-    # as feed_outbox above
     if feed is None or feed_local_only(feed) or owned_elsewhere(feed) or not feed.public:
         abort(404)
 
@@ -5196,7 +5178,6 @@ def feed_following(actor):
 @bp.route('/f/<actor>/moderators', methods=['GET'])
 def feed_moderators_route(actor):
     actor = actor.strip()
-    # D177, as user_outbox above
     if not is_activitypub_request():
         return redirect(url_for('activitypub.feed_profile', actor=actor))
     if '@' in actor:
@@ -5204,25 +5185,25 @@ def feed_moderators_route(actor):
         abort(400)
     else:
         feed: Feed = actor_to_feed(actor)
-    # a private feed answers as one nobody holds, here as at every feed endpoint (D1394, task 7)
+    # a private feed answers as one nobody holds, here as at every feed endpoint
     if feed is not None and (feed_local_only(feed) or owned_elsewhere(feed) or not feed.public):
-        abort(404)   # as feed_profile
+        abort(404)
     if feed is not None:
         # currently feeds only have the one owner, but lets make this a list in case we want to
         # expand that in the future
-        # D170: a feed whose user_id is null or dangling has no owner to list
+        # a feed whose user_id is null or dangling has no owner to list
         owner = db.session.get(User, feed.user_id) if feed.user_id is not None else None
         moderators = [owner] if owner is not None else []
         moderators_data = {
             "@context": default_context(),
             "type": "OrderedCollection",
-            "id": f"{owner_base(feed)}/f/{actor.lower()}/moderators",  # D184: canonical, whatever the caller's casing
+            "id": f"{owner_base(feed)}/f/{actor.lower()}/moderators",  # canonical, whatever the caller's casing
             "totalItems": len(moderators),
             "orderedItems": []
         }
 
         for moderator in moderators:
-            moderators_data['orderedItems'].append(moderator.public_url())  # D183: as community_moderators_route
+            moderators_data['orderedItems'].append(moderator.public_url())
 
         resp = jsonify(moderators_data)
         resp.content_type = ap_media_type()
@@ -5236,7 +5217,6 @@ def feed_moderators_route(actor):
 @bp.route('/f/<actor>/followers', methods=['GET'])
 def feed_followers(actor):
     actor = actor.strip()
-    # D177, as user_outbox above
     if not is_activitypub_request():
         return redirect(url_for('activitypub.feed_profile', actor=actor))
     if '@' in actor:
@@ -5244,18 +5224,17 @@ def feed_followers(actor):
         abort(400)
     else:
         feed: Feed = actor_to_feed(actor)
-        # D1394, as feed_moderators_route above
         if feed is not None and (feed_local_only(feed) or owned_elsewhere(feed) or not feed.public):
-            abort(404)   # as feed_profile
+            abort(404)
         if feed is not None:
             result = {
                 "@context": default_context(),
-                "id": f'{owner_base(feed)}/f/{actor.lower()}/followers',  # D184, as feed_moderators_route
+                "id": f'{owner_base(feed)}/f/{actor.lower()}/followers',
                 "type": "Collection",
                 # a local-only member does not exist to other servers
                 "totalItems": db.session.query(FeedMember).join(User, User.id == FeedMember.user_id).filter(
                     FeedMember.feed_id == feed.id, federating_clause(User)).count(),
-                "items": []  # D175: intended (owner ruling) - a real count, but the member list is private
+                "items": []  # a real count, but the member list is private
             }
             resp = jsonify(result)
             resp.content_type = ap_media_type()
@@ -5275,6 +5254,7 @@ def _blocklists_federate_here():
 
 
 def _served_blocklist_or_404(actor: str) -> Blocklist:
+    """The local blocklist named `actor`, on the domain that names blocklists; 404 for anything else."""
     _blocklists_federate_here()
     return _local_blocklist_or_404(actor)
 
@@ -5395,7 +5375,7 @@ def blocklist_followers(actor):
 @bp.route('/activitypub/externalInteraction', methods=['GET'])
 def activitypub_external_interaction():
     """The "subscribe from your own instance" hand-off: a caller names a community by `uri` and is redirected to its
-    page, where Join is a form (D994 sibling). 404 without a `uri`, or for one that names no community (D1399)."""
+    page, where Join is a form. 404 without a `uri`, or for one that names no community."""
     uri = request.args.get('uri')
     if not uri:
         abort(404)
@@ -5410,8 +5390,7 @@ def quote_boost_auth():
     """The `result` URL of a FEP-044f Accept: a peer dereferences it to check that a quote was authorised here.
 
     `stamp` is `<quoted id>;<quoting id>`. Anyone can make one up, so this answers only for a public post or comment of
-    a local author whose quote process_quote_boost recorded as a QuoteAuthorization (R205, owner ruling; D1399); 404 for
-    anything else."""
+    a local author whose quote process_quote_boost recorded as a QuoteAuthorization; 404 for anything else."""
     stamp = request.args.get('stamp')
     if not stamp:
         return abort(404)
@@ -5424,7 +5403,7 @@ def quote_boost_auth():
         quoted = PostReply.get_by_ap_id(local_post_id)
     if quoted is None or quoted.author is None or not quoted.author.is_local():
         return abort(404)
-    if not is_open(quoted):     # Amendment B (S7.4): its canQuote names only the author
+    if not is_open(quoted):     # its canQuote names only the author
         return abort(404)
     approved = {'post_id': quoted.id} if isinstance(quoted, Post) else {'post_reply_id': quoted.id}
     if QuoteAuthorization.query.filter_by(quoting_uri=remote_post_id, **approved).first() is None:

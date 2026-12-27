@@ -1,5 +1,5 @@
-{#- Reply to a comment on a page of its own (post.add_reply; plan P1 task 10): what is being answered, then the form.
-    The Reply link opens this when scripts are off. -#}
+{#- Reply to a comment on a page of its own (post.add_reply): what is being answered, then the form. The Reply link
+    opens this when scripts are off. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
 {% set context_tokens = ('community', post.community.id) %}

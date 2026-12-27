@@ -1,4 +1,4 @@
-"""Mastodon's notifications (v1; plan W1.2). PieFed's that have a Mastodon form:
+"""Mastodon's notifications (v1). PieFed's that have a Mastodon form:
 
 - a new post by a person or community the viewer follows, or in a topic or feed they watch: `status`;
 - a reply to their post or comment, and a mention of them: `mention`, with the reply or mentioning status;
@@ -29,11 +29,13 @@ _PG_INT_MAX = 2 ** 31 - 1
 
 
 def _int(name: str) -> int | None:
+    """A notification id of the query, or None for a missing or impossible one."""
     value = request.args.get(name, '')
     return int(value) if value.isdigit() and 0 < int(value) <= _PG_INT_MAX else None
 
 
 def _limit() -> int:
+    """The page size asked for, from 1 to MAX_LIMIT."""
     value = request.args.get('limit', '')
     return min(max(int(value), 1), MAX_LIMIT) if value.isdigit() else DEFAULT_LIMIT
 
@@ -66,8 +68,8 @@ def shown(rows: list[Notification], viewer_id: int) -> list[tuple]:
     told = []
     for notification, hidden in zip(rows, hidden_notifications(rows)):
         author = db.session.get(User, notification.author_id) if notification.author_id else None
-        if notification.notif_type not in TYPES:   # a kind with no Mastodon form (C2S stage 24, W1): no subject to
-            if not hidden and (author is None or author.id not in muted):   # read; told unless hidden or muted
+        if notification.notif_type not in TYPES:  # a kind with no Mastodon form has no subject to read
+            if not hidden and (author is None or author.id not in muted):
                 told.append((notification, author, None))
             continue
         if hidden or author is None or author.deleted or author.id in muted:
@@ -81,6 +83,7 @@ def shown(rows: list[Notification], viewer_id: int) -> list[tuple]:
 
 
 def entity(notification: Notification, author: User, subject, page: Page) -> dict:
+    """Mastodon's Notification of one that `shown` told; `page` holds the statuses and authors of the whole answer."""
     entity = {'id': str(notification.id), 'type': TYPES[notification.notif_type],
               'created_at': timestamp(notification.created_at), 'group_key': f'ungrouped-{notification.id}',
               'account': page.account(author)}
@@ -95,7 +98,7 @@ def page_rows() -> list[Notification]:
     """The viewer's notifications of the kinds asked for, one page as `max_id`, `since_id`, `min_id` and `limit` cut
     it, newest first: the rows read, before `shown` leaves any out."""
     query = Notification.query.filter(Notification.user_id == g.oauth_user.id, Notification.notif_type.in_(_kinds()))
-    if muted := shared_user.muted_ids(g.oauth_user.id, notifications_only=True):   # a mute with its notifications
+    if muted := shared_user.muted_ids(g.oauth_user.id, notifications_only=True):
         query = query.filter(Notification.author_id.not_in(muted))
     if (max_id := _int('max_id')) is not None:
         query = query.filter(Notification.id < max_id)
@@ -121,11 +124,12 @@ def told_page(told: list[tuple]) -> Page:
 @bp.route('/api/v1/notifications')
 @require_oauth('read:notifications')
 def notifications():
+    """The person's notifications, a page at a time."""
     rows = page_rows()
     told = shown(rows, g.oauth_user.id)
     page = told_page(told)
     response = jsonify([entity(notification, author, subject, page) for notification, author, subject in told])
-    if rows:   # the rows read, not only those shown: a page of hidden ones still leads on
+    if rows:  # the rows read, not only those shown: a page of hidden ones still leads on
         response.headers['Link'] = links(str(rows[0].id), str(rows[-1].id))
     return response
 
@@ -143,12 +147,14 @@ def own_shown(notification_id: int) -> tuple | None:
 
 
 def _not_found():
+    """Mastodon's 404 answer."""
     return jsonify({'error': 'Record not found'}), 404
 
 
 @bp.route('/api/v1/notifications/<int:notification_id>')
 @require_oauth('read:notifications')
 def one_notification(notification_id):
+    """One notification."""
     if (told := own_shown(notification_id)) is None:
         return _not_found()
     return jsonify(entity(*told, told_page([told])))
@@ -165,6 +171,7 @@ def dismiss(notification_id: int):
 @bp.route('/api/v1/notifications/<int:notification_id>/dismiss', methods=['POST'])
 @require_oauth('write:notifications')
 def dismiss_notification(notification_id):
+    """Dismisses one notification."""
     return dismiss(notification_id)
 
 
@@ -198,4 +205,5 @@ def unread_count():
 @bp.route('/api/v1/notifications/unread_count')
 @require_oauth('read:notifications')
 def unread_count_v1():
+    """The unread count."""
     return unread_count()

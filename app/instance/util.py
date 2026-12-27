@@ -7,8 +7,7 @@ from app.extensions import celery
 from app.constants import SRC_API
 from app.local_only import refuses_remote_contact
 from app.models import User
-# The module, not the names: app.shared.user reaches this file through a blueprint
-# package before they are defined (import cycle: app.shared.user)
+# The module, not the names: app.shared.user reaches this file through a blueprint package before they are defined.
 import app.shared.user as shared_user
 from app.user.utils import search_for_user
 from app.utils import validate_email, get_task_session, patch_db_session
@@ -23,7 +22,7 @@ def mastodon_csv_handles(csv_bytes: bytes) -> list[str]:
     field is not a handle (the header, blank lines) are skipped. Raises csv.Error for a file that will not parse as
     CSV.
     """
-    # D805: UTF-8, else Latin-1, which decodes any bytes. A byte-order mark decodes as U+FEFF, stripped below.
+    # Latin-1 decodes any bytes. A byte-order mark decodes as U+FEFF, stripped below.
     try:
         csv_text = csv_bytes.decode('utf-8')
     except UnicodeDecodeError:
@@ -42,9 +41,9 @@ def bulk_follow(user_id, to_follow):
                 following_user = session.get(User, user_id)
                 auth_token = f"Bearer {following_user.encode_jwt_token()}"
                 for tf in to_follow:
-                    user = search_for_user(tf, retry=True)   # a Celery task: it may wait (D738)
+                    user = search_for_user(tf, retry=True)  # may wait: this runs in a Celery task
                     if user and following_user.is_following(user) == 'no' and \
-                            not refuses_remote_contact(following_user, user):   # follow_user refuses it
+                            not refuses_remote_contact(following_user, user):
                         shared_user.follow_user(user.id, src=SRC_API, auth=auth_token)
         except Exception:
             session.rollback()

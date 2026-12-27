@@ -1,4 +1,4 @@
-"""Bitcoin's price, fixed once a day at midnight UTC (plan 2026-11-15-btc-daily-price.md, B1, B2, B5).
+"""Bitcoin's price, fixed once a day at midnight UTC.
 
 Day D's rate holds from just after D 00:00 UTC until D+1 00:00 UTC inclusive, so a checkout at exactly midnight takes
 yesterday's. An hourly job fixes today's rate as soon as it can be read; until then, yesterday's holds.
@@ -27,6 +27,7 @@ def sats_for(price_minor: int, currency: str, rate: Decimal) -> int:
 
 
 def btc_text(sats: int) -> str:
+    """Sats as bitcoin with all eight places, '0.00013320': for an invoice and for the page."""
     return f'{Decimal(sats) / SATS:.8f}'
 
 
@@ -42,14 +43,14 @@ def to_sats(text) -> int:
 
 
 def rate_on(moment: datetime, currency: str) -> BtcDailyRate | None:
-    """The rate a checkout at `moment` takes (B2): the latest day whose midnight is strictly before it."""
+    """The rate a checkout at `moment` takes: the latest day whose midnight is strictly before it."""
     rows = BtcDailyRate.query.filter(BtcDailyRate.currency == currency.lower(), BtcDailyRate.day <= moment.date()) \
         .order_by(BtcDailyRate.day.desc()).limit(2).all()
     return next((row for row in rows if datetime.combine(row.day, time()) < moment), None)
 
 
 def fix_today(now: datetime | None = None, currency: str | None = None) -> BtcDailyRate | None:
-    """Fix today's rate, once (B1). None if BTCPay isn't set up or can't say, in which case yesterday's holds."""
+    """Fix today's rate, once. None if BTCPay isn't set up or can't say, in which case yesterday's holds."""
     now = now or utcnow()
     currency = (currency or _site_currency()).lower()
     existing = db.session.get(BtcDailyRate, (now.date(), currency))
@@ -79,7 +80,7 @@ def checkout_rate(now: datetime, currency: str) -> BtcDailyRate:
 
 
 def todays_btc_price(price_minor: int | None, currency: str | None) -> str | None:
-    """What /donations shows beside a BTCPay offer's price (B5), from the fixed rate only: showing a page reads nothing."""
+    """What /donations shows beside a BTCPay offer's price, from the fixed rate only: showing a page reads nothing."""
     if price_minor is None or not currency:
         return None
     row = rate_on(utcnow(), currency)
@@ -87,4 +88,5 @@ def todays_btc_price(price_minor: int | None, currency: str | None) -> str | Non
 
 
 def _site_currency() -> str:
+    """The currency the site charges in, US dollars until an admin chooses."""
     return get_setting('payment_currency') or 'usd'

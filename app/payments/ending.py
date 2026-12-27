@@ -1,6 +1,5 @@
-"""When a cancelled subscription ends (plan 2026-11-15-btc-daily-price.md, B6): at the end of its current subscription
-month, counted from its start, or when what was paid for runs out if that is sooner. The exception is a whole refund,
-which ends it at once (`end_now`; refund policy 2026-12-18)."""
+"""When a cancelled subscription ends: at the end of its current subscription month, counted from its start, or when
+what was paid for runs out if that is sooner. The exception is a whole refund, which ends it at once (`end_now`)."""
 import calendar
 from datetime import datetime
 
@@ -48,6 +47,6 @@ def end_at_month_end(subscription: MemberSubscription, now: datetime | None = No
 
 
 def end_now(subscription: MemberSubscription, now: datetime | None = None) -> None:
-    """End the subscription at once: its payment was refunded in whole (refund policy 2026-12-18), so no time of it is
-    paid for. The caller refreshes the member and commits."""
+    """End the subscription at once: its payment was refunded in whole, so no time of it is paid for. The caller
+    refreshes the member and commits."""
     subscription.status, subscription.ended_at, subscription.ends_at = 'ended', now or utcnow(), None

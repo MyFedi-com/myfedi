@@ -1,5 +1,5 @@
-"""A member's Bluesky identity at work (ATProto spec 2026-11-23 §6, A8): what they do here to ATProto content becomes
-a record in their own repo, whether their account is hosted or OAuth.
+"""A member's Bluesky identity at work: what they do here to ATProto content becomes a record in their own repo, whether
+their account is hosted or OAuth.
 
     upvote of an ATProto post or reply   app.bsky.feed.like
     boost of an ATProto post             app.bsky.feed.repost
@@ -56,16 +56,12 @@ MAX_GRAPHEMES = 300
 BACKOFF = (30, 120, 600, 1800, 3600)   # seconds before each retry of a write that failed for now
 LOCK = 'atproto:identity:'           # + user, kind, subject: one reconciling of a record at a time
 LOCK_SECONDS = 120
-CATCH_UP = timedelta(days=7)           # how far back an identity's first sync reaches for votes, boosts, replies
+CATCH_UP = timedelta(days=7)           # how far back an identity's first sync reaches for votes, boosts and replies
 
 
 class Busy(Exception):
     """Another worker is reconciling the same record."""
 
-
-# --------------------------------------------------------------------------
-# whose identity, and what a thing is on ATProto
-# --------------------------------------------------------------------------
 
 def can_write(connection: SocialConnection | None) -> bool:
     """Whether the connection can write now: not waiting to be reconnected, and, hosted here, active."""
@@ -80,6 +76,7 @@ def identity_of(user_id: int) -> SocialConnection | None:
 
 
 def session_of(tokens: dict) -> Session:
+    """The Session for a connection's opened tokens, hosted or OAuth."""
     if tokens.get('kind') == hosted.HOSTED:
         return hosted.HostedSession(tokens)
     return OAuthSession(tokens)
@@ -130,10 +127,6 @@ def thread_of(reply: PostReply) -> tuple | None:
     return (root, answered) if root is not None and answered is not None else None
 
 
-# --------------------------------------------------------------------------
-# what PieFed holds now
-# --------------------------------------------------------------------------
-
 def wanted(user_id: int, kind: str, target_id: int):
     """What the identity's record of this should say, or None when there should be none: the subject's record
     (a like or repost), the reply itself (a reply), or the account (a follow or block). A member whose domain does
@@ -147,7 +140,7 @@ def wanted(user_id: int, kind: str, target_id: int):
             return None
         model = PostVote if kind == 'like_post' else PostBoost
         mine = model.query.filter_by(user_id=user_id, post_id=post.id)
-        if kind == 'like_post':   # a public upvote: a private one is never marked (`voted`)
+        if kind == 'like_post':   # a private upvote is never marked (`voted`)
             mine = mine.filter(PostVote.effect > 0, PostVote.atproto_like.is_(True))
         if not may_tell(user_id, post):
             return None
@@ -205,10 +198,6 @@ def build(kind: str, subject) -> dict:
     return record
 
 
-# --------------------------------------------------------------------------
-# reconciling
-# --------------------------------------------------------------------------
-
 def written(user_id: int, kind: str, target_id: int) -> AtprotoRecord | None:
     """The record any of the member's Bluesky connections wrote for this, made or still being made."""
     collection, column, _share = KINDS[kind]
@@ -218,6 +207,7 @@ def written(user_id: int, kind: str, target_id: int) -> AtprotoRecord | None:
 
 
 def _spend(tokens: dict, share: str) -> None:
+    """Take one event of the write budget; an OAuth account writes to its own server, so it takes none."""
     if tokens.get('kind') == hosted.HOSTED:
         hosted.spend(share)
 
@@ -282,7 +272,7 @@ def sync(user_id: int, kind: str, target_id: int) -> str | None:
         if row is None and subject is None or row is not None and subject is not None and row.cid:
             return None
         connection = db.session.get(SocialConnection, row.connection_id) if row is not None else identity_of(user_id)
-        if not can_write(connection):   # turned off or to be reconnected: caught up when it can again
+        if not can_write(connection):
             return None
         if subject is None:
             unmake(row)
@@ -298,6 +288,7 @@ def sync(user_id: int, kind: str, target_id: int) -> str | None:
 
 @celery.task(bind=True, max_retries=None)
 def sync_task(self, user_id: int, kind: str, target_id: int) -> None:
+    """`sync` in a worker, retried while the record is busy, the budget is spent or the PDS fails for now."""
     session = get_task_session()
     wait = None
     try:
@@ -322,15 +313,12 @@ def sync_task(self, user_id: int, kind: str, target_id: int) -> None:
 
 
 def later(user_id: int, kind: str, target_id: int) -> None:
+    """Queue a `sync`; in debug mode it runs at once."""
     if current_app.debug:
         sync_task.apply(args=(user_id, kind, target_id))
     else:
         sync_task.delay(user_id, kind, target_id)
 
-
-# --------------------------------------------------------------------------
-# what the action paths call
-# --------------------------------------------------------------------------
 
 def involved(user_id: int) -> bool:
     """Whether the member has an identity, or records one wrote: else nothing they do here goes to Bluesky."""
@@ -369,6 +357,7 @@ def voted(user_id: int, item, public: bool) -> None:
 
 
 def boosted(user_id: int, post: Post) -> None:
+    """The member boosted an ATProto post, or took the boost back."""
     if actors.is_atproto(post.author) and involved(user_id):
         later(user_id, 'repost', post.id)
 
@@ -380,11 +369,13 @@ def replied(reply: PostReply) -> None:
 
 
 def followed(user_id: int, actor: User) -> None:
+    """The member followed or unfollowed an ATProto account."""
     if actors.is_atproto(actor) and involved(user_id):
         later(user_id, 'follow', actor.id)
 
 
 def blocked(user_id: int, actor: User) -> None:
+    """The member blocked or unblocked an ATProto account."""
     if actors.is_atproto(actor) and involved(user_id):
         later(user_id, 'block', actor.id)
 
@@ -451,10 +442,6 @@ def sweep() -> int:
         later(*item)
     return len(work)
 
-
-# --------------------------------------------------------------------------
-# the in-place offer (§8)
-# --------------------------------------------------------------------------
 
 def offer(user, post) -> dict | None:
     """What a member with no Bluesky identity is offered on an ATProto post, so their likes, boosts and replies

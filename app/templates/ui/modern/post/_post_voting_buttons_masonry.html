@@ -1,3 +1,4 @@
-{#- The masonry layout's vote control: modern pages have one control for every layout (plan P1 task 4). -#}
+{#- The vote control under the name the vote route uses for classic's masonry layout (app/shared/post.py): modern pages
+    have one control for every layout. -#}
 {% from 'ui/modern/_components/vote.html' import vote with context -%}
 {{ vote(post, 'post', recently_upvoted, recently_downvoted, community, label=post.title) }}

@@ -1,13 +1,13 @@
-{#- A post and its comments (plan P1 task 8; mockup Thread). The route is show_post's, unchanged; the reply box posts
-    to this same URL, as classic's does. The post's community's token set applies. A microblog post opens in its home
-    mode (P2 task 7, Q5): it claims Microblog mode and leads with the post as a note, its author beside it. -#}
+{#- A post and its comments (show_post in app/post/routes.py); the reply box posts to this same URL, as classic's does.
+    The post's community's token set applies. A post opens in its home mode: a microblog post claims Microblog and leads
+    with the post as a note, its author beside it; a video or an episode claims Tube and leads with the player. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
 {% from 'ui/modern/_components/layout.html' import side_card with context %}
 {% from 'ui/modern/_components/people.html' import username, community_link with context %}
 {% set context_tokens = ('community', post.community.id) %}
 {% set conversation = is_microblog_post(post) %}
-{% set watching = not conversation and watch_page(post) %}   {#- P3 task 4: a video or an episode at home in Tube #}
+{% set watching = not conversation and watch_page(post) %}
 {% set claimed = claim_mode('microblog') if conversation else (claim_mode('tube') if watching else '') %}
 {% from 'ui/modern/_components/note.html' import note with context %}
 
@@ -134,8 +134,7 @@
 {% endblock %}
 
 {% block scripts -%}
-{#- Where the reader stopped and which comments are new, kept in this browser (calm reading §7). data-now is the
-    server's clock, so a device's wrong clock does not mark old comments new. -#}
+{#- data-now is the server's clock, so a device's wrong clock does not mark old comments new. -#}
 <script type="module" src="{{ url_for('static', filename='js/reading.js', changed=getmtime('js/reading.js')) }}" nonce="{{ nonce }}" id="m-reading-js" data-post="{{ post.id }}" data-now="{{ pendulum.now('UTC').format('YYYY-MM-DDTHH:mm:ss') }}Z" data-new="{{ _('New') }}" data-one="{{ _('1 new comment since your last visit') }}" data-many="{{ _('{n} new comments since your last visit') }}" data-jump="{{ _('Go to the first') }}" data-resume="{{ _('Continue where you left off') }}"></script>
 {% if watching %}<script type="module" src="{{ url_for('static', filename='js/player.js', changed=getmtime('js/player.js')) }}" nonce="{{ nonce }}"></script>{% endif %}
 {%- endblock %}

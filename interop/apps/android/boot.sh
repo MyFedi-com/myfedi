@@ -11,16 +11,13 @@ done
 [ -e /dev/kvm ] || { echo "boot: no /dev/kvm: run the emulator service with the kvm device" >&2; exit 1; }
 
 # A fresh data partition every boot: no state carries from one run to the next. `-gpu guest` renders inside the guest,
-# so the emulator's host-side renderer (gfxstream) never runs: under swiftshader_indirect the emulator segfaulted the
-# moment Summit 1.88 drew its first frame (with or without Vulkan), and under swangle_indirect it hit a deliberate trap
-# (ud2) in gfxstream's GLES decoder, gles2_decoder_context_t::decode, the moment Thunder (Flutter) drew. Both were the
-# emulator dying, not the app, and guest rendering runs all three apps.
+# so the emulator's host-side renderer (gfxstream) never runs: under swiftshader_indirect and swangle_indirect it
+# crashes the whole emulator when some apps draw (Summit, Thunder).
 emulator -avd harness -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -gpu guest \
     -no-metrics -netdelay none -netspeed full &
 emulator=$!
 # One adb server for the whole life of the container, listening on every interface: the runner connects to
-# android-emulator:5037, and this script's own adb commands use the same server. (Restarting it for the network once
-# the device was ready raced the old server's exit: "could not install *smartsocket* listener: Address already in use".)
+# android-emulator:5037, and this script's own adb commands use the same server.
 adb -a -P 5037 start-server
 adb wait-for-device
 i=0
@@ -80,7 +77,6 @@ adb shell "set -e
     settings put global transition_animation_scale 0
     settings put global animator_duration_scale 0"
 adb shell "ls /system/etc/security/cacerts/$hash.0" > /dev/null
-# from 14 on, what an app reads: the APEX directory as zygote's children see it
 if adb shell "[ -d /apex/com.android.conscrypt/cacerts ]"; then
     zygote=$(adb shell "pidof zygote64 || pidof zygote" | tr -d '\r' | cut -d' ' -f1)
     adb shell "nsenter --mount=/proc/$zygote/ns/mnt -- ls /apex/com.android.conscrypt/cacerts/$hash.0" > /dev/null \
@@ -111,6 +107,7 @@ adb shell "set -e
     svc data disable"
 # Wi-Fi alone (mobile data off: apps that sync on Wi-Fi only wait on a cellular one), checked anew by turning it off
 # and on and joining the emulator's open network (AndroidWifi) again; again until it is up and validated
+# Whether Android counts the Wi-Fi network as validated, which is what apps wait for.
 validated() { adb shell dumpsys connectivity | grep -E 'Transports: WIFI.*VALIDATED' > /dev/null; }
 for attempt in 1 2 3 4; do
     adb shell "svc wifi disable; sleep 2; svc wifi enable; sleep 3; cmd wifi connect-network AndroidWifi open" \

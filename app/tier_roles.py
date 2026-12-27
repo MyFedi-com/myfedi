@@ -1,13 +1,13 @@
-"""Roles carried by subscription tiers (plan docs/superpowers/plans/2026-11-16-tier-roles.md).
+"""Roles carried by subscription tiers.
 
-A member holds the roles of the tiers they subscribe to while they have access (T2): a grant marked `via_tier`, made
-here and ended here. It ends by its expiry: when a tier no longer gives the role, the grant expires when the member's
-access does (the lapse grace, where the account lapses on its domain; else at once). The checks ignore an expired grant
-and app.roles.remove_expired_grants deletes it. A role an admin granted is never touched here (D2).
+A member holds the roles of the tiers they subscribe to while they have access: a grant marked `via_tier`, made here and
+ended here. It ends by its expiry: when a tier no longer gives the role, the grant expires when the member's access does
+(the lapse grace, where the account lapses on its domain; else at once). The checks ignore an expired grant and
+app.roles.remove_expired_grants deletes it. A role an admin granted is never touched here.
 
 Only the models are needed, so that app.complimentary (which app.utils imports) and app.payments.core can give roles.
-The caches that hold role names belong to the API's views, which import far more: `role_names_changed` tells them,
-and app.roles listens.
+The caches that hold role names belong to the API's views, which import far more: `role_names_changed` tells them, and
+app.roles listens.
 """
 from datetime import timedelta
 
@@ -21,7 +21,7 @@ from app.permission_cache import permissions_changed
 from app.permissions import home_domain_id
 from app.storefront import domain_by_id, paid_registration
 
-# Sent when a member's roles changed here, so whatever caches role names (badges, `is_admin`) empties itself (RB15)
+# Sent when a member's roles changed here, so whatever caches role names (badges, `is_admin`) empties itself
 role_names_changed = Namespace().signal('role-names-changed')
 
 
@@ -32,7 +32,7 @@ def offer_roles(offer: Offer) -> list[Role]:
 
 
 def _wanted(user: User) -> dict[int, str]:
-    """Each role the member's active subscriptions give, with the title of a tier that gives it (D3)."""
+    """Each role the member's active subscriptions give, with the title of a tier that gives it."""
     rows = db.session.execute(
         select(offer_role.c.role_id, Offer.title).select_from(MemberSubscription)
         .join(Offer, Offer.id == MemberSubscription.offer_id)
@@ -46,9 +46,10 @@ def _wanted(user: User) -> dict[int, str]:
 
 
 def access_ends(user: User):
-    """When the member's access ends (T2): the lapse grace after their subscription ended, where their domain charges
-    now; otherwise, and once that has passed, now. The domain is asked again: a tier's roles changing, or a grant
-    running out, syncs members without refresh_access, and a lapse kept from when the domain charged gives no grace."""
+    """When the member's access ends: the lapse grace after their subscription ended, where their domain charges now;
+    otherwise, and once that has passed, now. The domain is asked again: a tier's roles changing, or a grant running
+    out, syncs members without refresh_access, and a lapse kept from when the domain charged gives no grace.
+    """
     now = utcnow()
     if user.access_lapsed_at is None:
         return now
@@ -59,8 +60,9 @@ def access_ends(user: User):
 
 
 def sync_tier_roles(user: User) -> bool:
-    """Grant the roles the member's tiers give, and set the end of those they no longer give (D3). Whether anything
-    changed; the caller commits. A member's permissions are re-read on their next request."""
+    """Grant the roles the member's tiers give, and set the end of those they no longer give. Whether anything changed;
+    the caller commits. A member's permissions are re-read on their next request.
+    """
     wanted = _wanted(user)
     grants = {grant.role_id: grant for grant in RoleGrant.query.filter_by(user_id=user.id)}
     changed = False

@@ -1,4 +1,4 @@
-{#- post.post_emoji_set and post.comment_emoji_set on a modern page: the reactions block again (the route passes the
-    post or the comment as `post_reply`; which one it is comes from the route's path). -#}
+{#- The reactions block again, the answer htmx swaps in after post.post_emoji_set and post.comment_emoji_set. The route
+    passes the post or the comment as `post_reply`; which one it is comes from the route's path. -#}
 {% from 'ui/modern/_components/react.html' import reactions with context -%}
 {{ reactions(post_reply, 'post' if request.path.startswith('/post/') else 'comment', post_reply.community) }}

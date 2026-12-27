@@ -1,4 +1,4 @@
-"""A custom theme's counterpart (custom theme tokens spec §3.1, CM2): made with its theme, removed with it.
+"""A custom theme's counterpart: made with its theme, removed with it.
 
 - A theme copied from a shipped theme starts with that theme's counterpart (`classic/<name>.tokens.json`); one copied
   from piefed, or from a base theme that has none, with the modern defaults.
@@ -7,8 +7,8 @@
   seeds from the base theme instead.
 - An imported theme starts with its archive's `tokens.json` when that passes publication's checks, else from its base.
 
-Seeding is never logged: it is part of the theme's creation, which is. It changes nothing for a theme that already
-has a set, so a re-import keeps the look its holders made.
+Seeding is never logged: it is part of the theme's creation, which is. It changes nothing for a theme that already has a
+set, so a re-import keeps the look its holders made.
 """
 from __future__ import annotations
 
@@ -64,8 +64,8 @@ def _copied_uploads(source_id: int, theme_id: int) -> dict[int, int]:
 
 
 def seed_theme(theme, source=None, data=None) -> None:
-    """Give custom theme `theme` its counterpart, unless it has one: `data` (an imported archive's), else custom
-    theme `source`'s published set, else its base theme's (CM2). Commits."""
+    """Give custom theme `theme` its counterpart, unless it has one: `data` (an imported archive's), else custom theme
+    `source`'s published set, else its base theme's. Commits."""
     if sets.row_of('theme', theme.id) is not None:
         return
     candidates = []

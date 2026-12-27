@@ -1,3 +1,5 @@
+{# Admin page of one domain's connected accounts (admin.admin_domain_connections): each service on, off or as the
+   instance has it, and the domain's own apps in place of the instance's. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

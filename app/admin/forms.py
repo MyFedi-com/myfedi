@@ -59,15 +59,14 @@ def no_nul(form, field):
 LOGO_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'svg']
 
 
-# The header taglines' room: a few dozen lines, each shown whole or cut short to fit the header
 TAGLINES_MAX_LENGTH = 4000
 
 
 class SiteProfileForm(FlaskForm):
-    """One domain's profile and look (spec 2026-11-20-multitenant-domain-config MT4). On a sister domain a blank field
-    is the default domain's value. The logos have no FileAllowed: an upload the route will not take is a 400
-    (`save_logo_upload`), not a form error. The contact address is required of the default domain only, which the route
-    checks."""
+    """One domain's profile and look. On a sister domain a blank field is the default domain's value. The logos have no
+    FileAllowed: an upload the route will not take is a 400 (`save_logo_upload`), not a form error. The contact
+    address is required of the default domain only, which the route checks.
+    """
     name = StringField(_l('Site Name'), validators=[Length(max=256), no_nul])
     description = StringField(_l('Tagline'), validators=[Length(max=256), no_nul])
     taglines = TextAreaField(_l('Header taglines'), validators=[Length(max=TAGLINES_MAX_LENGTH), no_nul],
@@ -78,9 +77,9 @@ class SiteProfileForm(FlaskForm):
     logo_dark = FileField(_l('Logo for dark mode'), validators=[FileAllowed(LOGO_EXTENSIONS, 'Images only!')],
                           render_kw={'accept': 'image/*'})
     remove_logo_dark = BooleanField(_l('Remove the dark mode logo'))
-    # Checked by the route: a theme it does not offer, or none posted, keeps the one stored
+    # The route checks it: a theme it does not offer, or none posted, keeps the one stored
     default_theme = SelectField(_l('Default theme (both interfaces)'), choices=[], validate_choice=False, render_kw={'class': 'form-select'})
-    # The modern UI (modern UI spec §11). Checked by the route against UI_CHOICES and OFFER_CHOICES, as default_theme is
+    # The route checks these too
     default_ui = SelectField(_l('Default interface'), choices=[], validate_choice=False, render_kw={'class': 'form-select'})
     offer_modern_ui = SelectField(_l('Offer the modern interface to members'), choices=[], validate_choice=False,
                                   render_kw={'class': 'form-select'})
@@ -107,7 +106,7 @@ class SiteProfileForm(FlaskForm):
 
 
 class CustomThemeForm(FlaskForm):
-    """A custom theme's stylesheet (custom themes spec §3.2). Its size cap is config, checked by the route."""
+    """A custom theme's stylesheet. Its size cap is config, checked by the route."""
     css = TextAreaField(_l('CSS'), validators=[no_nul], render_kw={'rows': 30, 'class': 'font-monospace',
                                                                   'spellcheck': 'false'})
     submit = SubmitField(_l('Save'))
@@ -117,13 +116,15 @@ ADMIN_SCOPE_ROLE_DEFAULT = _l('The role named Staff (the default)')
 
 
 class CustomizerForm(FlaskForm):
-    """The theme customizer's address (modern UI P6, spec §8), on the admin Themes page: an https origin, or empty for
-    none. Instance-wide; previews may be framed by this origin alone."""
+    """The theme customizer's address, on the admin Themes page: an https origin, or empty for none. Instance-wide;
+    previews may be framed by this origin alone.
+    """
     customizer_url = StringField(_l('Theme customizer address'), validators=[Optional(), Length(max=200)],
                                  render_kw={'placeholder': 'https://customizer.example'})
     customizer_submit = SubmitField(_l('Save the customizer address'))
 
     def validate_customizer_url(self, field):
+        """Refuse anything but a bare https origin."""
         if field.data and origin_of(field.data) is None:
             raise ValidationError(_l('An https address with no path, such as https://customizer.example.'))
 
@@ -177,13 +178,12 @@ class SiteMiscForm(FlaskForm):
              (REFERRAL_MODE, _l('Referral code'))]
     registration_mode = SelectField(_l('Registration mode'), choices=select_choices(types), default=1, coerce=str, render_kw={'class': 'form-select'})
     application_question = TextAreaField(_l('Question to ask people applying for an account'))
-    # 'staff' means the holders of the 'generate referral codes' permission, which the seeded Staff role has
     referral_generator_options = [('admins', _l('Admins only')),
                                   ('staff', _l('Admins and holders of "generate referral codes"')),
                                   ('all', _l('All local users'))]
     referral_generators = SelectField(_l('Who can generate referral codes?'),
                                       choices=select_choices(referral_generator_options), coerce=str,
-                                      validate_choice=False, render_kw={'class': 'form-select'})   # checked on save
+                                      validate_choice=False, render_kw={'class': 'form-select'})
     referral_max_per_code = IntegerField(_l('Max signups per referral code (0 = unlimited)'),
                                          validators=[Optional(), NumberRange(min=0, max=1000000)])
     referral_max_per_user = IntegerField(_l('Max referrals per user, lifetime (0 = unlimited)'),
@@ -199,7 +199,7 @@ class SiteMiscForm(FlaskForm):
     language_id = SelectField(_l('Primary language'), validators=[DataRequired()], coerce=int, render_kw={'class': 'form-select'})
     additional_js = TextAreaField(_l('Additional JS'))
     # InputRequired, because admin_misc() calls int() on this field unguarded; not DataRequired(), which would reject a
-    # legitimate 0.
+    # legitimate 0
     read_posts_cutoff = IntegerField(_l('Trim read posts table after this many days'),
                                      validators=[InputRequired(), NumberRange(min=0)])
     max_album_images = IntegerField(_l('Most images in one post'),
@@ -221,12 +221,11 @@ class SiteMiscForm(FlaskForm):
     show_inoculation_block = BooleanField(_l('Show Rational Discourse Toolkit in sidebar'))
     allow_default_user_add_remote_community = BooleanField(_l('Allow non-admins to add remote communities'))
     honeypot = BooleanField(_l('Honeypot to block bad crawlers'))
-    # Onion login and registration, and registration anywhere the admin picked it (app/onion_guard.py): leading zero bits of the proof-of-work. 0 asks no work, though
-    # a challenge or the no-JavaScript wait is still required. Optional: a save that leaves it out keeps the setting.
+    # Leading zero bits. 0 asks no work, though a challenge or the no-JavaScript wait is still required
+    # (app/onion_guard.py). Optional: a save that leaves it out keeps the setting.
     onion_pow_difficulty = IntegerField(_l('Proof-of-work difficulty (bits; each one doubles the work)'),
                                         validators=[Optional(), NumberRange(min=0, max=MAX_POW_DIFFICULTY)])
-    # Onion remote-media cache (app/onion_media.py), in MiB here and bytes in the settings. Optional like the above.
-    # modern UI P5 (MU9, MU18): a remote community whose federated theme is a shipped one takes its token counterpart
+    # In MiB here and bytes in the settings (app/onion_media.py). Optional like the above.
     remote_community_themes = BooleanField(_l("In the modern UI, show remote communities in their own theme"))
     remote_image_cache_days = IntegerField(_l("Keep local copies of remote posts' images for this many days (0 = forever)"),
                                            validators=[Optional(), NumberRange(min=0, max=36500)])
@@ -436,8 +435,9 @@ class CreateOfflineInstanceForm(FlaskForm):
     submit = SubmitField(_l('Save'))
 
     def validate_domain(self, domain):
-        # The value is interpolated into the instance's inbox URL, so an empty box, a path or a space would build a
-        # peer whose inbox points elsewhere (D1321).
+        """Refuse anything but a host name, or one already known here."""
+        # The value is interpolated into the instance's inbox URL, so an empty box, a path or a space would build a peer
+        # whose inbox points elsewhere
         value = domain.data.strip().lower()
         if '/' in value or ' ' in value or '.' not in value:
             raise ValidationError(_l('Enter a domain name, with no https:// and no path'))
@@ -445,8 +445,7 @@ class CreateOfflineInstanceForm(FlaskForm):
             raise ValidationError(_l('That instance is already known here'))
 
 
-# A blocked image's hash is a PDQ hash, 256 bits as text: the bit(256) column refuses anything else, a 500
-# (fuzz-routes finding, 2026-11-13), so the form does first.
+# A PDQ hash, 256 bits as text. The bit(256) column refuses anything else with a 500, so the form does first.
 HASH_BITS = Regexp(r'^[01]*$', message=_l('A hash is 256 characters, each 0 or 1'))
 
 
@@ -465,6 +464,7 @@ class AddBlockedImageForm(FlaskForm):
     submit = SubmitField(_l('Save'))
 
     def validate(self, extra_validators=None):
+        """Require an image's address or its hash, and not both."""
         if not super().validate(extra_validators):
             return False
         if bool(self.url.data.strip()) == bool(self.hash.data.strip()):   # the page asks for one, not both
@@ -501,7 +501,7 @@ class AddUserForm(FlaskForm):
                             coerce=int, render_kw={'class': 'form-select'})
 
     site_domain = SelectField(_l('Domain'), choices=[], coerce=int, render_kw={'class': 'form-select'})
-    # Grants are Admin's alone (RB5): the page shows these to an admin only, and the route refuses them from anyone else
+    # Only an admin grants roles: the page shows these to an admin only, and the route refuses them from anyone else
     grants = SelectMultipleField(_l('Roles to grant'), choices=[], coerce=int, validators=[Optional()],
                                  render_kw={'class': 'form-select'})
     submit = SubmitField(_l('Save'))
@@ -522,15 +522,12 @@ class AddUserForm(FlaskForm):
             raise ValidationError(_l('An account with this email address already exists.'))
 
     def validate_user_name(self, user_name):
-        # Stripped first, as `RegistrationForm.validate_user_name` does: the route stores `form.user_name.data`
-        # verbatim (D1402).
+        # Stripped first, as the route stores `form.user_name.data` verbatim
         user_name.data = user_name.data.strip()
         if '@' in user_name.data:
             raise ValidationError(_l('User names cannot contain @.'))
-        # The charset self-registration enforces: the name is an ordinary local User's, and apply_feed_url_rules puts
-        # it in a regex.
+        # The charset self-registration enforces: apply_feed_url_rules puts a local user's name in a regex
         validate_user_name_charset(user_name)
-        # the account is created on the domain the picker names; an empty picker is the primary domain
         domain = domain_by_id(self.site_domain.data or None)
         user = User.query.filter(local_named(User, user_name.data.strip(), domain)).first()
         if user is not None:
@@ -587,29 +584,38 @@ class EditUserForm(FlaskForm):
 
 
 class IpBlockForm(FlaskForm):
+    """Block an IP address on the Sign-up blocks page."""
+
     ip = StringField(_l('IP address'), validators=[DataRequired(), Length(max=50)])
     comment = StringField(_l('Note'), validators=[Length(max=150)])
     submit = SubmitField(_l('Block address'))
 
 
 class EmailDomainBlockForm(FlaskForm):
+    """Block every address of an e-mail domain on the Sign-up blocks page."""
+
     domain = StringField(_l('E-mail domain'), validators=[DataRequired(), Length(max=255)])
     submit = SubmitField(_l('Block domain'))
 
 
 class EmailBlockForm(FlaskForm):
+    """Block one e-mail address on the Sign-up blocks page."""
+
     email = StringField(_l('E-mail address'), validators=[DataRequired(), Length(max=255)])
     submit = SubmitField(_l('Block address'))
 
 
 class WarnUserForm(FlaskForm):
+    """The text of a warning sent to an account from its edit page."""
+
     text = TextAreaField(_l('Warning'), validators=[DataRequired(), Length(max=5000)])
     submit = SubmitField(_l('Send warning'))
 
 
 class RoleForm(FlaskForm):
-    """A role's name, description and listing (RB17). Its permissions are the `permissions` checkboxes, one per
-    catalogue entry, read with `request.form.getlist` so that a group needs no JavaScript to tick."""
+    """A role's name, description and listing. Its permissions are the `permissions` checkboxes, one per catalogue
+    entry, read with `request.form.getlist` so that a group needs no JavaScript to tick.
+    """
     name = StringField(_l('Name'), validators=[DataRequired(), Length(max=50)])
     description = TextAreaField(_l('Description'), validators=[Length(max=512)], render_kw={'rows': 2})
     listed_publicly = BooleanField(_l('Show this role on the profiles of those who hold it'))
@@ -618,7 +624,7 @@ class RoleForm(FlaskForm):
 
 
 class GrantForm(FlaskForm):
-    """A grant (RB1, RB11). On a role's page the user is named; on a user's page the role is chosen."""
+    """A grant of a role. On a role's page the user is named; on a user's page the role is chosen."""
     user = StringField(_l('User name'), validators=[Optional(), Length(max=255)])
     role = SelectField(_l('Role'), choices=[], coerce=int, validators=[Optional()], render_kw={'class': 'form-select'})
     expires = DateField(_l('Expires (start of the day, UTC)'), validators=[Optional()])
@@ -632,6 +638,8 @@ class GrantForm(FlaskForm):
 
 
 class ExpiryForm(FlaskForm):
+    """When a grant ends; blank for a grant that lasts."""
+
     expires = DateField(_l('Expires (start of the day, UTC)'), validators=[Optional()])
     submit = SubmitField(_l('Set expiry'))
 
@@ -642,7 +650,7 @@ class MoveCommunityForm(FlaskForm):
     submit = SubmitField(_l('Submit'))
 
     def validate_new_url(self, new_url):
-        # The same transform the route applies before writing, so the check sees the name that would collide (D1319).
+        # The same transform the route applies before writing, so the check sees the name that would collide
         name = slugify(new_url.data, separator='_').lower()
         existing_community = Community.query.filter(local_named(Community, name, primary_domain())).first()
         if existing_community:
@@ -679,7 +687,9 @@ class CmsPageForm(FlaskForm):
 
 
 class StripeCredentialsForm(FlaskForm):
-    # Password fields never render their value, which M1 requires: a stored credential can be replaced, never read
+    """Stripe's keys on the Payments page. A blank one keeps what is stored."""
+
+    # Password fields never render their value: a stored credential can be replaced, never read
     secret_key = PasswordField(_l('Stripe secret key'), validators=[Optional(), Length(max=255)],
                                render_kw={'autocomplete': 'off'})
     webhook_secret = PasswordField(_l('Stripe webhook signing secret'), validators=[Optional(), Length(max=255)],
@@ -689,7 +699,7 @@ class StripeCredentialsForm(FlaskForm):
 
 
 class MembershipForm(FlaskForm):
-    """Paid membership on the primary domain (spec 2026-11-15-paid-membership-design.md, plan M1, M8)."""
+    """Paid membership on the primary domain."""
     membership = BooleanField(_l('Joining this site needs a subscription'),
                               description=_l('Accounts made before this is turned on stay free for good, as do admins '
                                              'and anyone holding a role.'))
@@ -702,7 +712,7 @@ class MembershipForm(FlaskForm):
 
 
 class ReferralBenefitForm(FlaskForm):
-    """What a member's referral code gives (plan 2026-11-16 R1-R3): its choices are made by the route."""
+    """What a member's referral code gives: its choices are made by the route."""
     benefit = SelectField(_l('Joining with it gives'), choices=[], render_kw={'class': 'form-select'})
     periods = IntegerField(_l('Number of units of a gift (blank for one)'),
                            description=_l("Each unit is one billing period of the tier: a month, or a year."),
@@ -710,11 +720,13 @@ class ReferralBenefitForm(FlaskForm):
 
 
 class DefaultBenefitForm(ReferralBenefitForm):
+    """What a referral code with no benefit of its own gives."""
+
     save_default = SubmitField(_l('Save'))
 
 
 class OrganizerRewardForm(FlaskForm):
-    """The organizer referral reward (spec 2026-12-17 D1): its choices are made by the route."""
+    """The organizer referral reward: its choices are made by the route."""
     offers = SelectMultipleField(_l('Qualifying tiers (none turns the reward off)'), choices=[], coerce=int,
                                  validators=[Optional()], render_kw={'class': 'form-select'})
     threshold = IntegerField(_l('Paying referred members needed for a free tier'),
@@ -727,6 +739,8 @@ class OrganizerRewardForm(FlaskForm):
 
 
 class ReferralCodeForm(ReferralBenefitForm):
+    """One member's referral code: what it gives, and its limits."""
+
     max_uses = IntegerField(_l('How many may use it (blank for any number)'),
                             validators=[Optional(), NumberRange(min=1, max=1000000)])
     expires_at = DateField(_l('Last day it can be used'), validators=[Optional()])
@@ -735,8 +749,9 @@ class ReferralCodeForm(ReferralBenefitForm):
 
 
 class GiftCodeForm(FlaskForm):
-    """A code: a free period of a tier (paid membership G6), or percent or an amount off a first payment (phase 3 D7).
-    What each kind needs is checked by the route; a code's kind never changes once made."""
+    """A code: a free period of a tier, or percent or an amount off a first payment. What each kind needs is checked by
+    the route; a code's kind never changes once made.
+    """
     code = StringField(_l('Code'), validators=[Optional(), Length(max=64)],
                        description=_l('Leave empty to have one made. One you type needs at least 8 characters, so it '
                                       'cannot be guessed.'))
@@ -762,30 +777,35 @@ class GiftCodeForm(FlaskForm):
 
 
 class ComplimentaryForm(FlaskForm):
-    """Complimentary membership for one account (plan 2026-11-15-complimentary-membership.md, K6)."""
+    """Complimentary membership for one account."""
     grant = SubmitField(_l('Give complimentary membership'))
     end = SubmitField(_l('End complimentary membership'))
 
 
 class EndRefundedForm(FlaskForm):
-    """Ending a paid plan whose payment was refunded in full where the provider does not tell us (refund policy
-    2026-12-18). The box guards against a slip: ending a plan cannot be undone."""
+    """Ending a paid plan whose payment was refunded in full where the provider does not tell us. The box guards against
+    a slip: ending a plan cannot be undone.
+    """
     confirm = BooleanField(_l('Its payment was refunded in full'), validators=[DataRequired()])
     submit = SubmitField(_l('End this plan now'))
 
 
 class PaymentSettingsForm(FlaskForm):
+    """How long a settled payment keeps its link to an account."""
+
     retention_days = IntegerField(_l('Remove the account link from settled payments after this many days'),
                                   validators=[Optional(), NumberRange(min=1, max=36500)])
     save_settings = SubmitField(_l('Save'))
 
 
-# How an offer's title groups it with a tier's others where people sign up (app/payments/tier_choice.py)
+# An offer's title is how signing up groups it with its tier's others (app/payments/tier_choice.py)
 TIER_TITLE = _l('Signing up asks for the tier, period and payment method separately if the titles of a tier\'s offers are '
                 'alike up to the first comma or bracket, as in Gold, monthly (Card).')
 
 
 class OfferForm(FlaskForm):
+    """An offer sold through Stripe. Its amount and period are read from the price it names."""
+
     title = StringField(_l('Title'), validators=[DataRequired(), Length(max=255)], description=TIER_TITLE)
     price_id = StringField(_l('Stripe price ID'), validators=[DataRequired(), Length(max=255)],
                            render_kw={'placeholder': 'price_...'})
@@ -800,6 +820,8 @@ class OfferForm(FlaskForm):
 
 
 class LinkOfferForm(FlaskForm):
+    """A support link: an address shown among the offers, with nothing sold here."""
+
     title = StringField(_l('Title'), validators=[DataRequired(), Length(max=255)])
     url = StringField(_l('Address'), validators=[DataRequired(), Length(max=1024)],
                       render_kw={'placeholder': 'https://...'})
@@ -809,6 +831,7 @@ class LinkOfferForm(FlaskForm):
     save = SubmitField(_l('Save'))
 
     def validate_url(self, field):
+        """Refuse anything but an http or https address with a host."""
         parts = urlsplit(field.data.strip())
         if parts.scheme not in ('http', 'https') or not parts.hostname:
             raise ValidationError(_l('This must be a web address starting with https:// or http://.'))
@@ -839,15 +862,17 @@ _DOMAIN_CHARS = re.compile(r'[a-z0-9.-]+')
 
 
 class MakeDefaultDomainForm(FlaskForm):
-    """Confirms making a domain the default domain (spec 2026-12-05-default-domain-design.md, DD4)."""
+    """Confirms making a domain the default domain."""
     submit = SubmitField(_l('Make it the default domain'))
 
 
 class SiteDomainForm(FlaskForm):
+    """Add a domain to the ones this server hosts."""
+
     domain = StringField(_l('Domain'), validators=[DataRequired(), Length(max=255)],
                          description=_l('A host name only: no scheme, no port.'))
-    # https only, not a choice: the web is https-only. An onion host is stored as http whatever this says (Tor
-    # encrypts it, and onion services have no public certificates), by the route that adds the row.
+    # https only, not a choice. An onion host is stored as http whatever this says, by the route that adds the row: Tor
+    # encrypts it, and onion services have no public certificates.
     scheme = HiddenField(default='https', validators=[AnyOf(['https'])])
     federates = BooleanField(_l('Federates'), default=False,
                              description=_l('Fixed once the domain has accounts or communities.'))
@@ -882,7 +907,7 @@ class SiteDomainForm(FlaskForm):
 
 class DomainSettingsForm(FlaskForm):
     """Whether and how a sister domain's members pay. Who may register on it and who may read it are its registration
-    mode and private instance, on the Misc form. The route refuses what these may not be set to (plan S25)."""
+    mode and private instance, on the Misc form. The route refuses what these may not be set to."""
     paid_membership = BooleanField(_l('Members pay a subscription'),
                                    description=_l('Joining costs a first subscription fee. The registration mode still '
                                                   'applies: closed, nobody new joins, while members go on paying.'))
@@ -909,6 +934,8 @@ def _web_address(value: str, onion: bool = False) -> str:
 
 
 class BtcpayCredentialsForm(FlaskForm):
+    """BTCPay Server's addresses, keys and settings on the Payments page. A blank key keeps what is stored."""
+
     url = StringField(_l('BTCPay Server address'), validators=[Optional(), Length(max=255)],
                       render_kw={'placeholder': 'https://pay.example.com'})
     onion_url = StringField(_l('Its .onion address'), validators=[Optional(), Length(max=255)],
@@ -927,12 +954,15 @@ class BtcpayCredentialsForm(FlaskForm):
     save_btcpay = SubmitField(_l('Save'))
 
     def validate_url(self, field):
+        """Take the server's address alone, with no path."""
         field.data = _web_address(field.data)
 
     def validate_onion_url(self, field):
+        """Take an .onion address alone, with no path."""
         field.data = _web_address(field.data, onion=True)
 
     def validate_blocked_countries(self, field):
+        """Normalise the country codes, naming any that is not one."""
         try:
             field.data = ' '.join(parse_countries(field.data))
         except ValueError as error:
@@ -940,6 +970,8 @@ class BtcpayCredentialsForm(FlaskForm):
 
 
 class BtcpayOfferForm(FlaskForm):
+    """An offer sold through BTCPay Server, priced here."""
+
     title = StringField(_l('Title'), validators=[DataRequired(), Length(max=255)], description=TIER_TITLE)
     amount = DecimalField(_l('Amount'), places=None, validators=[DataRequired(), NumberRange(min=0.01, max=1000000)])
     currency = StringField(_l('Currency'), validators=[DataRequired(), Length(min=3, max=3)], render_kw={'placeholder': 'USD'})
@@ -958,6 +990,8 @@ class BtcpayOfferForm(FlaskForm):
 
 
 class PaypalCredentialsForm(FlaskForm):
+    """PayPal's keys and settings on the Payments page. A blank key keeps what is stored."""
+
     client_id = PasswordField(_l('PayPal client ID'), validators=[Optional(), Length(max=255)], render_kw={'autocomplete': 'off'})
     client_secret = PasswordField(_l('PayPal client secret'), validators=[Optional(), Length(max=255)], render_kw={'autocomplete': 'off'})
     webhook_id = StringField(_l('Webhook ID'), validators=[Optional(), Length(max=255)])
@@ -967,6 +1001,9 @@ class PaypalCredentialsForm(FlaskForm):
 
 
 class PaypalOfferForm(FlaskForm):
+    """An offer sold through PayPal: a plan of PayPal's, whose price and period are read from it, or a one-off amount.
+    """
+
     title = StringField(_l('Title'), validators=[DataRequired(), Length(max=255)], description=TIER_TITLE)
     plan_id = StringField(_l('PayPal plan ID, for a subscription'), validators=[Optional(), Length(max=255)],
                           render_kw={'placeholder': 'P-...'},

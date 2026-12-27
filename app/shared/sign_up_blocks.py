@@ -1,5 +1,5 @@
-"""The addresses and e-mail domains an admin refuses (owner instruction 2026-11-30: Mastodon's `ip_blocks`,
-`email_domain_blocks` and `canonical_email_blocks`), for the admin's sign-up blocks page and every API.
+"""The addresses and e-mail domains an admin refuses (Mastodon's `ip_blocks`, `email_domain_blocks` and
+`canonical_email_blocks`), for the admin's sign-up blocks page and every API.
 
 - **IP blocks** are PieFed's IP bans (`IpBan`), which a ban with "ban IP address" makes too. One blocks a single
   address: an account cannot be made from it (one made is banned at once) and nobody signs in from it
@@ -17,7 +17,8 @@ the first account never is (as a ban never stops it). Each address is compared i
 Managing them is 'manage blocklists', which reaches every domain (these lists do). Nobody may block their own address,
 nor make a block that would shut out an account they may not act on (an admin, the first account, a role holder but
 for an admin acting: app/permissions.py's hierarchy). An IP ban a user ban made is lifted with 'ban users', as the
-web's unban is (`IpBan.source`)."""
+web's unban is (`IpBan.source`).
+"""
 import re
 
 from flask_babel import _
@@ -46,36 +47,38 @@ class BlockRefused(Exception):
 
 
 def may_manage(actor: User) -> bool:
+    """Whether `actor` holds the permission to manage these lists."""
     return user_access(PERMISSION, actor.id)
 
 
-# Matching: one normal form for both sides (app.email_address), and the model layer's rule, which the session loader
-# and the token checks ask too -------------------------------------------------------------------------------------
+# One normal form for both sides (app.email_address), and the model layer's rule, which the session loader and the token
+# checks ask too
 
 email_blocked = email_refused
 user_email_blocked = user_email_refused
 
 
 def _forget_email_cache():
+    """Make every worker ask again whether any e-mail block exists; call it after each change."""
     cache.delete_memoized(any_email_blocks)
 
 
-# Who a block would shut out ---------------------------------------------------------------------------------------
-
 def _protected(actor: User, person: User) -> bool:
     """Whether `actor` may not shut `person` out (the hierarchy of app/permissions.py): the first account, an admin,
-    anyone the actor may not act on (RB6), and, but for an admin acting, anyone holding a role."""
+    anyone the actor may not act on, and, but for an admin acting, anyone holding a role."""
     return person.id == 1 or person.is_admin() or not may_act_on_user(actor, person, PERMISSION) or \
         (holds_any_grant(person.id) and not actor.is_admin())
 
 
 def _refuse_if_protected(actor: User, people) -> None:
+    """Raise BlockRefused when a block would shut out anyone `actor` may not act on."""
     for person in people:
         if _protected(actor, person):
             raise BlockRefused(_('It would shut out %(name)s, whom you may not act on', name=person.user_name))
 
 
 def _local_accounts():
+    """The local accounts not deleted, as a query."""
     return User.query.filter(User.ap_id.is_(None), User.deleted.is_(False))
 
 
@@ -86,6 +89,7 @@ def _accounts_at(domain: str):
 
 
 def _accounts_with_digest(digest: str):
+    """The local accounts whose address has this canonical digest: exactly those a block of it would stop."""
     return _local_accounts().filter(User.email_canonical_hash == digest)
 
 
@@ -98,13 +102,14 @@ def _accounts_from(ip: str):
             yield person
 
 
-# IP blocks ----------------------------------------------------------------------------------------------------------
-
 def _forget_ip_cache():
+    """Make the logins and sign-ups read the blocked addresses again; call it after each change."""
     cache.delete_memoized(banned_ip_addresses)
 
 
 def add_ip_block(actor: User, raw_ip, comment: str = '', own_ip: str | None = None) -> IpBan:
+    """Block one IP address for `actor`. Raises BlockRefused for anything but one address, for `own_ip` (the address the
+    request comes from), for one blocked already, and when it would shut out someone `actor` may not act on."""
     ip = normalised_ip(raw_ip)
     if ip is None:
         raise BlockRefused(_('Give one address: PieFed blocks single addresses'))
@@ -132,6 +137,7 @@ def _may_change(actor: User, block: IpBan) -> None:
 
 
 def update_ip_block(actor: User, block: IpBan, comment: str) -> IpBan:
+    """Replace a block's note, by an actor who may change it (`_may_change`)."""
     _may_change(actor, block)
     block.notes = (comment or '').strip()[:COMMENT_MAX]
     db.session.commit()
@@ -139,6 +145,7 @@ def update_ip_block(actor: User, block: IpBan, comment: str) -> IpBan:
 
 
 def remove_ip_block(actor: User, block: IpBan) -> None:
+    """Lift an IP block, by an actor who may change it (`_may_change`)."""
     _may_change(actor, block)
     ip = block.ip_address
     db.session.delete(block)
@@ -147,9 +154,9 @@ def remove_ip_block(actor: User, block: IpBan) -> None:
     add_to_modlog('remove_ip_block', actor=actor, link_text=ip or '')
 
 
-# E-mail blocks ------------------------------------------------------------------------------------------------------
-
 def add_email_domain_block(actor: User, raw_domain) -> EmailDomainBlock:
+    """Block a domain and every domain under it. Raises BlockRefused for the actor's own domain, one blocked already,
+    and one that would shut out someone `actor` may not act on."""
     domain = normalised_domain(raw_domain)
     if domain is None:
         raise BlockRefused(_('Give one domain'))
@@ -168,6 +175,7 @@ def add_email_domain_block(actor: User, raw_domain) -> EmailDomainBlock:
 
 
 def remove_email_domain_block(actor: User, block: EmailDomainBlock) -> None:
+    """Lift an e-mail domain block."""
     domain = block.domain
     db.session.delete(block)
     db.session.commit()
@@ -176,7 +184,8 @@ def remove_email_domain_block(actor: User, block: EmailDomainBlock) -> None:
 
 
 def add_email_block(actor: User, email=None, digest=None) -> CanonicalEmailBlock:
-    """A block of the address `email`, or of the address whose canonical digest is `digest`."""
+    """Block one address in every spelling, under the same refusals as a domain: a block of the address `email`, or of
+    the address whose canonical digest is `digest`."""
     if email:
         digest = canonical_hash(email)
         if digest is None:
@@ -198,6 +207,7 @@ def add_email_block(actor: User, email=None, digest=None) -> CanonicalEmailBlock
 
 
 def remove_email_block(actor: User, block: CanonicalEmailBlock) -> None:
+    """Lift an e-mail address block."""
     digest = block.canonical_email_hash
     db.session.delete(block)
     db.session.commit()
@@ -206,5 +216,6 @@ def remove_email_block(actor: User, block: CanonicalEmailBlock) -> None:
 
 
 def email_blocks_matching(address) -> list[CanonicalEmailBlock]:
+    """The blocks that stop `address`, for an API that looks a block up by address."""
     digest = canonical_hash(address)
     return CanonicalEmailBlock.query.filter_by(canonical_email_hash=digest).all() if digest else []

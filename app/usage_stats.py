@@ -93,7 +93,7 @@ DIGEST_BYTES = 16
 AGENTS_PER_HOUR = 50
 OTHER = 'Other'
 NO_AGENT = '(none)'
-CMS_PAGE = 'cms_page'   # the kind of page for a CMS page: it matches no route, so its request has no endpoint
+CMS_PAGE = 'cms_page'   # a CMS page matches no route, so its request has no endpoint
 AGENTS_SHOWN = 20
 PAGES_PER_HOUR = 50
 PAGES_SHOWN = 15
@@ -103,7 +103,7 @@ LOGIN_REDIRECTS_SHOWN = 15
 
 # Fediverse software fetching a page (a link preview, mostly) names itself, often inside another client's product token
 # ("http.rb/5.1.1 (Mastodon/4.3.0; +https://example.com/)"), which ua-parser reads as no browser. Misskey's forks name
-# themselves in place of Misskey: Sharkey, Iceshrimp, Firefish (once Calckey), Catodon, CherryPick, Foundkey ...
+# themselves in place of Misskey.
 FEDIVERSE = ('Mastodon', 'Misskey', 'Sharkey', 'Iceshrimp', 'Iceshrimp.NET', 'Firefish', 'Calckey', 'Catodon',
              'CherryPick', 'Foundkey', 'Cutiekey', 'Meisskey', 'Pleroma', 'Akkoma', 'Lemmy', 'PieFed', 'Mbin',
              'Friendica', 'Hubzilla', 'GoToSocial', 'Pixelfed', 'PeerTube', 'BookWyrm', 'WriteFreely')
@@ -115,35 +115,38 @@ _last_warmed: float | None = None   # per process: when keep_window_warm last ra
 
 
 class AgentUsage(NamedTuple):
+    """One browser or app family's row on the admin home page. The two counts of addresses are approximate."""
     agent: str
-    addresses: int    # approximate
-    ran_script: int   # approximate: of those addresses, how many ran the page's script
+    addresses: int
+    ran_script: int   # of those addresses, how many ran the page's script
     page_views: int
-    pages: tuple[tuple[str, int], ...] = ()   # its page views per kind of page, the most first
+    pages: tuple[tuple[str, int], ...] = ()   # per kind of page, the most first
 
 
 class AnonymousUsage(NamedTuple):
-    visitors: int     # approximate
-    ran_script: int   # approximate: visitors whose browser ran the page's script
-    turned_away: int  # approximate: addresses served the bot challenge that got no page
+    """What `anonymous_usage_24h` answers. Every count of addresses is approximate; `verdicts` and `verdict_addresses`
+    stay empty without a classifier.
+    """
+    visitors: int
+    ran_script: int   # visitors whose browser ran the page's script
+    turned_away: int  # addresses served the bot challenge that got no page
     page_views: int
     hours: int        # how many of the window's hours had anything recorded
     agents: list[AgentUsage]   # the most page views first, at most AGENTS_SHOWN
-    # the classifier's verdicts (app/anoobis.py), when one is configured: requests per class and per signal, and
-    # addresses per class (approximate)
+    # requests per class and per signal, and addresses per class
     verdicts: dict[str, int] = {}
     verdict_addresses: dict[str, int] = {}
     # the kinds of page served (Flask endpoints), the most page views first, at most PAGES_SHOWN
     pages: list[tuple[str, int]] = []
-    # requests to the honeypot link and their addresses (approximate): crawlers, counted apart from the visitors
+    # the honeypot link: crawlers, counted apart from the visitors
     trap_hits: int = 0
     trap_addresses: int = 0
-    # fediverse servers redirected to the login page: (family, endpoint asked for, requests), the most first, at most
-    # LOGIN_REDIRECTS_SHOWN
+    # (family, endpoint asked for, requests), the most first, at most LOGIN_REDIRECTS_SHOWN
     login_redirects: list[tuple[str, str, int]] = []
 
 
 def hour_bucket(now: datetime) -> str:
+    """The UTC hour `now` is in, as the keys name it."""
     return now.strftime('%Y%m%d%H')
 
 
@@ -248,6 +251,7 @@ def counts_as_page_view(response) -> bool:
 
 
 def challenge_served(response) -> bool:
+    """Whether this request was answered with the bot challenge page."""
     return request.endpoint == CHALLENGE_ENDPOINT and request.method == 'GET' and response.status_code == 200
 
 
@@ -307,6 +311,9 @@ def record_visit(response):
 
 
 def record_page_view(redis, hour: str, digest: str, agent: str, endpoint: str | None = None) -> None:
+    """Count one anonymous page view: its address, its family and its kind of page. Past an hour's caps a new family or
+    kind counts under OTHER. Raises RedisError.
+    """
     views = VIEWS_KEY.format(hour=hour)
     pages = PAGES_KEY.format(hour=hour)
     page = endpoint or NO_AGENT
@@ -411,6 +418,7 @@ def record_challenge_passed() -> None:
 
 
 def _record_verdict_fields(fields: list[str], row: str, what: str) -> None:
+    """Count `fields` for this request, and its address under `row`. `what` names it in the log when Redis fails."""
     redis = app_pkg.redis_client
     if redis is None:
         return
@@ -436,7 +444,7 @@ def keep_window_warm(redis, now: datetime) -> None:
     """Touch every key of the window, at most every WARM_EVERY_SECONDS in this process, so a full cache evicts the
     app's idle entries before the window's older hours, which nothing reads or writes until the admin home asks."""
     global _last_warmed
-    # None for "never", not 0.0: time.monotonic() counts from boot, which may be moments ago.
+    # None for "never", not 0.0: time.monotonic() counts from boot, which may be moments ago
     started = time.monotonic()
     if _last_warmed is not None and started - _last_warmed < WARM_EVERY_SECONDS:
         return

@@ -1,3 +1,5 @@
+{# The payment ledger (admin.admin_payments_ledger), filtered by status and offer, with a warning while no retention
+   period is set. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

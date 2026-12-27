@@ -1,5 +1,6 @@
 {#- About the site (main.about_page). -#}
 {% extends 'ui/modern/base.html' %}
+{# Links to people's profiles, with commas between. -#}
 {% macro people(rows) -%}{% for person in rows %}<a href="/u/{{ person.link() }}">{{ person.user_name }}</a>{{ ", " if not loop.last }}{% endfor %}{%- endmacro %}
 {% block app_content %}
 <div class="m-page">

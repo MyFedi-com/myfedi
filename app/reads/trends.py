@@ -1,5 +1,5 @@
 """What is trending: the posts, hashtags and links of the past week that the most people took up, computed from the
-posts anyone may read here (owner instruction 2026-11-30: Mastodon's `trends` and its admin `trends`).
+posts anyone may read here (Mastodon's `trends` and its admin `trends`).
 
 Every count starts from the week's posts as the All listing shows them to the person asking (`app.reads.posts`), so a
 trend never names something that person could not open. PieFed has no trend review: an admin bans a hashtag
@@ -7,7 +7,8 @@ trend never names something that person could not open. PieFed has no trend revi
 
 - statuses: the week's posts by score;
 - tags: the hashtags carried by the most distinct authors of the week's posts, then by most uses;
-- links: the URLs posted by the most distinct authors in the week, then by most posts."""
+- links: the URLs posted by the most distinct authors in the week, then by most posts.
+"""
 import calendar
 from datetime import timedelta
 
@@ -29,12 +30,13 @@ def _week(viewer: User | None):
 
 
 def statuses(viewer: User | None, offset: int, limit: int) -> list[Post]:
+    """A page of the week's trending posts, best score first."""
     return _week(viewer).offset(offset).limit(limit).all()
 
 
 def _week_ids(viewer: User | None, microblogs: bool = False):
     """The week's post ids the viewer may read; `microblogs`: every local microblogs community's too, which All leaves
-    out (Microblog mode's trending hashtags, spec 2026-12-12-tag-and-server-discovery-design.md)."""
+    out (for Microblog mode's trending hashtags)."""
     ids = _week(viewer).order_by(None).with_entities(Post.id.label('id'))
     if microblogs and (community_ids := local_microblogs_ids()):
         notes = post_listing(viewer, Restrictions(viewer.id if viewer else None),
@@ -45,6 +47,7 @@ def _week_ids(viewer: User | None, microblogs: bool = False):
 
 
 def _days() -> list:
+    """The past week's days (UTC), today first."""
     today = utcnow().date()
     return [today - timedelta(days=back) for back in range(WINDOW_DAYS)]
 

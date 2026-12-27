@@ -1,4 +1,5 @@
-{#- The Rational Discourse Toolkit card of a side column. Takes `inoculation`; nothing when the site has it off. -#}
+{#- The Rational Discourse Toolkit card of a side column, included by _stream.html and domain/domain.html. Takes
+    `inoculation`; nothing when the site has it off. -#}
 {% from 'ui/modern/_components/layout.html' import side_card with context %}
 {% if inoculation -%}
 {% call side_card(_('Rational Discourse Toolkit'), 'inoculation_card', collapsible=true, start_closed=calm_reading()) %}

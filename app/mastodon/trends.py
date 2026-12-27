@@ -15,6 +15,7 @@ MAX_OFFSET = 1000
 
 
 def _paging(kind: str) -> tuple[int, int]:
+    """The offset and limit asked for, clamped for this kind."""
     default, most = TREND_LIMITS[kind]
     limit, offset = request.args.get('limit', ''), request.args.get('offset', '')
     return (min(int(offset), MAX_OFFSET) if offset.isdigit() else 0,
@@ -22,17 +23,20 @@ def _paging(kind: str) -> tuple[int, int]:
 
 
 def trend_tags(viewer) -> list[dict]:
+    """The trending hashtags, each with its week's history."""
     offset, limit = _paging('tags')
     return [{**tag_entity(tag), 'history': history} for tag, history in trends.tags(viewer, offset, limit)]
 
 
 def trend_statuses(viewer) -> list[dict]:
+    """The trending posts."""
     offset, limit = _paging('statuses')
     rows = [post for post in trends.statuses(viewer, offset, limit) if readable(post, viewer.id if viewer else None)]
     return Page(viewer, rows).statuses(rows)
 
 
 def trend_links(viewer) -> list[dict]:
+    """The trending links."""
     offset, limit = _paging('links')
     return [trend_link(url, post, history) for url, post, history in trends.links(viewer, offset, limit)]
 
@@ -49,5 +53,6 @@ def trend_link(url: str, post, history: list[dict]) -> dict:
 @bp.route('/api/v1/trends/<any(tags, statuses, links):kind>')
 @require_oauth(user_required=False, optional=True)
 def public_trends(kind='tags'):
+    """One kind of trend, hashtags unless another is named."""
     viewer = g.get('oauth_user')
     return jsonify({'tags': trend_tags, 'statuses': trend_statuses, 'links': trend_links}[kind](viewer))

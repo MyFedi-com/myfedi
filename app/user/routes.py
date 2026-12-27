@@ -97,10 +97,10 @@ import app.extensions as app_pkg
 from app.form_choices import select_choices
 
 from app.permissions import ban_refusal, holds_any_grant, may_act_on_user, may_ban, unban_refusal
-# The app sets no MAX_CONTENT_LENGTH of its own (D1042).
+# The app sets no MAX_CONTENT_LENGTH of its own
 SETTINGS_IMPORT_MAX_BYTES = 5 * 1024 * 1024
 
-# Each line becomes a File row exempt from the storage quota (D1062).
+# Each line becomes a File row exempt from the storage quota
 FILE_URLS_PER_UPLOAD = 25
 
 
@@ -137,8 +137,8 @@ def _is_import_entry(key, entry):
 
 
 def import_note_text(entry: dict):
-    """A user note entry's text: under 'note', which export_user_settings writes, else under 'body', from older
-    files."""
+    """A user note entry's text, read when an account's settings are imported: under 'note' if the file has that key,
+    else under 'body', which export_user_settings writes."""
     return entry['note'] if 'note' in entry else entry.get('body')
 
 
@@ -161,7 +161,7 @@ def show_profile(user):
     if (user.deleted or user.banned) and current_user.is_anonymous:
         abort(404)
     if hidden_here(user):
-        abort(404)   # a logged-out visitor never sees a local-only account (owner ruling 2026-10-21)
+        abort(404)   # a logged-out visitor never sees a local-only account
 
     if user.deleted:
         flash(_('This user has been deleted.'), 'warning')
@@ -189,7 +189,7 @@ def show_profile(user):
     # find all user feeds marked as public
     user_has_public_feeds = False
     user_public_feeds = Feed.query.filter_by(public=True).filter_by(user_id=user.id).filter(
-        feeds_shown_here_clause()).all()   # never one hidden here (task 7)
+        feeds_shown_here_clause()).all()
 
     if len(user_public_feeds) > 0:
         user_has_public_feeds = True
@@ -198,8 +198,6 @@ def show_profile(user):
         filter(UserFollower.local_user_id == user.id, UserFollower.is_inward == False, UserFollower.is_accepted == True).all()
     followers = User.query.filter(User.banned == False).join(UserFollower, UserFollower.remote_user_id == User.id). \
         filter(UserFollower.local_user_id == user.id, UserFollower.is_inward == True, UserFollower.is_accepted == True).all()
-    # what the person discloses of their followers, and how many posts and comments the viewer is told of
-    # (spec 2026-11-26-profile-privacy)
     viewer_id = current_user.get_id()
     followers_shown = profile_privacy.followers_shown(user, viewer_id)
     followers_count = len(followers) if followers_shown == profile_privacy.FOLLOWERS_COUNT else None
@@ -213,7 +211,6 @@ def show_profile(user):
 
     bot_challenge = BotChallenge.query.filter(BotChallenge.user_id == user.id).first()
 
-    # R7: what the person features, and whether the reader features them
     featured_tags = [db.session.get(Tag, row.tag_id) for row in featured.featured_tags_of(user.id)]
     endorsed_people = featured.endorsed_people(user)
     reader_endorses = current_user.is_authenticated and featured.endorsed(current_user.id, user.id)
@@ -246,7 +243,7 @@ def show_profile(user):
     voting_pattern_labels = []
     voting_pattern_values = []
     if current_user.is_authenticated:
-        vote_quota_used = votes_cast_today(user.id, needed=False) / current_app.config['VOTE_QUOTA']   # shown only
+        vote_quota_used = votes_cast_today(user.id, needed=False) / current_app.config['VOTE_QUOTA']
 
         # Generate graph of which hours of the day the user posts at. Bots tend to have a distinctive look.
         sql = """select
@@ -293,8 +290,7 @@ def show_profile(user):
                     and v.user_id = :user_id
                 group by h.hour_of_day
                 order by h.hour_of_day;"""
-        # this account's votes alone: v1.9.3 matched user_name, which every account of that name on any server
-        # or any of our domains shares
+        # this account's votes alone: every account of that name, on any server or any of our domains, shares user_name
         voting_pattern = db.session.execute(text(sql), {'user_id': user.id}).all()
         voting_pattern_labels = [x for x, y in voting_pattern]
         voting_pattern_values = [y for x, y in voting_pattern]
@@ -330,8 +326,8 @@ def show_profile(user):
                            featured_tags=featured_tags, endorsed_people=endorsed_people,
                            reader_endorses=reader_endorses,
                            ap_alternate=ap_alternate))
-    # C1 item 1: the profile advertises its ActivityPub id as the post page does (D1086). `add`, not `set`: the
-    # preload Link render_template wrote must survive.
+    # The profile advertises its ActivityPub id as the post page does. `add`, not `set`: the preload Link
+    # render_template wrote must survive.
     if ap_alternate:
         response.headers.add('Link', f'<{ap_alternate}>; rel="alternate"; type="application/activity+json"')
     response.vary.add('Accept')
@@ -360,7 +356,7 @@ def user_upvotes(actor):
 
 def admin_viewed_user(actor) -> User:
     """The account an admin's view of one names, a banned one too. 404 for a name nobody holds or an account hidden
-    here: no clearnet viewer, admins included, sees an onion account (follow-up F6)."""
+    here: no clearnet viewer, admins included, sees an onion account."""
     user = user_for_actor(actor, allow_banned=True)
     if user is None or hidden_here(user):
         abort(404)
@@ -404,7 +400,7 @@ def user_voting_patterns_down(actor):
 
     author_ids = {vote.author_id for vote in votes_cast if vote.author_id}
     authors = {author.id: author for author in User.query.filter(User.id.in_(author_ids)).all()} if author_ids else {}
-    hidden = {author_id for author_id, author in authors.items() if hidden_here(author)}   # follow-up F6
+    hidden = {author_id for author_id, author in authors.items() if hidden_here(author)}
     if hidden:
         votes_cast = [vote for vote in votes_cast if vote.author_id not in hidden]
         authors = {author_id: author for author_id, author in authors.items() if author_id not in hidden}
@@ -460,20 +456,18 @@ def edit_profile(actor):
             current_user.email = new_address
         password_updated = False
         if form.password.data.strip() != '':
-            # set_password() stamps password_updated_at itself, so that every
-            # password change revokes API tokens and not just this one.
             current_user.set_password(form.password.data)
             password_updated = True
-        current_user.about = piefed_markdown_to_lemmy_markdown(form.about.data, owner_base(current_user))   # C3
+        current_user.about = piefed_markdown_to_lemmy_markdown(form.about.data, owner_base(current_user))
         current_user.about_html = markdown_to_html(form.about.data, link_base=owner_base(current_user))
         current_user.matrix_user_id = form.matrixuserid.data
         current_user.extra_fields = []
         current_user.timezone = form.timezone.data
-        for number in range(1, 5):   # in the form's order, which is the profile's (modern UI P4)
+        for number in range(1, 5):   # in the form's order, which is the profile's
             label, text = getattr(form, f'extra_label_{number}').data.strip(), getattr(form, f'extra_text_{number}').data.strip()
             if label and text:
                 current_user.extra_fields.append(UserExtraField(label=label, text=text, position=number))
-        if 'profile_layout' in request.form:   # the modern edit page's look; the classic page sends none of it (P4)
+        if 'profile_layout' in request.form:   # the modern edit page's look; the classic page sends none of it
             with_style(current_user, layout=form.profile_layout.data, avatar_shape=form.avatar_shape.data,
                        avatar_focus=[form.avatar_focus_x.data if form.avatar_focus_x.data is not None else 50,
                                      form.avatar_focus_y.data if form.avatar_focus_y.data is not None else 50],
@@ -492,13 +486,13 @@ def edit_profile(actor):
 
         profile_file = request.files.get('profile_file')
         if profile_file and profile_file.filename != '':
-            replace_avatar(current_user, profile_file)   # the old one goes once the new one is in
+            replace_avatar(current_user, profile_file)
 
         banner_file = request.files.get('banner_file')
         if banner_file and banner_file.filename != '':
             replace_cover(current_user, banner_file)
-        bluesky_profile_changed(current_user)   # a Bluesky account made here shows the same profile (ATProto §6)
-        federate_profile(current_user)   # and so do the fediverse servers following them (modern UI P4)
+        bluesky_profile_changed(current_user)   # a Bluesky account made here shows the same profile
+        federate_profile(current_user)
 
         # Sync to LDAP
         try:
@@ -540,18 +534,18 @@ def edit_profile(actor):
                            markdown_editor=current_user.markdown_editor, delete_form=delete_form, unsub_form=unsub_form)
 
 
-# POST only: login_required validates CSRF only for POST (D1041).
+# POST only: login_required validates CSRF only for POST
 @bp.route('/user/remove_avatar', methods=['POST'])
-@fragment_or_back('/user/settings')   # modern UI P1: a plain form POST goes back to the page
+@fragment_or_back('/user/settings')
 @login_required
 def remove_avatar():
     remove_avatar_of(current_user)
     return _('Avatar removed!')
 
 
-# POST only, as remove_avatar (D1041)
+# POST only: login_required validates CSRF only for POST
 @bp.route('/user/remove_cover', methods=['POST'])
-@fragment_or_back('/user/settings')   # modern UI P1: a plain form POST goes back to the page
+@fragment_or_back('/user/settings')
 @login_required
 def remove_cover():
     remove_cover_of(current_user)
@@ -623,7 +617,6 @@ def export_user_settings(user):
             user_subscribed_communities.append(c.ap_profile_id)
     user_dict['followed_communities'] = user_subscribed_communities
 
-    # the people this account follows, or has asked to (a refused follow is not one), as their actor URLs
     followed = db.session.query(User).join(UserFollower, UserFollower.remote_user_id == User.id).filter(
         UserFollower.local_user_id == user.id, UserFollower.is_inward == False,
         UserFollower.is_accepted.is_not(False), User.deleted == False).order_by(UserFollower.id)
@@ -673,8 +666,7 @@ def export_user_settings(user):
     for user_note in UserNote.query.filter(UserNote.user_id == user.id):
         target = db.session.get(User, user_note.target_id)
         if target:  # pragma: no cover
-            # Unreachable while `user_note_target_id_fkey` holds; the only way to reach the false arm in a test is to
-            # patch `db.session.get`, which breaks the login.
+            # Unreachable while `user_note_target_id_fkey` holds
             notes.append({'target': target.profile_id(), 'body': user_note.body})
     user_dict['user_notes'] = notes
 
@@ -788,7 +780,7 @@ def user_settings():
         if 'profiles_layout' in request.form and form.profiles_layout.data in ('', 'feed', 'grid', 'media'):
             current_user.profiles_layout = form.profiles_layout.data   # the modern settings page's (P4)
         if 'reading_style' in request.form and form.reading_style.data in READING_STYLES:
-            current_user.reading_style = form.reading_style.data   # the modern settings page's (calm reading §8)
+            current_user.reading_style = form.reading_style.data
         current_user.code_style = form.code_style.data
         current_user.additional_css = form.additional_css.data
         current_user.page_length = form.page_length.data
@@ -829,7 +821,6 @@ def user_settings():
             current_date = datetime.now()
 
             # A bad cookie must not lock the account out of its settings: an unreadable restriction is no restriction
-            # (D1051, D1052).
             restriction_date = None
             current_hours_limit = 0
             try:
@@ -953,7 +944,7 @@ def connect_oauth():
     if request.method == 'POST':
         provider = request.form.get('disconnect_provider')
         if provider in oauth_connections:
-            # D1073: never disconnect the account's last way to log in
+            # Never disconnect the account's last way to log in
             other_providers = [name for name, connected in oauth_connections.items() if connected and name != provider]
             if not user.password_hash and user.passkeys.count() == 0 and not other_providers:
                 flash(_('This is the only way you can log in. Set a password first, then disconnect '
@@ -1028,8 +1019,8 @@ def user_settings_import_export():
     return render_template('user/import_export.html', title=_('Import & Export'), form=form, user=current_user)
 
 
-@bp.route('/user/<int:user_id>/notification', methods=['POST'])  # POST only: CSRF (GET residue)
-@fragment_or_back(to_user)   # modern UI P1: a plain form POST goes back to the page
+@bp.route('/user/<int:user_id>/notification', methods=['POST'])
+@fragment_or_back(to_user)
 @login_required
 def user_notification(user_id: int):
     return shared_user.subscribe_user(user_id, None, SRC_WEB)
@@ -1043,15 +1034,14 @@ def ban_profile(actor):
     user = user_for_actor(actor)
     if user is None:
         abort(404)
-    # the rule every API's ban follows too (app.permissions.ban_refusal)
     refusal = ban_refusal(current_user, user)
     if refusal != 'forbidden':
         if refusal == 'cannot_ban_self':
             flash(_('You cannot ban yourself.'), 'error')
             goto = safe_redirect_target(request.args.get('redirect'), f'/u/{actor}')
             return redirect(goto)
-        # D1178: only an admin may ban an admin, and nobody may ban user 1. RB6: a holder scoped to a domain bans no
-        # one who holds a role.
+        # Only an admin may ban an admin, and nobody may ban user 1. A holder scoped to a domain bans no one who holds a
+        # role.
         elif refusal is not None:
             flash(_('You cannot ban an administrator.') if refusal == 'cannot_ban_admin'
                   else _('You cannot ban someone who holds a role.'), 'error')
@@ -1085,7 +1075,7 @@ def unban_profile(actor):
     user = user_for_actor(actor, allow_banned=True)
     if user is None:
         abort(404)
-    refusal = unban_refusal(current_user, user)   # every API's unban follows it too
+    refusal = unban_refusal(current_user, user)
     if refusal != 'forbidden':
         if refusal == 'cannot_unban_self':
             flash(_('You cannot unban yourself.'), 'error')
@@ -1149,8 +1139,8 @@ def user_block_instance(actor):
     if user is None:
         abort(404)
 
-    # D1035. A profile on the caller's own instance would block the caller's whole home domain. A sister
-    # domain's local profile is blockable, but has no `ap_domain`, so the flash names the instance row's domain.
+    # A profile on the caller's own instance would block the caller's whole home domain. A sister domain's local profile
+    # is blockable, but has no `ap_domain`, so the flash names the instance row's domain.
     if user.instance_id is None or user.instance_id == current_user.instance_id:
         flash(_('You cannot block this instance.'), 'error')
         return redirect(safe_redirect_target(request.args.get('redirect'), f'/u/{actor}'))
@@ -1213,7 +1203,7 @@ def unblock_profile(actor):
 @bp.route('/u/<actor>/report', methods=['GET', 'POST'])
 @login_required
 def report_profile(actor):
-    # Every report notifies every admin, so a banned account may not make them (D1033), as in `community_report`.
+    # Every report notifies every admin, so a banned account may not make them
     if current_user.banned:
         return show_ban_message()
 
@@ -1221,7 +1211,7 @@ def report_profile(actor):
     if user is None:
         abort(404)
 
-    # it would notify every admin and raise `user.reports` (D1034)
+    # it would notify every admin and raise `user.reports`
     if user.id == current_user.id:
         flash(_('You cannot report yourself.'), 'error')
         return redirect(safe_redirect_target(request.args.get('redirect'), f'/u/{actor}'))
@@ -1240,7 +1230,6 @@ def report_profile(actor):
                 goto = safe_redirect_target(request.args.get('redirect'), f'/u/{actor}')
                 return redirect(goto)
 
-            # `User.instance_id` is nullable (D1037)
             source_instance = db.session.get(Instance, user.instance_id) if user.instance_id else None
             targets_data = {'gen': '0',
                             'suspect_user_id': user.id,
@@ -1249,7 +1238,7 @@ def report_profile(actor):
                             'source_instance_domain': source_instance.domain if source_instance else None,
                             'reporter_id': current_user.id,
                             'reporter_user_name': current_user.stored_link(),
-                            # app/templates/user/notifs/20.html shows these two under "More details" (D1392)
+                            # app/templates/user/notifs/20.html shows these two under "More details"
                             'reasons': form.reasons_to_string(form.reasons.data),
                             'description': form.description.data,
                             }
@@ -1306,7 +1295,7 @@ def delete_profile(actor):
             if user.id == 1:
                 flash('This user cannot be deleted.')
                 return redirect(safe_redirect_target(request.args.get('redirect'), f'/u/{actor}'))
-            # read before `delete_dependencies()`, which deletes the account's role grants (D1038)
+            # read before `delete_dependencies()`, which deletes the account's role grants
             was_privileged = holds_any_grant(user.id)
             was_instance_admin = user.is_instance_admin()
 
@@ -1387,7 +1376,7 @@ def user_flair_unblock(flair_id):
 def delete_account():
     form = DeleteAccountForm()
 
-    # Checked for a POST too: every route special-cases user 1, the instance's first administrator (D1036).
+    # Checked for a POST too: every route special-cases user 1, the instance's first administrator
     if current_user.id == 1:
         flash(_('This user cannot be deleted.'))
         return redirect(url_for('main.index'))
@@ -1452,7 +1441,7 @@ def send_deletion_requests(user_id):
 @login_required
 def notifications_unread_count():
     """The badge's count on this storefront (unread_shown), for the live badge, which an SSE event tells only that the
-    count changed (follow-up F6, N1)."""
+    count changed."""
     return jsonify({'num_notifs': unread_shown(current_user)})
 
 
@@ -1491,7 +1480,7 @@ def notifications():
         if type_ == 'Unread':
             notification_list = notification_list.filter(Notification.read == False)
         else:
-            # an unreadable filter shows everything, as an absent one does (D1068)
+            # an unreadable filter shows everything, as an absent one does
             try:
                 type_ = tuple(int(x.strip()) for x in type_.strip('{}').split(','))  # convert '{41, 10}' to a tuple containing 41 and 10
                 notification_list = notification_list.filter(Notification.notif_type.in_(type_))
@@ -1499,7 +1488,7 @@ def notifications():
                 current_filter = ''
 
     notification_list = notification_list.order_by(desc(Notification.created_at)).limit(50).all()
-    # which are about something hidden here, for the page at once: one query per model (follow-up F6, N-m4)
+    # which are about something hidden here, for the page at once: one query per model
     hidden_ids = {notification.id for notification, hidden in
                   zip(notification_list, hidden_notifications(notification_list)) if hidden}
 
@@ -1524,7 +1513,7 @@ def notification_goto(notification_id):
     if notification.user_id == current_user.id:
         href = notification_href(notification)
         if path_hidden_here(href):
-            abort(404)   # what its page would answer, with no Location to spell its name (follow-up F6)
+            abort(404)   # what its page would answer, with no Location to spell its name
         if off_this_host(href):
             href = None   # never sent off this host from here: to the notifications, as for one with no link
         if not notification.read:
@@ -1554,7 +1543,7 @@ def notification_delete(notification_id):
 
 
 @bp.route('/notification/<int:notification_id>/read', methods=['POST'])
-@fragment_or_back('/notifications')   # modern UI P1: a plain form POST goes back to the list
+@fragment_or_back('/notifications')
 @login_required
 def notification_read(notification_id):
     notification = db.session.get(Notification, notification_id) or abort(404)
@@ -1570,7 +1559,7 @@ def notification_read(notification_id):
 
 
 @bp.route('/notification/<int:notification_id>/unread', methods=['POST'])
-@fragment_or_back('/notifications')   # modern UI P1: a plain form POST goes back to the list
+@fragment_or_back('/notifications')
 @login_required
 def notification_unread(notification_id):
     notification = db.session.get(Notification, notification_id) or abort(404)
@@ -1585,7 +1574,7 @@ def notification_unread(notification_id):
         abort(403)
 
 
-# POST only: login_required validates CSRF only for POST (D1044).
+# POST only: login_required validates CSRF only for POST
 @bp.route('/notifications/all_read', methods=['POST'])
 @login_required
 def notifications_all_read():
@@ -1595,7 +1584,6 @@ def notifications_all_read():
         db.session.execute(text('UPDATE notification SET read=true WHERE user_id = :user_id'),
                            {'user_id': current_user.id})
     else:
-        # an unreadable filter means all of them, as an empty one does (D1043)
         try:
             notif_type = tuple(int(x.strip()) for x in
                                notif_type.strip('{}').split(','))  # convert '{41, 10}' to a tuple containing 41 and 10
@@ -1663,7 +1651,7 @@ def import_settings_task(user_id, redis_key):
         try:
             with patch_db_session(session):
                 user = session.get(User, user_id)
-                # the account can be gone by the time the task runs (D1048)
+                # the account can be gone by the time the task runs
                 if user is None:
                     return
                 upload = settings_import_store(redis_key)
@@ -1672,7 +1660,7 @@ def import_settings_task(user_id, redis_key):
                 # Follow communities
                 for community_ap_id in import_entries(contents_json, 'followed_communities'):
                     community = find_actor_or_create(community_ap_id, community_only=True, retry=True)
-                    if community and not community.is_gone():   # interop C1 item 10: a gone Group takes no new members
+                    if community and not community.is_gone():
                         if community.posts.count() == 0:
                             server, name = extract_domain_and_actor(community.ap_profile_id)
                             if current_app.debug:
@@ -1708,7 +1696,7 @@ def import_settings_task(user_id, redis_key):
                                     send_post_request(community.ap_inbox_url, follow, user.private_key,
                                                       user.public_url() + '#main-key')
                             else:  # for local communities, joining is instant
-                                banned = user_banned_from_community(user.id, community.id)  # D995
+                                banned = user_banned_from_community(user.id, community.id)
                                 if not banned:
                                     existing_member = session.query(CommunityMember).filter_by(user_id=user.id,
                                                                                       community_id=community.id).first()
@@ -1755,7 +1743,6 @@ def import_settings_task(user_id, redis_key):
                     if instance:
                         session.add(InstanceBlock(user_id=user.id, instance_id=instance.id))
 
-                # After the blocks, so that a block in the same file is honoured
                 for followed_ap_id in import_entries(contents_json, 'followed_users'):
                     import_follow(user, find_actor_or_create(followed_ap_id, retry=True))
 
@@ -1858,6 +1845,7 @@ def user_settings_aliases():
 @bp.route('/user/settings/aliases/remove', methods=['POST'])
 @login_required
 def user_settings_alias_remove():
+    """Account migration: take an old account off the aliases (user_settings_aliases adds them)."""
     user = User.query.filter_by(id=current_user.id, deleted=False, banned=False, ap_id=None).first()
     if user is None:
         abort(404)
@@ -1909,7 +1897,7 @@ def user_settings_filters():
     filters = Filter.query.filter_by(user_id=current_user.id).order_by(Filter.title).all()
     blocked_users = User.query.filter_by(deleted=False).join(UserBlock, UserBlock.blocked_id == User.id). \
         filter(UserBlock.blocker_id == current_user.id)
-    blocked_users = without_local_only_actors(blocked_users, User).order_by(User.user_name).all()   # F6
+    blocked_users = without_local_only_actors(blocked_users, User).order_by(User.user_name).all()
     blocked_communities = Community.query.join(CommunityBlock, CommunityBlock.community_id == Community.id). \
         filter(CommunityBlock.user_id == current_user.id)
     blocked_communities = without_local_only_actors(blocked_communities, Community).order_by(Community.title).all()
@@ -2101,10 +2089,10 @@ def user_settings_block_domain():
 
         # Remove protocol if present
         domain_name = domain_name.replace('https://', '').replace('http://', '')
-        # Remove trailing slash if present, and file an IPv6 literal under the one spelling domain_from_url uses
+        # an IPv6 literal goes under the one spelling domain_from_url uses
         domain_name = canonical_host(domain_name.rstrip('/'))
 
-        # D581: nobody blocks this instance's own domain, as app.shared.domain.block_domain refuses it
+        # nobody blocks this instance's own domain, as app.shared.domain.block_domain refuses it
         if is_local_host(domain_name):
             flash(_('You cannot block this instance\'s own domain.'), 'error')
             return render_template('user/block_domain.html', form=form, user=current_user)
@@ -2149,8 +2137,8 @@ def user_settings_block_instance():
             flash(_('Instance not found: %(domain)s', domain=instance_domain), 'error')
             return render_template('user/block_instance.html', form=form, user=current_user)
 
-        # D1053. Typing the caller's own instance (their home domain's) into the box would hide every local post,
-        # comment and community of that domain from them, with no obvious way back. Another hosted domain is fine.
+        # Typing the caller's own instance (their home domain's) into the box would hide every local post, comment and
+        # community of that domain from them, with no obvious way back. Another hosted domain is fine.
         if instance.id == current_user.instance_id:
             flash(_('You cannot block this instance.'), 'error')
             return render_template('user/block_instance.html', form=form, user=current_user)
@@ -2169,7 +2157,7 @@ def user_settings_block_instance():
 
 @bp.route('/user/newsletter/<int:user_id>/<token>/unsubscribe', methods=['GET', 'POST'])
 def user_newsletter_unsubscribe(user_id, token):
-    # A GET only asks: mail scanners follow every link in a message, and a GET that unsubscribed opted members out
+    # A GET only asks: mail scanners follow every link in a message, and a GET that unsubscribed would opt members out
     # unasked. The page's button, or a mail client's one-click POST to List-Unsubscribe (RFC 8058), unsubscribes.
     if request.method == 'GET':
         return render_template('user/email_unsubscribe_confirm.html',
@@ -2202,7 +2190,7 @@ def user_bookmarks():
     posts = Post.query.filter(Post.status > POST_STATUS_REVIEWING, visible_to_clause(Post, current_user.id)). \
         join(PostBookmark, PostBookmark.post_id == Post.id). \
         filter(PostBookmark.user_id == current_user.id)
-    posts = without_local_only(posts, Post).order_by(desc(PostBookmark.created_at))   # off the onion, none of its (F6)
+    posts = without_local_only(posts, Post).order_by(desc(PostBookmark.created_at))
 
     posts = posts.paginate(page=page, per_page=100 if current_user.is_authenticated and not low_bandwidth else 50,
                            error_out=False)
@@ -2228,7 +2216,7 @@ def user_bookmarks_comments():
     post_replies = PostReply.query.filter(PostReply.deleted == False, visible_to_clause(PostReply, current_user.id)).join(PostReplyBookmark,
                                                                            PostReplyBookmark.post_reply_id == PostReply.id). \
         filter(PostReplyBookmark.user_id == current_user.id)
-    post_replies = without_local_only(post_replies, PostReply).order_by(desc(PostReplyBookmark.created_at))   # F6
+    post_replies = without_local_only(post_replies, PostReply).order_by(desc(PostReplyBookmark.created_at))
 
     post_replies = post_replies.paginate(page=page,
                                          per_page=100 if current_user.is_authenticated and not low_bandwidth else 50,
@@ -2249,7 +2237,6 @@ def user_bookmarks_comments():
                            next_url=next_url, prev_url=prev_url)
 
 
-# The kinds of alert, each with its partial user/alerts/_<kind>.html
 ALERT_KINDS = ('posts', 'comments', 'communities', 'topics', 'feeds', 'users')
 
 
@@ -2386,9 +2373,9 @@ def fediverse_redirect(actor):
     actor = actor.strip()
     user = User.query.filter(local_clause(User, actor), User.deleted.is_(False)).first()
 
-    # this page sends a visitor to the instance that hosts the account, so only a local one has it (D1065)
+    # this page sends a visitor to the instance that hosts the account, so only a local one has it
     if user is None or not user.is_local() or hidden_here(user):
-        abort(404)   # nor, to a logged-out visitor, a local-only account (as its profile)
+        abort(404)   # nor, to a logged-out visitor, a local-only account
 
     if user and user.is_local():
         form = RemoteFollowForm()
@@ -2430,7 +2417,7 @@ def user_read_posts(sort=None):
     low_bandwidth = request.cookies.get('low_bandwidth', '0') == '1'
 
     posts = without_local_only(Post.query.filter(Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
-                                                 visible_to_clause(Post, current_user.id)), Post)   # F6
+                                                 visible_to_clause(Post, current_user.id)), Post)
 
     if current_user.ignore_bots == 1:
         posts = posts.filter(Post.from_bot == False)
@@ -2454,7 +2441,6 @@ def user_read_posts(sort=None):
     elif sort == 'new':
         posts = posts.order_by(desc(Post.posted_at))
     elif sort == 'oldest' or sort == 'old':
-        # the page's own links say 'oldest', the default_sort setting 'old' (D1076)
         posts = posts.order_by(asc(Post.posted_at))
     elif sort == 'active':
         posts = posts.order_by(desc(Post.sticky)).order_by(desc(Post.last_active))
@@ -2482,7 +2468,6 @@ def user_read_posts_delete():
 @login_required
 def edit_user_note(actor):
     actor = actor.strip()
-    # an unsafe value is replaced with '' (D1066)
     return_to = safe_redirect_target(request.args.get('return_to', '').strip(), '')
     user: User = User.query.filter(named_by_actor(User, actor), User.deleted.is_(False)).first()
     if user is None:
@@ -2546,7 +2531,7 @@ def user_follow(actor):
     user: User = User.query.filter(named_by_actor(User, actor), User.deleted.is_(False)).first()
     if user is None:
         abort(404)
-    if refuses_remote_contact(current_user, user):   # spec 3.4: said here, not left pending forever
+    if refuses_remote_contact(current_user, user):
         if request.headers.get('HX-Request') == 'true':
             return Markup('<div class="ms-auto">{}</div>').format(remote_contact_refusal_message())
         flash(remote_contact_refusal_message(), 'error')
@@ -2638,7 +2623,7 @@ def lookup(person, domain):
 @login_required
 def user_myfeeds(actor):
     # this will show a user's personal feeds
-    # only the ones this storefront shows: an onion account's onion feeds are listed on the onion only (task 7)
+    # only the ones this storefront shows: an onion account's onion feeds are listed on the onion only
     current_user_feeds = Feed.query.filter_by(user_id=current_user.id).filter(feeds_shown_here_clause())
     user_has_feeds = current_user_feeds.first() is not None
 
@@ -2668,7 +2653,7 @@ def user_feeds(actor):
 
     # find all user feeds marked as public
     user_public_feeds = Feed.query.filter_by(public=True).filter_by(user_id=user.id).filter(
-        feeds_shown_here_clause()).all()   # never one hidden here (task 7)
+        feeds_shown_here_clause()).all()
 
     if len(user_public_feeds) > 0:
         user_has_public_feeds = True
@@ -2687,7 +2672,7 @@ def show_profile_rss(actor):
     actor = actor.strip()
     user = user_for_actor(actor)
 
-    # the lookup does not leave out deleted accounts (D1056)
+    # the lookup does not leave out deleted accounts
     if user is None or user.deleted:
         abort(404)
 
@@ -2700,12 +2685,11 @@ def show_profile_rss(actor):
 
     limit = request.args.get('limit', 20, int)
     limit = max(min(limit, 100), 0)
-    # no post of a private or banned community, as `show_community_rss` refuses those (D1057)
     posts = user.posts.join(Community, Post.community_id == Community.id). \
         filter(Community.private == False, Community.banned == False). \
         filter(Post.from_bot == False, Post.deleted == False, Post.visibility.in_(OPEN_VISIBILITIES),
                Post.status > POST_STATUS_REVIEWING)
-    # a feed has no viewer: the person's community posts only when they show them (spec 2026-11-26-profile-privacy)
+    # a feed has no viewer: the person's community posts only when they show them
     if (hidden := profile_privacy.hidden_posts_clause(user, None)) is not None:
         posts = posts.filter(hidden)
     posts = without_local_only(posts, Post, visible=local_only_visible_rss()).order_by(desc(Post.created_at)).\
@@ -2760,7 +2744,7 @@ def user_files():
 def user_file_delete(file_id):
     file = db.session.get(File, file_id) or abort(404)
 
-    # The confirmation page shows the file's URL, so it must be the caller's own upload (D1071).
+    # The confirmation page shows the file's URL, so it must be the caller's own upload
     owns_it = db.session.execute(
         text('SELECT 1 FROM "user_file" WHERE file_id = :file_id AND user_id = :user_id'),
         {'file_id': file.id, 'user_id': current_user.id}).first()
@@ -2782,7 +2766,6 @@ def user_file_delete(file_id):
 def user_file_upload():
     form = UploadFileForm()
 
-    # checked before storing anything: `process_upload` has no quota check of its own (D1060)
     over_quota = over_storage_quota(current_user.id)
 
     if form.validate_on_submit():
@@ -2793,8 +2776,7 @@ def user_file_upload():
         urls_text = (form.urls.data or '').strip()   # None when a post leaves the field out
         if urls_text != '':
             urls = urls_text.split('\n')
-            # one File row per line of a 10,000-character box, with size 0, as no quota is enforced on them (D1061,
-            # D1062; owner ruling)
+            # one File row per line of a 10,000-character box, with size 0, as no quota is enforced on them
             urls = urls[:FILE_URLS_PER_UPLOAD]
             for url in urls:
                 if url and url.strip() != '':
@@ -2837,7 +2819,7 @@ def user_follow_requests():
 
 
 @bp.route('/user/follow_request/<int:user_id>/accept', methods=['POST'])
-@fragment_or_back('/user/follow_requests')   # modern UI: a plain form POST goes back to the list
+@fragment_or_back('/user/follow_requests')
 @login_required
 def user_follow_request_accept(user_id):
     shared_user.answer_follow_request(current_user, user_id, True)
@@ -2845,7 +2827,7 @@ def user_follow_request_accept(user_id):
 
 
 @bp.route('/user/follow_request/<int:user_id>/reject', methods=['POST'])
-@fragment_or_back('/user/follow_requests')   # modern UI: a plain form POST goes back to the list
+@fragment_or_back('/user/follow_requests')
 @login_required
 def user_follow_request_reject(user_id):
     shared_user.answer_follow_request(current_user, user_id, False)
@@ -2855,7 +2837,7 @@ def user_follow_request_reject(user_id):
 @bp.route('/user/<int:user_id>/<any(endorse, unendorse):action>', methods=['POST'])
 @login_required
 def user_endorse(user_id, action):
-    """R7 on the web: feature an account one follows on one's profile, or stop (app.shared.featured, as Mastodon's
+    """Feature an account one follows on one's profile, or stop (app.shared.featured, as Mastodon's
     endorse). An account nobody holds, banned, deleted or hidden here is 404."""
     target = db.session.get(User, user_id)
     if target is None or target.banned or target.deleted or hidden_here(target):
@@ -2875,7 +2857,7 @@ def user_endorse(user_id, action):
 @bp.route('/user/follower/<int:user_id>/remove', methods=['POST'])
 @login_required
 def user_follower_remove(user_id):
-    """R3: a follower removed from one's own profile's followers tab (app.shared.user.remove_follower, as Mastodon's
+    """A follower removed from one's own profile's followers tab (app.shared.user.remove_follower, as Mastodon's
     remove_from_followers)."""
     if shared_user.remove_follower(current_user, user_id):
         flash(_('Removed from your followers.'))

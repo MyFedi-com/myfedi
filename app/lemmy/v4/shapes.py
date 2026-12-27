@@ -1,8 +1,7 @@
-"""Lemmy 1.0's types (lemmy-js-client 1.0), made from /api/alpha's dicts (spec 2026-11-30-lemmy-v4-design §2). A v4
-type that is a v3 type renamed is made from v3's shape (app.lemmy.shapes). Lemmy 1.0 leaves out what it has no value
-for, so every answer goes through `clean`; what Lemmy requires and PieFed lacks gets the value that says "not here".
-tests/lemmy_v4_contract.py checks each against the client's types.
-"""
+"""Lemmy 1.0's types (lemmy-js-client 1.0), made from /api/alpha's dicts. A v4 type that is a v3 type renamed is made
+from v3's shape (app.lemmy.shapes). Lemmy 1.0 leaves out what it has no value for, so every answer goes through `clean`;
+what Lemmy requires and PieFed lacks gets the value that says "not here". tests/lemmy_v4_contract.py checks each against
+the client's types."""
 from flask import request
 from sqlalchemy import select
 
@@ -14,11 +13,9 @@ from app.lemmy.v4 import names
 from app.models import Community, Post, ThreadMute, User, hidden_posts
 from app.utils import authorise_api_user, can_moderate_at_all
 
-EPOCH = v3.EPOCH   # a time PieFed does not keep (spec §9 V6)
-# PieFed's downvote modes as Lemmy's VoteSettings, and back
+EPOCH = v3.EPOCH  # stands for a time PieFed does not keep
 VOTE_SETTINGS = {DOWNVOTE_ACCEPT_ALL: 'all', DOWNVOTE_ACCEPT_INSTANCE: 'local', DOWNVOTE_ACCEPT_MEMBERS: 'subscribed',
                  DOWNVOTE_ACCEPT_TRUSTED: 'subscribed', DOWNVOTE_ACCEPT_NONE: 'disable'}
-# Lemmy's ten tag colours, as the flair background each is kept as (spec §9 V3)
 TAG_COLORS = {'color01': '#dc3545', 'color02': '#fd7e14', 'color03': '#ffc107', 'color04': '#198754',
               'color05': '#20c997', 'color06': '#0dcaf0', 'color07': '#0d6efd', 'color08': '#6610f2',
               'color09': '#d63384', 'color10': '#6c757d'}
@@ -64,7 +61,7 @@ def hidden_post_ids() -> set:
 
 
 def muted_post_ids() -> set:
-    """The posts whose threads the viewer muted (R4), once per request: PostNotificationsMode `mute`."""
+    """The posts whose threads the viewer muted, once per request: PostNotificationsMode `mute`."""
     if 'lemmy_v4.muted' not in request.environ:
         viewer = viewer_id()
         request.environ['lemmy_v4.muted'] = set(db.session.execute(
@@ -73,19 +70,20 @@ def muted_post_ids() -> set:
 
 
 def _notifications(alpha: dict) -> str | None:
+    """PostNotificationsMode of the viewer for a post, or None for the default."""
     if alpha['post']['id'] in muted_post_ids():
         return 'mute'
     return 'all_comments' if alpha.get('activity_alert') else None
 
 
 def _since(flag) -> str | None:
-    """An action's time, for one taken: PieFed keeps whether, not when (spec §9 V6)."""
+    """An action's time, for one taken: PieFed keeps whether, not when, so it is EPOCH."""
     return EPOCH if flag else None
 
 
 def person(alpha: dict, counts: dict | None = None) -> dict:
-    """Person, from alpha's (views.user_view variant 1). Its counts are the viewer's (PersonView's) when given, else 0
-    (spec §9 V4)."""
+    """Person, from alpha's (views.user_view variant 1). Its counts are the viewer's (PersonView's) when given, else
+    0."""
     lemmy = v3.person(alpha)
     counts = counts or {}
     return {'id': lemmy['id'], 'name': lemmy['name'], 'display_name': lemmy['display_name'],
@@ -105,6 +103,7 @@ def person_view(alpha: dict) -> dict:
 
 
 def _visibility(community: Community) -> str:
+    """CommunityVisibility, from PieFed's two flags."""
     if community.local_only:
         return 'local_only_private' if community.private else 'local_only_public'
     return 'private' if community.private else 'public'
@@ -136,7 +135,7 @@ def community(alpha: dict) -> dict:
 
 def tag(alpha: dict) -> dict:
     """CommunityTag, from alpha's flair (views.flair_view): a colour of Lemmy's ten by its background, color01 for
-    another (spec §9 V3). PieFed keeps no date for a flair."""
+    another. PieFed keeps no date for a flair."""
     color = next((name for name, background in TAG_COLORS.items()
                   if background == (alpha.get('background_color') or '').lower()), 'color01')
     return {'id': alpha['id'], 'ap_id': alpha.get('ap_id') or '', 'name': alpha['flair_title'],
@@ -166,15 +165,16 @@ def moderator_view(alpha: dict) -> dict:
 
 
 def instance(alpha: dict) -> dict:
+    """Instance, from alpha's."""
     return {'id': alpha['id'], 'domain': alpha['domain'], 'published_at': alpha['published'],
             'updated_at': alpha.get('updated'), 'software': alpha.get('software'), 'version': alpha.get('version')}
 
 
 def post(alpha: dict) -> dict:
-    """Post, from alpha's (views.post_view variant 1), as v3 makes it (ruling L3), with its counts, which Lemmy 1.0
+    """Post, from alpha's (views.post_view variant 1), as v3 makes it, with its counts, which Lemmy 1.0
     carries in every Post, read from the post itself; a neutral post's are 0."""
     lemmy = v3.post(alpha)
-    # a neutral post (alpha's stand-in for one the viewer may not see, D18/D19: no author) carries no counts either
+    # alpha's stand-in for a post the viewer may not see has no author, and its counts must not leak either
     row = db.session.get(Post, lemmy['id']) if alpha.get('user_id') else None
     up, down = (row.up_votes or 0, row.down_votes or 0) if row is not None else (0, 0)
     newest = row.last_active if row is not None and row.reply_count else None
@@ -191,6 +191,7 @@ def post(alpha: dict) -> dict:
 
 
 def _post_actions(alpha: dict) -> dict | None:
+    """PostActions: what the viewer did with a post, or None for nothing."""
     actions = {'read_at': _since(alpha.get('read')), 'saved_at': _since(alpha.get('saved')),
                'hidden_at': _since(alpha.get('hidden') or alpha['post']['id'] in hidden_post_ids()), 'voted_at': _since(alpha.get('my_vote')),
                'vote_is_upvote': (alpha['my_vote'] > 0) if alpha.get('my_vote') else None,
@@ -230,6 +231,7 @@ def comment(alpha: dict, counts: dict) -> dict:
 
 
 def _comment_actions(alpha: dict) -> dict | None:
+    """CommentActions: what the viewer did with a comment, or None for nothing."""
     actions = {'saved_at': _since(alpha.get('saved')), 'voted_at': _since(alpha.get('my_vote')),
                'vote_is_upvote': (alpha['my_vote'] > 0) if alpha.get('my_vote') else None}
     return actions if any(value is not None for value in actions.values()) else None
@@ -257,6 +259,7 @@ def comment_slim_view(alpha: dict) -> dict:
 
 
 def private_message(alpha: dict) -> dict:
+    """PrivateMessage, from alpha's."""
     lemmy = v3.private_message(alpha)
     return {'id': lemmy['id'], 'creator_id': lemmy['creator_id'], 'recipient_id': lemmy['recipient_id'],
             'content': lemmy['content'], 'deleted': lemmy['deleted'], 'published_at': lemmy['published'],
@@ -265,6 +268,7 @@ def private_message(alpha: dict) -> dict:
 
 
 def private_message_view(alpha: dict) -> dict:
+    """PrivateMessageView, from alpha's."""
     return {'private_message': private_message(alpha['private_message']), 'creator': person(alpha['creator']),
             'recipient': person(alpha['recipient'])}
 
@@ -302,8 +306,8 @@ def local_user(user) -> dict:
 
 def my_user(alpha: dict, user, feeds: list | None = None) -> dict:
     """MyUserInfo, from alpha's (views.user_view variant 6), the person's own settings and the feeds they follow, as
-    MultiCommunityViews (spec §9 V2). PieFed's instance block blocks an instance's communities and persons both, so a
-    blocked instance is in both lists (§9 V5)."""
+    MultiCommunityViews. PieFed's instance block blocks an instance's communities and persons both, so a
+    blocked instance is in both lists."""
     view = alpha['local_user_view']
     instances = [instance(row['instance']) for row in alpha['instance_blocks']]
     return {'local_user_view': {'local_user': local_user(user), 'person': person(view['person'], view['counts']),

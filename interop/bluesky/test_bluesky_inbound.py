@@ -1,4 +1,4 @@
-"""ATProto P3, end to end (spec 2026-11-23-atproto-federation-design.md §11, step 5): alice on PieFed follows bob, an
+"""Following a Bluesky account, end to end: alice on PieFed follows bob, an
 account on the harness PDS, by his handle; his post from before the follow is read from his PDS, and the one he
 writes after arrives through Jetstream and PieFed's consumer (the piefed-jetstream service); his delete follows.
 Run by `interop/run.sh bluesky` in the bluesky-runner container."""
@@ -79,11 +79,9 @@ def test_following_a_bluesky_account_brings_its_posts(alice, http, bob):
     # the post from before the follow: read from bob's PDS when the follow was made
     wait_for(lambda: f'Written before the follow {stamp}' in profile_text(alice), timeout=60)
 
-    # the post after it: through Jetstream and the consumer
     after = write(http, bob, f'Written after the follow {stamp}')
     wait_for(lambda: f'Written after the follow {stamp}' in profile_text(alice), timeout=90)
 
-    # his delete follows
     rkey = after.rsplit('/', 1)[-1]
     http.post(f'{PDS}/xrpc/com.atproto.repo.deleteRecord', headers=bob['headers'],
               json={'repo': bob['did'], 'collection': 'app.bsky.feed.post', 'rkey': rkey}).raise_for_status()
@@ -91,7 +89,6 @@ def test_following_a_bluesky_account_brings_its_posts(alice, http, bob):
         return f'Written after the follow {stamp}' not in http.get(f'{PIEFED}/u/{HANDLE}').text
     wait_for(gone, timeout=90)
 
-    # cleanup: the follow goes, and so do bob's posts on the PDS
     profile_text(alice)
     alice.get_by_role('link', name='Unfollow', exact=True).first.click()
     alice.wait_for_load_state('networkidle')

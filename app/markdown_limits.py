@@ -1,17 +1,20 @@
-"""Defuses Markdown that would take the renderer quadratic time, before it is rendered."""
+"""Defuses Markdown that would take the renderer quadratic time, before it is rendered: anybody can post, so a crafted
+text must not hold a worker. `neutralise_quadratic_markdown` is the entry point. Each limit below matches one slow spot
+in markdown2, and is set well past what ordinary text reaches; re-check them when markdown2 is upgraded.
+"""
 from __future__ import annotations
 
 import re
 
 
 
-# markdown2's link reader scans from each '[' for its balancing ']' (at most 3000 characters) and from the '(' after
-# a ']' for its balancing ')' (to the end of the text), in Python. Past this many characters scanned in all, every
-# '[' is written '&#91;'.
+# markdown2's link reader scans from each '[' for its balancing ']' (at most 3000 characters) and from the '(' after a
+# ']' for its balancing ')' (to the end of the text), in Python. Past this many characters scanned in all, every '[' is
+# written '&#91;'.
 MARKDOWN_LINK_SCAN_LIMIT = 1_000_000
 _MARKDOWN_LINK_TEXT_SENTINEL = 3000   # markdown2's MAX_LINK_TEXT_SENTINEL
 
-# ... and it rebuilds the whole text for every link and image it makes. Only as many as keep that under this many
+# markdown2 rebuilds the whole text for every link and image it makes. Only as many as keep that under this many
 # characters copied are given to it; the '[' of each later one is written '&#91;'.
 MARKDOWN_LINK_COPY_LIMIT = 50_000_000
 
@@ -126,6 +129,9 @@ def _unended_tag_openers(line: str) -> list:
 
 
 def _neutralise_tag_scans(text: str) -> str:
+    """`text` with each '<' that starts a scan to the end of its line written '&lt;', once those scans add up past
+    MARKDOWN_TAG_SCAN_LIMIT.
+    """
     lines = text.split('\n')
     cost, openers = 0, []
     for index, line in enumerate(lines):
@@ -145,6 +151,8 @@ def _neutralise_tag_scans(text: str) -> str:
 
 
 def _neutralise_pipes(text: str) -> str:
+    """`text` with the '|' of its costliest lines written '&#124;', once its lines add up past MARKDOWN_PIPE_SCAN_LIMIT.
+    """
     lines = text.split('\n')
     costs = [line.count('|') * len(line) for line in lines]
     if sum(costs) <= MARKDOWN_PIPE_SCAN_LIMIT:
@@ -154,6 +162,9 @@ def _neutralise_pipes(text: str) -> str:
 
 
 def _split_markdown_in_html(match: re.Match, text: str) -> str:
+    """The block tag `match` found in `text`, with a newline after it when it carries markdown="1" and more than
+    MARKDOWN_IN_HTML_LINE_LIMIT characters follow on its line.
+    """
     tag = match.group()
     line_end = text.find('\n', match.end())
     rest = (len(text) if line_end == -1 else line_end) - match.end()
@@ -161,6 +172,7 @@ def _split_markdown_in_html(match: re.Match, text: str) -> str:
 
 
 def _neutralise_space_runs(text: str) -> str:
+    """`text` with the spaces of a run past MARKDOWN_MAX_SPACE_RUN written '&#32;'."""
     def shorten(match):
         run = match.group()
         if text[match.end():match.end() + 1] in ('\n', '\\', ''):

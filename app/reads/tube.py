@@ -1,7 +1,6 @@
-"""Tube mode's lens and kiosks (modern UI plan P3 task 1; spec §4.1, §4.2), built on the shared reads
-(`post_listing`). They mirror the PeerTube API's kiosks (Trending, Recent, Subscriptions, Local;
-app/peertube/videos.py), but the lens is wider than its `playable_clause`: a web page can embed a remote PeerTube
-or YouTube video and play audio, which a PeerTube app cannot."""
+"""Tube mode's lens and kiosks, built on the shared reads (`post_listing`). They mirror the PeerTube API's kiosks
+(Trending, Recent, Subscriptions, Local; app/peertube/videos.py), but the lens is wider than its `playable_clause`: a
+web page can embed a remote PeerTube or YouTube video and play audio, which a PeerTube app cannot."""
 from __future__ import annotations
 
 from sqlalchemy import and_, desc, func, or_
@@ -16,16 +15,17 @@ from app.storefront import local_feed_instance_ids
 KIOSKS = ('trending', 'recent', 'subscriptions', 'local')
 PAGE = 24
 UP_NEXT = 6
-AUDIO_SUFFIXES = ('.mp3', '.m4a', '.ogg', '.oga', '.opus', '.wav', '.aac', '.flac')   # _post_media.html's
+AUDIO_SUFFIXES = ('.mp3', '.m4a', '.ogg', '.oga', '.opus', '.wav', '.aac', '.flac')   # the same as _post_media.html's
 TUBE_KINDS = (COMMUNITY_KIND_VIDEO_CHANNEL, COMMUNITY_KIND_PODCAST)
 
 
 def _media_status():
+    """The state of a post's uploaded media; NULL for a post with no upload."""
     return Post.extensions['media']['status'].as_string()
 
 
 def audio_clause():
-    """An audio post: a link marked audio (A13.5), or one whose URL is an audio file."""
+    """An audio post: a link marked audio, or one whose URL is an audio file."""
     url = func.lower(Post.url)
     return and_(Post.type == POST_TYPE_LINK,
                 or_(Post.extensions['media_type'].as_string() == 'audio', *(url.like(f'%{suffix}') for suffix in AUDIO_SUFFIXES)))
@@ -38,6 +38,7 @@ def tube_clause():
 
 
 def is_audio(post) -> bool:
+    """`audio_clause`, for one post."""
     return post.type == POST_TYPE_LINK and ((post.extensions or {}).get('media_type') == 'audio' or
                                            (post.url or '').lower().endswith(AUDIO_SUFFIXES))
 
@@ -49,8 +50,8 @@ def is_tube_post(post) -> bool:
 
 
 def home_mode_tube(post) -> bool:
-    """Whether a post's home mode is Tube (Q5's default): it is in a video channel or a podcast, here or a peer's, or it
-    came from PeerTube or Castopod. A video posted to an ordinary Group is listed in Tube but opens in Community."""
+    """Whether a post's home mode is Tube: it is in a video channel or a podcast, here or a peer's, or it came from
+    PeerTube or Castopod. A video posted to an ordinary Group is listed in Tube but opens in Community."""
     community = post.community
     if community is None:
         return False
@@ -61,6 +62,7 @@ def home_mode_tube(post) -> bool:
 
 
 def _listing(user, listing: Listing):
+    """A post listing for the viewer, cut to the lens."""
     return post_listing(user, Restrictions(user.id if user else None), listing, KEYSET_PAGES).posts.filter(tube_clause())
 
 
@@ -70,7 +72,7 @@ def kiosk(user, name: str, page: int = 1, per_page: int = PAGE):
     scope = 'Subscribed' if name == 'subscriptions' else 'All'
     posts = _listing(user, Listing(type=scope, sort='', ignore_sticky=True))
     if name == 'local':
-        posts = posts.filter(Post.instance_id.in_(local_feed_instance_ids()))   # this domain's, or every one's
+        posts = posts.filter(Post.instance_id.in_(local_feed_instance_ids()))
     order = (desc(Post.ranking), desc(Post.posted_at)) if name == 'trending' else (desc(Post.posted_at),)
     return posts.order_by(None).order_by(*order, desc(Post.id)).paginate(page=page, per_page=per_page, error_out=False)
 
@@ -82,8 +84,8 @@ def tube_listing_for_community(user, community_id: int):
 
 
 def up_next(user, post, shown: int = UP_NEXT) -> list:
-    """Beside a watch page: the newest from the channels and shows the viewer joined, else from this post's channel;
-    never the post itself (the mockup's "From channels and shows you follow")."""
+    """What to show beside a watch page: the newest from the channels and shows the viewer joined, else from this post's
+    channel; never the post itself."""
     rows = []
     if user is not None:
         rows = _listing(user, Listing(type='Subscribed', sort='', ignore_sticky=True)).filter(Post.id != post.id) \

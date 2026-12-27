@@ -367,8 +367,7 @@ def edit_blocklist(input, blocklist: Blocklist, src, auth=None) -> List[str]:
         new_ids, unresolved = blocklist_util.form_members_to_ids(members)
         for added_id in new_ids - old_ids:
             add_to_blocklist(blocklist, added_id)
-        # an account the box could not name here stays: leaving it out of the box is not removing it (owner ruling
-        # 2026-11-30)
+        # an account the box could not name here stays: leaving it out of the box is not removing it
         for removed_id in old_ids - new_ids - blocklist_util.blocklist_members_hidden_here(blocklist.id):
             remove_from_blocklist(blocklist, removed_id)
     return unresolved

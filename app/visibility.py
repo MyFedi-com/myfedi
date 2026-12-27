@@ -1,8 +1,7 @@
-"""Who may see a Post or PostReply, by its stored ActivityPub audience (interop D6/D7).
+"""Who may see a Post or PostReply, by its stored ActivityPub audience.
 
-One predicate in three shapes (Python, ORM, raw SQL) so every read surface asks
-the same question. No moderator exemption (ruling D19): moderators see
-followers-only content through the report queue's snapshot, nowhere else.
+One predicate in three shapes (Python, ORM, raw SQL) so every read surface asks the same question. No moderator
+exemption: moderators see followers-only content through the report queue's snapshot, nowhere else.
 """
 import re
 from dataclasses import dataclass
@@ -24,6 +23,7 @@ OPEN_VISIBILITIES = (VISIBILITY_PUBLIC, VISIBILITY_UNLISTED)
 
 
 def _follows(viewer_id: int, author_id: int) -> bool:
+    """Whether local user `viewer_id` follows `author_id`, and the follow was accepted."""
     return db.session.query(exists().where(
         UserFollower.local_user_id == viewer_id,
         UserFollower.remote_user_id == author_id,
@@ -57,17 +57,17 @@ def _mentions(obj, viewer_id: int) -> bool:
 
 def can_view(obj, viewer_id: Optional[int]) -> bool:
     """A followers-only object is visible to its author, the author's accepted followers and, as Mastodon does, the
-    users it was pushed to (R-REPLYVIEW): the author a reply answers, and locally Mentioned users. visible_to_clause
-    and visible_to_sql agree on all of it except Mentions, which they cannot resolve: a Mentioned user can open the
-    object and is notified of it, but it is not listed for them.
+    users it was pushed to: the author a reply answers, and locally Mentioned users. visible_to_clause and
+    visible_to_sql agree on all of it except Mentions, which they cannot resolve: a Mentioned user can open the object
+    and is notified of it, but it is not listed for them.
 
-    Local-only content is for logged-in readers only (spec §3.4), so with no viewer it is never visible. The two
-    clauses do not apply that rule, since admin pages pass them no viewer too: lists leave it out with
+    Local-only content is for logged-in readers only, so with no viewer it is never visible. The two clauses do not
+    apply that rule, since admin pages pass them no viewer too: lists leave it out with
     app.local_only.without_local_only.
 
-    It knows nothing of storefronts, so it is not follow-up F6's rule: a notification it lets a task fan out may name
-    a row that a storefront hides (`hidden_here`), and the page showing the notification asks that
-    (app.hidden_routes.notification_hidden)."""
+    It knows nothing of storefronts: a notification it lets a task fan out may name a row that a storefront hides
+    (`hidden_here`), and the page showing the notification asks that (app.hidden_routes.notification_hidden).
+    """
     if obj.local_only and not viewer_id:
         return False
     visibility = obj.visibility if obj.visibility is not None else VISIBILITY_PUBLIC
@@ -91,9 +91,10 @@ def is_open(obj) -> bool:
 
 
 def community_never_held(obj, community) -> bool:
-    """Whether the followers-only `obj` never reached `community`, so no activity about it is sent there either (E9). A
-    local community's followers were never sent one. A remote community holds a remote author's (R-a), but a local
-    author's went to their own followers only, and the community would relay the activity to its followers (Task 29)."""
+    """Whether the followers-only `obj` never reached `community`, so no activity about it is sent there either. A local
+    community's followers were never sent one. A remote community holds a remote author's, but a local author's went to
+    their own followers only, and the community would relay the activity to its followers.
+    """
     return not is_open(obj) and (community.is_local() or obj.author.is_local())
 
 
@@ -114,15 +115,17 @@ def post_withheld_from_peers(post) -> int | None:
 def post_served_to_any_peer(post) -> bool:
     """Whether our ActivityPub post route serves `post` to a peer that proves nothing about itself: not withheld
     (`post_withheld_from_peers`), public or unlisted, and not deleted (a deleted one is a Tombstone). A post on one of
-    our domains found by URL is shown only then, as it was when that URL was fetched from our own route (plan C4)."""
+    our domains found by URL is shown only then, as if that URL had been fetched from our own route.
+    """
     # visibility is NOT NULL, so None is only an unflushed row: is_open counts it open, as can_view does
     return post_withheld_from_peers(post) is None and is_open(post) and not post.deleted
 
 
 def follower_instances(user) -> list:
     """The remote instances holding at least one ACCEPTED follower of local `user`: where a followers-only object of
-    theirs is delivered (Amendment B, S7.2). Unlike `User.following_instances`, a pending or refused follow does not
-    count, and nor does a follow in the other direction."""
+    theirs is delivered. Unlike `User.following_instances`, a pending or refused follow does not count, and nor does a
+    follow in the other direction.
+    """
     return (db.session.query(Instance)
             .join(User, User.instance_id == Instance.id)
             .join(UserFollower, UserFollower.remote_user_id == User.id)
@@ -136,8 +139,9 @@ def follower_instances(user) -> list:
 
 
 def followers_only_reply_instances(reply) -> list:
-    """Where a local followers-only reply was delivered (Amendment B, S7.3): its author's follower instances, plus
-    the instance of the author it replies to when that author is remote. Each instance once."""
+    """Where a local followers-only reply was delivered: its author's follower instances, plus the instance of the
+    author it replies to when that author is remote. Each instance once.
+    """
     parent = db.session.get(PostReply, reply.parent_id) if reply.parent_id else reply.post
     instances = follower_instances(reply.author)
     parent_instance = parent.author.instance
@@ -149,10 +153,11 @@ def followers_only_reply_instances(reply) -> list:
 def followers_only_addressing(author, recipients) -> dict:
     """The `to`, `cc` and `interactionPolicy` of local `author`'s followers-only post or comment.
 
-    One answer for what is pushed (send_post, send_reply: Amendment B, S7.2 and S7.3) and what an entitled signer
-    fetches (S6), so the two cannot disagree: to the author's followers, cc each of `recipients` (the users it
-    answers or Mentions, never the follower list: R-FOCC), nothing Public, and only the author approves a quote.
-    The object carries no community `audience` either; that is for the caller to leave out."""
+    One answer for what is pushed (send_post, send_reply) and what an entitled signer fetches, so the two cannot
+    disagree: to the author's followers, cc each of `recipients` (the users it answers or Mentions, never the follower
+    list), nothing Public, and only the author approves a quote. The object carries no community `audience` either; that
+    is for the caller to leave out.
+    """
     return {'to': [author.followers_url()],
             'cc': [recipient.public_url() for recipient in recipients],
             'interactionPolicy': {'canQuote': {'automaticApproval': [author.public_url()]}}}
@@ -186,12 +191,14 @@ def visible_to_clause(model, viewer_id: Optional[int]):
 
 
 def _open(model):
+    """`is_open` as an ORM condition on `model`."""
     return or_(model.visibility.in_(OPEN_VISIBILITIES), model.visibility.is_(None))
 
 
 def modlog_open_clause():
-    """ModLog entries whose post, reply and reply's post are all open to everyone. For a reader who is not an
-    admin, an entry about anything else names no target user, so a filter by target user must not match it (R3)."""
+    """ModLog entries whose post, reply and reply's post are all open to everyone. For a reader who is not an admin, an
+    entry about anything else names no target user, so a filter by target user must not match it.
+    """
     reply_post = aliased(Post)
     hidden_post = exists().where(Post.id == ModLog.post_id, ~_open(Post))
     hidden_reply = exists().where(PostReply.id == ModLog.reply_id,
@@ -201,8 +208,9 @@ def modlog_open_clause():
 
 
 def modlog_domain_clause(domains: frozenset[int]):
-    """ModLog entries about one of `domains` (RB9): taken under a grant on it, or about a community or an account
-    homed there. Nothing for an empty set."""
+    """ModLog entries about one of `domains`: taken under a grant on it, or about a community or an account homed there.
+    Nothing for an empty set.
+    """
     if not domains:
         return false()
     return or_(ModLog.site_domain_id.in_(sorted(domains)),
@@ -211,10 +219,10 @@ def modlog_domain_clause(domains: frozenset[int]):
 
 
 def modlog_local_only_clause(signed_in: bool | None = None):
-    """ModLog entries that name no post, comment, community, moderator or target account hidden here (`hidden_here`:
-    spec §3.4; accounts and communities by the owner ruling of 2026-10-21, and off their own domain for every reader
-    by follow-up F6), on the web modlog and the API's alike. `signed_in` as hidden_here has it. None when nothing is
-    hidden, so the caller adds no condition."""
+    """ModLog entries that name no post, comment, community, moderator or target account hidden here (`hidden_here`), on
+    the web modlog and the API's alike. `signed_in` as hidden_here has it. None when nothing is hidden, so the caller
+    adds no condition.
+    """
     named = ((Post, ModLog.post_id), (PostReply, ModLog.reply_id), (Community, ModLog.community_id),
              (User, ModLog.user_id), (User, ModLog.target_user_id))
     hidden = [(model, column, hidden_here_clause(model, signed_in)) for model, column in named]
@@ -224,16 +232,19 @@ def modlog_local_only_clause(signed_in: bool | None = None):
 
 
 def listable_clause(model):
+    """Rows that may be listed for discovery: public only, as an unlisted one is open to read but never listed."""
     return model.visibility == VISIBILITY_PUBLIC
 
 
 def listable_sql(alias: str) -> str:
+    """Raw-SQL twin of `listable_clause`. `alias` goes into the SQL as it is: never from a request."""
     return f"{alias}.visibility = 'public'"
 
 
 def visible_to_sql(alias: str, reply: bool = False) -> str:
-    """Raw-SQL twin of visible_to_clause. Binds :visibility_viewer_id (NULL for anonymous). `reply` says `alias` is
-    a post_reply row, which its parent's author may also see (R-REPLYVIEW)."""
+    """Raw-SQL twin of visible_to_clause. Binds :visibility_viewer_id (NULL for anonymous). `reply` says `alias` is a
+    post_reply row, which its parent's author may also see. `alias` goes into the SQL as it is: never from a request.
+    """
     answers = (f" OR ({alias}.parent_id IS NOT NULL AND EXISTS (SELECT 1 FROM post_reply vpr "
                f"WHERE vpr.id = {alias}.parent_id AND vpr.user_id = :visibility_viewer_id))"
                f" OR ({alias}.parent_id IS NULL AND EXISTS (SELECT 1 FROM post vp "
@@ -246,8 +257,9 @@ def visible_to_sql(alias: str, reply: bool = False) -> str:
 
 @dataclass(frozen=True)
 class RestrictedReply:
-    """What a template or serializer gets in place of a reply the viewer may not see (D18).
-    Carries tree position only, so no template slip can leak author or body."""
+    """What a template or serializer gets in place of a reply the viewer may not see. Carries tree position only, so no
+    template slip can leak author or body.
+    """
     id: int
     depth: int
     parent_id: Optional[int]
@@ -256,6 +268,9 @@ class RestrictedReply:
 
 
 def mark_restricted(tree: list, viewer_id: Optional[int], parent_path: tuple = ()) -> list:
+    """Replace, in place, every reply of the comment tree `tree` that the viewer may not see with a RestrictedReply, its
+    answers kept under it. Call it before a tree reaches a template or a serializer.
+    """
     for entry in tree:
         comment = entry['comment']
         if not isinstance(comment, RestrictedReply) and (not can_view(comment, viewer_id) or

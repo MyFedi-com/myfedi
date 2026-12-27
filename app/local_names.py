@@ -1,5 +1,7 @@
-"""Local names are unique per domain (spec 2026-10-19 §3.1): the helpers that turn a name or handle into the domain
-it is on, find that domain's row, and spell a row's name for a path."""
+"""Local names are unique per domain: the helpers that turn a name or handle into the domain it is on, find that
+domain's row, and spell a row's name for a path. Also how a page names a report's or notification's target, as a link
+or, when it is hidden here, as text.
+"""
 import re
 
 from flask import current_app, url_for
@@ -33,9 +35,9 @@ def split_local_name(raw: str) -> tuple[str, DomainInfo] | None:
 
 
 def local_named(model, name: str, domain: DomainInfo, exact_case: bool = False):
-    """The clause for the local `model` (User, Community or Feed) called `name`, any case, on `domain`.
-    `exact_case` keeps a lookup that has always matched the stored case alone as it was: passkey login, and
-    stored_user's bare name."""
+    """The clause for the local `model` (User, Community or Feed) called `name`, any case, on `domain`. `exact_case`
+    matches the stored case alone: for passkey login, and stored_user's bare name.
+    """
     column = User.user_name if model is User else model.name
     named = column == name if exact_case else func.lower(column) == name.lower()
     return and_(named, model.ap_id.is_(None), on_domain(domain, model))
@@ -49,10 +51,12 @@ def local_clause(model, actor: str):
 
 
 def named_by_actor(model, actor: str):
-    """The clause for the row an `<actor>` path segment names: the local one `local_clause` finds, else, for a handle
-    on a domain this site does not host, the remote row whose `ap_id` it is. Anything else names nothing."""
+    """The clause for the row an `<actor>` path segment names: the local one `local_clause` finds, else, for a handle on
+    a domain this site does not host, the remote row whose `ap_id` it is. An ATProto handle or DID finds the bridged
+    account too. Anything else names nothing.
+    """
     split = split_local_name(actor)
-    atproto = looks_atproto(actor) if model is User else None   # an ATProto handle or DID (spec 2026-11-23 §4)
+    atproto = looks_atproto(actor) if model is User else None
     if split is not None:
         local = local_named(model, *split)
         if atproto is None:
@@ -64,13 +68,14 @@ def named_by_actor(model, actor: str):
 
 
 def find_local_user(actor_url: str, allow_banned: bool = False) -> User:
-    """Find a local user by URL or alt name."""
+    """The local account an actor URL names, or one whose alternate name is the URL's last segment. The account the URL
+    is comes first, so every caller gets the same answer. Banned accounts only with `allow_banned`.
+    """
     alt_user_name = actor_url.rsplit('/', 1)[-1]
     user = db.session.query(User).filter(or_(User.ap_profile_id == actor_url, User.alt_user_name == alt_user_name),
                                          User.ap_id == None)
     if not allow_banned:
         user = user.filter_by(banned=False)
-    # the account the URL is, before one whose alternate name happens to match: one answer, whoever asks (F6, N-m2)
     return user.order_by((User.ap_profile_id == actor_url).desc(), User.id).first()
 
 
@@ -81,15 +86,16 @@ def primary_domain_user_url(actor: str) -> str:
 
 
 def primary_domain_user(actor: str, allow_banned: bool = False) -> User | None:
-    """The account a bare `/u/<actor>` names on the primary domain: by its actor URL (primary_domain_user_url), as it
-    always was (which also finds an alternate name, on any domain). user_for_actor and the route gate
-    (app.hidden_routes) both ask this, so they cannot disagree on which account a spelling names (follow-up F6)."""
+    """The account a bare `/u/<actor>` names on the primary domain: by its actor URL (primary_domain_user_url), which
+    also finds an alternate name, on any domain. user_for_actor and the route gate (app.hidden_routes) both ask this, so
+    they cannot disagree on which account a spelling names.
+    """
     return find_local_user(primary_domain_user_url(actor), allow_banned)
 
 
 def primary_domain_users(actors) -> dict:
     """`primary_domain_user(actor, allow_banned=True)` for each of `actors` at once, in one query: {actor: User or
-    None}. For a page that would otherwise look each one up (follow-up F6, N-m4)."""
+    None}. For a page that would otherwise look each one up."""
     urls = {actor: primary_domain_user_url(actor) for actor in actors}
     if not urls:
         return {}
@@ -140,7 +146,7 @@ def stored_name_id(model, stored: str) -> int | None:
 
 def hidden_target(model, id_: int | None) -> bool:
     """Whether the `model` row `id_` (a User, Community, Post or PostReply) is hidden here (`hidden_here`), so a report
-    or notification names it as text, never a link (follow-up F6). Report and notification pages have signed-in
+    or notification names it as text, never a link. Report and notification pages have signed-in
     readers only, so it is the storefront that decides. The row is read only when some domain is local-only."""
     if not any_domain_closed():
         return False
@@ -154,13 +160,14 @@ def hidden_note_text() -> str:
 
 
 def hidden_note() -> Markup:
-    """What a report or notification says beside a target hidden here (owner ruling, follow-up F6)."""
+    """What a report or notification says beside a target hidden here."""
     return Markup(' <small class="text-body-secondary">{}</small>').format(hidden_note_text())
 
 
 def reporter_link(targets: dict | None) -> Markup:
-    """A report's reporter: `target_link`, or, when that account is hidden here, the note alone. An onion account
-    that reports clearnet content is not named off the onion, not even as text (ruling, F6 round 3)."""
+    """A report's reporter: `target_link`, or, when that account is hidden here, the note alone. An onion account that
+    reports clearnet content is not named off the onion, not even as text.
+    """
     if _target(targets, 'reporter_user_name')[1]:
         return hidden_note()
     return target_link(targets, 'reporter_user_name')
@@ -189,13 +196,13 @@ def target_href(targets: dict | None, name_key: str) -> str | None:
     """Where the account or community whose stored name is `targets[name_key]` is linked, by id so the link works on
     whichever domain the viewer is on: `/user/<id>` or `/community/<id>`. The id is `targets[target_id_key(name_key)]`;
     a row stored without one is found by its name (`stored_name_id`). None when the name is empty or finds nothing, or
-    names a row hidden here (follow-up F6): the caller shows it as text, never as a `/u/<name>` path that might reach a
+    names a row hidden here: the caller shows it as text, never as a `/u/<name>` path that might reach a
     namesake."""
     return _target(targets, name_key)[0]
 
 
 def target_hidden(targets: dict | None, name_key: str) -> bool:
-    """Whether the account or community whose stored name is `targets[name_key]` is hidden here (follow-up F6)."""
+    """Whether the account or community whose stored name is `targets[name_key]` is hidden here."""
     return _target(targets, name_key)[1]
 
 
@@ -215,7 +222,7 @@ _CONTENT_LINKS = {'suspect_post_id': (Post, '/post/{}'), 'suspect_comment_id': (
 
 def content_link(targets: dict | None, id_key: str, text, css_class: str = '') -> Markup:
     """A report's link to the post or comment `targets[id_key]` names (`suspect_post_id` or `suspect_comment_id`),
-    reading `text`; plain text with `hidden_note` when it is hidden here (follow-up F6), and plain text when there is
+    reading `text`; plain text with `hidden_note` when it is hidden here, and plain text when there is
     no usable id."""
     model, path = _CONTENT_LINKS[id_key]
     id_ = (targets or {}).get(id_key)
@@ -229,38 +236,38 @@ def content_link(targets: dict | None, id_key: str, text, css_class: str = '') -
 
 def content_hidden(targets: dict | None, id_key: str) -> bool:
     """Whether the post or comment `targets[id_key]` names (`suspect_post_id` or `suspect_comment_id`) is hidden here,
-    so a report shows its title or text but not its body (follow-up F6)."""
+    so a report shows its title or text but not its body."""
     id_ = (targets or {}).get(id_key)
     return isinstance(id_, int) and hidden_target(_CONTENT_LINKS[id_key][0], id_)
 
 
 def instance_link(domain: str | None) -> Markup:
     """A report's link to the instance `domain`, or the name as text with `hidden_note` when it is a domain hidden
-    here (follow-up F6): its page answers 404 there, and a link would name it."""
+    here: its page answers 404 there, and a link would name it."""
     if host_hidden_here(domain or ''):
         return escape(domain) + hidden_note()
     return Markup('<a href="/instance/{0}">{0}</a>').format(domain or '')
 
 
-# a report's suspect, as the community's moderation page links it: the model, and the report's column of its id
 _REPORT_SUSPECTS = ((PostReply, 'suspect_post_reply_id'), (Post, 'suspect_post_id'), (User, 'suspect_user_id'))
 
 
 def report_target_hidden(report) -> bool:
-    """Whether the post, comment or account `report` is about is hidden here, so its page is not linked (F6)."""
+    """Whether the post, comment or account `report` is about is hidden here, so its page is not linked."""
     return any(getattr(report, column) and hidden_target(model, getattr(report, column))
                for model, column in _REPORT_SUSPECTS)
 
 
-# the name-built urls a notification stored before follow-up F1: (model, targets key of its id, endpoint, url argument)
+# The name-built urls an old notification stored: (model, targets key of its id, endpoint, url argument)
 _STORED_URLS = {'/c/': (Community, 'community_id', 'community.show_community_by_id', 'community_id'),
                 '/u/': (User, 'suspect_user_id', 'user.show_profile_by_id', 'user_id')}
 
 
 def notification_href(notification) -> str | None:
-    """Where following `notification` goes, or None when it names nothing. A url is followed as stored, except the
-    `/c/<name>` and `/u/<name>` a notification kept before follow-up F1: a stored name can name a namesake on another
-    domain, so that goes by id, from its targets or else a lookup of the name (`stored_name_id`)."""
+    """Where following `notification` goes, or None when it names nothing. A url is followed as stored, except a
+    `/c/<name>` or `/u/<name>` an old notification kept: a stored name can name a namesake on another domain, so that
+    goes by id, from its targets or else a lookup of the name (`stored_name_id`).
+    """
     url = notification.url
     if not url:
         return None

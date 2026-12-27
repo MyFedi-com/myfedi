@@ -1,21 +1,20 @@
-"""The onion media cache fill: a streamed, SSRF-guarded fetch (onion media proxy spec 2026-10-19, section 3.3).
+"""The onion media cache fill: a streamed, SSRF-guarded fetch.
 
 Every hop, redirects included, passes the SSRF guard (`is_invalid_get_request_uri`) and the ban checks before it is
-sent, and is sent through `app.httpx_client`, whose pinned transport refuses a name that resolves to a refused
-address and connects only to an address it checked (app/pinned_http.py). The body is streamed to a temporary file in
-the cache directory under its type's size cap and renamed into place only when complete, so a partial file is never
-served. The cache dir shares its disk with Postgres, and eviction runs only every 15 minutes, so a fill is refused,
-before the fetch and every CHECK_BYTES written, while the disk has under DISK_RESERVE free or the byte counter
-(BYTES_KEY) is past OVER_CAP times the cache cap. That refusal is a local condition and does not mark the URL dead.
+sent, and is sent through `app.httpx_client`, whose pinned transport refuses a name that resolves to a refused address
+and connects only to an address it checked (app/pinned_http.py). The body is streamed to a temporary file in the cache
+directory under its type's size cap and renamed into place only when complete, so a partial file is never served. The
+cache dir may share its disk with Postgres, and eviction runs only every 15 minutes, so a fill is refused, before the
+fetch and every CHECK_BYTES written, while the disk has under DISK_RESERVE free or the byte counter (BYTES_KEY) is past
+OVER_CAP times the cache cap. That refusal is a local condition and does not mark the URL dead.
 
 Video, audio and the images the route cannot fill in the request are filled by `fill_task` on the `onion_media` Celery
 queue. `queue_fill` queues one task per URL in ten minutes, however many requests miss it. The queue shares the
 background worker's slots, so a fill must not hold them all: at most one fill per remote host runs at once (in the
-request or in the background), at most one background fill of any kind (BG_SLOT_KEY), with BACKGROUND_IMAGE_SECONDS
-for a URL that looks like an image (held to the image cap whatever it answers), and once MIN_RATE_AFTER seconds have
-passed each RATE_WINDOW seconds of body must bring MIN_BYTES_PER_SECOND on average. A task that finds its slot taken
-queues itself again REQUEUE_SECONDS later, at most MAX_REQUEUES times; then it is dropped and the next view queues it
-afresh.
+request or in the background), at most one background fill of any kind (BG_SLOT_KEY), with BACKGROUND_IMAGE_SECONDS for
+a URL that looks like an image (held to the image cap whatever it answers), and once MIN_RATE_AFTER seconds have passed
+each RATE_WINDOW seconds of body must bring MIN_BYTES_PER_SECOND on average. A task that finds its slot taken queues
+itself again REQUEUE_SECONDS later, at most MAX_REQUEUES times; then it is dropped and the next view queues it afresh.
 """
 import contextlib
 import hashlib
@@ -40,25 +39,25 @@ from app.utils import domain_from_url, get_setting, instance_banned, is_invalid_
 from app.capped_fetch import user_agent
 
 DEAD_KEY = 'onion_media:dead:{}'
-DEAD_SECONDS = 3600             # a refused or failed URL is not fetched again for an hour
+DEAD_SECONDS = 3600
 QUEUED_KEY = 'onion_media:queued:{}'
-QUEUED_SECONDS = 600            # one queued fill per URL in this time
-BACKGROUND_SECONDS = 600        # a background fill's deadline: a 500 MiB video over a slow link
-BACKGROUND_IMAGE_SECONDS = 60   # a background image fill's: a 20 MiB image does not wait behind a 600 s video
+QUEUED_SECONDS = 600
+BACKGROUND_SECONDS = 600        # a 500 MiB video over a slow link
+BACKGROUND_IMAGE_SECONDS = 60   # a 20 MiB image does not wait behind a 600 s video
 BG_SLOT_KEY = 'onion_media:bg_inflight'     # the one background fill, so the worker's other slot stays free
 HOST_KEY = 'onion_media:host:{}'            # the one fill from this remote host
 SLOT_SLACK = 30                 # a slot outlives its fill's deadline by this, and frees itself if a worker dies
-REQUEUE_SECONDS = 30            # a task whose slot is taken runs again this much later
+REQUEUE_SECONDS = 30
 MAX_REQUEUES = 20               # then it is dropped, not marked dead: the queued key lapses and a later view requeues
 MIN_RATE_AFTER = 20             # seconds of body transfer before the throughput floor applies
 MIN_BYTES_PER_SECOND = 64 * 1024    # a slower body is refused: a trickle would hold a worker for the whole deadline
 RATE_WINDOW = 10                # the floor applies to each window of this many seconds, so a fast start buys nothing
 MAX_REDIRECTS = 5
 READ_TIMEOUT = 10               # per read; the whole fill is bounded by max_seconds
-DISK_RESERVE = 20 * 1024 ** 3   # free bytes a fill leaves on the disk (Postgres shares it); see MEDIA_PROXY_DISK_RESERVE
-CHECK_BYTES = 8 * 1024 * 1024   # the disk and the byte counter are checked again each time a fill writes this much
+DISK_RESERVE = 20 * 1024 ** 3   # free bytes a fill leaves on the disk, which Postgres may share; see MEDIA_PROXY_DISK_RESERVE
+CHECK_BYTES = 8 * 1024 * 1024
 OVER_CAP = 1.1                  # the byte counter may pass the cache cap by this factor before fills stop
-_absent_logged = False          # the 'cache directory absent' WARNING is written once per process
+_absent_logged = False
 _REDIRECTS = {301, 302, 303, 307, 308}
 
 
@@ -71,6 +70,7 @@ class NoRoom(OSError):
 
 
 def _dead_key(remote: str) -> str:
+    """The Redis key that marks `remote` dead: a hash, so the store holds no URL."""
     return DEAD_KEY.format(hashlib.sha256(remote.encode()).hexdigest())
 
 
@@ -83,6 +83,7 @@ def is_dead(remote: str) -> bool:
 
 
 def _remember_dead(remote: str) -> None:
+    """Mark `remote` as not to be fetched again for DEAD_SECONDS."""
     try:
         app_pkg.onion_redis_client.set(_dead_key(remote), '1', ex=DEAD_SECONDS)
     except RedisError as error:
@@ -148,10 +149,10 @@ def fill(remote: str, *, max_seconds: float) -> pathlib.Path | None:
         os.replace(temporary, path)
         _count(remote, size)
         return path
-    except OSError as error:            # the cache directory or its disk (NoRoom), not the remote server
+    except OSError as error:            # the cache directory or its disk, not the remote server
         current_app.logger.warning(f'onion media: could not store a file: {type(error).__name__}', extra=ONION_SAFE)
         return None
-    except Exception as error:          # Refused, httpx errors (InvalidURL included), anything the remote caused
+    except Exception as error:
         current_app.logger.info(f'onion media: a URL was not cached: {type(error).__name__}', extra=ONION_SAFE)
         _remember_dead(remote)
         return None
@@ -192,6 +193,7 @@ def check_disk_reserve(directory: pathlib.Path) -> None:
 
 
 def _count(remote: str, size: int) -> None:
+    """Add a stored file to the cache's byte counter, which eviction corrects. `remote` is unused."""
     try:
         app_pkg.onion_redis_client.incrby(BYTES_KEY, size)
     except RedisError as error:
@@ -315,6 +317,7 @@ def fill_task(remote: str, attempt: int = 0) -> None:
 
 
 def _queued_key(remote: str) -> str:
+    """The Redis key that says a fill of `remote` is queued: a hash, so the store holds no URL."""
     return QUEUED_KEY.format(hashlib.sha256(remote.encode()).hexdigest())
 
 

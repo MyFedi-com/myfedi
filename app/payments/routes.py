@@ -1,6 +1,6 @@
 """Provider webhooks, the donation page, and what a member's forms post to: paying, stopping paying, codes.
 
-A browser coming back from a provider grants nothing: only a verified webhook does (spec, Security).
+A browser coming back from a provider grants nothing: only a verified webhook does.
 """
 from flask import abort, current_app, flash, g, redirect, request, session, url_for
 from babel.numbers import get_currency_name
@@ -30,11 +30,13 @@ from app.utils import get_setting, login_required, login_required_if_private_ins
     safe_redirect_target
 
 HISTORY_ROWS = 100
-NOT_CANCELLED = ('gift', COMPLIMENTARY, 'reward')   # by the member: none is a payment (B6, K6; organizer reward D4)
+NOT_CANCELLED = ('gift', COMPLIMENTARY, 'reward')
 
 
 @bp.route('/payments/webhook/<kind>', methods=['POST'])
 def payment_webhook(kind):
+    """Where every provider sends its events. The adapter checks that the event is genuine before anything is applied. A
+    503 when reading it needed the provider and it could not be asked: the provider then sends it again."""
     adapter = adapter_for(kind)
     if adapter is None or not adapter.available():
         abort(404)
@@ -43,41 +45,41 @@ def payment_webhook(kind):
     except InvalidWebhook:
         return 'invalid webhook', 400
     except ProviderError:
-        return 'try again', 503   # reading the event needed the provider: a provider's webhook is retried
+        return 'try again', 503
     apply_event(kind, event_id, events)
     return 'ok'
 
 
 @bp.route('/stripe_webhook', methods=['POST'])
 def stripe_webhook():
-    """What Stripe's dashboard has configured on every existing site (C7)."""
+    """What Stripe's dashboard has configured on every existing site."""
     return payment_webhook('stripe')
 
 
 @bp.route('/donations')
 @login_required_if_private_instance
-@limiter.limit('100 per 10 minutes')   # which makes it session first on the onion: checkout is a POST, and can't be sent round
+@limiter.limit('100 per 10 minutes')   # session first on the onion: a checkout POST can't be sent round
 def donations():
-    """Upstream's donation page (plan 2026-11-16 DM2): the donations on offer here and a donor's regular donations, to
-    give or to stop. Membership is on the membership page ([membership]). Not /donate, a CMS page an admin may delete,
-    while a donor must still be able to cancel. With nothing to offer it says so on the page itself, as a 404: a
-    logged-out visitor has no session cookie to carry a flash."""
+    """Upstream's donation page: the donations on offer here and a donor's regular donations, to give or to stop.
+    Membership is on the membership page ([membership]). Not /donate, a CMS page an admin may delete, while a donor must
+    still be able to cancel. An offer already held is left out, as choosing it would start a second and cancel the
+    first; a prepaid one stays, since paying again renews it. On the onion only prepaid subscriptions are shown, as
+    nothing there manages the rest. With nothing to offer it says so on the page itself, as a 404: a logged-out visitor
+    has no session cookie to carry a flash."""
     groups = membership_groups()
     offers = [offer for offer in offers_here() if not is_tier(offer, groups)]
     onion = is_onion_request()
-    member = current_user.is_authenticated and not onion   # the card stays off the onion
-    # A prepaid period has nothing to manage at a provider, so it can be shown there. The rest couldn't be acted on.
+    member = current_user.is_authenticated and not onion
     subscriptions = [row for row in active_subscriptions_of(current_user)
                      if row.provider_kind not in NOT_CANCELLED and not is_tier(_offer(row.offer_id), groups)
                      and (not onion or row.current_period_end)] if current_user.is_authenticated else []
     if not offers and not subscriptions:
-        mark_error_page()   # a 404: not a visit, so no usage beacon
+        mark_error_page()
         return render_template('generic_message.html', title=_('Donation plans'),
                                message=_('Donation plans are not available on this site.')), 404
     prepaid = {offer.id for offer in offers if offer.provider_kind != LINK and adapter_for(offer.provider_kind).prepaid}
-    held = {subscription.offer_id for subscription in subscriptions} - prepaid   # one prepaid is renewed by paying again
+    held = {subscription.offer_id for subscription in subscriptions} - prepaid
     complimentary = complimentary_of(current_user) is not None
-    # Choosing one held would start a second and cancel the first; complimentary membership pays nothing (K5)
     plans = [] if complimentary else [offer for offer in offers if offer.id not in held]
     currency = get_setting('payment_currency') or next((offer.currency for offer in offers if offer.currency), None)
     return render_template('user/choose_plan.html', title=_('Choose a donation plan'), plans=plans,
@@ -90,11 +92,11 @@ def donations():
 @bp.route('/user/settings/subscription')
 @login_required
 def subscription():
-    """Settings -> Subscription (plan 2026-11-16 DM3): the member's membership (tiers, a gift, complimentary
-    membership; regular donations are /donations'), cancelling, a held code, the code box and their payments. Where a
-    lapsed member is sent, so the login gate lets them in."""
+    """Settings -> Subscription: the member's membership (tiers, a gift, complimentary membership; regular donations are
+    /donations'), cancelling, a held code, the code box and their payments. Where a lapsed member is sent, so the login
+    gate lets them in. Cancelling, the card and the payments stay off the onion."""
     onion = is_onion_request()
-    member = not onion   # cancelling, the card and the history stay off the onion
+    member = not onion
     groups = membership_groups()
     offers = {offer.id: offer for offer in Offer.query.all()}
     subscriptions = [row for row in active_subscriptions_of(current_user)
@@ -112,35 +114,36 @@ def subscription():
 
 
 def _offer(offer_id: int | None) -> Offer | None:
+    """The offer a subscription names, or None."""
     return db.session.get(Offer, offer_id) if offer_id else None
 
 
 def _back():
-    """Back to the page a member's form was on (the membership page, DM3), or /donations."""
+    """Back to the page a member's form was on (the membership page), or /donations."""
     return redirect(safe_redirect_target(request.form.get('next'), url_for('payments.donations')))
 
 
 @bp.route('/donations/redeem', methods=['POST'])
 @login_required
 def redeem():
-    """A member adds a gift code's free period (paid membership G4). A member's referral code is for joining, so it is
-    not found here (find_gift_code)."""
+    """A member adds a gift code's free period. A member's referral code is for joining, so it is not found here
+    (find_gift_code)."""
     form = RedeemCodeForm()
     if complimentary_of(current_user) is not None:
         return _complimentary()
     if form.validate_on_submit():
-        with checking_codes():   # a wrong code says nothing more than any other, but guessing is slowed (shared bucket)
+        with checking_codes():   # guessing is slowed by a bucket every code form shares
             gift = find_gift_code(form.code.data)
             discount = find_discount_code(form.code.data) if gift is None else None
         subscription = start_gift(current_user, gift) if gift is not None else None
         if subscription is not None:
             flash(_('Thank you. Your subscription now runs until %(date)s.',
                     date=subscription.current_period_end.strftime('%Y-%m-%d')))
-        elif discount is not None:   # held for the next checkout (plan phase 3 D1)
+        elif discount is not None:
             session[HELD_CODE] = discount.code
             flash(_('Code %(code)s will be taken off your next payment.', code=discount.code))
         else:
-            db.session.rollback()   # the code's row lock
+            db.session.rollback()   # lets go of the code's row lock
             flash(_('That code cannot be used.'), 'error')
     return _back()
 
@@ -157,8 +160,8 @@ def clear_code():
 @login_required_if_private_instance
 @limiter.limit('20 per 10 minutes')
 def checkout(offer_id):
-    """A one-off needs no account (M8). A guest has no session to bind a CSRF token to, and a forged request acts for
-    nobody and only makes an unpaid session at the provider, so the limit above is what guards this for them."""
+    """A one-off needs no account. A guest has no session to bind a CSRF token to, and a forged request acts for nobody
+    and only makes an unpaid session at the provider, so the limit above is what guards this for them."""
     offer = next((offer for offer in offers_here() if offer.id == offer_id and offer.kind != LINK), None)
     if offer is None:
         abort(404)
@@ -171,15 +174,16 @@ def checkout(offer_id):
 
 
 def _complimentary():
-    """Somebody holding complimentary membership is not asked to pay, and their payment is not taken (K5)."""
+    """Somebody holding complimentary membership is not asked to pay, and their payment is not taken."""
     flash(_('Your membership is complimentary: there is nothing to pay.'))
     return _back()
 
 
 @login_required
 def _member_checkout(offer):
-    """With a discount code held (D1): reserved for this offer and taken off; one that can no longer be used is told,
-    with why and its date, and the full price applies (plan 2026-11-16 X5). Then the summary, whose Pay goes on (X4)."""
+    """With a discount code held: reserved for this offer and taken off; one that can no longer be used is told, with
+    why and its date, and the full price applies. Then the summary, whose Pay goes on. A provider that is down leaves
+    the code held, for a retry."""
     discount = lapsed = None
     if session.get(HELD_CODE):
         found = find_discount_code(session[HELD_CODE])
@@ -189,15 +193,15 @@ def _member_checkout(offer):
             lapsed = lapse_of(held_code_row(session[HELD_CODE]), current_user, offer) \
                 or Lapsed(session[HELD_CODE], 'not_for_this', None)
     url, refusal = _provider_url(offer, current_user, discount)
-    if refusal is not None:   # a provider that is down: the code is kept for a retry
+    if refusal is not None:
         return refusal
-    session.pop(HELD_CODE, None)   # taken off this checkout, or lapsed: held no longer
+    session.pop(HELD_CODE, None)
     return _summary_page(offer, current_user, discount, url, lapsed)
 
 
 def _provider_url(offer, user, discount=None):
     """(the provider's checkout address, None), or (None, the page saying the provider is unavailable, or that it cannot
-    be used from where the payer is)."""
+    be used from where the payer is). Why it is unavailable goes to the log alone."""
     if (refusal := sanctions_refusal(offer, user)) is not None:
         return None, refusal
     try:
@@ -205,7 +209,7 @@ def _provider_url(offer, user, discount=None):
                                                          url_for('payments.result', result='success', _external=True),
                                                          url_for('payments.result', result='failure', _external=True),
                                                          discount=discount), None
-    except ProviderError as error:   # the member sees only that it is down; the log says why, for the operator
+    except ProviderError as error:
         current_app.logger.warning(f'Checkout for offer {offer.id} ({offer.provider_kind}) by user '
                                    f'{user.id if user else None} failed: {error}')
         return None, (render_template('generic_message.html', title=_('Payment unavailable'),
@@ -214,6 +218,7 @@ def _provider_url(offer, user, discount=None):
 
 
 def _summary_page(offer, user, discount, url, lapsed=None):
+    """The page between choosing and paying: what it costs, and a Pay link to the provider's `url`."""
     return render_template('payments/summary.html', title=_('Before you pay'),
                            summary=summarise(offer, user, discount, url, lapsed), pay_url=url,
                            back_url=safe_redirect_target(request.form.get('next'), url_for('payments.donations')))
@@ -223,11 +228,11 @@ def _summary_page(offer, user, discount, url, lapsed=None):
 @clearnet_only('main.index')
 @login_required
 def cancel(subscription_id):
-    # Locked until committed: a second request at once waits, then finds it cancelled, so a yearly plan's refund is
-    # worked out and told once (security review 2026-12-18)
+    """The member stops a subscription of their own; what is paid for still runs out. Gifts, complimentary membership
+    and reward periods are no payments, so there is nothing to cancel."""
+    # Locked until committed: a second request at once waits, then finds it cancelled, so a yearly refund is told once
     subscription = MemberSubscription.query.filter_by(id=subscription_id, user_id=current_user.id, status='active') \
         .with_for_update(of=MemberSubscription).first()
-    # Gifts, complimentary membership and reward periods are not payments; one already cancelled has its end
     if subscription is None or subscription.provider_kind in NOT_CANCELLED or subscription.ends_at is not None:
         abort(404)
     try:
@@ -237,7 +242,7 @@ def cancel(subscription_id):
         return _back()
     flash(_('Your subscription will run until %(date)s.', date=subscription.ends_at.strftime('%Y-%m-%d')) if subscription.ends_at
           else _('Your regular donation has been cancelled.'))
-    if due is not None:   # a yearly plan: the rest of the year is refunded by hand (refund policy 2026-12-18)
+    if due is not None:
         flash(_('We will refund %(amount)s for the rest of your year.', amount=money(due.amount_minor, due.currency)))
     return _back()
 
@@ -246,7 +251,8 @@ def cancel(subscription_id):
 @clearnet_only('main.index')
 @login_required
 def billing():
-    if not current_user.stripe_customer_id:   # nothing for the portal to manage yet
+    """Send the member to Stripe's portal for their card. Anybody who has never paid by Stripe has nothing there."""
+    if not current_user.stripe_customer_id:
         flash(_('You do not have a donation to manage yet.'))
         return _back()
     try:
@@ -259,6 +265,7 @@ def billing():
 
 @bp.route('/donations/return/<result>')
 def result(result):
+    """Where a provider sends the browser back to. It only shows a message: the webhook is what grants."""
     if result not in ('success', 'failure'):
         abort(404)
     joining = current_user.is_anonymous and paid_registration(current_storefront())

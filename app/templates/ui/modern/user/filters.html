@@ -1,10 +1,12 @@
-{#- Blocks and filters (user.user_settings_filters): classic user/filters.html's three parts. Its tabs of blocks are
-    lists one after another here, so they need no script, and every unblock is a form that comes back to this page. -#}
+{#- Blocks and filters (user.user_settings_filters). The kinds of blocks are lists one after another, so they need no
+    script, and every unblock is a form that comes back to this page. -#}
 {% extends 'ui/modern/user/_settings_page.html' %}
 {% from 'ui/modern/_components/settings.html' import section, ask, token with context %}
 {% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
 
 {% set here = url_for('user.user_settings_filters') %}
+{# One list of blocks: `rows` are (href, name, url to unblock, question, more). `add` is the page that adds one, `extra`
+    further markup beside it. -#}
 {% macro blocked(id, title, rows, empty, add='', extra='') -%}
 {% call section(id, title) %}
   {% if add or extra %}<div class="m-row">{% if add %}<a class="m-button m-button-secondary" href="{{ add }}">{{ _('Add block') }}<span class="m-visually-hidden">: {{ title }}</span></a>{% endif %}{{ extra }}</div>{% endif %}

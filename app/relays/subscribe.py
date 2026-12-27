@@ -1,4 +1,4 @@
-"""Subscribing the instance actor to relays (spec: Subscribing)."""
+"""Subscribing the instance actor to relays: finding out what kind a relay is, following it, and undoing that."""
 import uuid
 from urllib.parse import urlsplit, urlunsplit
 
@@ -15,16 +15,17 @@ from app.storefront import acting_as_primary, primary_domain
 
 
 class RelayError(Exception):
-    pass
+    """A relay that cannot be added or retried, with a reason fit to show the admin."""
 
 
 def _signing():
-    """The primary domain's instance actor key (Site row 1's) and keyId: relays are its only (spec). MissingInstanceKey
-    when it has none."""
+    """The primary domain's instance actor key (Site row 1's) and keyId, which sign everything sent to a relay. Raises
+    MissingInstanceKey when it has none."""
     return instance_actor_signing(primary_domain())
 
 
 def _actor_parts(document):
+    """(id, inbox, public key PEM) of an actor document, None when it is not one; the inbox and key may be None."""
     if not isinstance(document, dict) or not isinstance(document.get('id'), str):
         return None
     key = document.get('publicKey')
@@ -42,7 +43,7 @@ RELAY_ACTOR_TYPES = ('Application', 'Service')
 def detect_relay(url: str) -> dict:
     """The relay at `url`: its style, inbox, actor and key. Reached from the admin relay page and the relay CLI
     (add_relay, retry_relay) and from inbox signature verification (inbound._relay_key); no housekeeping task calls
-    it, so no fetch here sleeps or retries (D775)."""
+    it, so no fetch here sleeps or retries."""
     parts = urlsplit(url)
     if parts.path.rstrip('/').endswith('/inbox'):
         actor_url = urlunsplit(parts._replace(path=parts.path.rstrip('/')[:-len('inbox')] + 'actor'))
@@ -61,19 +62,22 @@ def detect_relay(url: str) -> dict:
 
 
 def relay_follow_activity(relay) -> dict:
+    """The Follow for this relay's style; an Undo embeds the same one."""
     follow = {'type': 'Follow', 'id': relay.follow_activity_id, 'actor': instance_actor_url()}
     if relay.style == STYLE_MASTODON:
-        # Addressed to nobody, as Mastodon's own relay Follow is: Activity-Relay treats anything addressed to
-        # Public as an activity to relay, and answers a Follow so addressed with a 202 and nothing else.
+        # Addressed to nobody, as Mastodon's own relay Follow is: Activity-Relay treats anything addressed to Public as
+        # an activity to relay, and answers a Follow so addressed with a 202 and nothing else
         return {**follow, 'object': PUBLIC}
     return {**follow, 'object': relay.actor_id, 'to': [relay.actor_id]}
 
 
 def _new_follow_id() -> str:
+    """A new Follow id under this server's own path, unique as a relay may drop an id it has seen."""
     return f"{current_app.config['SERVER_URL']}{FOLLOW_PATH}{uuid.uuid4()}"
 
 
 def send_relay_follow(relay) -> None:
+    """Deliver the relay's current Follow, signed as the instance actor."""
     private_key, key_id = _signing()
     send_post_request(relay.inbox_url, relay_follow_activity(relay), private_key, key_id, timeout=10)
 
@@ -87,6 +91,8 @@ def send_follow_accept(relay, follow: dict) -> None:
 
 
 def add_relay(url: str) -> Relay:
+    """Subscribe to the relay at `url`: stored as pending until its Accept arrives. RelayError when it is known already
+    or is no relay."""
     url = url.strip()
     if db.session.query(Relay).filter_by(url=url).first():
         raise RelayError(f'{url} is already a relay')
@@ -99,6 +105,7 @@ def add_relay(url: str) -> Relay:
 
 
 def _collection_items(collection) -> list:
+    """The ids a collection or collection page lists, [] when it lists none."""
     if not isinstance(collection, dict):
         return []
     items = collection.get('items', collection.get('orderedItems'))
@@ -109,9 +116,9 @@ def _collection_items(collection) -> list:
 
 @acting_as_primary()
 def _lists_us_as_follower(relay) -> bool:
-    """True when the relay's followers collection names the instance actor: barkshark ActivityRelay lists every
-    instance it accepted there, and its Accept does not always arrive. Only the collection and its first page are
-    read, on the relay actor's own host. No fetch sleeps or retries (D775).
+    """True when the relay's followers collection names the instance actor: barkshark ActivityRelay lists every instance
+    it accepted there, and its Accept does not always arrive. Only the collection and its first page are read, on the
+    relay actor's own host. No fetch sleeps or retries.
     """
     if not relay.actor_id:
         return False
@@ -128,10 +135,11 @@ def _lists_us_as_follower(relay) -> bool:
 
 
 def retry_relay(relay) -> None:
+    """Read the relay's actor again and send a new Follow, or mark it accepted when it already lists this server."""
     for name, value in detect_relay(relay.url).items():
         if value is not None:   # a failed fetch must not erase an actor or key we already know
             setattr(relay, name, value)
-    if _lists_us_as_follower(relay):   # already accepted; its Accept was lost, so following again would not help
+    if _lists_us_as_follower(relay):   # already accepted, its Accept lost: following again would not help
         relay.state = RELAY_ACCEPTED
         relay.answered_at = utcnow()
         relay.last_error = None
@@ -165,6 +173,7 @@ def refresh_relays() -> list:
 
 
 def remove_relay(relay) -> None:
+    """Unfollow the relay and forget it. The row goes even when the Undo cannot be sent."""
     try:
         undo = {'type': 'Undo', 'actor': instance_actor_url(), 'object': relay_follow_activity(relay),
                 'id': f"{current_app.config['SERVER_URL']}/activities/undo/{uuid.uuid4()}"}

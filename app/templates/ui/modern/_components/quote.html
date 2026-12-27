@@ -1,8 +1,7 @@
-{#- What a post or comment quotes (classic post/_quote_card.html, C2). Import `with context`.
-
-    quote(item)   a card for a quoted object the viewer may see (author, community, time, a link to it), else a plain
-                  link to the quoted address; nothing when `item` quotes nothing. app.quotes.quote_state decides which,
-                  and who may see the card, so this template only presents. -#}
+{#- What a post or comment quotes. Import `with context`. -#}
+{# A card for a quoted object the viewer may see (author, community, time, a link to it), else a plain link to the
+    quoted address; nothing when `item` quotes nothing. app.quotes.quote_state decides which, and who may see the card,
+    so this only presents. -#}
 {% macro quote(item) -%}
 {% set q = quote_state(item) -%}
 {% if q -%}

@@ -1,9 +1,11 @@
-// The forms that start and change a community (modern UI; classic's are in scripts.js): the address follows the name
-// until it is typed by hand, Private is offered only with Local only, and the joining process only with Private.
+/** The forms that start and change a community in the modern UI; classic's are in scripts.js. */
+
+/** The address a community's name suggests: lower case, with underscores for spaces. */
 export function addressFrom(name) {
     return name.trim().toLowerCase().replace(/\s+/g, '_');
 }
 
+/** Makes the address follow the name until it is typed by hand. Returns false where either field is missing. */
 export function setupAddress(document) {
     const name = document.getElementById('community_name');
     const address = document.getElementById('url');
@@ -20,6 +22,10 @@ export function setupAddress(document) {
     return true;
 }
 
+/**
+ * Offers Private only with Local only, and the joining process only with Private. Returns false where any of the
+ * fields is missing.
+ */
 export function setupAccess(document) {
     const localOnly = document.getElementById('local_only');
     const privately = document.getElementById('private');

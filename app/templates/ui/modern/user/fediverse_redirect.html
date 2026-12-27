@@ -1,5 +1,5 @@
-{#- Following someone from an account on another server (user.fediverse_redirect). Classic sends a returning visitor on
-    after five seconds, by script; here the server they used last is a link, so nobody is moved while they read. -#}
+{#- Following someone from an account on another server (user.fediverse_redirect). The server the visitor used last is a
+    link, not a timed redirect, so nobody is moved while they read. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
 {% block app_content %}

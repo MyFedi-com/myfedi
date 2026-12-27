@@ -1,11 +1,17 @@
-// Signed-out pages: tell the server once an hour that this browser ran the page's script, for the admin home's count
-// of visitors that are browsers rather than crawlers (app/usage_stats.py, record_script_run). The hour (UTC) of the
-// last beacon is kept in localStorage; where storage is refused the beacon goes anyway.
-//
-// Every browser dependency is passed in, so the tests drive it all under node. Only the bootstrap at the bottom
-// touches real globals.
+/**
+ * Signed-out pages: tells the server once an hour that this browser ran the page's script, for the admin home's count
+ * of visitors that are browsers rather than crawlers (app/usage_stats.py, record_script_run).
+ *
+ * Every browser dependency is passed in, so the tests drive it all under node. Only the bootstrap at the bottom
+ * touches real globals.
+ */
+
 export const KEY = 'usage-beacon-hour';
 
+/**
+ * Sends the beacon unless one went this hour. The hour (UTC) of the last one is kept in localStorage; where storage
+ * is refused the beacon goes anyway. Returns whether one was sent.
+ */
 export function sendBeacon({ document, storage, navigator, now }) {
     const script = document.getElementById('usage-beacon');
     if (!script || typeof navigator.sendBeacon !== 'function') return false;

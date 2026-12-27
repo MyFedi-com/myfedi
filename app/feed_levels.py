@@ -1,8 +1,9 @@
-"""Subscription levels (calm reading spec §4): what a member's own home feed draws from each community they joined.
+"""Subscription levels: what a member's own home feed draws from each community they joined.
 
-Front page (0) is the Joined feed, as every membership was before; Quiet (1) is the Quiet view instead; Saved (2) is
-neither, so the community is only on its own page and in the Communities list. Membership, federation, notifications
-and moderation are the same at every level, and the API and RSS feeds ignore it (CR3)."""
+Front page (0) is the Joined feed; Quiet (1) is the Quiet view instead; Saved (2) is neither, so the community is only
+on its own page and in the Communities list. Membership, federation, notifications and moderation are the same at every
+level, and the API and RSS feeds ignore it.
+"""
 from __future__ import annotations
 
 from flask_babel import lazy_gettext as _l

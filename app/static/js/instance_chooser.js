@@ -1,9 +1,12 @@
-// Choosing a server to join (modern UI): searches the servers, times each one's answer from this browser, and lists
-// the fastest first. A card is a copy of the page's <template>; what a server says about itself is only ever set as
-// text, and a link of its own only when it is http or https.
+/**
+ * Choosing a server to join (modern UI): searches the servers, times each one's answer from this browser, and lists
+ * the fastest first. A card is a copy of the page's <template>; what a server says about itself is only ever set as
+ * text, and a link of its own only when it is http or https.
+ */
+
 const TIMEOUT = 3000;
 
-// What a card shows, by the name in its data-text.
+/** What a card shows, by the name in its data-text. `plain` turns a server's HTML into text. */
 export function cardWords(server, words, plain) {
     const months = server.monthsmonitored;
     return {
@@ -22,7 +25,7 @@ export function cardWords(server, words, plain) {
     };
 }
 
-// A server's speed among the others': the fastest third, the middle one, the slowest.
+/** A server's speed among the others': the fastest third, the middle one, the slowest. */
 export function speedWord(ping, pings, words) {
     if (ping === undefined) {
         return words.testing;
@@ -36,13 +39,16 @@ export function speedWord(ping, pings, words) {
     return `${word} (${ping} ms)`;
 }
 
+/** A server without a time sorts last. */
 const order = (ping) => (typeof ping === 'number' ? ping : Infinity);
 
+/** The servers, fastest first, in a new array. */
 export function bySpeed(servers, pings) {
     const rank = (server) => order(pings[server.domain]);
     return [...servers].sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)));
 }
 
+/** How many milliseconds a server takes to answer this browser, or 'timeout' or 'failed'. */
 export async function timeServer(domain, { fetch, now, timeout }) {
     const ask = (path) => fetch(`https://${domain}/${path}`, { method: 'HEAD', mode: 'no-cors', signal: timeout(TIMEOUT) });
     try {
@@ -55,6 +61,10 @@ export async function timeServer(domain, { fetch, now, timeout }) {
     }
 }
 
+/**
+ * Puts one server's words, links and logo in its card. What the server wrote is untrusted: text goes in as text, and
+ * its own link only when it is http or https.
+ */
 function fill(card, server, words, plain) {
     const shown = cardWords(server, words, plain);
     for (const place of card.querySelectorAll('[data-text]')) {
@@ -79,6 +89,10 @@ function fill(card, server, words, plain) {
     }
 }
 
+/**
+ * Wires the search form and runs the first search. `tools` holds the browser's functions, so the tests can pass their
+ * own. Returns null where the page has no form.
+ */
 export function setupInstanceChooser(document, tools) {
     const form = document.getElementById('begin_searching');
     if (!form) {

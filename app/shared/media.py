@@ -1,4 +1,4 @@
-"""Uploaded video and audio (spec §3.4, §5.1, A13): who may upload, how big, what type, and the media record."""
+"""Uploaded video and audio: who may upload, how big, what type, and the media record."""
 import os
 import re
 import shutil
@@ -27,15 +27,19 @@ class MediaRefused(Exception):
 
 
 def media_kind_for(community) -> str | None:
+    """The kind of file the community's posts carry (video, audio), or None for a community that takes no uploads."""
     return _KIND_OF_COMMUNITY.get(community.kind)
 
 
 def can_upload_media(user, community) -> bool:
+    """Whether `user` may upload to `community`: a moderator of a video channel or podcast, with the site's permission
+    for that kind."""
     kind = media_kind_for(community)
     return kind is not None and community.is_moderator(user) and _SWITCH[kind](user)
 
 
 def upload_byte_limit(kind: str) -> int:
+    """The most bytes a file of `kind` may have: the admin's setting, or the default."""
     return int(get_setting(f'max_{kind}_upload_bytes', DEFAULT_LIMITS[kind]))
 
 
@@ -63,19 +67,20 @@ def sniff_media_mime(head: bytes, kind: str) -> str | None:
 
 
 def with_media(post, **fields) -> None:
+    """Update fields of the post's media record, keeping the others; the caller commits."""
     extensions = dict(post.extensions) if isinstance(post.extensions, dict) else {}
     extensions['media'] = {**(media_of(post) or {}), **fields}
     post.extensions = extensions   # new dicts: db.JSON does not track in-place changes
 
 
 def episode_of(post) -> dict:
-    """The episode fields of `post` (spec §3.4, §10 A17.4), or {}."""
+    """The episode fields of `post`, or {}."""
     podcast = (post.extensions or {}).get('podcast') if isinstance(post.extensions, dict) else None
     return dict(podcast) if isinstance(podcast, dict) else {}
 
 
 def with_episode(post, episode_number, season, explicit) -> None:
-    """Store the episode fields, keeping every other key, such as the Castopod `credits` (A17.4)."""
+    """Store the episode fields, keeping every other key, such as the Castopod `credits`."""
     podcast = {key: value for key, value in episode_of(post).items() if key not in ('episode_number', 'season')}
     if episode_number is not None:
         podcast['episode_number'] = episode_number
@@ -88,7 +93,7 @@ def with_episode(post, episode_number, season, explicit) -> None:
 
 
 def episode_form_wanted(community, post=None) -> bool:
-    """The episode fields belong on a podcast community's audio upload, and on the edit of one (A17.4)."""
+    """The episode fields belong on a podcast community's audio upload, and on the edit of one."""
     if community.kind != COMMUNITY_KIND_PODCAST or not community.is_local():
         return False
     if post is None:
@@ -106,10 +111,11 @@ def uploaded_size(uploaded_file) -> int:
 
 
 def store_uploaded_media(post, uploaded_file, kind) -> str | None:
-    """Store an upload as `post`'s media (A13.4) and leave the post processing (A13.1).
+    """Store an upload as `post`'s media and leave the post processing.
 
     Returns the refusal to show the uploader, or None once the file is stored. Nothing is written before both
-    checks pass: the first bytes must prove a type `kind` accepts, and the size must be within its limit."""
+    checks pass: the first bytes must prove a type `kind` accepts, and the size must be within its limit.
+    """
     stream = uploaded_file.stream
     stream.seek(0)
     mime = sniff_media_mime(stream.read(SNIFF_BYTES), kind)
@@ -125,22 +131,22 @@ def store_uploaded_media(post, uploaded_file, kind) -> str | None:
     with open(path, 'wb') as out:
         shutil.copyfileobj(stream, out, COPY_CHUNK)
     post.stored_media_path = path   # not a column: make_post removes exactly this file if the create then fails
-    post.url = f"{federation_base(post)}{served_path(path)}"   # on the uploader's (the author's) domain, plan C3
+    post.url = f"{federation_base(post)}{served_path(path)}"   # on the uploader's (the author's) domain
     post.status = POST_STATUS_PROCESSING
     with_media(post, status='processing', uuid=str(uuid.uuid4()), mime=mime, bytes=size)
     if kind == MEDIA_KIND_AUDIO:
-        post.extensions = {**post.extensions, 'media_type': 'audio'}   # A13.5: the shape inbound Audio gets
+        post.extensions = {**post.extensions, 'media_type': 'audio'}   # the shape inbound Audio gets
     return None
 
 
 def queue_probe(post_id) -> None:
-    """Hand a stored upload to probe_media on the background queue (A13.9)."""
+    """Hand a stored upload to probe_media on the background queue."""
     task_selector('probe_media', post_id=post_id)
 
 
-# A picture for a video post that came without one (spec 2026-12-12-video-post-thumbnails-design.md): the task is
-# video_thumbnail (app/shared/tasks/media.py); these say which posts want one, cheaply, before anything is queued.
-YOUTUBE_HOSTS = {'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtube.com', 'youtu.be'}   # fixup_url's
+# A picture for a video post that came without one: the task is video_thumbnail (app/shared/tasks/media.py); these say
+# which posts want one, cheaply, before anything is queued.
+YOUTUBE_HOSTS = {'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtube.com', 'youtu.be'}   # fixup_url's hosts
 YOUTUBE_ID = re.compile(r'[A-Za-z0-9_-]{11}')
 YOUTUBE_THUMBNAIL = 'https://img.youtube.com/vi/{}/hqdefault.jpg'
 
@@ -158,7 +164,7 @@ def youtube_thumbnail_url(post) -> str | None:
 
 
 def video_thumbnails_enabled() -> bool:
-    """Only while remote images are copied here: with that off, nothing is fetched for a picture, as before."""
+    """Only while remote images are copied here: with that off, nothing is fetched for a picture."""
     return bool(get_setting('cache_remote_images_locally', True))
 
 
@@ -181,6 +187,7 @@ def video_thumbnail_kind(post) -> str | None:
 
 
 def wants_video_thumbnail(post) -> bool:
+    """Whether a post needs video_thumbnail to make its picture."""
     return video_thumbnail_kind(post) is not None
 
 

@@ -1,3 +1,5 @@
+{# Which boxes the member's sidebars show, their order, and what the live feed box draws from
+   (user.user_settings_sidebar). Every button is a plain form post, so it needs no script. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

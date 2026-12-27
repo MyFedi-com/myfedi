@@ -1,3 +1,5 @@
+{# Admin list of the posts hidden from every read without being deleted (admin.admin_hidden_posts), each with a button
+   to show it again. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

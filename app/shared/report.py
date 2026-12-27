@@ -56,7 +56,6 @@ def resolve_report(report: Report, also_resolve_others: bool, actor: User, note:
         suspect.reports = 0
     _log('resolve_report', report, actor, note)
     db.session.commit()
-    # todo: remove unread notifications about this report
     if also_resolve_others:
         _mark_others(report, REPORT_STATE_RESOLVED)
         db.session.commit()
@@ -108,8 +107,8 @@ def assign_report(report: Report, actor: User, assignee: User | None) -> None:
 
 def admin_refusal(actor: User, report: Report) -> str | None:
     """Why `actor` may not act on `report` from the admin queue (resolve, ignore, reopen, take on, delete), or None:
-    never on a report about themselves, nor about an account they may not act on (app/permissions.py: RB6, only an
-    admin on an admin). A report about no account (a community, a chat) is the scope's alone."""
+    never on a report about themselves, nor about an account they may not act on (app/permissions.py: only an admin on
+    an admin). A report about no account (a community, a chat) is the scope's alone."""
     if report.suspect_user_id is None:
         return None
     if report.suspect_user_id == actor.id:
@@ -128,11 +127,11 @@ def moderator_refusal(actor: User, report: Report, community: Community) -> str 
     """Why `actor` may not act on `report` from `community`'s moderation queue (resolve, ignore, reopen; the web's and
     the APIs'), or None. The caller has found them a moderator of it or a holder of a permission that reaches it.
 
-    Never a report about themselves, nor about someone above them: an admin is above everyone but another admin
-    (D1178); a holder of 'moderate all communities' or 'administer all communities' who may act on the suspect's
-    account (RB6: instance-wide, or on its domain when it holds no grant) ranks above every community role; otherwise
-    anyone holding a grant (site staff) is above them, and an owner of the community is above its other moderators. A
-    report about no account is the queue's alone.
+    Never a report about themselves, nor about someone above them: an admin is above everyone but another admin; a
+    holder of 'moderate all communities' or 'administer all communities' who may act on the suspect's account
+    (instance-wide, or on its domain when it holds no grant) ranks above every community role; otherwise anyone holding
+    a grant (site staff) is above them, and an owner of the community is above its other moderators. A report about no
+    account is the queue's alone.
     """
     if report.suspect_user_id is None:
         return None
@@ -143,7 +142,7 @@ def moderator_refusal(actor: User, report: Report, community: Community) -> str 
         return None if actor.is_admin() else ABOVE_REFUSAL
     if any(may_act_on_user(actor, suspect, permission)
            for permission in ('moderate all communities', 'administer all communities')):
-        return None   # site staff over this account (RB6) rank above every community role
+        return None
     if holds_any_grant(suspect.id) or (community.is_owner(suspect) and not community.is_owner(actor)):
         return ABOVE_REFUSAL
     return None

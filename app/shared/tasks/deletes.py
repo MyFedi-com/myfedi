@@ -127,6 +127,7 @@ def restore_community(send_async, user_id, community_id):
 
 
 def _video_create(post) -> dict:
+    """The Create that sends a restored video to PeerTube again, which has no Undo of a Delete."""
     video = peertube_video(post)
     return {'id': activity_id('create', post.author), 'type': 'Create',
             'actor': post.author.public_url(), 'object': video, 'to': video['to'], 'cc': video['cc'],
@@ -142,11 +143,11 @@ def delete_object(user_id, object, is_post=False, is_restore=False, reason=None,
     else:
         community = object.community
 
-    # Amendment B (S7.2, S7.3): the Delete of a followers-only object goes where the object went (the author's
-    # followers, the author it replies to and the people it mentions), with no Public, and never to a community's
-    # followers or a remote community's inbox. Only a remote author's, in a remote community, takes the ordinary path:
-    # the community is its home (R-a). R-FODELETE: a moderator's or admin's removal is sent as the author too, as
-    # Mastodon honours only the owner's Delete, and its reason stays local.
+    # The Delete of a followers-only object goes where the object went (the author's followers, the author it replies to
+    # and the people it mentions), with no Public, and never to a community's followers or a remote community's inbox.
+    # Only a remote author's, in a remote community, takes the ordinary path: the community is its home. A moderator's
+    # or admin's removal is sent as the author too, as Mastodon honours only the owner's Delete, and its reason stays
+    # local.
     followers_only = community_never_held(object, community)
     if followers_only:
         user = object.author
@@ -162,7 +163,7 @@ def delete_object(user_id, object, is_post=False, is_restore=False, reason=None,
     if not followers and community.local_only:
         return
 
-    if community.private or community.is_gone():   # interop C1 item 10: nothing goes to a gone Group
+    if community.private or community.is_gone():   # nothing goes to a deleted Group
         return
     if not followers_only and not (community.instance_id and community.instance.online()):
         return
@@ -180,7 +181,7 @@ def delete_object(user_id, object, is_post=False, is_restore=False, reason=None,
         recipients = federated_mentions(mentioned_users(object, allow_fetch=False))   # as send_post addressed it
         to = [user.followers_url()]
         cc = [recipient.public_url() for recipient in recipients]
-        if not is_post:     # S7.3: a reply also named the author it answers, as send_reply addressed it
+        if not is_post:     # a reply also named the author it answers, as send_reply addressed it
             cc = [object.to()] + [actor for actor in cc if actor != object.to()]
     else:
         to = ["https://www.w3.org/ns/activitystreams#Public"]
@@ -189,8 +190,8 @@ def delete_object(user_id, object, is_post=False, is_restore=False, reason=None,
       'id': delete_id,
       'type': 'Delete',
       'actor': user.public_url(),
-      # a post or reply as an embedded Tombstone: Pixelfed acts on no other Delete of content (P2, Pixelfed spike
-      # 2026-10-28), and Mastodon, Lemmy and PieFed take both forms. A community's own Delete keeps its bare id.
+      # a post or reply as an embedded Tombstone: Pixelfed acts on no other Delete of content, and Mastodon, Lemmy and
+      # PieFed take both forms. A community's own Delete keeps its bare id.
       'object': object.public_url() if isinstance(object, Community) else tombstone(object.public_url()),
       '@context': default_context(),
       'audience': community.public_url(),
@@ -220,9 +221,8 @@ def delete_object(user_id, object, is_post=False, is_restore=False, reason=None,
 
     domains_sent_to = []
 
-    # A local_only community federates nothing itself, and a followers-only object never reached the community (E9);
-    # only the author's followers (below) are told. Anything else in a remote community goes to that community's inbox
-    # (R-a).
+    # A local_only community federates nothing itself, and a followers-only object never reached the community; only the
+    # author's followers (below) are told. Anything else in a remote community goes to that community's inbox.
     if community.local_only or followers_only:
         pass
     elif community.is_local():
@@ -245,14 +245,13 @@ def delete_object(user_id, object, is_post=False, is_restore=False, reason=None,
           'to': to,
           'cc': cc
         }
-        video = is_post and uses_peertube_video(object)   # spec §10 A15.6: PeerTube takes a video's Delete only from its channel's account
+        video = is_post and uses_peertube_video(object)   # it takes only the channel's Delete
         owner = session.get(User, community.user_id) if video and community.user_id else None
         if owner is not None and (not owner.is_local() or owner.deleted):   # only a live local owner can sign
             owner = None
         # Mastodon deletes a status only at its author's word, and ignores a community's Announce of a Delete, so it
-        # gets the author's own Delete. A moderator's removal of a local author's object goes as the author's too
-        # (R-FODELETE above); a remote author's Delete is theirs to send. Mastodon has no Undo of a Delete, so a
-        # restore keeps the Announce (spec 2026-12-11-federation-interop-contracts-design.md §5).
+        # gets the author's own Delete. A moderator's removal of a local author's object goes as the author's too; a
+        # remote author's Delete is theirs to send. Mastodon has no Undo of a Delete, so a restore keeps the Announce.
         author = None if isinstance(object, Community) else object.author
         if author is not None and (not author.is_local() or author.deleted):
             author = None
@@ -293,9 +292,8 @@ def delete_object(user_id, object, is_post=False, is_restore=False, reason=None,
 
 
     if followers_only:
-        # `user` is the author here, and local: a remote author returned above. A reply went to the replier's
-        # followers, the parent's author and its mentions (S7.3); the parent's host comes from
-        # followers_only_reply_instances.
+        # `user` is the author here, and local: a remote author returned above. A reply went to the replier's followers,
+        # the parent's author and its mentions; the parent's host comes from followers_only_reply_instances.
         payload = undo if is_restore else delete
         audience = follower_instances(user) if is_post else followers_only_reply_instances(object)
         hosted = hosted_instance_ids()
@@ -326,7 +324,6 @@ def delete_object(user_id, object, is_post=False, is_restore=False, reason=None,
                 continue
             session.delete(notif)
         session.commit()
-
 
 
 @celery.task
@@ -401,7 +398,7 @@ def delete_message(message, recipient, is_restore=False):
       'id': delete_id,
       'type': 'Delete',
       'actor': message.sender.public_url(),
-      'object': tombstone(message.ap_id),   # as delete_object's: Pixelfed matches a DM's Delete by Tombstone (P2)
+      'object': tombstone(message.ap_id),   # as delete_object's: Pixelfed matches a DM's Delete by Tombstone
       '@context': default_context(),
       'to': recipient.public_url()
     }

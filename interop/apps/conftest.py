@@ -2,7 +2,7 @@
 (run.sh's fresh_piefed): dora's community `apps` with a post every app must show and a photo, which alice (the account
 every app logs in as) has joined; tess's video on tube.test; the podcast episode in pod_media.
 
-Owner ruling H1 (2026-11-12): every test starts from the same state and leaves nothing behind. Once the world is made,
+Every test starts from the same state and leaves nothing behind. Once the world is made,
 `baseline` snapshots PieFed (stack_state.py); `clean_state`, around every test, restores it before the test and again in
 its teardown, and checks the restore. On the emulator, `device` takes away after each test every app installed since
 the session began, Chrome's data and the media a driver pushed."""
@@ -25,44 +25,44 @@ from interop.clients import CA, PieFed, PieFedWeb, form_errors, wait_for
 
 ALICE = ('alice', 'interop-alice-pw')
 DORA = ('dora', 'interop-dora-pw')
-FINN = ('finn', 'interop-finn-pw')   # whom alice follows: his microblog post, gallery and story (seed_piefed.py)
-GUS = ('gus', 'interop-gus-pw')      # whom the apps block and mute
+FINN = ('finn', 'interop-finn-pw')
+GUS = ('gus', 'interop-gus-pw')
 COMMUNITY = 'apps'
 SEED_TITLE = 'Interop apps: a post every app must show'
-# A photo post of dora's, for the photo apps (Pixelfed's shows a profile's photos alone, by pf_type: plan W1.4a)
+# Pixelfed's app shows a profile's photos alone, by pf_type: dora needs a photo post
 PHOTO_TITLE = 'Interop apps photo'
-# The public domain apps with no account browse (piefed.test is private, R219), its uploader and its video
+# piefed.test is private: the apps with no account browse this public domain
 TUBE, TESS = 'tube.test', ('tess', 'interop-tess-pw')
 TUBE_TITLE = 'Interop apps video'
-VIDEO_FIXTURE = '/app/tests/fixtures/media/video_720p.mp4'   # 720p: it gains 480p and 360p renditions (W2.1b)
-# The episode podcast players subscribe to, in alice's podcast community pod_media
+VIDEO_FIXTURE = '/app/tests/fixtures/media/video_720p.mp4'   # 720p: PieFed makes 480p and 360p renditions of it
 EPISODE = 'Interop apps episode'
 EPISODE_FIXTURE = '/app/tests/fixtures/media/audio.mp3'
 NS = {'itunes': 'http://www.itunes.com/dtds/podcast-1.0.dtd'}
 RUN = os.environ.get('APPS_RUN_ID') or time.strftime('%Y%m%d%H%M%S')
-# The rest of the world the steps of features.json need. None of it is in apps, and no title shares a word with
-# SEED_TITLE: the first steps find the seeded post by search and on apps' first screen, as before
-MORE = 'apps_more'                                            # dora's community of the posts below; alice has not joined
-DORA_COMMENT = "Harness: dora's comment"                      # reply, vote-comment: on the seeded post
-ALICE_COMMENT = "Harness: alice's comment"                    # inbox: dora has replied to it
+# None of what follows is in the community apps, and no title shares a word with SEED_TITLE: the first steps find the
+# seeded post by search and on apps' first screen
+MORE = 'apps_more'
+DORA_COMMENT = "Harness: dora's comment"
+ALICE_COMMENT = "Harness: alice's comment"
 DORA_REPLY = "Harness: dora's reply to alice"
-MESSAGE = 'Harness: a message for alice'                      # read-message, from dora
-GALLERY_TITLE = 'Harness gallery'                             # gallery: two pictures, finn's
-POLL_TITLE = 'Harness poll'                                   # poll: Yes or No
-EVENT_TITLE = 'Harness event'                                 # event: tomorrow, 12:00 to 14:00 UTC
-NSFW_TITLE = 'Harness NSFW'                                   # nsfw
-FLAIR, FLAIR_TITLE = 'Harness flair', 'Harness flaired'       # flair
-JOIN_COMMUNITY, JOIN_TITLE = 'apps_join', 'Harness joinable'  # join, leave, find-community
-MOD_COMMUNITY, MOD_TITLE = 'apps_mod', 'Harness removable'    # moderate: alice moderates apps_mod
-MICRO_TITLE = 'Harness microblog #interopapps'                # finn's microblog post: home, hashtag; alice follows finn
+MESSAGE = 'Harness: a message for alice'
+GALLERY_TITLE = 'Harness gallery'
+POLL_TITLE = 'Harness poll'
+EVENT_TITLE = 'Harness event'
+NSFW_TITLE = 'Harness NSFW'
+FLAIR, FLAIR_TITLE = 'Harness flair', 'Harness flaired'
+JOIN_COMMUNITY, JOIN_TITLE = 'apps_join', 'Harness joinable'
+MOD_COMMUNITY, MOD_TITLE = 'apps_mod', 'Harness removable'
+MICRO_TITLE = 'Harness microblog #interopapps'
 HASHTAG = 'interopapps'
-QUOTE_TITLE = 'Harness quote'                                # quote: dora's post quoting the seeded post
-FINN_PHOTO = 'Harness finn photo'                           # feed (photo apps): finn's microblog photo
-GUS_TITLE = 'Harness gus'                                     # block-user: gus's post, whose menu blocks him
-FEED, TOPIC = 'apps-feed', 'apps-topic'                        # feeds, topics: both hold apps_more (seed_piefed.py)
+QUOTE_TITLE = 'Harness quote'
+FINN_PHOTO = 'Harness finn photo'
+GUS_TITLE = 'Harness gus'
+FEED, TOPIC = 'apps-feed', 'apps-topic'
 
 
 def _community(piefed, name=COMMUNITY):
+    """The community `name` as the API shows it to `piefed`'s account; None if there is none."""
     found = piefed.http.get('/community', params={'name': name})
     return found.json()['community_view']['community'] if found.status_code == 200 else None
 
@@ -122,15 +122,19 @@ def _signed_in(account, timeout: float = 180.0) -> PieFed:
 
 
 def user_id(piefed, name):
+    """A PieFed account's id, by its user name."""
     return piefed.http.get('/user', params={'username': name}).raise_for_status().json()['person_view']['person']['id']
 
 
 def _comment_by(piefed, post_id, text):
+    """The comment on a post whose text is exactly `text`, or None: how a second session finds what the first one made.
+    """
     replies = piefed.http.get('/comment/list', params={'post_id': post_id, 'limit': 50, 'sort': 'New'})
     return next((c['comment'] for c in replies.raise_for_status().json()['comments'] if c['comment']['body'] == text), None)
 
 
 def _community_named(piefed, name, title):
+    """The community `name`, made the first time."""
     found = _community(piefed, name)
     if found is None:
         piefed.http.post('/community', json={'name': name, 'title': title, 'description': 'Interop apps'}) \
@@ -140,6 +144,7 @@ def _community_named(piefed, name, title):
 
 
 def _upload(piefed, name, width=64, height=48):
+    """A plain picture uploaded as `piefed`'s account; its URL."""
     uploaded = piefed.http.post('/upload/image', files={'file': (name, png(width, height), 'image/png')})
     return uploaded.raise_for_status().json()['url']
 
@@ -220,7 +225,7 @@ def _features_world(alice, dora, seed) -> dict:
 
 
 def _quotes(post: int, quoted: int) -> None:
-    """`post` made a quote of `quoted`: PieFed shows the quotes that arrive from other servers (C2), and its members
+    """`post` made a quote of `quoted`: PieFed shows the quotes that arrive from other servers, and its members
     write none, so the harness sets the quoted id as an inbound quote has it."""
     import psycopg
     with psycopg.connect(stack_state.DSN, autocommit=True) as connection:
@@ -300,6 +305,7 @@ def marker(app: str) -> str:
 
 
 def find_comment(piefed: PieFed, post_id: int, text: str, timeout: float = 30.0):
+    """Wait for the comment holding `text` on a post: the proof that an app's reply reached PieFed."""
     def look():
         replies = piefed.http.get('/comment/list', params={'post_id': post_id, 'limit': 50, 'sort': 'New'})
         return next((c for c in replies.raise_for_status().json()['comments'] if text in c['comment']['body']), None)
@@ -307,6 +313,7 @@ def find_comment(piefed: PieFed, post_id: int, text: str, timeout: float = 30.0)
 
 
 def find_post(piefed: PieFed, community_id: int, text: str, timeout: float = 30.0):
+    """Wait for the post whose title holds `text` in a community: the proof that an app's post reached PieFed."""
     def look():
         posts = piefed.http.get('/post/list', params={'community_id': community_id, 'sort': 'New', 'limit': 50})
         return next((p for p in posts.raise_for_status().json()['posts'] if text in p['post']['title']), None)
@@ -345,6 +352,7 @@ def http():
 
 
 def _listed_video(http):
+    """TUBE_TITLE as PeerTube's API lists it, or None while it is not listed."""
     found = http.get('/api/v1/videos', params={'sort': '-publishedAt', 'count': 100}).raise_for_status().json()
     return next((video for video in found['data'] if video['name'] == TUBE_TITLE), None)
 
@@ -372,7 +380,7 @@ def tess_avatar() -> None:
 
 
 def _with_renditions(http, video_id):
-    """The video once its renditions are listed and its HLS copies offered (the stack offers HLS, ruling H4)."""
+    """The video once its renditions are listed and its HLS copies offered (the stack offers HLS)."""
     video = http.get(f'/api/v1/videos/{video_id}').raise_for_status().json()
     labels = {entry['resolution']['label'] for entry in video['files']}
     return video if {'480p', '360p'} <= labels and video['streamingPlaylists'] else None
@@ -385,7 +393,7 @@ def episode_items(http, feed_url):
 
 
 def podcast_feed() -> str:
-    """The feed URL of pod_media, once EPISODE is in it. The harness instance is private (R219), so the URL carries
+    """The feed URL of pod_media, once EPISODE is in it. The harness instance is private, so the URL carries
     alice's RSS token, as its community page's link does."""
     web = PieFedWeb(*ALICE)
     link = re.search(r'/community/pod_media/feed\?token=([\w-]+)', web.http.get('/c/pod_media').text)

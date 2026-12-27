@@ -1,7 +1,8 @@
-"""Tube mode's pages (modern UI plan P3 task 3), on the `ui` blueprint: the grid's kiosks.
+"""Tube mode's pages, on the `ui` blueprint: the grid's kiosks, and the captions and chapters of a video or an episode.
 
-Modern pages only: a classic viewer, or a script that is not a modern page's (`ui.modern_page`), is sent to the home
-page's Videos & Podcasts filter, the closest classic page."""
+The grid is a modern page only: a classic viewer, or a script that is not a modern page's (`ui.modern_page`), is sent to
+the home page's Videos & Podcasts filter, the closest classic page.
+"""
 from __future__ import annotations
 
 from flask import abort, redirect, request, url_for
@@ -19,9 +20,10 @@ TITLES = {'trending': _l('Trending'), 'recent': _l('Recent'), 'subscriptions': _
 @bp.route('/tube', methods=['GET'])
 @bp.route('/tube/<kiosk>', methods=['GET'])
 def tube_grid(kiosk: str = 'trending'):
+    """One kiosk of the grid. Subscriptions sends a visitor to Recent."""
     if kiosk not in tube.KIOSKS:
         abort(404)
-    if not ui.modern_page():   # a classic viewer, or a script not on a modern page: no classic grid to answer with
+    if not ui.modern_page():
         return redirect('/home/new/media')
     viewer = current_user if current_user.is_authenticated else None
     if kiosk == 'subscriptions' and viewer is None:
@@ -36,8 +38,6 @@ def tube_grid(kiosk: str = 'trending'):
                            next_url=url_for('ui.tube_grid', kiosk=kiosk, page=posts.next_num) if posts.has_next else None)
 
 
-# --- captions and chapters (task 5)
-
 from flask import Response, flash   # noqa: E402
 
 from app.extensions import db, limiter   # noqa: E402
@@ -51,16 +51,18 @@ from app.utils import login_required, user_access, user_banned_from_community, u
 
 
 def _watchable(post_id: int) -> Post:
-    """A video or an episode the viewer may see: 404 for anything else, as its page would answer."""
+    """A video or an episode the viewer may see: 404 for anything else, as its page would answer. It applies the post
+    page's own gates too: a private community's members only, NSFW and NSFL for those signed in, the restricted
+    countries.
+    """
     post = db.session.get(Post, post_id) if 0 < post_id <= 2 ** 31 - 1 else None
     if post is None or not tube.is_tube_post(post):
         abort(404)
     refuse_invisible(post)
     refuse_unpublished_post(post)
-    if not ui.sees_deleted(post):   # a deleted one is staff's to see, as on its page (security review)
+    if not ui.sees_deleted(post):   # a deleted one is staff's to see, as on its page
         abort(404)
-    # the post page's own gates too: a private community's members only, NSFW and NSFL for those signed in, the
-    # restricted countries (security review); a visitor asked to log in is told no more than 404
+    # A visitor asked to log in is told no more than 404
     refusal = post_refusal(post)
     if refusal is not None:
         abort(404 if refusal == NEEDS_LOGIN else refusal)
@@ -69,8 +71,8 @@ def _watchable(post_id: int) -> Post:
 
 def may_edit_media(post: Post) -> bool:
     """Who may add captions and chapters: the author, the community's moderators, and site moderators; never someone
-    banned, from the site, from posting, from the community, or by address, as for editing the post (security
-    review)."""
+    banned, from the site, from posting, from the community, or by address, as for editing the post.
+    """
     if not current_user.is_authenticated or not media_editor_in_good_standing(current_user, post):
         return False
     return (post.user_id == current_user.id or post.community.is_moderator(current_user) or
@@ -78,11 +80,13 @@ def may_edit_media(post: Post) -> bool:
 
 
 def media_editor_in_good_standing(user, post: Post) -> bool:
+    """Whether `user` is under none of the bans that stop them editing the post."""
     return not (user.banned or user.ban_posts or user_banned_from_community(user.id, post.community_id) or
                 user_ip_banned())
 
 
 def captions_of(post: Post) -> list[MediaCaption]:
+    """The post's caption files, by label."""
     return MediaCaption.query.filter_by(post_id=post.id).order_by(MediaCaption.label, MediaCaption.id).all()
 
 
@@ -101,6 +105,7 @@ def caption_track(post_id: int, caption_id: int):
 
 
 def _captions_page(post, caption_form=None, chapters_form=None, status=200):
+    """The captions and chapters page, with whichever form was refused shown again with its errors."""
     chapters_form = chapters_form or ChaptersForm(formdata=None, chapters=chapters_text(chapters_of(post)))
     return render_template('post/captions.html', post=post, captions=captions_of(post), title=_l('Captions and chapters'),
                            caption_form=caption_form or CaptionForm(formdata=None), chapters_form=chapters_form,
@@ -110,6 +115,7 @@ def _captions_page(post, caption_form=None, chapters_form=None, status=200):
 @bp.route('/post/<int:post_id>/captions', methods=['GET'])
 @login_required
 def captions_page(post_id: int):
+    """The page to add captions and chapters on, for those who may."""
     post = _watchable(post_id)
     if not may_edit_media(post):
         abort(403)
@@ -117,9 +123,10 @@ def captions_page(post_id: int):
 
 
 @bp.route('/post/<int:post_id>/captions', methods=['POST'])
-@limiter.limit('10 per minute')   # each upload is parsed: a burst of them is refused (security review)
+@limiter.limit('10 per minute')   # each upload is parsed: a burst of them is refused
 @login_required
 def caption_add(post_id: int):
+    """Add a caption file, up to MAX_CAPTIONS. What is stored is `clean_vtt` of the upload, never the upload itself."""
     post = _watchable(post_id)
     if not may_edit_media(post):
         abort(403)
@@ -144,6 +151,7 @@ def caption_add(post_id: int):
 @bp.route('/post/<int:post_id>/captions/<int:caption_id>/delete', methods=['POST'])
 @login_required
 def caption_delete(post_id: int, caption_id: int):
+    """Delete one of the post's caption files."""
     post = _watchable(post_id)
     if not may_edit_media(post):
         abort(403)
@@ -159,6 +167,7 @@ def caption_delete(post_id: int, caption_id: int):
 @bp.route('/post/<int:post_id>/chapters', methods=['POST'])
 @login_required
 def chapters_save(post_id: int):
+    """Replace the post's chapters with the form's; an empty form removes them."""
     post = _watchable(post_id)
     if not may_edit_media(post):
         abort(403)

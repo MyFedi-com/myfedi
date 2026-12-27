@@ -20,6 +20,8 @@ from interop.conformance.piefed_mapping import mastodon_text
 
 class MastodonTextNode(MastodonNode):
 
+    """The stock Mastodon node, answering notes as text and follows of accounts it does not hold; see the module
+    docstring."""
     def _holds(self, actor_acct_uri: str) -> bool:
         """Whether `actor_acct_uri` is an account on this node (its host, not just its userid: the stock lookup matches
         the userid alone, so another node's `bob` would be read as ours)."""
@@ -27,20 +29,25 @@ class MastodonTextNode(MastodonNode):
 
     def _reader_urls(self, actor_acct_uri: str) -> tuple[str, ...]:
         """Every form the reader's trailing Mention takes: a link to its actor or profile page (Mastodon's own markup),
-        or its handle as plain text (a sender that does not link it; PieFed did not until 2026-12-17)."""
+        or its handle as plain text (a sender that does not link it)."""
         account = self._get_mastodon_client_by_actor_acct_uri(actor_acct_uri).account_dict()
         return account.get('uri') or '', account.get('url') or '', '@' + actor_acct_uri.removeprefix('acct:')
 
     def actor_is_following_actor(self, actor_acct_uri: str, leader_actor_acct_uri: str) -> bool:
+        """As the stock driver, except for a follower on another node, which is answered from the leader's own
+        followers."""
         if not self._holds(actor_acct_uri) and self._holds(leader_actor_acct_uri):
             return super().actor_is_followed_by_actor(leader_actor_acct_uri, actor_acct_uri)
         return super().actor_is_following_actor(actor_acct_uri, leader_actor_acct_uri)
 
     def actor_has_received_object(self, actor_acct_uri: str, object_uri: str) -> str | None:
+        """The received note's plain text, without the Mention that addressed the reader; None when it has not arrived.
+        """
         content = super().actor_has_received_object(actor_acct_uri, object_uri)
         return None if content is None else mastodon_text(content, self._reader_urls(actor_acct_uri))
 
     def note_content(self, actor_acct_uri: str, note_uri: str) -> str | None:
+        """The note's plain text as this actor reads it, where the stock driver answers its HTML."""
         content = super().note_content(actor_acct_uri, note_uri)
         return None if content is None else mastodon_text(content, self._reader_urls(actor_acct_uri))
 

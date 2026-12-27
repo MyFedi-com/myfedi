@@ -39,7 +39,7 @@ def user_for_actor(actor: str, allow_banned: bool = False) -> User | None:
     if '@' in actor:
         return find_actor_or_create(actor, create_if_not_found=False, allow_banned=allow_banned)
     if current_storefront().is_primary:
-        return primary_domain_user(actor, allow_banned)   # the route gate asks the same (follow-up F6)
+        return primary_domain_user(actor, allow_banned)
     split = split_local_name(actor)
     if split is None:
         return None
@@ -62,7 +62,7 @@ def purge_user_then_delete_task(user_id, flush):
             with patch_db_session(session):
                 user = session.get(User, user_id)
                 if user:
-                    purge_crossposts(user)   # connected accounts: copies deleted, connections revoked (spec §7)
+                    purge_crossposts(user)
                     end_subscriptions_of(user)
                     # posts
                     for post in user.posts:
@@ -76,8 +76,7 @@ def purge_user_then_delete_task(user_id, flush):
                         community = session.get(Community, membership.community_id)
                         unsubscribe_from_community(community, user)
 
-                    user.delete_dependencies(purge_cdn=flush)  # D1348
-                    # `flush` is the CDN flag, not `soft`, so by name
+                    user.delete_dependencies(purge_cdn=flush)
                     user.purge_content(flush=flush)
                     with app_pkg.redis_client.lock(f"lock:user:{user.id}", timeout=10, blocking_timeout=6):
                         user = session.get(User, user_id)
@@ -148,7 +147,7 @@ def unsubscribe_from_community(community, user):
 
 def search_for_user(address: str, allow_fetch: bool = True, retry: bool = False, home=None):
     """The user `address` names, fetched through WebFinger when it is not known yet. Only a Celery caller passes
-    retry: a request path makes one attempt at each URL and never sleeps (D738/D775)."""
+    retry: a request path makes one attempt at each URL and never sleeps."""
     already_exists = stored_user(address, home)   # raises for a banned server
     if already_exists:
         return already_exists
@@ -188,7 +187,7 @@ def search_for_user(address: str, allow_fetch: bool = True, retry: bool = False,
                 for attempt in [1,2]:
                     try:
                         object_request = get_request(links['href'], headers={'Accept': type}, retry=retry)
-                        break           # without this, a request that SUCCEEDED was made a second time
+                        break           # or a request that succeeded is made again
                     except httpx.HTTPError:
                         if not retry:
                             break
@@ -197,7 +196,7 @@ def search_for_user(address: str, allow_fetch: bool = True, retry: bool = False,
                 if object_request is None:
                     return None
                 if object_request.status_code == 401:
-                    try:   # as the account searching, whose fetch this is (plan C3)
+                    try:   # as the account searching, whose fetch this is
                         private_key, key_id = instance_actor_signing(acting_domain())
                     except MissingInstanceKey:   # no key, no signed fetch: the account is not found
                         return None
@@ -224,7 +223,7 @@ def search_for_user(address: str, allow_fetch: bool = True, retry: bool = False,
                     return None
 
                 if is_user_actor(object):
-                    handle = canonical_handle(object, name, server)   # interop C1 item 9 (Amendment A)
+                    handle = canonical_handle(object, name, server)
                     if handle is None:
                         return None
                     name, server, object = handle   # the origin's document, never an alias's copy
@@ -257,7 +256,7 @@ def _not_in_ids(column, ids):
 
 def _outside_private_communities(model, viewer_id):
     """Rows in no private community, save the private communities the viewer belongs to (and is not banned from),
-    as the API's person listings allow (D5). NOT EXISTS keeps a row that has no community at all (D10)."""
+    as the API's person listings allow. NOT EXISTS keeps a row that has no community at all."""
     hidden = [Community.id == model.community_id, Community.private.is_(True)]
     member_of = community_membership_private(viewer_id) if viewer_id else []
     if member_of:
@@ -267,7 +266,7 @@ def _outside_private_communities(model, viewer_id):
 
 def _get_user_posts(user, post_page):
     """Get posts for a user based on current user's permissions."""
-    # no role exempts the viewer from the audience of a post (D19)
+    # no role exempts the viewer from the audience of a post
     viewer_id = current_user.get_id()
     base_query = without_local_only(Post.query.filter_by(user_id=user.id).filter(visible_to_clause(Post, viewer_id)),
                                     Post)
@@ -283,12 +282,12 @@ def _get_user_posts(user, post_page):
             or_(Post.deleted == False, Post.status > POST_STATUS_REVIEWING, Post.deleted_by == user.id)
         ).order_by(desc(Post.posted_at))
     else:
-        # Everyone else sees only non-deleted posts, and none in a private community they do not belong to
+        # none in a private community the viewer does not belong to
         query = base_query.filter(Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
                                   _outside_private_communities(Post, viewer_id)).order_by(desc(Post.posted_at))
     
     if (hidden := profile_privacy.hidden_posts_clause(user, viewer_id)) is not None:
-        query = query.filter(hidden)   # community posts only when the person shows them (spec 2026-11-26)
+        query = query.filter(hidden)
 
     # Get all post IDs (capped at 1000)
     all_post_ids = query.with_entities(Post.id).limit(1000).all()
@@ -310,7 +309,7 @@ def _get_user_posts(user, post_page):
 
 def _get_user_post_replies(user, replies_page):
     """Get post replies for a user based on current user's permissions."""
-    # no role exempts the viewer from the audience of a reply (D19)
+    # no role exempts the viewer from the audience of a reply
     viewer_id = current_user.get_id()
     base_query = without_local_only(PostReply.query.filter_by(user_id=user.id).filter(
         visible_to_clause(PostReply, viewer_id)), PostReply)
@@ -325,12 +324,12 @@ def _get_user_post_replies(user, replies_page):
                                   or_(PostReply.deleted == False, PostReply.deleted_by == user.id)).order_by(
             desc(PostReply.posted_at))
     else:
-        # Everyone else sees only non-deleted replies, and none in a private community they do not belong to
+        # none in a private community the viewer does not belong to
         query = base_query.filter(PostReply.deleted == False,
                                   _outside_private_communities(PostReply, viewer_id)).order_by(desc(PostReply.posted_at))
     
     if (hidden := profile_privacy.hidden_replies_clause(user, viewer_id)) is not None:
-        query = query.filter(hidden)   # comments only when the person shows them (spec 2026-11-26)
+        query = query.filter(hidden)
 
     # Get all reply IDs (capped at 1000)
     all_reply_ids = query.with_entities(PostReply.id).limit(1000).all()
@@ -358,13 +357,13 @@ def _get_user_posts_and_replies(user, page):
     next_page = False
 
     private = ','.join(intlist_to_strlist(community_membership_private(user_id)))
-    # no role exempts the viewer from the audience of a post or reply (D19)
+    # no role exempts the viewer from the audience of a post or reply
     viewer_id = current_user.get_id() or None
     if current_user.is_authenticated and user_access('view user details', current_user.id, on=user):
         # Admins see everything
         post_select = f"SELECT id, posted_at, 'post' AS type FROM post WHERE user_id = {user_id}"
         reply_select = f"SELECT id, posted_at, 'reply' AS type FROM post_reply WHERE user_id = {user_id}"
-        if private:  # IS NULL: a row with no community is in no private one (D10)
+        if private:  # IS NULL: a row with no community is in no private one
             post_select += f" AND (community_id IS NULL OR community_id NOT IN ({private}))"
             reply_select += f" AND (community_id IS NULL OR community_id NOT IN ({private}))"
     elif current_user.is_authenticated and current_user.id == user_id:
@@ -375,9 +374,8 @@ def _get_user_posts_and_replies(user, page):
             post_select += f" AND (community_id IS NULL OR community_id NOT IN ({private}))"
             reply_select += f" AND (community_id IS NULL OR community_id NOT IN ({private}))"
     else:
-        # Everyone else sees only non-deleted posts/replies, and none in a private community they do not belong to
-        # (D5). NOT EXISTS keeps a row with no community (D10). Post.private only marks microblogs; the visibility
-        # predicate appended below decides the audience.
+        # NOT EXISTS keeps a row with no community. Post.private only marks microblogs; the visibility predicate
+        # appended below decides the audience.
         member_of = ','.join(intlist_to_strlist(community_membership_private(viewer_id))) if viewer_id else ''
         carve_out = f" AND pc.id NOT IN ({member_of})" if member_of else ''
         hidden = "NOT EXISTS (SELECT 1 FROM community pc WHERE pc.id = {table}.community_id AND pc.private" + carve_out + ")"
@@ -386,9 +384,8 @@ def _get_user_posts_and_replies(user, page):
 
     post_select += f" AND {visible_to_sql('post')}"
     reply_select += f" AND {visible_to_sql('post_reply', reply=True)}"
-    post_select += f" AND NOT {hidden_here_sql('post', Post)}"   # spec §3.4, follow-up F6
+    post_select += f" AND NOT {hidden_here_sql('post', Post)}"
     reply_select += f" AND NOT {hidden_here_sql('post_reply', PostReply)}"
-    # what the person shows on their profile (spec 2026-11-26-profile-privacy)
     if not profile_privacy.shows_community_posts(user, viewer_id):
         post_select += " AND community_id IN (SELECT id FROM community WHERE kind = :microblogs_kind AND ap_id IS NULL)"
     if not profile_privacy.shows_comments(user, viewer_id):
@@ -399,9 +396,9 @@ def _get_user_posts_and_replies(user, page):
                                                          'microblogs_kind': COMMUNITY_KIND_MICROBLOGS})
 
     for row in query_result:
-        if row.type == "post":      # the query selects these two literals and
+        if row.type == "post":
             returned_list.append(db.session.get(Post, row.id))
-        else:                       # nothing else, so there is no third case
+        else:
             returned_list.append(db.session.get(PostReply, row.id))
 
     if len(returned_list) > per_page:
@@ -428,7 +425,7 @@ def _get_user_moderates(user):
     if current_user.is_anonymous or (user.id != current_user.id and not user_access('administer all users', current_user.id, on=user)):
         moderates = moderates.filter(Community.private_mods == False)
 
-    return without_local_only_actors(moderates, Community).all()   # a logged-out visitor: no local-only community
+    return without_local_only_actors(moderates, Community).all()
 
 
 def _get_user_same_ip(user):
@@ -467,7 +464,7 @@ def _get_user_upvoted_posts(user):
         
         # Get all post IDs first, then fetch posts and map vote creation times
         post_ids = [row.post_id for row in result]
-        posts = without_local_only(Post.query.filter(Post.id.in_(post_ids)), Post).all()   # F6, for admins too
+        posts = without_local_only(Post.query.filter(Post.id.in_(post_ids)), Post).all()
         
         # Create a mapping from post_id to vote_created_at
         vote_time_map = {row.post_id: row.vote_created_at for row in result}
@@ -491,7 +488,7 @@ def _get_user_subscribed_communities(user):
                                           or user_access('view user details', current_user.id, on=user)
                                           or user.show_subscribed_communities):
         subscribed = Community.query.filter_by(banned=False).join(CommunityMember).filter(CommunityMember.user_id == user.id)
-        return without_local_only_actors(subscribed, Community).order_by(Community.name).all()   # follow-up F6
+        return without_local_only_actors(subscribed, Community).order_by(Community.name).all()
     return []
 
 

@@ -1,8 +1,7 @@
-"""Pixelfed seeding (spec 2026-10-29-pixelfed-seeding-design.md): the instance actor follows the top N opted-in
-Pixelfed people per server from the discovery directory, so their posts land in microblogs. Pixelfed has no relay
-support (pixelfed/pixelfed#4472) and its timelines need a login. Each account's Atom feed fills in posts made before
-the Follow, or lost in delivery, as Pixelfed's outbox has no items.
-"""
+"""Pixelfed seeding: the instance actor follows the top N opted-in Pixelfed people per server from the discovery
+directory, so their posts land in microblogs. Pixelfed has no relay support (pixelfed/pixelfed#4472) and its timelines
+need a login. Each account's Atom feed fills in posts made before the Follow, or lost in delivery, as Pixelfed's outbox
+has no items."""
 import xml.etree.ElementTree as ElementTree
 
 import httpx
@@ -24,14 +23,14 @@ from app.storefront import acting_as_primary, is_hosted_uri
 from app.utils import get_request_capped, get_setting, gibberish
 
 ATOM = '{http://www.w3.org/2005/Atom}'
-ATOM_MAX_ENTRIES = 10          # what Pixelfed's feed holds (ProfileController::showAtomFeed, take(10))
+ATOM_MAX_ENTRIES = 10   # all that Pixelfed puts in a feed
 ATOM_MAX_BYTES = 1024 * 1024
-ERROR_LIMIT = 255              # discovery_person_sync.last_error
+ERROR_LIMIT = 255   # the length of discovery_person_sync.last_error
 
 
 def people_per_host() -> int:
-    """discovery_people_per_host (owner ruling S3: its own setting, default 0), or 0 for anything that is not an int
-    from 0 to MAX_PER_HOST (bools included)."""
+    """discovery_people_per_host (its own setting, default 0), or 0 for anything that is not an int from 0 to
+    MAX_PER_HOST (bools included)."""
     value = get_setting('discovery_people_per_host', 0)
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         return 0
@@ -39,6 +38,7 @@ def people_per_host() -> int:
 
 
 def _unusable_person(user) -> bool:
+    """Whether the account is banned or deleted here, so never followed."""
     return user.banned or user.deleted
 
 
@@ -83,20 +83,22 @@ def drop_person(row) -> None:
 
 
 def _add(entry, held) -> bool:
-    if is_hosted_uri(entry.actor_url):   # an account of ours is never followed by ourselves
+    """Resolve a directory entry, follow the account and queue its first poll. False, with nothing followed, for one of
+    our own accounts, one that does not resolve to a usable remote person, or one another entry already gave."""
+    if is_hosted_uri(entry.actor_url):
         return False
     user = find_actor_or_create(entry.actor_url)
     if not isinstance(user, User) or user.is_local() or _unusable_person(user):
         current_app.logger.info(f'discovery people: {entry.actor_url} did not resolve to a remote person')
         return False
-    if db.session.get(DiscoveryPersonSync, user.id) is not None:   # another entry already resolved to this account
+    if db.session.get(DiscoveryPersonSync, user.id) is not None:
         return False
     row = DiscoveryPersonSync(user_id=user.id, entry_id=entry.id, follow_target=entry.actor_url)
     db.session.add(row)
     db.session.commit()
     held[row.follow_target.lower()] = row
     send_instance_follow(row, user)
-    queue_person_poll(user.id)   # what the account posted before the Follow
+    queue_person_poll(user.id)
     return True
 
 
@@ -138,6 +140,7 @@ def reconcile_people() -> dict:
 
 
 def _known_post(url: str) -> bool:
+    """Whether the post is already stored here."""
     return Post.get_by_ap_id(url) is not None
 
 
@@ -170,16 +173,18 @@ def _feed_post_urls(feed: bytes, host: str) -> list[str] | None:
 
 
 def _record(row, error) -> None:
+    """Save the poll's time and outcome on the row; `error` is None for a good poll."""
     row.last_polled_at = utcnow()
     row.last_error = error[:ERROR_LIMIT] if error else None
     db.session.commit()
 
 
 @celery.task
-@acting_as_primary()   # instance-level: the primary domain's, whoever queued it (plan C3)
+@acting_as_primary()
 def poll_synced_person(user_id: int) -> None:
     """Fetch the posts a seeded account's Atom feed lists that are not here yet, as any post URL is fetched, so each
-    lands in microblogs as a pushed one does."""
+    lands in microblogs as a pushed one does. One post's failure does not stop the rest. Runs as the primary domain,
+    whoever queued it."""
     row = db.session.get(DiscoveryPersonSync, user_id)
     if row is None:
         return
@@ -205,13 +210,14 @@ def poll_synced_person(user_id: int) -> None:
             continue
         try:
             fetch_post(url, host)
-        except Exception:   # one post's failure must not stop the rest
+        except Exception:
             current_app.logger.exception(f'discovery people: {url} could not be fetched')
             db.session.rollback()
     _record(row, None)
 
 
 def queue_person_poll(user_id: int) -> None:
+    """Poll a newly followed account now, for what it posted before the Follow."""
     if current_app.debug:
         poll_synced_person(user_id)
     else:

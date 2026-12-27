@@ -14,22 +14,20 @@ from app.models import DomainConfig
 from app.utils import gibberish, ensure_directory_exists, sanitize_svg
 
 
-# The logo files an upload makes, as `save_logo_upload` names them. Site keeps the first five on its row and the last two
-# in the settings of the same names; a domain keeps all seven on its DomainConfig row.
+# The logo files an upload makes, by the DomainConfig column that holds each
 SITE_LOGO_FIELDS = ('logo', 'logo_180', 'logo_152', 'logo_32', 'logo_16')
 LOGO_FIELDS = SITE_LOGO_FIELDS + ('logo_192', 'logo_512')
 
-# The dark-mode logo's files, on Site's row and a domain's alike: the upload and the copy the header shows
 DARK_LOGO_FIELDS = ('logo_dark', 'logo_dark_152')
 
-# The sized copies a logo upload makes (Site keeps the last two in settings), and the one a dark logo upload makes
+# The PWA manifest's icons come last
 LOGO_SIZES = (('logo_180', 180), ('logo_152', 152), ('logo_32', 32), ('logo_16', 16), ('logo_512', 512),
               ('logo_192', 192))
 DARK_LOGO_SIZES = (('logo_152', 152),)
 LOGO_MEDIA = 'app/static/media'
 
-# Every name `save_logo_upload` gives a file: logo_, five characters of gibberish, a size suffix or none, an image
-# extension in whatever case it was uploaded in
+# Every name `save_logo_upload` gives a file, in whatever case the extension was uploaded in. remove_superseded_logos
+# deletes nothing else.
 _UPLOADED_LOGO = re.compile(r'/static/media/logo_[0-9A-Za-z]{5}(_(100|180|152|32|16|192|512))?\.(png|jpe?g|webp|svg)',
                             re.IGNORECASE)
 
@@ -39,7 +37,6 @@ def _png_copies(directory: str, base_filename: str, file_ext: str, written: list
     """The PNG copies of the decoded upload `base_filename` + `file_ext` in `directory`: each one's URL path by field,
     and whether the upload itself is then to be removed (not when it is one of the copies). Each file's path is
     appended to `written` as soon as it is saved, so a failure part way removes exactly those."""
-    # For non-SVG uploads, create PNG thumbnails for PWA compatibility
     logos = {}
     img = Image.open(f'{directory}/{base_filename}{file_ext}')
     if img.width > 100:
@@ -52,12 +49,10 @@ def _png_copies(directory: str, base_filename: str, file_ext: str, written: list
         img.save(f'{directory}/{base_filename}.png')
         written.append(f'{directory}/{base_filename}.png')
         logos['logo'] = f'/static/media/{base_filename}.png'
-        # For a .png upload the copy just written is the upload itself, which must stay.
+        # For a .png upload the copy just written is the upload itself, which must stay
         delete_original = (f'{directory}/{base_filename}.png' !=
                            f'{directory}/{base_filename}{file_ext}')
 
-    # Save multiple copies of the logo - different sizes, all as PNG
-    # Create 512x512 and 192x192 versions too, which Site keeps in settings
     for field, size in sizes:
         img = Image.open(f'{directory}/{base_filename}{file_ext}')
         img.thumbnail((size, size))
@@ -72,22 +67,22 @@ def save_logo_upload(upload, directory: str, sizes=LOGO_SIZES) -> dict[str, str]
     """Store an uploaded logo in `directory` (the served media directory, app/static/media) and make its sized PNG
     copies.
 
-    Returns the URL path of each file, by field: the five Site keeps on its row, then `logo_192` and `logo_512`, the
-    PWA manifest's icons; with `sizes`, `logo` and those copies only. An SVG is stored as uploaded, once sanitized,
-    with no copies: every other field is ''.
+    Returns the URL path of each file, by DomainConfig column; with `sizes`, `logo` and those copies only. An SVG is
+    stored as uploaded, once sanitized, with no copies: every other field is ''. It is served from the site's own
+    origin, so one that cannot be sanitized is refused.
 
     Removes nothing a logo already occupies: the caller does, once the replacement is assigned. An upload this will not
     take (not one of the image types, an SVG that cannot be sanitized, an image Pillow cannot decode or cannot write as
     PNG) is a 400, with nothing of it left on disk.
     """
-    allowed_extensions = ['.jpg', '.jpeg', '.png', '.webp', '.svg']  # D918: no GIF site icons
+    allowed_extensions = ['.jpg', '.jpeg', '.png', '.webp', '.svg']
     file_ext = os.path.splitext(upload.filename)[1]
     if file_ext.lower() not in allowed_extensions:
         abort(400)
     ensure_directory_exists(directory)
 
-    # Save logo file, under a base name no file in the directory has: its copies are then its own alone. The original
-    # is created exclusively, so an upload that took the same base meanwhile is never overwritten; this one draws again.
+    # The original is created exclusively, so an upload that took the same base name meanwhile is never overwritten;
+    # this one draws again. No other file has the base name, so the copies are this upload's own.
     while True:
         base_filename = f'logo_{gibberish(5)}'
         if any(name.startswith((f'{base_filename}.', f'{base_filename}_')) for name in os.listdir(directory)):
@@ -99,13 +94,10 @@ def save_logo_upload(upload, directory: str, sizes=LOGO_SIZES) -> dict[str, str]
             continue
         break
 
-    # An SVG is served as uploaded from this site's own origin, so one that cannot be sanitized is refused
-    # (sanitize_svg has already deleted it). `.lower()` because the extension check accepts '.SVG'.
     if file_ext.lower() == '.svg' and not sanitize_svg(f'{directory}/{base_filename}{file_ext}'):
         abort(400)
 
-    # Decoded before anything is derived from it. .load(), not .verify(), which reads headers only and passes a
-    # truncated image that thumbnail() would then raise on.
+    # .load(), not .verify(), which reads headers only and passes a truncated image that thumbnail() would then raise on
     if file_ext.lower() != '.svg':
         try:
             Image.open(f'{directory}/{base_filename}{file_ext}').load()
@@ -114,16 +106,13 @@ def save_logo_upload(upload, directory: str, sizes=LOGO_SIZES) -> dict[str, str]
             abort(400)
 
     if file_ext.lower() == '.svg':
-        # For SVG uploads, clear all logo fields and settings
         return {'logo': f'/static/media/{base_filename}{file_ext}', **{field: '' for field, _size in sizes}}
 
-    # A decodable image can still be one Pillow will not write as PNG (a CMYK JPEG): every copy `_png_copies` makes is a PNG. That
-    # is a 400 with every file of this upload removed, never a 500 with them left in the media root.
+    # A decodable image can still be one Pillow will not write as PNG (a CMYK JPEG)
     written = [f'{directory}/{base_filename}{file_ext}']
     try:
         logos, delete_original = _png_copies(directory, base_filename, file_ext, written, sizes)
     except Exception:
-        # Exactly the files this upload wrote, never whatever else shares their names' prefix
         for path in dict.fromkeys(written):
             if os.path.isfile(path):
                 os.unlink(path)

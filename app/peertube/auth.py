@@ -1,8 +1,6 @@
-"""PeerTube's login (spec 2026-11-09-peertube-login-design §2, §3, rulings P1, P2): the domain's local client, handed
-to any app that asks; a username and password for a token from that client alone; and the logout that revokes a token.
-Tokens never expire (P2) and are this domain's only. Errors are PeerTube's problem+json, whose `code` the official app
-reads to tell bad credentials from the rest.
-"""
+"""PeerTube's login: the domain's local client, handed to any app that asks; a username and password for a token from
+that client alone; and the logout that revokes a token. Tokens never expire and are this domain's only. Errors are
+PeerTube's problem+json, whose `code` the official app reads to tell bad credentials from the rest."""
 from functools import wraps
 
 from flask import current_app, g, jsonify
@@ -15,20 +13,19 @@ from app.oauth_server import tokens
 from app.oauth_server.protect import require_oauth
 from app.oauth_server.server import server
 from app.peertube import bp
-from app.peertube.entities import problem   # every PeerTube error of PieFed's in one shape
+from app.peertube.entities import problem   # re-exported: the other modules import it from here
 
 REFUSALS = {401: 'invalid_token', 403: 'forbidden', 422: 'invalid_token'}
-# An account with two-factor authentication logging in without its code, or with a wrong one: PeerTube's own answers,
-# which send its apps to ask for the code (MissingTwoFactorError, InvalidTwoFactorError)
+# PeerTube's own answers, which send its apps to ask for the code
 SECOND_FACTOR = {'missing_totp_token': (401, 'missing_two_factor', 'Missing two factor header'),
                  'incorrect_totp_token': (400, 'invalid_two_factor', 'Invalid two factor header')}
 
 
 def signed_in(scope: str = 'read', optional: bool = False):
     """The route acts for the person a token names (app.oauth_server.protect.require_oauth, with its checks and the
-    login gate left to it), refusing in PeerTube's shape. A 401 is what sends PeerTube's app to refresh its token.
-    With `optional`, a request with no token reads as nobody, except on a private domain (spec §7: every read is the
-    person's view, or a signed-out reader's)."""
+    login gate left to it), refusing in PeerTube's shape. A 401 is what sends PeerTube's app to refresh its token. With
+    `optional`, a request with no token reads as nobody, except on a private domain (every read is the person's view, or
+    a signed-out reader's)."""
     def decorator(view):
         @wraps(view)
         def guarded(*args, **kwargs):
@@ -62,6 +59,7 @@ def failure(error: Exception):
 
 @bp.route('/api/v1/oauth-clients/local')
 def oauth_client_local():
+    """The domain's local client, its secret included, for any app: PeerTube's apps ask for it before they log in."""
     client, secret = tokens.local_client()
     return jsonify({'client_id': client.client_id, 'client_secret': secret})
 
@@ -81,10 +79,11 @@ def _as_peertube(response):
 
 @bp.route('/api/v1/users/token', methods=['POST'])
 def issue_token():
-    """Every grant, the password grant counting its guesses itself (app.oauth_server.server.PasswordGrant)."""
+    """Every grant, the password grant counting its guesses itself (app.oauth_server.server.PasswordGrant). That limit,
+    or an onion's login wait, is a 429 in PeerTube's shape."""
     try:
         return _as_peertube(server.create_token_response())
-    except HTTPException as refusal:   # the password limit, or the onion login gate's wait
+    except HTTPException as refusal:
         if refusal.code != 429:
             raise
         return problem(429, 'too_many_requests', 'Too many login attempts, try again later')
@@ -93,5 +92,6 @@ def issue_token():
 @bp.route('/api/v1/users/revoke-token', methods=['POST'])
 @signed_in()
 def revoke_token():
+    """Log out: revoke the token this request came with."""
     tokens.revoke(g.oauth_token)
     return '', 200

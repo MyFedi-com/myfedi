@@ -1,7 +1,7 @@
-"""Client ID Metadata Documents (draft-ietf-oauth-client-id-metadata-document-03; spec
-docs/superpowers/specs/2026-12-18-c2s-api-design.md §8): a client whose client_id is an https URL, whose registration
-is the JSON document served there. A valid document becomes an OAuthApp row with no secret, kept until it is due again,
-so codes and tokens work as for any app."""
+"""Client ID Metadata Documents (draft-ietf-oauth-client-id-metadata-document-03): a client whose client_id is an https
+URL, whose registration is the JSON document served there. A valid document becomes an OAuthApp row with no secret,
+kept until it is due again, so codes and tokens work as for any app.
+"""
 import json
 import re
 from datetime import timedelta
@@ -21,10 +21,10 @@ from app.utils import get_request, is_invalid_get_request_uri, utcnow
 from app.capped_fetch import RequestNotSendable, ResponseTooLarge
 
 PREFIX = 'https://'
-URL_MAX = 2000   # the cap on a redirect URI (app.oauth_server.registration)
-MAX_BYTES = 5 * 1024   # the draft's §10.11 (Owner, 2026-12-18)
-KEEP_MIN = timedelta(minutes=5)   # Owner, 2026-12-18
-KEEP_MAX = timedelta(hours=24)   # Owner, 2026-12-18
+URL_MAX = 2000
+MAX_BYTES = 5 * 1024   # the draft's §10.11
+KEEP_MIN = timedelta(minutes=5)
+KEEP_MAX = timedelta(hours=24)
 NAME_MAX = 255
 SECRET_METHODS = frozenset(('client_secret_basic', 'client_secret_post', 'client_secret_jwt'))
 _MAX_AGE = re.compile(r'(?:^|,)\s*max-age\s*=\s*"?(\d+)"?\s*(?:,|$)', re.IGNORECASE)
@@ -39,10 +39,11 @@ class TemporarilyUnavailable(OAuth2Error):
 
 
 class _Transient(Exception):
-    pass
+    """A fetch that failed in a way worth trying again. `client` falls back to a kept copy."""
 
 
 def is_url(client_id) -> bool:
+    """Whether a client_id names a metadata document rather than an app registered here."""
     return isinstance(client_id, str) and client_id.startswith(PREFIX)
 
 
@@ -90,13 +91,13 @@ def client(client_id: str) -> OAuthApp | None:
 def _fetched(client_id: str) -> tuple[dict, timedelta]:
     """The document at `client_id` and how long to keep it. _Transient for a failure worth trying again (a network
     error, a timeout, 429 or 5xx); Invalid for any other refusal."""
-    if is_invalid_get_request_uri(client_id):   # the SSRF guard (draft §10.7), asked first so its refusal is final
+    if is_invalid_get_request_uri(client_id):   # The SSRF guard (draft §10.7), asked first so its refusal is final
         raise Invalid('not a fetchable address')
     try:
         response = get_request(client_id, headers={'Accept': 'application/json'}, max_bytes=MAX_BYTES)
     except RequestNotSendable as error:
         raise Invalid(str(error)) from None
-    except ResponseTooLarge as error:   # over the cap is final; still arriving at the deadline is a timeout
+    except ResponseTooLarge as error:   # Over the cap is final; still arriving at the deadline is a timeout
         if 'seconds' not in str(error):
             raise Invalid(str(error)) from None
         raise _Transient(str(error)) from None
@@ -126,6 +127,7 @@ def keep_for(cache_control: str | None) -> timedelta:
 
 
 def _strings(document: dict, name: str, default: list[str]) -> list[str]:
+    """The document's list of strings `name`, or `default` when it has none; Invalid for anything else."""
     value = document.get(name, default)
     if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
         raise Invalid(f'{name} must be a list of strings')
@@ -181,7 +183,9 @@ def _checked(client_id: str, document: dict) -> dict:
 
 
 def _stored(client_id: str, kept: OAuthApp | None, fields: dict, until) -> OAuthApp:
-    """The row for `client_id`, made or brought up to date. Two first fetches at once make one row."""
+    """The row for `client_id`, made or brought up to date. Of two first fetches at once, the second takes the row the
+    first made.
+    """
     row = kept or OAuthApp(client_id=client_id, client_secret_hash='')
     for name, value in fields.items():
         setattr(row, name, value)
@@ -189,7 +193,7 @@ def _stored(client_id: str, kept: OAuthApp | None, fields: dict, until) -> OAuth
     db.session.add(row)
     try:
         db.session.commit()
-    except IntegrityError:   # another request made it first: take that one
+    except IntegrityError:
         db.session.rollback()
         return OAuthApp.query.filter_by(client_id=client_id).one()
     return row

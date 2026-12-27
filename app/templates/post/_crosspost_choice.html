@@ -1,3 +1,4 @@
+{# The "Also post to" boxes of the post form: the author's connected accounts. Included by post/post_edit.html. -#}
 <fieldset class="mb-3" id="crosspost_to">
     <legend class="w-auto fs-6">{{ _('Also post to') }}</legend>
     {% for connection, service in crosspost_connections -%}

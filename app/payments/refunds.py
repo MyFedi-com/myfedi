@@ -1,6 +1,6 @@
-"""What a member who cancels a yearly plan is owed (refund policy 2026-12-18): their membership runs to the end of its
-current subscription month (B6), and the rest of the year they paid for is refunded pro rata. Refunds are made by hand
-at the payment provider, so the holders of `manage monetization` are told the amount, and the member sees it too."""
+"""What a member who cancels a yearly plan is owed: their membership runs to the end of its current subscription month,
+and the rest of the year they paid for is refunded pro rata. Refunds are made by hand at the payment provider, so the
+holders of `manage monetization` are told the amount, and the member sees it too."""
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -20,10 +20,12 @@ _TICK = timedelta(microseconds=1)
 
 @dataclass(frozen=True)
 class RefundDue:
+    """What is owed for the unused part of a yearly plan. `unused_from` is the cancelled end and `paid_through` the end
+    of the year that was paid for, both in naive UTC."""
     amount_minor: int
     currency: str
-    unused_from: datetime   # naive UTC: the cancelled end, from which the year goes unused
-    paid_through: datetime  # naive UTC: the end of the year that was paid for
+    unused_from: datetime
+    paid_through: datetime
 
 
 def settled_payment(subscription: MemberSubscription) -> Payment | None:
@@ -37,7 +39,7 @@ def settled_payment(subscription: MemberSubscription) -> Payment | None:
 
 def paid_plans(user: User) -> list[tuple[MemberSubscription, Offer | None]]:
     """The account's active paid subscriptions, newest first, each with its offer: what an admin may end after refunding
-    it in full where the provider does not say so (refund policy 2026-12-18)."""
+    it in full where the provider does not say so."""
     rows = MemberSubscription.query.filter(MemberSubscription.user_id == user.id, MemberSubscription.status == 'active',
                                            MemberSubscription.provider_kind.in_(PAYING_PROVIDERS)) \
         .order_by(MemberSubscription.created_at.desc(), MemberSubscription.id.desc()).all()
@@ -53,8 +55,7 @@ def refund_due(subscription: MemberSubscription, offer: Offer | None) -> RefundD
     paid_through = subscription.current_period_end or subscription.renews_at
     if paid_through is None or paid_through <= subscription.ends_at:
         return None
-    # Never the offer's price, or a deferred first charge (PM8) would be owed a year nobody paid for (security review
-    # 2026-12-18)
+    # Never the offer's price, or a deferred first charge would be owed a year nobody paid for
     payment = settled_payment(subscription)
     if payment is None or not payment.amount_minor or not payment.currency:
         return None

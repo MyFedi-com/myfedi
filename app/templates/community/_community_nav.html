@@ -463,7 +463,6 @@
 {% endif %}
 
 <div class="d-xl-flex justify-content-between d-none my-1"><!-- desktop -->
-    {#- Icons with hover text and screen-reader names, every choice a link (spec 2026-10-30 G4) #}
     {%- from '_filter_nav.html' import filter_link, filter_menu, filter_nav %}
     {%- from '_home_sorts.html' import home_sorts with context %}
     {%- set keep = '&layout=' ~ post_layout ~ '&content_type=' ~ content_type ~ '&flair=' ~ flair ~ '&microblog_mode=' ~ microblog_mode %}

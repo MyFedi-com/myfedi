@@ -6,15 +6,14 @@ from app.extensions import db
 
 
 class DiscoveryEntry(db.Model):
-    """An actor an opt-in directory lists (interop D24): a PeerTube channel, a Castopod podcast, or a
-    Mastodon/Pixelfed person. Third-party data, stored as plain text and escaped on render; nothing is
-    fetched from `actor_url` or `avatar_url` until someone follows or joins. Built daily by
-    `flask refresh_discovery` (app/discovery/refresh.py), which upserts on `actor_url`.
-    """
+    """An actor an opt-in directory lists: a PeerTube channel, a Castopod podcast, or a Mastodon/Pixelfed person.
+    Third-party data, stored as plain text and escaped on render; nothing is fetched from `actor_url` or `avatar_url`
+    until someone follows or joins. Built daily by `flask refresh_discovery` (app/discovery/refresh.py), which upserts
+    on `actor_url`."""
     __tablename__ = 'discovery_entry'
     id = db.Column(db.Integer, primary_key=True)
-    kind = db.Column(db.String(10), nullable=False, index=True)         # 'community' or 'person'
-    platform = db.Column(db.String(20), nullable=False)                 # 'peertube', 'castopod', 'mastodon', 'pixelfed'
+    kind = db.Column(db.String(10), nullable=False, index=True)
+    platform = db.Column(db.String(20), nullable=False)
     actor_url = db.Column(db.String(1024), nullable=False, unique=True, index=True)
     name = db.Column(db.String(256), nullable=False)
     host = db.Column(db.String(255), nullable=False, index=True)
@@ -28,13 +27,13 @@ class DiscoveryEntry(db.Model):
 
 
 class DiscoverySync(db.Model):
-    """A community this instance keeps synced on its own (interop D24 proactive sync): followed by the instance
-    actor (/actor) and polled daily. Built by app/discovery/sync.py's reconcile; the community and its posts
-    outlive the row."""
+    """A community this instance keeps synced on its own: followed by the instance actor (/actor) and polled daily.
+    Built by app/discovery/sync.py's reconcile; the community and its posts outlive the row. `follow_target` is the
+    actor the Follow goes to, with its case kept."""
     __tablename__ = 'discovery_sync'
     community_id = db.Column(db.Integer, db.ForeignKey('community.id', ondelete='CASCADE'), primary_key=True)
     entry_id = db.Column(db.Integer, db.ForeignKey('discovery_entry.id', ondelete='SET NULL'), nullable=True)
-    follow_target = db.Column(db.String(1024), nullable=False)   # the actor the Follow goes to, case kept
+    follow_target = db.Column(db.String(1024), nullable=False)
     follow_uuid = db.Column(db.String(36), nullable=True, index=True)
     follow_state = db.Column(db.String(10), nullable=False, default='none', server_default='none')
     followed_at = db.Column(db.DateTime, nullable=True)
@@ -44,13 +43,14 @@ class DiscoverySync(db.Model):
 
 
 class DiscoveryPersonSync(db.Model):
-    """A Pixelfed account this instance keeps seeded into microblogs (spec 2026-10-29): followed by the instance actor
-    (/actor) and its Atom feed polled daily. discovery_sync's twin for a person, whose key is a community. Built by
-    app/discovery/people.py's reconcile; the account and its posts outlive the row."""
+    """A Pixelfed account this instance keeps seeded into microblogs: followed by the instance actor (/actor) and its
+    Atom feed polled daily. discovery_sync's twin for a person, whose key is a community. Built by
+    app/discovery/people.py's reconcile; the account and its posts outlive the row. `follow_target` is the actor the
+    Follow goes to, with its case kept."""
     __tablename__ = 'discovery_person_sync'
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
     entry_id = db.Column(db.Integer, db.ForeignKey('discovery_entry.id', ondelete='SET NULL'), nullable=True)
-    follow_target = db.Column(db.String(1024), nullable=False)   # the actor the Follow goes to, case kept
+    follow_target = db.Column(db.String(1024), nullable=False)
     follow_uuid = db.Column(db.String(36), nullable=True, index=True)
     follow_state = db.Column(db.String(10), nullable=False, default='none', server_default='none')
     followed_at = db.Column(db.DateTime, nullable=True)
@@ -60,8 +60,8 @@ class DiscoveryPersonSync(db.Model):
 
 
 class DiscoveryExclusion(db.Model):
-    """An actor URL (lower-cased) the proactive sync must never follow again, because an admin deleted the community
-    it resolved to (interop D24). Written by app/discovery/sync.py's forget_synced_community."""
+    """An actor URL (lower-cased) the proactive sync must never follow again, because an admin deleted the community it
+    resolved to. Written by app/discovery/sync.py's forget_synced_community."""
     __tablename__ = 'discovery_exclusion'
     actor_url = db.Column(db.String(1024), primary_key=True)
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)

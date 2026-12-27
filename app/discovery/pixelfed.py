@@ -1,5 +1,5 @@
-"""Pixelfed people (interop D24): up to MAX_PAGES pages of each host's landing directory, which lists only public
-accounts marked `is_suggestable`. A 404 means the host's admin has the directory off; that host is skipped.
+"""Pixelfed people: up to MAX_PAGES pages of each host's landing directory, which lists only public accounts marked
+`is_suggestable`. A 404 means the host's admin has the directory off; that host is skipped.
 
 Two sources of hosts, each refreshed and capped on its own: `pixelfed.org`, the servers listed at /servers, where one
 filed under Adult has its people marked NSFW; and `fedidb`, FediDB's Pixelfed hosts without those (all of them if the
@@ -46,7 +46,7 @@ def curated_hosts(payload) -> list[tuple[str, bool]]:
         seen.add(domain)
         stats = row.get('stats') if isinstance(row.get('stats'), dict) else {}
         rows.append((sources.as_count(stats.get('user_count')), domain, row.get('category') == ADULT_CATEGORY))
-    rows.sort(key=lambda row: -row[0])   # stable: equal counts keep the list's order
+    rows.sort(key=lambda row: -row[0])
     return [(domain, adult) for _users, domain, adult in rows]
 
 
@@ -59,6 +59,8 @@ def curated_servers() -> list[tuple[str, bool]] | None:
 
 
 def profile_to_entry(profile, host: str, nsfw: bool = False, source: str = SOURCE) -> dict | None:
+    """One directory profile as a normalised entry, or None for a bad username. Its actor URL is built from the host,
+    never taken from the row."""
     if not isinstance(profile, dict) or not sources.is_username(profile.get('username')):
         return None
     username = profile['username']

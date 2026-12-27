@@ -1,4 +1,4 @@
-"""A person's featured hashtags and featured accounts (ruling R7) over ActivityPub, both ways.
+"""A person's featured hashtags and featured accounts over ActivityPub, both ways.
 
 Outbound, a local person's actor names two collections, Mastodon's `featuredTags` (Hashtag objects) and `endorsements`
 (actor ids), served whole. A banned hashtag, or an account another server may not see, is left out.
@@ -29,9 +29,8 @@ FEATURED_CONTEXT_TERMS = {'toot': 'http://joinmastodon.org/ns#', 'Hashtag': 'as:
                           'endorsements': {'@id': 'toot:endorsements', '@type': '@id'}}
 
 
-# outbound -----------------------------------------------------------------------------------------------------------
-
 def collection_url(user: User, collection: str) -> str:
+    """The address of one of `user`'s two collections (TAGS_COLLECTION or ENDORSEMENTS_COLLECTION)."""
     return f"{user.public_url()}/{collection}"
 
 
@@ -50,8 +49,6 @@ def endorsement_items(user: User) -> list[str]:
     return [target.public_url() for target in without_hidden_here(query, User, False).order_by(User.id)]
 
 
-# inbound ------------------------------------------------------------------------------------------------------------
-
 def origin_of(url) -> tuple | None:
     """(scheme, host, port) of an http(s) URL, the port made explicit; None for anything else."""
     if not isinstance(url, str):
@@ -67,11 +64,13 @@ def origin_of(url) -> tuple | None:
 
 
 def _fetch(url: str):
+    """The JSON object at `url`, by the capped fetch, or None."""
     document = fetch_object_capped(url)[0]
     return document if isinstance(document, dict) else None
 
 
 def _page_items(page) -> list | None:
+    """The items a collection or one of its pages holds inline, or None when it holds none as a list."""
     items = page.get('orderedItems', page.get('items'))
     return items if isinstance(items, list) else None
 
@@ -97,6 +96,8 @@ def collection_items(url, origin: tuple) -> list | None:
 
 
 def _tag_names(items: list) -> list[str]:
+    """The hashtag names in a peer's items, normalised as stored tags are, each once; only the first MAX_FEATURED_TAGS
+    items are read."""
     names = []
     for item in items[:featured.MAX_FEATURED_TAGS]:
         if isinstance(item, dict) and item.get('type') == 'Hashtag' and isinstance(item.get('name'), str):
@@ -119,6 +120,8 @@ def keep_featured_tags(user: User, items: list) -> None:
 
 
 def _endorsed_targets(user: User, items: list) -> list[int]:
+    """The ids of the people `items` names who are stored here, each once, `user` left out; only the first
+    MAX_ENDORSEMENTS items are read."""
     found = []
     for item in items[:featured.MAX_ENDORSEMENTS]:
         url = item.get('id') if isinstance(item, dict) else item

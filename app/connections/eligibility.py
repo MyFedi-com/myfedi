@@ -1,4 +1,5 @@
-"""Which posts go to which connected accounts (spec §5)."""
+"""Which posts go to which connected accounts: the one place that decides it, asked when a post is published or edited
+and again before each send."""
 from urllib.parse import urlsplit
 
 from flask_babel import _
@@ -9,7 +10,7 @@ from app.models import Post
 from app.tables.connections import SocialConnection
 from app.media_paths import media_of
 
-DROP = 'drop'   # never goes, and no row says so: the post is private, or not this service's shape
+DROP = 'drop'
 
 
 def uploaded_video(post: Post) -> bool:
@@ -26,8 +27,8 @@ def image_files(post: Post) -> list:
 
 
 def refusal(post: Post, connection: SocialConnection, service: Service) -> str | None:
-    """Why `post` does not go to `connection`: DROP, a reason shown to the author (the row is kept as skipped), or
-    None when it goes."""
+    """Why `post` does not go to `connection`: DROP (the post is private or not this service's shape, and no row says
+    so), a reason shown to the author (the row is kept as skipped), or None when it goes."""
     community = post.community
     if (post.deleted or post.status != POST_STATUS_PUBLISHED or post.user_id != connection.user_id
             or not post.author.is_local() or post.visibility != VISIBILITY_PUBLIC or post.local_only

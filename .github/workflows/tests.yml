@@ -3,8 +3,7 @@
 #
 # The suite is split over four machines that run at once (`--shard=I/4`, tests/sharding.py): each takes a quarter of
 # the test modules, its own serial phase included, and keeps its raw coverage data. The final job, `tests`, fails
-# unless every shard and the browser checks passed, then combines their coverage and checks the floors. A split run takes about a quarter of
-# the 30 minutes one machine needed.
+# unless every shard and the browser checks passed, then combines their coverage and checks the floors.
 #
 # The final job's check run is named "tests". A deployment can require that check run to have passed on a commit
 # before it takes that commit (GitHub's check-runs API: /repos/{owner}/{repo}/commits/{sha}/check-runs?check_name=tests).
@@ -22,23 +21,22 @@ on:
 permissions:
   contents: read
 
-# No `concurrency` group: every push's run finishes, even when a newer push to the same ref starts its own. With
-# cancel-in-progress, a run of commits pushed in quick succession cancelled each run before it finished, so no commit
-# got a "tests" result; and a group without it still cancels a queued run that a newer one overtakes.
+# No `concurrency` group: every push's run finishes, even when a newer push to the same ref starts its own. A group
+# with cancel-in-progress would leave commits pushed in quick succession without a "tests" result, and a group without
+# it still cancels a queued run that a newer one overtakes.
 
 env:
   FORCE_COLOR: "1"
-  # The test image, cached between runs (about 80 s to build, about half that to load). Keyed on what the Dockerfile's
-  # `test` target is built from, and on the ISO week, so the python:3.14-slim base still refreshes weekly. "v2": the
-  # week-51 entry of 2026 holds an empty archive (see COMPOSE_PROJECT_NAME below), so the key moved past it.
+  # The test image is cached between runs. Its key holds what the Dockerfile's `test` target is built from and the ISO
+  # week, so the python:3.14-slim base still refreshes weekly. "v2" skips an entry that was cached with an empty archive.
   TEST_IMAGE: localhost/pyfedi_test-runner:latest
   TEST_IMAGE_ARCHIVE: /tmp/test-image.tar.zst
   # podman-compose names the image <project>_test-runner, and the project defaults to the checkout's directory, which
   # is the repository's name: pinned, so TEST_IMAGE names the image built whatever the repository is called.
   COMPOSE_PROJECT_NAME: pyfedi
 
-# GitHub's default shell is `bash -e`, which ignores a failure inside a pipe: `podman save` of a missing image then
-# cached zstd's empty archive, and every later job failed to load it. `shell: bash` adds `-o pipefail`.
+# GitHub's default shell is `bash -e`, which ignores a failure inside a pipe: a failed `podman save` would
+# cache zstd's empty archive, which no later job can load. `shell: bash` adds `-o pipefail`.
 defaults:
   run:
     shell: bash
@@ -47,10 +45,8 @@ jobs:
   shard:
     name: shard ${{ matrix.shard }}/4
     runs-on: ubuntu-24.04
-    # pytest.ini's session_timeout is 45 minutes per phase; a quarter of the suite needs far less.
     timeout-minutes: 60
     strategy:
-      # Every shard reports, so one run shows every failure.
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
@@ -62,7 +58,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # run_tests.sh runs the JavaScript tests in shard 1 only.
       - name: Node
         if: matrix.shard == 1
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
@@ -108,10 +103,9 @@ jobs:
           path: ${{ env.TEST_IMAGE_ARCHIVE }}
           key: test-image-v2-${{ hashFiles('Dockerfile', 'requirements.lock', 'requirements-test.lock', 'requirements-test.txt') }}-${{ steps.image.outputs.week }}
 
-      # run_tests.sh fails the job on any test failure, error or warning. `--cov-report=` writes no report: a quarter
-      # of the suite's coverage means nothing alone; the data file (.coverage) is what the final job combines.
-      # --durations: the slowest tests, worth speeding up. --shard-times: each module's seconds, which the final job
-      # merges into the shard-times artifact; committed as tests/shard_times.json, it keeps the shards even.
+      # `--cov-report=` writes no report: a quarter of the suite's coverage means nothing alone, and the final job
+      # combines the data files (.coverage). --shard-times: each module's seconds, which the final job merges into the
+      # shard-times artifact; committed as tests/shard_times.json, it keeps the shards even.
       - name: Test suite
         run: >-
           ./scripts/run_tests.sh tests/ -q --shard=${{ matrix.shard }}/4 --durations=25
@@ -139,8 +133,6 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # The modern UI in a real browser (run_ui_tests.sh): WCAG 2.2 AA, the keyboard order, what fits where, and the
-  # screenshots. A change that means to alter a page re-records them in the same push (tests/README.md).
   ui:
     name: browser checks
     runs-on: ubuntu-24.04
@@ -186,7 +178,6 @@ jobs:
       - name: Browser checks
         run: ./scripts/run_ui_tests.sh
 
-      # For each screenshot that differs: the one expected, the one taken, and the two compared.
       - name: Upload what differs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -210,7 +201,7 @@ jobs:
           test "${{ needs.shard.result }}" = success
           test "${{ needs.ui.result }}" = success
 
-      # Full history, so the changed-line gate below can diff against the commit this push replaced.
+      # Full history (fetch-depth 0): the changed-line gates diff against the commit this push replaced.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -256,14 +247,10 @@ jobs:
           && coverage json -q -o coverage.json
           && python tests/check_coverage_floors.py coverage.json coverage_floors.ini'
 
-      # The floors hold each module to a percentage, so a new untested line can hide in a module above its floor, or in
-      # one with no floor at all. This fails for every line and branch under app/ the push added that no test ran.
-      # The base is the commit the push replaced (github.event.before). With none to diff against -- a branch's first
-      # push (all zeros), a run started by hand, or a force push whose old tip is not in the fetched history -- a
-      # branch other than the default one is compared with where it left the default branch; the default branch
-      # itself has nothing to compare with, and the gate says so and passes.
-      # The commit this push is judged against, for the changed-line gates below: the one it replaced, else (a new
-      # branch) where it left the default branch. Empty when there is neither.
+      # The commit this push is judged against, for the gates below that look at added lines only: the one the push
+      # replaced. With none (a branch's first push, a run started by hand, a force push whose old tip is not in the
+      # fetched history) it is where a branch left the default branch. The default branch itself then has nothing to
+      # compare with, and the gates are skipped with a notice.
       - name: Base commit
         id: base
         env:
@@ -285,14 +272,15 @@ jobs:
           fi
           echo "base=$base" >> "$GITHUB_OUTPUT"
 
+      # The floors hold each module to a percentage, so an untested new line can hide in a module above its floor.
+      # This fails for every line and branch under app/ the push added that no test ran.
       - name: Changed-line coverage
         if: steps.base.outputs.base != ''
         env:
           BASE: ${{ steps.base.outputs.base }}
         run: python3 tests/check_changed_line_coverage.py coverage.json "$BASE" --branches
 
-      # ruff's security rules (S, flake8-bandit) on the lines this push added; the findings in older code, most of it
-      # upstream's, are worked off separately (tests/check_new_lint_findings.py).
+      # Added lines only: older code, most of it upstream's, still has findings.
       - name: Security lint on added lines
         if: steps.base.outputs.base != ''
         env:
@@ -302,8 +290,6 @@ jobs:
           pipx install ruff
           python3 tests/check_new_lint_findings.py "$BASE"
 
-      # Secrets in the commits this push brought (all history when there is no base). The release is pinned and its
-      # checksum checked; .gitleaksignore names the known false positives, each with its reason.
       - name: Secret scan
         env:
           BASE: ${{ steps.base.outputs.base }}
@@ -321,8 +307,7 @@ jobs:
             /tmp/gitleaks git --no-banner --redact .
           fi
 
-      # Not a gate: the four shards' module times as one tests/shard_times.json, to commit when the shards drift apart
-      # (tests/README.md). A missing shard's file only leaves its modules out.
+      # Not a gate: one tests/shard_times.json to commit when the shards drift apart (tests/README.md).
       - name: Download the module times
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:

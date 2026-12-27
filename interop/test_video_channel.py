@@ -1,6 +1,5 @@
 """A video uploaded to a PieFed video_channel shows on PeerTube as a native, playable video under the subscribed
-channel; a like comes back as an upvote; an edit renames it; a delete removes it; a restore brings it back (spec
-2026-10-14 §4.3, §6.1, §10 A11, A15)."""
+channel; a like comes back as an upvote; an edit renames it; a delete removes it; a restore brings it back."""
 import uuid
 
 import httpx
@@ -32,7 +31,7 @@ def alice_api():
 
 @pytest.fixture(scope='module')
 def subscribed(peertube):
-    peertube.unsubscribe(CHANNEL)    # `up` keeps the data: a repeated run subscribes afresh
+    peertube.unsubscribe(CHANNEL)
     peertube.subscribe(CHANNEL)
     wait_for(_subscription_accepted, timeout=60)
 
@@ -67,7 +66,7 @@ def test_a_video_channel_upload_plays_on_peertube_and_round_trips(peertube, alic
 
     video = wait_for(_listed(peertube, title), timeout=60)
     detail = peertube.video(video['uuid'])
-    assert detail['duration'] == media['duration_s']   # the ceil of ffprobe's duration (A13)
+    assert detail['duration'] == media['duration_s']  # noqa: S101 - a test
     assert detail['files'][0]['fileUrl'] == url
     # PeerTube's `thumbnailPath` holds only 16:9 thumbnails and the fixture's is square, so read the list it keeps
     # and fetch the first one: PeerTube downloads a remote thumbnail on first request (`/lazy-static/thumbnails/`)

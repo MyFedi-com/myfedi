@@ -1,5 +1,5 @@
-"""An admin's states short of a ban, and warnings (owner instruction 2026-11-30: Mastodon's admin `disable`,
-`silence`, `sensitive` and their reverses, and warnings). One write for the admin's edit page and every API.
+"""An admin's states short of a ban, and warnings (Mastodon's admin `disable`, `silence`, `sensitive` and their
+reverses, and warnings). One write for the admin's edit page and every API.
 
 - **disabled** (`User.login_disabled`): no sign-in of any kind. The web login and every API login refuse it, every
   token it holds stops acting (`app.oauth_server.tokens.usable_user`, `app.utils.authorise_api_user`) and its web
@@ -13,7 +13,8 @@
 
 Who may: the person administers the account as the users page lets them (`app.shared.admin.may_administer`:
 'administer all users' on its home domain; only an admin acts on an admin), and never on themselves or the first
-account (as a ban's rule)."""
+account (as a ban's rule).
+"""
 from flask_babel import _
 
 from app.extensions import db
@@ -30,6 +31,7 @@ class StateRefused(Exception):
 
 
 def is_silenced(person: User) -> bool:
+    """Whether an admin has banned both the account's posts and its comments."""
     return bool(person.ban_posts and person.ban_comments)
 
 
@@ -43,6 +45,7 @@ def refusal(actor: User, person: User) -> str | None:
 
 
 def _logged(actor: User, person: User, action: str) -> None:
+    """The modlog entry for `action` on `person`."""
     add_to_modlog(action, actor=actor, target_user=person, link_text=person.display_name(), link=person.link())
 
 

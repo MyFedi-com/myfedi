@@ -1,5 +1,5 @@
-{# ATProto spec §8: on a Bluesky post, a member with no Bluesky identity is offered one in place. What they do here
-   before it is ready (likes, boosts, replies, follows) goes out once it is. -#}
+{# On a Bluesky post, offers a member with no Bluesky identity one in place. What they do here before it is ready
+   (likes, boosts, replies, follows) goes out once it is. -#}
 <div class="alert alert-info bluesky_offer mt-2" role="region" aria-label="{{ _('Bluesky') }}">
     <p class="mb-2">{{ _('This post is from Bluesky. Your likes, boosts and replies here stay on this site until you have a Bluesky account here; then they go out to Bluesky too, including what you do now.') }}</p>
     {% if bluesky_offer.at_home -%}

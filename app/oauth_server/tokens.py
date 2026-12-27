@@ -1,8 +1,8 @@
-"""OAuth 2 apps, codes and tokens (plan W0.2; spec docs/superpowers/specs/2026-11-07-mastodon-client-api-design.md
-§3.1, §5). Every secret is random, shown once, and kept as a SHA-256 digest, so a copy of the database holds no
-usable credential; a raw value is found by its digest. A code or token belongs to the domain (storefront) it was issued
-on and is found only there (owner ruling 2026-11-08): a login on one domain is no credential on another, and cannot be
-exchanged, refreshed, revoked or used to link the two."""
+"""OAuth 2 apps, codes and tokens. Every secret is random, shown once, and kept as a SHA-256 digest, so a copy of the
+database holds no usable credential; a raw value is found by its digest. A code or token belongs to the domain
+(storefront) it was issued on and is found only there: a login on one domain is no credential on another, and cannot
+be exchanged, refreshed, revoked or used to link the two.
+"""
 import hmac
 import secrets
 from datetime import timedelta
@@ -28,10 +28,14 @@ def here() -> str:
 
 
 def digest(value: str) -> str:
+    """How a secret is stored and looked up. Unsalted is enough, as every secret here is random or derived from the
+    site's key.
+    """
     return sha256(value.encode()).hexdigest()
 
 
 def new_secret() -> str:
+    """A fresh random secret for a client, a code or a token."""
     return secrets.token_urlsafe(32)
 
 
@@ -69,8 +73,9 @@ def register_app(name: str, redirect_uris: list[str], scope: str, website: str |
 
 
 def issue_app_password(user: User, name: str) -> str:
-    """A new app password (plan W4, ruling G1): a token of the scope `gpodder` alone, with no refresh, of an app named
-    `name` with no redirect, so that settings lists it as an app and revokes it as one."""
+    """A new app password: a token of the scope `gpodder` alone, with no refresh, of an app named `name` with no
+    redirect, so that settings lists it as an app and revokes it as one.
+    """
     registered, _secret = register_app(name, [], GPODDER_SCOPE, None)
     access, _refresh = issue_token(registered, user, GPODDER_SCOPE, with_refresh=False)
     return access
@@ -78,6 +83,7 @@ def issue_app_password(user: User, name: str) -> str:
 
 def issue_code(registered: OAuthApp, user: User, redirect_uri: str, scope: str, code_challenge: str | None,
                code_challenge_method: str | None) -> str:
+    """Make and store an authorization code, and give its raw value."""
     raw = new_secret()
     store_code(raw, registered, user, redirect_uri, scope, code_challenge, code_challenge_method)
     return raw
@@ -85,6 +91,7 @@ def issue_code(registered: OAuthApp, user: User, redirect_uri: str, scope: str, 
 
 def store_code(raw: str, registered: OAuthApp, user: User, redirect_uri: str, scope: str, code_challenge: str | None,
                code_challenge_method: str | None) -> None:
+    """Store a code Authlib made, bound to this domain, its app, its redirect and its PKCE challenge."""
     db.session.add(OAuthCode(code_hash=digest(raw), app_id=registered.id, user_id=user.id, redirect_uri=redirect_uri,
                              scope=scope, code_challenge=code_challenge,
                              code_challenge_method=code_challenge_method, domain=here()))
@@ -110,6 +117,7 @@ def issue_token(registered: OAuthApp, user: User | None, scope: str,
 
 
 def store_token(registered: OAuthApp, user: User | None, scope: str, access: str, refresh: str | None) -> OAuthToken:
+    """Store a token pair already made, bound to this domain."""
     token = OAuthToken(app_id=registered.id, user_id=user.id if user else None, access_token_hash=digest(access),
                        refresh_token_hash=digest(refresh) if refresh else None, scope=scope, domain=here())
     db.session.add(token)
@@ -134,6 +142,7 @@ def refresh_token_for(raw: str) -> OAuthToken | None:
 
 
 def revoke(token: OAuthToken) -> None:
+    """End `token`, and the refresh token in the same row."""
     token.revoked_at = utcnow()
     db.session.commit()
 
@@ -175,13 +184,14 @@ def _derived(purpose: str) -> str:
 
 
 def local_client_id() -> str:
+    """The client_id of this domain's PeerTube local client, the only one the password grant takes."""
     return PEERTUBE_LOCAL_CLIENT_PREFIX + _derived('peertube-client-id')[:40]
 
 
 def local_client() -> tuple[OAuthApp, str]:
     """This domain's PeerTube local client and its secret, which PeerTube hands to anyone who asks: the password is the
-    credential (spec 2026-11-09-peertube-login-design §3, §7, ruling P1). Made the first time it is asked for, and the
-    same every time after."""
+    credential. Made the first time it is asked for, and the same every time after.
+    """
     client_id, secret = local_client_id(), _derived('peertube-client-secret')
     found = OAuthApp.query.filter_by(client_id=client_id).first()
     if found is None:
@@ -189,10 +199,10 @@ def local_client() -> tuple[OAuthApp, str]:
                                 redirect_uris='', scope=LOCAL_CLIENT_SCOPE))
         try:
             db.session.commit()
-        except IntegrityError:   # another request made it first
+        except IntegrityError:
             db.session.rollback()
         found = OAuthApp.query.filter_by(client_id=client_id).one()
-    if not found.check_client_secret(secret):   # the site's secret key has changed since it was made
+    if not found.check_client_secret(secret):   # The site's secret key has changed since it was made
         found.client_secret_hash = digest(secret)
         db.session.commit()
     return found, secret

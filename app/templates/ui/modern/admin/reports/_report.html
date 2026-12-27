@@ -1,4 +1,6 @@
-{#- One report in the queue: what was reported, by whom, why, and what can be done with it. Takes `report`. -#}
+{#- One report in the queue, included by admin/reports.html, whose macros it uses: what was reported, by whom, why, and
+    what can be done with it. Takes `report`, `hosted` (the ids of the instances hosted here) and `report_assignees`.
+    -#}
 {% set about = report.targets or {} -%}
 {% set kind = report.type_text()|string|lower -%}
 {% set named = {'post': _('Post Reported'), 'comment': _('Comment Reported'), 'community': _('Community Reported'), 'user': _('User Reported'), 'conversation': _('Conversation Reported')} -%}

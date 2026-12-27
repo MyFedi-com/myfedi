@@ -1,4 +1,11 @@
-"""Rewrites the links in a page for the storefront it is served on, and keeps media from pointing at other hosts."""
+"""Rewrites the links in a page for the storefront it is served on, and keeps an onion page's media from loading from
+any other host.
+
+`rewrite_response_for_storefront` does this to every response as it leaves; `canonicalise_links` and `canonicalise_text`
+do the reverse to content about to be stored or federated, so the onion host never leaves this site. Hosts are read as a
+browser reads them (`browser_host`), as a spelling we missed would still be loaded. Where a check fails, the element is
+hidden.
+"""
 from __future__ import annotations
 
 import ipaddress
@@ -18,7 +25,6 @@ from app.storefront import DomainInfo, _bare_host, _link_host, _origin, canonica
     domain_rows, is_local_host, normalise_host, primary_domain
 
 
-# Stored and rendered links (spec §3.5). Attributes only, never text.
 # Characters a browser strips from a URL before parsing it (tab, LF, CR), so that we and the browser agree on the host.
 # `is_safe_redirect_target` uses the same table.
 URL_STRIPPED_BY_BROWSERS = str.maketrans('', '', '\t\n\r')
@@ -35,6 +41,7 @@ class _SourceOrderFormatter(HTMLFormatter):
     order the template wrote them."""
 
     def attributes(self, tag):
+        """The attributes in source order, where bs4 would sort them."""
         return list(tag.attrs.items())
 
 
@@ -55,7 +62,8 @@ def _rebase(url, base: str, hosts: frozenset[str], qualify: bool = True):
     """`url` on origin `base` when it is an http(s) or scheme-relative URL whose host is in `hosts`, else unchanged.
     Everything after the authority is kept byte for byte, except that with `qualify` (a page being rendered, a redirect)
     the path `/u/<name>` or `/c/<name>` of a host other than `base`'s becomes `/u/<name>@<host>`, as the account is not
-    on `base`'s domain. Stored content is never qualified (owner ruling 2026-10-20): the onion host would federate."""
+    on `base`'s domain. Never qualify stored content: the onion host would federate.
+    """
     if _link_host(url) not in hosts:
         return url
     parts = urlsplit(url)
@@ -93,6 +101,7 @@ def _srcset_urls(srcset: str) -> list[tuple[int, int]]:
 
 
 def _rebase_srcset(srcset: str, base: str, hosts: frozenset[str], qualify: bool = True) -> str:
+    """`_rebase` on each candidate URL of a `srcset`, the rest kept as written."""
     out, last = [], 0
     for start, end in _srcset_urls(srcset):
         out += [srcset[last:start], _rebase(srcset[start:end], base, hosts, qualify)]
@@ -101,10 +110,12 @@ def _rebase_srcset(srcset: str, base: str, hosts: frozenset[str], qualify: bool 
 
 
 def _is_link_attr(tag, name: str, render: bool) -> bool:
+    """Whether attribute `name` of `tag` holds a link to move. On `render`, also what JavaScript and a page's metadata
+    follow: a form's action, <meta content> (og:url, og:image) and data-* attributes (data-sse-url). _rebase only moves
+    a value that is a URL of ours.
+    """
     if name in _STORED_LINK_ATTRS:
         return True
-    # On render, also what JavaScript and a page's metadata follow: a form's action, <meta content> (og:url,
-    # og:image) and data-* attributes (data-sse-url). _rebase only moves a value that is a URL of ours.
     return render and (name in _RENDER_LINK_ATTRS or name.startswith('data-') or
                        (name == 'content' and tag.name == 'meta'))
 
@@ -158,7 +169,8 @@ def _rebase_links(html: str, base: str, hosts: frozenset[str], render: bool, emb
 
 def _local_only_hosts() -> frozenset[str]:
     """The bare hosts of ours that do not federate (the onion): the only ones stored text is rewritten from. A
-    federating domain's host names that domain's object and stays as typed (plan C3)."""
+    federating domain's host names that domain's object and stays as typed.
+    """
     federating = {_bare_host(current_app.config.get('SERVER_NAME') or '')} | \
         {normalise_host(r.domain) for r in domain_rows() if r.federates or r.is_primary}
     return _local_hosts() - federating
@@ -167,12 +179,12 @@ def _local_only_hosts() -> frozenset[str]:
 def canonicalise_links(html: str, base: str | None = None) -> str:
     """`html` with every `href`/`src`/`srcset` naming a local-only host of this site (`_local_only_hosts`) moved onto
     `base`, the federating owner's base (the canonical origin when None), for content about to be stored or federated. A
-    sister federating domain's link keeps its host (plan C3); one on the canonical host is spelt on the canonical
-    origin.
+    sister federating domain's link keeps its host; one on the canonical host is spelt on the canonical origin.
 
     A local-only URL inside another URL (`https://ex.com/?u=http://abc.onion/x`) moves too: never storing the onion host
     outranks fidelity to what the author typed. A percent-encoded copy stays as written. Only the host moves, never the
-    path. With no app context (a fuzz campaign) there is no registry of hosts, so `html` comes back as it is."""
+    path. With no app context (a fuzz campaign) there is no registry of hosts, so `html` comes back as it is.
+    """
     if not has_app_context():
         return html
     hosts = _local_only_hosts()
@@ -224,8 +236,8 @@ def _on_primary_storefront(storefront) -> bool:
     return storefront.is_primary or storefront.domain == primary_domain().domain
 
 
-# Media on the S3 public host is not loaded on an onion storefront (owner ruling 2026-10-18): the link rewrite's one
-# parse replaces it with a placeholder, so the onion never makes a request to that clearnet host.
+# Media on the S3 public host is not loaded on an onion storefront: a placeholder replaces it, so the onion never makes
+# a request to that clearnet host.
 _MEDIA_TAGS = frozenset({'img', 'video', 'audio', 'picture', 'iframe', 'embed', 'object'})
 _MEDIA_PARTS = frozenset({'source', 'track'})   # part of the <video>, <audio> or <picture> around them
 _MEDIA_CONTAINERS = frozenset({'video', 'audio', 'picture'})
@@ -242,7 +254,7 @@ _SPECIAL_SCHEMES = frozenset({'http', 'https', 'ws', 'wss', 'ftp'})
 
 # Code points a browser refuses in a host once it is decoded and mapped (the WHATWG forbidden domain code points)
 _FORBIDDEN_IN_HOST = frozenset(''.join(chr(c) for c in range(0x21)) + '#%/:<>?@[\\]^|\x7f')
-UNMAPPABLE = '\0unmappable'   # browser_host of a host UTS-46 cannot map: neither "this host" nor "another", see below
+UNMAPPABLE = '\0unmappable'   # browser_host of a host UTS-46 cannot map: neither "this host" nor "another"
 _IPV4_DIGITS = {10: frozenset('0123456789'), 16: frozenset('0123456789abcdefABCDEF'), 8: frozenset('01234567')}
 
 
@@ -272,6 +284,7 @@ def _ipv4_host(host: str) -> str:
 
 
 def _ends_in_a_number(host: str) -> bool:
+    """Whether a browser reads the host as an IPv4 address, by its last part (WHATWG's "ends in a number")."""
     parts = host.split('.')
     if parts[-1] == '' and len(parts) > 1:
         parts.pop()   # one trailing dot only: `a.1..` ends in an empty part, so in no number
@@ -357,6 +370,7 @@ def _css_code_point(digits: str) -> str:
 
 
 def _css_unescape(text: str) -> str:
+    """`text` with its CSS escapes undone; an escaped newline is nothing."""
     return _CSS_ESCAPE.sub(lambda m: _css_code_point(m[1]) if m[1] else '' if m[2] == '\n' else m[2], text)
 
 
@@ -434,6 +448,7 @@ def _read_as_a_host(text: str) -> str:
 
 
 def _is_address(host: str) -> bool:
+    """Whether `host` is an IP address and not a name."""
     try:
         ipaddress.ip_address(host)
     except ValueError:
@@ -494,6 +509,7 @@ def _hide_s3(soup, tag, host: str) -> bool:
 
 
 def _placeholder(soup):
+    """The "Media hidden on the onion site" element, new each time, as one can be in the page once."""
     placeholder = soup.new_tag('span', attrs={'class': 'onion-media-hidden'})
     placeholder.string = _('Media hidden on the onion site')
     return placeholder
@@ -510,8 +526,6 @@ def _hide_s3_or_the_tag(soup, tag, host: str) -> bool:
         return True
 
 
-# Remote media on an onion page loads through the onion (onion media proxy spec 2026-10-19, section 3.1): the link
-# rewrite's one parse points it at the signed proxy, so the visitor's browser never asks a remote host for it.
 _PROXIED_TAGS = frozenset({'img', 'video', 'audio', 'source', 'track', 'picture'})
 _EMBED_TAGS = frozenset({'iframe', 'embed', 'object'})
 _MEDIA_EXTENSIONS = tuple(MEDIA_SUFFIXES)
@@ -541,6 +555,7 @@ def _fetchable(url: str) -> str | None:
 
 
 def _is_media_path(url: str) -> bool:
+    """Whether a URL's path names a media file, by its extension or as a pict-rs image."""
     path = urlsplit(url).path.lower()
     return path.endswith(_MEDIA_EXTENSIONS) or '/pictrs/image/' in path
 
@@ -557,6 +572,7 @@ def _proxied(url, media_only: bool = False):
 
 
 def _proxied_srcset(srcset: str) -> str | None:
+    """A `srcset` with its remote candidates on the proxy; None when one cannot be fetched as written."""
     out, last = [], 0
     for start, end in _srcset_urls(srcset):
         moved = _proxied(srcset[start:end])
@@ -618,7 +634,7 @@ def _proxy_remote(soup, tag) -> bool:
         return True
     if tag.name in _PROXIED_TAGS:
         moved = {name: _proxied_value(name, value) for name, value in tag.attrs.items()}
-    else:   # any element's style, a banner's background-image among them (spec section 2)
+    else:   # any element's style, a banner's background-image among them
         moved = {'style': _proxied_value('style', tag.get('style'))}
         if tag.name == 'a':
             moved['href'] = _proxied(tag.get('href'), media_only=True)
@@ -676,9 +692,10 @@ def storefront_html(html: str | None) -> str | None:
 
 
 def rewrite_response_for_storefront(response: Response) -> Response:
-    """`after_request`: a response on a storefront other than the primary is rewritten for it (spec §3.5,
-    `rewrite_links`), once per response instead of at each `|safe` in the templates. A redirect header naming another
-    host of ours moves too. Streamed, passthrough (SSE, files) and encoded (Content-Encoding) bodies are never read."""
+    """`after_request`: a response on a storefront other than the primary is rewritten for it (`rewrite_links`), once
+    per response instead of at each `|safe` in the templates. A redirect header naming another host of ours moves too.
+    Streamed, passthrough (SSE, files) and encoded (Content-Encoding) bodies are never read.
+    """
     storefront = current_storefront()
     if _on_primary_storefront(storefront):
         return response

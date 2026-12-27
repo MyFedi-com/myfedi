@@ -36,6 +36,7 @@ def normalised_domain(raw) -> str | None:
 
 
 def _parts(address) -> tuple[str, str] | None:
+    """The text before and after the one `@`, or None when there is not exactly one, or a side is empty."""
     if not isinstance(address, str) or address.count('@') != 1:
         return None
     local, domain = address.strip().split('@')
@@ -85,11 +86,15 @@ def canonical_email(address) -> str | None:
 
 
 def canonical_hash(address) -> str | None:
+    """The hash of the canonical address, which is what a block of one address is stored and compared as; None for no
+    address.
+    """
     canonical = canonical_email(address)
     return hashlib.sha256(canonical.encode()).hexdigest() if canonical else None
 
 
 def domain_and_parents(domain: str) -> list[str]:
+    """`domain` and every domain above it, so that a block of a parent domain is found from the address's own."""
     labels = domain.split('.')
     return ['.'.join(labels[index:]) for index in range(len(labels))]
 

@@ -1,9 +1,8 @@
-"""The plain-form token editor's conversions (modern UI spec §8, Q10; plan P5 task 3): a token set as form values,
-and posted form values as a token set.
+"""The plain-form token editor's conversions: a token set as form values, and posted form values as a token set.
 
 The form is plain HTML, so it works without scripts: a colour input per role and scheme, behind "Set colours" (a set
-that sets colours sets them all, §5.1), a select per font, a number per numeric token, a checkbox for motion. A blank
-field leaves its token unset, so the layers beneath decide it. The set made here goes through `app.tokens.sets`, which
+that sets colours sets them all), a select per font, a number per numeric token, a checkbox for motion. A blank field
+leaves its token unset, so the layers beneath decide it. The set made here goes through `app.tokens.sets`, which
 validates it as it would any other: nothing in this module is trusted to have done so.
 """
 from __future__ import annotations
@@ -42,10 +41,12 @@ def name(path: tuple) -> str:
 
 
 def colour_name(role: str, scheme: str) -> str:
+    """The form field's name for a role's colour in a scheme."""
     return f'color-{role}-{scheme}'
 
 
 def _hex(rgb: tuple) -> str:
+    """A colour as #rrggbb, the only form a colour input takes."""
     return '#' + ''.join(f'{part:02x}' for part in rgb)
 
 
@@ -78,7 +79,7 @@ def form_values(data, beneath: ParsedTokens, assets: dict | None = None) -> dict
         values[name(path)] = f'{own.dimensions[path]:g}' if path in own.dimensions else ''
     for path in FLAGS:
         values[name(path)] = bool(own.flags.get(path))
-    banner = own.banner or {}   # P8: one of the owner's uploaded images
+    banner = own.banner or {}
     values.update({'banner-asset': str(banner.get('asset', '')), 'banner-alt': banner.get('alt', ''),
                    'banner-decorative': bool(banner.get('decorative')),
                    'banner-focus-x': str(banner.get('focus', [50, 50])[0]),
@@ -87,18 +88,21 @@ def form_values(data, beneath: ParsedTokens, assets: dict | None = None) -> dict
 
 
 def _colour_token(value: str) -> dict:
+    """#rrggbb as a design token. Check the string before calling."""
     parts = [int(value[index:index + 2], 16) for index in (1, 3, 5)]
     return {'$type': 'color', '$value': {'colorSpace': 'srgb', 'components': [round(p / 255, 6) for p in parts],
                                          'hex': value.lower()}}
 
 
 def _put(data: dict, path: tuple, node: dict) -> None:
+    """Set `node` at `path` in the set, making the groups on the way."""
     for key in path[:-1]:
         data = data.setdefault(key, {})
     data[path[-1]] = node
 
 
 def _number(raw: str):
+    """A field's number, an int when whole, or None when it is no number."""
     try:
         number = float(raw)
     except ValueError:
@@ -107,8 +111,8 @@ def _number(raw: str):
 
 
 def data_from(form) -> tuple[dict, list[str]]:
-    """Posted form values as a token set, and what could not be read (a colour that is no #rrggbb, a number that is
-    no number); bounds are left to validation, which names them."""
+    """Posted form values as a token set, and what could not be read (a colour that is no #rrggbb, a number that is no
+    number); bounds, font names and whose image a banner is are left to validation, which names them."""
     data, failures = {}, []
     if form.get('colours'):
         for role in ROLES:
@@ -121,7 +125,7 @@ def data_from(form) -> tuple[dict, list[str]]:
     for path in FAMILIES:
         value = form.get(name(path)) or ''
         if value:
-            _put(data, path, {'$type': 'fontFamily', '$value': value})   # an unknown name is validation's to refuse
+            _put(data, path, {'$type': 'fontFamily', '$value': value})
     for path, kind in [*((path, 'number') for path in NUMBERS), *((path, 'dimension') for path in DIMENSIONS)]:
         raw = (form.get(name(path)) or '').strip()
         if not raw:
@@ -135,7 +139,7 @@ def data_from(form) -> tuple[dict, list[str]]:
         if form.get(name(path)):
             _put(data, path, {'$type': 'number', '$value': 1})
     asset = (form.get('banner-asset') or '').strip()
-    if asset:   # P8: whether it is one of the owner's images, and the rest, is validation's to say
+    if asset:
         focus = [(form.get(f'banner-focus-{axis}') or '50').strip() for axis in ('x', 'y')]
         if not asset.isascii() or not asset.isdigit() or len(asset) > 10 or \
                 not all(part.isascii() and part.isdigit() and len(part) <= 3 for part in focus):
@@ -148,4 +152,5 @@ def data_from(form) -> tuple[dict, list[str]]:
 
 
 def font_choices() -> list[tuple[str, str]]:
+    """The shipped fonts as (name, label) for the form's selects."""
     return [(key, str(FONT_LABELS.get(key, key))) for key in FONTS]

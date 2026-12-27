@@ -1,5 +1,5 @@
-"""Images in Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §3): an upload (alpha's, in its bucket, named by the
-signed name v3's /pictrs/image serves it by), the admin media page's list and deletion, and a health check."""
+"""Images in Lemmy 1.0's API: an upload (alpha's, in its bucket, named by the signed name v3's /pictrs/image serves it
+by), the admin media page's list and deletion, and a health check."""
 from flask import request
 
 from app.lemmy import admin as v3_admin

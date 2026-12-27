@@ -1,8 +1,11 @@
-// The emoji on the private note page: pressing one adds it to the note, or takes it out when it is there.
+/** The emoji on the private note page. */
+
+/** The note with the emoji added, or taken out wherever it is there. */
 export function toggled(note, emoji) {
     return note.includes(emoji) ? note.replaceAll(emoji, '') : note + emoji;
 }
 
+/** Makes pressing an emoji toggle it in the note. Returns false on a page without them. */
 export function setupNoteEmoji(document) {
     const box = document.getElementById('note_emoji');
     const note = document.getElementById('note');

@@ -1,10 +1,11 @@
-"""Bulk actions in the admin queues and lists (usability D19): the registration queue, the report queue, the users list
-(delete, ban, mark verified) and the communities list (delete, with its grace period).
+"""Bulk actions in the admin queues and lists: the registration queue, the report queue, the users list (delete, ban,
+mark verified) and the communities list (delete, with its grace period).
 
 The first POST shows one confirmation naming how many rows and which; the second, with `confirmed`, acts. A ban or a
 community deletion asks for one reason for them all, for the modlog; a bulk ban purges nothing and bans no IP address.
 Each row goes through the same function and permission test as its own button, so a row `current_user` may not act on,
-or one no longer waiting, is skipped and counted rather than failing the rest.
+or one no longer waiting, is skipped and counted rather than failing the rest. The confirmation names only rows the
+actor may act on, so an id typed in by hand shows no one else's name.
 """
 from __future__ import annotations
 
@@ -30,12 +31,12 @@ from app.shared.report import ignore_report, resolve_report
 from app.shared.user import ban_user
 from app.utils import login_required, permission_held_anywhere, render_template
 
-MAX_ROWS = 500       # more than any page lists; a longer list is refused rather than cut short
-SHOWN_NAMES = 50     # the confirmation names this many, then says how many more
+MAX_ROWS = 500
+SHOWN_NAMES = 50
 
 
 def selected_ids() -> list[int]:
-    """The ids ticked, in order, each once."""
+    """The ids ticked, in order, each once. More than MAX_ROWS is a 400, never a list cut short."""
     ids = []
     for value in request.form.getlist('ids'):
         if value.isascii() and value.isdigit() and int(value) not in ids:
@@ -46,13 +47,17 @@ def selected_ids() -> list[int]:
 
 
 def bulk_reason() -> str:
+    """The reason typed on the confirmation, cut to the modlog's length."""
     return (request.form.get('reason') or '').strip()[:400]
 
 
 def _confirm_or_run(ids: list[int], names: list[str], action: str, question: str, button: str,
                     run: Callable[[int], bool], done: Callable[[int], str], back: str, destructive: bool,
                     reason_label: str | None = None):
-    """`reason_label`: the confirmation asks for a reason, required, which `run` reads with bulk_reason()."""
+    """Show the confirmation, or once confirmed call `run` on each id and say how many it acted on (`done`) and how many
+    were skipped. With `reason_label` the confirmation asks for a reason, required, which `run` reads with
+    bulk_reason().
+    """
     if not ids:
         flash(_('Nothing was selected.'), 'warning')
         return redirect(back)
@@ -73,13 +78,11 @@ def _confirm_or_run(ids: list[int], names: list[str], action: str, question: str
     return redirect(back)
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Registrations
-
 @bp.route('/approve_registrations/bulk', methods=['POST'])
 @login_required
 @permission_held_anywhere('approve registrations')
 def admin_approve_registrations_bulk():
+    """Approve or deny the applications ticked. Denying deletes the account."""
     action = request.form.get('action')
     if action not in ('approve', 'deny'):
         abort(400)
@@ -95,7 +98,6 @@ def admin_approve_registrations_bulk():
         decide = approve_registration if action == 'approve' else deny_registration
         return decide(user, current_user)
 
-    # only applications still waiting that the actor may decide: no one else's name is shown
     waiting = User.query.join(UserRegistration, UserRegistration.user_id == User.id).filter(
         User.id.in_(ids), UserRegistration.status == 0).all() if ids else []
     users = {user.id: user for user in waiting if eligible(user)}
@@ -113,13 +115,11 @@ def admin_approve_registrations_bulk():
                            url_for('admin.admin_approve_registrations'), destructive=action == 'deny')
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Reports
-
 @bp.route('/reports/bulk', methods=['POST'])
 @login_required
 @permission_held_anywhere('administer all users')
 def admin_reports_bulk():
+    """Resolve or ignore the reports ticked. One that another admin has closed is skipped."""
     action = request.form.get('action')
     if action not in ('resolve', 'ignore'):
         abort(400)
@@ -132,7 +132,7 @@ def admin_reports_bulk():
     def run(report_id):
         try:
             report = _open_report_in_scope(report_id, scope)
-        except NotFound:   # a report another admin has closed, or one outside the scope
+        except NotFound:
             return False
         if action == 'resolve':
             resolve_report(report, also_resolve_others=False, actor=current_user)
@@ -155,13 +155,11 @@ def admin_reports_bulk():
                            destructive=action == 'ignore')
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Users
-
 @bp.route('/users/bulk', methods=['POST'])
 @login_required
 @permission_held_anywhere('administer all users')
 def admin_users_bulk():
+    """Delete, ban or verify the accounts ticked, by the row of USER_ACTIONS the action names."""
     action = request.form.get('action')
     if action not in USER_ACTIONS:
         abort(400)
@@ -178,7 +176,6 @@ def admin_users_bulk():
         act(user)
         return True
 
-    # only accounts the actor may act on this way: no one else's name is shown
     users = {user.id: user for user in User.query.filter(User.id.in_(ids)) if eligible(user)} if ids else {}
     names = [users[user_id].link() for user_id in ids if user_id in users]
     return _confirm_or_run(ids, names, action, question(len(ids)), button(len(ids)), run, done,
@@ -192,18 +189,21 @@ def _listed(user) -> bool:
 
 
 def _may_bulk_ban(user) -> bool:
+    """Whether the actor may ban this account from the list: never themselves, nor an account exempt from bans."""
     return _listed(user) and not user.banned and user.id != current_user.id and not user.is_ban_exempt() and \
         may_ban(current_user, user)
 
 
 def _ban(user) -> None:
+    """Ban one account as the web ban form does, given that form's fields with every option off."""
     no = SimpleNamespace(data=False)
     ban_user(SimpleNamespace(person_id=user.id, reason=SimpleNamespace(data=bulk_reason()), purge=no,
                              ip_address=no, flush=no), SRC_WEB, quiet=True)
 
 
 def _verify(user) -> None:
-    shared_admin.set_verified(user, True)   # as the Edit user page does when its box is ticked
+    """Mark one account's address verified, as the Edit user page does when its box is ticked."""
+    shared_admin.set_verified(user, True)
     db.session.commit()
 
 
@@ -225,9 +225,6 @@ USER_ACTIONS = {
                lambda n: ngettext('Mark %(num)d verified', 'Mark %(num)d verified', n), False, None),
 }
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Communities
 
 @bp.route('/communities/bulk', methods=['POST'])
 @login_required

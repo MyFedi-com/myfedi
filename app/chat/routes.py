@@ -25,17 +25,14 @@ def chat_home(conversation_id=None):
     form = AddReply()
     if form.validate_on_submit():
         if conversation_id is None:
-            # this view is registered on /chat as well as /chat/<id>, and send_message
-            # cannot look up a conversation that was never named
             return redirect(url_for('chat.empty'))
         if current_user.banned or not current_user.verified or not current_user.can_send_pm:
             return redirect(url_for('chat.denied'))
         conversation = db.session.get(Conversation, conversation_id) or abort(404)
         if not conversation.is_member(current_user):
-            # unlike the GET path below, an admin may not write into a conversation
-            # they are not part of
+            # unlike the GET path below, an admin may not write into a conversation they are not part of
             abort(400)
-        if any(refuses_remote_contact(current_user, member) for member in conversation.members):   # spec 3.4
+        if any(refuses_remote_contact(current_user, member) for member in conversation.members):
             flash(remote_contact_refusal_message(), 'error')
             return redirect(url_for('chat.chat_home', conversation_id=conversation_id))
         send_message(form.message.data, conversation_id)
@@ -79,7 +76,7 @@ def chat_home(conversation_id=None):
             current_user.unread_notifications = Notification.query.filter_by(user_id=current_user.id, read=False).count()
             db.session.commit()
 
-            # each member's own state (spec 2026-11-10-pixelfed-app-design §6): requests listed apart, with Accept
+            # each member's own state: requests are listed apart, with Accept
             requests = set(db.session.execute(
                 select(conversation_member.c.conversation_id).where(
                     conversation_member.c.user_id == current_user.id,
@@ -103,7 +100,8 @@ def chat_home(conversation_id=None):
 def new_message(to):
     recipient = db.session.get(User, to) or abort(404)
 
-    if refuses_remote_contact(current_user, recipient):   # spec 3.4: said here, not sent into the void
+    # said here, or the message would be sent and silently refused
+    if refuses_remote_contact(current_user, recipient):
         flash(remote_contact_refusal_message(), 'error')
         return redirect(url_for('activitypub.user_profile', actor=recipient.link()))
     if not current_user.can_send_pm_to(recipient):
@@ -121,14 +119,14 @@ def new_message(to):
     form.submit.label.text = _('Send')
     if form.validate_on_submit():
         if existing_conversation:
-            # D748: one thread per pair - whoever left rejoins it, and its history is kept
+            # one thread per pair: whoever left rejoins it, and its history is kept
             db.session.execute(text("UPDATE conversation_member SET joined = :state WHERE conversation_id = :conversation_id "
                                     "AND user_id IN (:sender_id, :recipient_id)"),
                                {"state": True, "conversation_id": existing_conversation.id,
                                 "sender_id": current_user.id, "recipient_id": recipient.id})
             db.session.commit()
             conversation = existing_conversation
-        else:   # a request, unless the recipient follows the sender (spec 2026-11-10-pixelfed-app-design §6)
+        else:
             conversation = membership.start_conversation(current_user, recipient)
         send_message(form.message.data, conversation.id)
         return redirect(url_for('chat.chat_home', conversation_id=conversation.id, _anchor='message'))
@@ -191,7 +189,7 @@ def chat_options(conversation_id):
 
 
 def _set_own(conversation_id, **values):
-    """The signed-in member's own state in a conversation they are in (spec 2026-11-10-pixelfed-app-design §6)."""
+    """Changes the signed-in member's own state in a conversation, for the accept and mute routes below."""
     mine = membership.member(conversation_id, current_user.id)
     if mine is None or not mine.joined:
         abort(404)
@@ -209,12 +207,14 @@ def chat_accept(conversation_id):
 @bp.route('/chat/<int:conversation_id>/mute', methods=['POST'])
 @login_required
 def chat_mute(conversation_id):
+    """Mutes the conversation for the signed-in member only: its messages stop notifying them."""
     return _set_own(conversation_id, muted=True)
 
 
 @bp.route('/chat/<int:conversation_id>/unmute', methods=['POST'])
 @login_required
 def chat_unmute(conversation_id):
+    """Undoes chat_mute."""
     return _set_own(conversation_id, muted=False)
 
 
@@ -223,7 +223,7 @@ def chat_unmute(conversation_id):
 def chat_delete(conversation_id):
     conversation = db.session.get(Conversation, conversation_id) or abort(404)
     if not (user_access('read private messages', current_user.get_id()) or conversation.is_member(current_user)):
-        abort(403)  # D761: not a silent no-op that answers like a delete
+        abort(403)
     Report.query.filter(Report.suspect_conversation_id == conversation.id).delete()
     db.session.delete(conversation)
     db.session.commit()
@@ -249,17 +249,15 @@ def chat_leave(conversation_id):
 @bp.route('/chat/<int:instance_id>/block_instance', methods=['POST'])
 @login_required
 def block_instance(instance_id):
-    db.session.get(Instance, instance_id) or abort(404)   # as /instance/<id>/block: no instance, no block to add
+    db.session.get(Instance, instance_id) or abort(404)
     block_remote_instance(instance_id, SRC_WEB)
-    if instance_id != current_user.instance_id:  # the viewer's own instance was refused with its own flash
+    if instance_id != current_user.instance_id:
         flash(_('Instance blocked.'))
 
     if request.headers.get('HX-Request'):
         resp = make_response()
         curr_url = request.headers.get('HX-Current-Url')
 
-        # HX-Current-Url is optional; a caller who did not say where they are
-        # cannot be sent back there
         if curr_url is None or "/chat/" in curr_url:
             resp.headers["HX-Redirect"] = url_for("main.index")
         else:
@@ -302,8 +300,7 @@ def chat_conversation(conversation_id):
         for message in messages:
             if message.recipient_id == current_user.id:
                 message.read = True
-        # chat_home gets away without this because the notification sweep below it
-        # commits; here nothing else does, and the marks would be discarded
+        # nothing after this commits, unlike in chat_home, so the read marks would be lost
         db.session.commit()
 
         return render_template('chat/_messages.html', messages=messages, current_user=current_user)

@@ -1,7 +1,7 @@
-"""A moderator's and an admin's part of Lemmy's API (spec 2026-11-10-lemmy-v3-design §6, rulings L2 and W3b): the report
-counts Jerboa asks for on every start, the report queues, removing, locking and featuring, the vote lists, bans and the
-modlog. Each goes through alpha's handler, so app/shared's checks, modlog and federation, and alpha's permission test
-for the same request (a community's moderators, or a holder of the role that reaches it)."""
+"""A moderator's and an admin's part of Lemmy's API: the report counts Jerboa asks for on every start, the report
+queues, removing, locking and featuring, the vote lists, bans and the modlog. Each goes through alpha's handler, so
+app/shared's checks, modlog and federation, and alpha's permission test for the same request (a community's moderators,
+or a holder of the role that reaches it)."""
 from datetime import datetime, timezone
 
 from flask import jsonify
@@ -29,7 +29,7 @@ from app.utils import authorise_api_user, reachable_community_ids, user_access
 
 REPORT_LISTED = ('community_id', 'post_id', 'comment_id', 'private_message_id', 'unresolved_only', 'page', 'limit')
 MODLOG_LISTED = ('mod_person_id', 'community_id', 'page', 'limit', 'type_', 'other_person_id', 'post_id', 'comment_id')
-BANNED_LISTED = 500   # the banned accounts one answer lists, as the web's user list pages them
+BANNED_LISTED = 500
 
 
 def _reports(user, community_id: int | None, unresolved_only: bool = True):
@@ -58,7 +58,7 @@ def report_counts(user, community_id: int | None) -> tuple[int, int, int]:
     return post_reports, comment_reports, messages
 
 
-@bp.route('/api/v3/user/report_count')   # where Lemmy 0.19 serves it
+@bp.route('/api/v3/user/report_count')
 def report_count():
     """The badge on Jerboa's menu."""
     user = authorise_api_user(arguments.auth(), return_type='model')
@@ -70,32 +70,38 @@ def report_count():
 
 
 def _post_response(alpha: dict):
+    """PostResponse, from alpha's."""
     return jsonify(post_view=shapes.post_view(alpha['post_view']))
 
 
 @bp.route('/api/v3/post/remove', methods=['POST'])
 def remove_post():
+    """A moderator removes a post, or restores it."""
     return _post_response(post_post_remove(arguments.auth(), arguments.body(RemovePostRequest)))
 
 
 @bp.route('/api/v3/post/lock', methods=['POST'])
 def lock_post():
+    """A moderator locks a post, or unlocks it."""
     return _post_response(post_post_lock(arguments.auth(), arguments.body(LockPostRequest)))
 
 
 @bp.route('/api/v3/post/feature', methods=['POST'])
 def feature_post():
+    """Pins a post to its community or to the site, or unpins it."""
     return _post_response(post_post_feature(arguments.auth(), arguments.body(FeaturePostRequest)))
 
 
 @bp.route('/api/v3/comment/remove', methods=['POST'])
 def remove_comment():
+    """A moderator removes a comment, or restores it."""
     alpha = post_reply_remove(arguments.auth(), arguments.body(RemoveCommentRequest))
     return jsonify(comment_view=shapes.comment_view(alpha['comment_view']), recipient_ids=[])
 
 
 @bp.route('/api/v3/post/report/list')
 def post_reports():
+    """The reports of posts the person deals with."""
     data = GetPostReportListRequest().load(arguments.query(REPORT_LISTED), unknown=EXCLUDE)
     alpha = get_post_report_list(arguments.auth(), data)
     return jsonify(post_reports=[shapes.post_report_view(view) for view in alpha['post_reports']])
@@ -103,12 +109,14 @@ def post_reports():
 
 @bp.route('/api/v3/post/report/resolve', methods=['PUT'])
 def resolve_post_report():
+    """Resolves a report of a post, or reopens it."""
     alpha = put_post_report_resolve(arguments.auth(), arguments.body(PutPostReportResolveRequest))
     return jsonify(post_report_view=shapes.post_report_view(alpha['post_report_view']))
 
 
 @bp.route('/api/v3/comment/report/list')
 def comment_reports():
+    """The reports of comments the person deals with."""
     data = GetCommentReportListRequest().load(arguments.query(REPORT_LISTED), unknown=EXCLUDE)
     alpha = get_reply_report_list(arguments.auth(), data)
     return jsonify(comment_reports=[shapes.comment_report_view(view) for view in alpha['comment_reports']])
@@ -116,12 +124,14 @@ def comment_reports():
 
 @bp.route('/api/v3/comment/report/resolve', methods=['PUT'])
 def resolve_comment_report():
+    """Resolves a report of a comment, or reopens it."""
     alpha = put_reply_report_resolve(arguments.auth(), arguments.body(PutCommentReportResolveRequest))
     return jsonify(comment_report_view=shapes.comment_report_view(alpha['comment_report_view']))
 
 
 @bp.route('/api/v3/private_message/report/list')
 def private_message_reports():
+    """The reports of private messages, for those who administer users."""
     data = GetPrivateMessageReportListRequest().load(arguments.query(REPORT_LISTED), unknown=EXCLUDE)
     alpha = get_private_message_report_list(arguments.auth(), data)
     return jsonify(private_message_reports=[shapes.private_message_report_view(view)
@@ -130,12 +140,14 @@ def private_message_reports():
 
 @bp.route('/api/v3/private_message/report/resolve', methods=['PUT'])
 def resolve_private_message_report():
+    """Resolves a report of a private message, or reopens it."""
     alpha = put_private_message_report_resolve(arguments.auth(), arguments.body(PutPrivateMessageReportResolveRequest))
     return jsonify(private_message_report_view=shapes.private_message_report_view(alpha['private_message_report_view']))
 
 
 @bp.route('/api/v3/post/like/list')
 def post_votes():
+    """Who voted on a post, for those alpha lets see it."""
     data = ListPostLikesRequest().load(arguments.query(('post_id', 'page', 'limit')), unknown=EXCLUDE)
     alpha = get_post_like_list(arguments.auth(), data)
     return jsonify(post_likes=[shapes.vote_view(vote) for vote in alpha['post_likes']])
@@ -154,6 +166,7 @@ def _expiry(given) -> str | None:
 
 
 def _person_view(person_id: int, viewer_id: int) -> dict:
+    """PersonView of an account as the viewer sees it, for an answer whose alpha handler returns none."""
     return shapes.person_view(user_view(user=person_id, variant=2, user_id=viewer_id))
 
 
@@ -180,6 +193,7 @@ def community_ban(fields: dict, expires_key: str, remove_key: str) -> tuple[int,
 
 @bp.route('/api/v3/community/ban_user', methods=['POST'])
 def ban_from_community():
+    """Bans a person from a community, or unbans them."""
     fields = arguments.fields()
     person_id, viewer = community_ban(fields, 'expires', 'remove_data')
     return jsonify(person_view=_person_view(person_id, viewer), banned=fields['ban'])
@@ -204,6 +218,7 @@ def site_ban(fields: dict, expires_key: str, remove_key: str) -> dict:
 
 @bp.route('/api/v3/user/ban', methods=['POST'])
 def ban_person():
+    """Bans a person from the site, or unbans them."""
     fields = arguments.fields()
     alpha = site_ban(fields, 'expires', 'remove_data')
     return jsonify(person_view=shapes.person_view(alpha['person_view']), banned=fields['ban'])

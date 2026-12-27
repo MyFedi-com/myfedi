@@ -1,14 +1,14 @@
-"""Copies of other servers' videos, played from this server through the C2S API (spec
-2026-12-22-c2s-video-copies-design §5): which posts get one (V1), the signed address a reader plays it at (V2, V3),
-where it is kept, what is remembered of a failed one (V5), and keeping and deleting copies (V6).
+"""Copies of other servers' videos, played from this server through the C2S API: which posts get one, the signed address
+a reader plays it at, where it is kept, what is remembered of a failed one, and keeping and deleting copies.
 
 This is the onion media proxy's design (app/onion_media.py, app/onion_media_fill.py) with another trigger and another
-store: the copies live in VIDEO_COPY_DIR, one file a post named by its id only (`<post id>.mp4`), written as a
-`.tmp-*` file and renamed into place only when complete, beside it the url it was made from (`<post id>.src`): a copy
-is served only while that is still the post's url. Their state (failed, queued, the slots) is in the app's own
-Redis, not the RAM-only onion store. VIDEO_COPY_DIR unset turns the feature off; the directory is never created here
-(absent means its volume is not mounted or is locked). The copy is made by app/video_copy_fill.py and served by
-app/video_copy_routes.py.
+store: the copies live in VIDEO_COPY_DIR, one file a post named by its id only (`<post id>.mp4`), written as a `.tmp-*`
+file and renamed into place only when complete, beside it the url it was made from (`<post id>.src`): a copy is served
+only while that is still the post's url. Their state (failed, queued, the slots) is in the app's own Redis, not the
+RAM-only onion store.
+
+VIDEO_COPY_DIR unset turns the feature off; the directory is never created here (absent means its volume is not mounted
+or is locked). The copy is made by app/video_copy_fill.py and served by app/video_copy_routes.py.
 """
 import hashlib
 import hmac
@@ -35,11 +35,11 @@ from app.utils import get_task_session, is_video_hosting_site, is_video_url
 
 COPY_FILE = re.compile(r'([1-9][0-9]{0,9})\.mp4')
 SOURCE_FILE = re.compile(r'([1-9][0-9]{0,9})\.src')
-# The address's last part: the reader's id, the unix time it expires at, and the HMAC of the post's id, the reader's
-# and that time, dot-separated
+# The address's last part: the reader's id, the unix time it expires at, and the HMAC of the post's id, the reader's and
+# that time, dot-separated
 SIGNATURE = re.compile(r'([1-9][0-9]{0,9})\.([1-9][0-9]{0,11})\.([0-9a-f]{64})')
 # An address's expiry is rounded up to a whole hour, so that the reads of one hour give a reader the same address (and
-# the app's player and its cache see one video, not a new one each read): a technical choice, not a policy value
+# the app's player and its cache see one video, not a new one each read)
 EXPIRY_STEP = 3600
 DEAD_KEY = 'video_copy:dead:{}'
 # The longest one copy is made for: its fetches, two probes (the file, then the transcode's output) and the transcode
@@ -49,12 +49,10 @@ TEMPORARY_MAX_AGE = MAKING_SECONDS + SLOT_SLACK
 DAY_SECONDS = 24 * 3600
 _PG_INT_MAX = 2 ** 31 - 1
 _CHANGED = 'video_copy_changed_posts'
-# A post's copy goes when any of these change: a deletion, or its video (V6). Not an edit time: PeerTube's Updates of
-# its likes set that, and the video is the same
+# A post's copy goes when any of these change. Not an edit time: PeerTube's Updates of its likes set that, and the video
+# is the same
 _WATCHED = ('url', 'deleted', 'type')
 
-
-# ---------------------------------------------------------------------------------------------------------------- V1
 
 def is_federated_video(post) -> bool:
     """Whether `post` was filed from another server's fediverse `Video` object: its url is that object's id."""
@@ -62,8 +60,10 @@ def is_federated_video(post) -> bool:
 
 
 def is_copyable(post) -> bool:
-    """V1: a post that is not deleted, of type video, whose video is held elsewhere: its url a video file on another
-    server, or the id of the fediverse Video it was filed from. Not a video site's page, nor this server's upload."""
+    """Whether a post may have a copy: it is not deleted, of type video, and its video is held elsewhere: its url a
+    video file on another server, or the id of the fediverse Video it was filed from. Not a video site's page, nor this
+    server's upload.
+    """
     if post is None or post.deleted or post.type != POST_TYPE_VIDEO:
         return False
     url = post.url
@@ -74,13 +74,13 @@ def is_copyable(post) -> bool:
     return is_video_url(url) and not is_video_hosting_site(url)
 
 
-# ----------------------------------------------------------------------------------------------------------- V2, V3
-
 def _key() -> bytes:
+    """The key addresses are signed with, derived from SECRET_KEY for this use alone."""
     return hashlib.sha256(f"{current_app.config['SECRET_KEY']}:c2s-video".encode()).digest()
 
 
 def _sign(post_id: int, reader_id: int, expires: int) -> str:
+    """The HMAC that binds an address to its post, its reader and its expiry."""
     return hmac.new(_key(), f'{post_id}:{reader_id}:{expires}'.encode(), hashlib.sha256).hexdigest()
 
 
@@ -105,6 +105,7 @@ def reader_of(post_id: int, signature: str) -> int | None:
 
 
 def _positive_int(value) -> bool:
+    """Whether a peer's value is a positive whole number (a bool is not)."""
     return type(value) is int and value > 0
 
 
@@ -120,8 +121,9 @@ def scaled(width: int, height: int, max_side: int) -> tuple[int, int]:
 
 
 def copy_document(post, reader, base: str, document: dict) -> dict | None:
-    """V2: the copy's `Document` for a V1 post as `reader` reads it, or None (the feature off, or not V1): `duration`,
-    and `width` and `height` scaled to the copy's size, when the post's object said them."""
+    """The copy's `Document` for a post as `reader` reads it, or None (the feature off, or not `is_copyable`):
+    `duration`, and `width` and `height` scaled to the copy's size, when the post's object said them.
+    """
     if copy_dir() is None or not is_copyable(post):
         return None
     entry = {'type': 'Document', 'mediaType': 'video/mp4', 'url': address(post.id, reader.id, base)}
@@ -133,8 +135,6 @@ def copy_document(post, reader, base: str, document: dict) -> dict | None:
         entry['width'], entry['height'] = scaled(width, height, current_app.config['VIDEO_COPY_MAX_SIDE'])
     return entry
 
-
-# ----------------------------------------------------------------------------------------------------------- store
 
 def copy_dir() -> pathlib.Path | None:
     """VIDEO_COPY_DIR, or None while it is unset (the feature is off)."""
@@ -172,11 +172,12 @@ def drop(directory: pathlib.Path, post_id: int) -> None:
 
 
 def _dead_key(post_id: int) -> str:
+    """The key a post's failed copy is remembered under."""
     return DEAD_KEY.format(int(post_id))
 
 
 def is_dead(post_id: int) -> bool:
-    """V5: whether the post's copy was refused or failed within the last hour. False when Redis cannot answer."""
+    """Whether the post's copy was refused or failed within the last hour. False when Redis cannot answer."""
     try:
         return bool(app_pkg.redis_client.exists(_dead_key(post_id)))
     except RedisError:
@@ -184,6 +185,9 @@ def is_dead(post_id: int) -> bool:
 
 
 def remember_dead(post_id: int) -> None:
+    """Remember that the post's copy was refused or failed, so no play tries again for DEAD_SECONDS. A Redis failure is
+    logged.
+    """
     try:
         app_pkg.redis_client.set(_dead_key(post_id), '1', ex=DEAD_SECONDS)
     except RedisError as error:
@@ -191,8 +195,9 @@ def remember_dead(post_id: int) -> None:
 
 
 def forget(post_id: int, post=None) -> None:
-    """Delete the post's copy, unless `post` (the post as it is now) is still V1 and its copy was made from its url,
-    and what is remembered of a failed one: the post was deleted, or its video changed (V6)."""
+    """Delete the post's copy, unless `post` (the post as it is now) is still `is_copyable` and its copy was made from
+    its url, and what is remembered of a failed one: the post was deleted, or its video changed.
+    """
     directory = copy_dir()
     if directory is None:
         return
@@ -217,8 +222,6 @@ def forget_task(post_id: int) -> None:
     finally:
         session.close()
 
-
-# ---------------------------------------------------------------------------------------------------------------- V6
 
 def _scan(directory) -> tuple[list[tuple[float, int, str, int]], int, int] | None:
     """The copies (mtime, size, path, post id), their total, and the bytes of stale temporary files deleted; None when
@@ -266,10 +269,13 @@ def copies_total(directory) -> int | None:
 
 
 def evict(reserve: int = 0) -> int:
-    """V6, bytes freed. Deletes stale temporary files; the copies unplayed for VIDEO_COPY_KEEP_DAYS (a play refreshes
-    the mtime); the copies of posts that are gone or no longer V1, or not made from the post's url as it is now (a
-    deletion or an edit the commit hook missed, such as a bulk update); then, while the copies and `reserve` more (a copy about to be made) pass VIDEO_COPY_CAP_BYTES,
-    the least recently played, until they are at 90% of it."""
+    """Delete the copies no longer wanted; the bytes freed. `reserve` is the size of a copy about to be made.
+
+    Deletes stale temporary files; the copies unplayed for VIDEO_COPY_KEEP_DAYS (a play refreshes the mtime); the copies
+    of posts that are gone or no longer `is_copyable`, or not made from the post's url as it is now (a deletion or an
+    edit the commit hook missed, such as a bulk update); then, while the copies and `reserve` more pass
+    VIDEO_COPY_CAP_BYTES, the least recently played, until they are at 90% of it.
+    """
     directory = copy_dir()
     if directory is None:
         return 0
@@ -298,14 +304,12 @@ def evict(reserve: int = 0) -> int:
 
 
 def _copyable_ids(directory, post_ids: list[int]) -> set[int]:
-    """Of `post_ids`, the posts still V1 whose copy was made from their url as it is now."""
+    """Of `post_ids`, the posts still `is_copyable` whose copy was made from their url as it is now."""
     if not post_ids:
         return set()
     return {post.id for post in db.session.query(Post).filter(Post.id.in_(post_ids))
             if is_copyable(post) and is_current(pathlib.Path(directory), post)}
 
-
-# ------------------------------------------------------------------------------- deleted posts, and changed videos
 
 def _was_video(row, deleted: bool = False) -> bool:
     """Whether the post is, or may have been before this flush, of type video: only those can have a copy. A type

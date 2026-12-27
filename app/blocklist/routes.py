@@ -13,7 +13,7 @@ from app.constants import SUBSCRIPTION_OWNER, SUBSCRIPTION_MEMBER, SUBSCRIPTION_
     SRC_WEB
 from app.local_only import without_hidden_here
 from app.models import User, Blocklist, BlocklistItem, BlocklistMember, BlocklistJoinRequest
-import app.shared.blocklist as shared_blocklist   # a module: app.shared.blocklist reaches this one through app.activitypub
+import app.shared.blocklist as shared_blocklist  # a module: app.shared.blocklist reaches this one through app.activitypub
 from app.utils import show_ban_message, render_template, login_required, validation_required, approval_required, \
     blocklist_membership, login_required_if_private_instance, referrer
 
@@ -25,7 +25,6 @@ def _flash_unresolved(unresolved):
 
 
 def _back_to_referrer(blocklist: Blocklist):
-    # referrer() checks each source with is_safe_redirect_target; v1.9.3 took any Referer naming SERVER_NAME anywhere
     return redirect(referrer(url_for('activitypub.blocklist_profile', actor=blocklist.link())))
 
 
@@ -75,7 +74,6 @@ def show_blocklist(blocklist: Blocklist):
     page = request.args.get('page', 1, type=int)
     blocked_accounts = User.query.join(BlocklistItem, BlocklistItem.user_id == User.id).\
         filter(BlocklistItem.blocklist_id == blocklist.id)
-    # no account this storefront hides, as the API's view of the list (blocklist_view)
     blocked_accounts = without_hidden_here(blocked_accounts, User).order_by(User.user_name).\
         paginate(page=page, per_page=100, error_out=False)
     next_url = url_for('activitypub.blocklist_profile', actor=blocklist.link(), page=blocked_accounts.next_num) \

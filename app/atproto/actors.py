@@ -1,12 +1,12 @@
-"""ATProto actors as remote Users (ATProto spec 2026-11-23 §4, §7; A6).
+"""ATProto actors as remote Users.
 
 Every ATProto account is a remote `User` on one Instance row, `bsky.app`, so blocking that instance blocks the whole
 network. Its `ap_profile_id` and `ap_public_url` are its bsky.app profile address, which carries the DID; its `ap_id`
 and `user_name` are its handle. It has no inbox: nothing is sent to it over ActivityPub. Its posts' `ap_id`s are
 bsky.app addresses too (`post_url`), as PieFed keeps only http(s) ids; `at_uri_of` turns one back.
 
-Following one (A6) is recorded here, accepted at once, and sends nothing: the consumer (app.atproto.jetstream) reads
-the followed DIDs, and the actor's latest posts come from its PDS (`followed`).
+Following one is recorded here, accepted at once, and sends nothing: the consumer (app.atproto.jetstream) reads the
+followed DIDs, and the actor's latest posts come from its PDS (`followed`).
 """
 import re
 from collections import Counter
@@ -28,7 +28,7 @@ from app.utils import get_task_session, markdown_to_html, patch_db_session
 SOFTWARE = 'atproto'
 WEB = f'https://{DOMAIN}'
 NO_UNAUTHENTICATED = '!no-unauthenticated'
-FOLLOW_BACKFILL = 20    # an actor's latest posts read when someone here first follows it (§7)
+FOLLOW_BACKFILL = 20    # an actor's latest posts, read when someone here first follows it
 
 
 def instance() -> Instance:
@@ -45,14 +45,17 @@ def instance() -> Instance:
 
 
 def is_atproto(user) -> bool:
+    """Whether the user is an ATProto account, by its profile address; None is not."""
     return bool(user is not None and user.ap_profile_id and user.ap_profile_id.startswith(f'{WEB}/profile/did:'))
 
 
 def profile_url(did: str) -> str:
+    """A DID's bsky.app profile address, which is what PieFed keeps as its ap_profile_id."""
     return f'{WEB}/profile/{did}'
 
 
 def did_of(user) -> str | None:
+    """The DID of an ATProto user, None for any other."""
     return user.ap_profile_id.removeprefix(f'{WEB}/profile/') if is_atproto(user) else None
 
 
@@ -77,8 +80,8 @@ def blob_url(pds: str, did: str, blob) -> str | None:
 
 
 def read_record(pds: str, did: str, collection: str, rkey: str) -> dict | None:
-    """A public record from the actor's PDS: its value, or None when there is none (or the account is deactivated,
-    which answers `{}`: §16)."""
+    """A public record from the actor's PDS: its value, or None when there is none (or the account is deactivated, which
+    answers `{}`)."""
     response = fetch('GET', f'{pds}/xrpc/com.atproto.repo.getRecord',
                      params={'repo': did, 'collection': collection, 'rkey': rkey})
     if response.status_code != 200:
@@ -91,6 +94,7 @@ def read_record(pds: str, did: str, collection: str, rkey: str) -> dict | None:
 
 
 def self_labels(record: dict | None) -> set[str]:
+    """The labels a record's author put on it. Self-labels only: a labelling service's are not read."""
     labels = (record or {}).get('labels') or {}
     values = labels.get('values') if isinstance(labels, dict) else None
     return {value.get('val') for value in values or [] if isinstance(value, dict) and isinstance(value.get('val'), str)}
@@ -109,7 +113,7 @@ def restamp(user_id: int, login_only: bool) -> None:
         'FROM "user" u WHERE u.id = r.user_id AND u.ap_domain = :domain '
         'AND (r.user_id = :user OR r.post_id IN (SELECT id FROM post WHERE user_id = :user))'),
         {'flag': login_only, 'user': user_id, 'domain': DOMAIN})
-    if login_only:   # members' replies below its posts or replies, written before: as content_local_only stamps new ones
+    if login_only:   # members' replies below its posts or replies, as content_local_only stamps new ones
         db.session.execute(text(
             'UPDATE post_reply r SET local_only = true FROM "user" u WHERE u.id = r.user_id AND u.ap_id IS NULL '
             'AND (r.post_id IN (SELECT id FROM post WHERE user_id = :user) OR EXISTS (SELECT 1 FROM post_reply a '
@@ -196,6 +200,7 @@ def find(name: str, fetch_new: bool) -> User | None:
 
 @celery.task
 def refresh_task(user_id: int) -> None:
+    """`refresh` in a worker; a failure is logged and not retried."""
     session = get_task_session()
     try:
         with patch_db_session(session):
@@ -209,23 +214,16 @@ def refresh_task(user_id: int) -> None:
         session.close()
 
 
-# --------------------------------------------------------------------------
-# following (A6)
-# --------------------------------------------------------------------------
-
 def followed(user_id: int | None, actor_id: int, limit: int = FOLLOW_BACKFILL) -> None:
-    """Someone here followed the actor: read its latest posts into their feed (§7). The consumer takes its DID up
-    the next time it reads the follows, and asks again then (`limit` posts) for what came in between."""
-    task = celery.tasks['app.atproto.actors.backfill_task']   # in app.atproto.ingest, which imports this module
+    """Someone here followed the actor: read its latest posts into their feed. The consumer takes its DID up the next
+    time it reads the follows, and asks again then (`limit` posts) for what came in between."""
+    # By name: app.atproto.ingest, which holds it, imports this module
+    task = celery.tasks['app.atproto.actors.backfill_task']
     if current_app.debug:
         task(actor_id, limit)
     else:
         task.delay(actor_id, limit)
 
-
-# --------------------------------------------------------------------------
-# an account that goes inactive, or comes back (§7, P5)
-# --------------------------------------------------------------------------
 
 INACTIVE = -2   # deleted_by of the posts and replies hidden while their Bluesky account is inactive
 

@@ -1,6 +1,5 @@
-"""The Live view of the microblogs community: new posts arrive without a reload, as in Mastodon's Live Feeds (spec
-2026-10-07-microblog-live-feed-design.md).
-"""
+"""The Live view of the microblogs community: new posts arrive without a reload, as in Mastodon's Live Feeds. Decides
+which pages are live, names the feeds they listen on, and wakes them when a post or reply is stored."""
 from datetime import timedelta
 
 from flask import current_app, has_app_context
@@ -18,23 +17,22 @@ from app.discovery import MEDIA_SOFTWARE
 
 LIVE_COMMUNITY = MICROBLOGS_COMMUNITY_NAME
 LIVE_KEY_PATTERN = r'^(any|local|popular|media|microblog|community:\d+|instance:\d+)$'
-# A backfilled post is old but gets a new, high id; this window keeps it out of the stream
-# while still admitting a post that federated in a few minutes late.
+# A backfilled post is old but gets a new, high id; this window keeps it out of the stream while still admitting a post
+# that federated in a few minutes late.
 LIVE_WINDOW = timedelta(hours=1)
 LIVE_LIMIT = 40
 HOME_LIVE_FILTERS = ('subscribed', 'local', 'popular', 'media', 'all')
 
 
 def _software(community) -> str:
-    """The community's instance software, lower-cased; '' when the instance row is missing (D1007)."""
+    """The community's instance software, lower-cased; '' when the instance row is missing."""
     instance = community.instance
     return (instance.software or '').lower() if instance is not None else ''
 
 
 def live_feed_key(community, from_instance=None) -> str:
-    """The Live feed a community page listens on: its server view's; 'microblog' for every local microblogs
-    community, as each domain's page lists them all (spec 2026-12-09-per-domain-microblogs-design.md PM5); else its
-    own."""
+    """The Live feed a community page listens on: its server view's; 'microblog' for every local microblogs community,
+    as each domain's page lists them all; else its own."""
     if from_instance is not None:
         return f'instance:{from_instance.id}'
     if utils.is_local_microblogs(community):
@@ -50,14 +48,13 @@ def is_live_community(community) -> bool:
 
 
 def is_local_microblogs(community) -> bool:
-    """A row find_microblogging_community() returns (one per domain), marked by kind (spec §10 A15.3): the community
-    server views filter."""
+    """Whether `community` is a row find_microblogging_community() returns (one per domain), marked by kind: the
+    community server views filter."""
     return community.kind == COMMUNITY_KIND_MICROBLOGS and community.ap_id is None
 
 
 def server_view_instance(host: str):
-    """The Instance whose server view is /c/microblogs@<host>, else None (spec: Resolving).
-    `host` is lower-cased by the caller."""
+    """The Instance whose server view is /c/microblogs@<host>, else None. `host` is lower-cased by the caller."""
     if not host or is_local_host(host):
         return None
     # A real community always wins: a remote PieFed's own microblogs@<host> stays that community, not a view.
@@ -78,7 +75,7 @@ def microblog_server_view(actor: str):
 
 
 def join_server_view(user_id: int, instance) -> None:
-    """Record that a user joined a server view; joining twice keeps one row (spec 2026-10-13)."""
+    """Record that a user joined a server view; joining twice keeps one row."""
     if db.session.get(ServerViewMember, (user_id, instance.id)) is None:
         db.session.add(ServerViewMember(user_id=user_id, instance_id=instance.id))
         db.session.commit()
@@ -112,8 +109,8 @@ def server_view_actor(instance_id: int):
 
 
 def post_community_link(post) -> str:
-    """Where a post's community link points: its author's server view for a remote microblog in
-    the microblogs community, else the community itself (spec: Discovery)."""
+    """Where a post's community link points: its author's server view for a remote microblog in the microblogs
+    community, else the community itself."""
     community = post.community
     if is_local_microblogs(community) and post.instance_id and post.instance_id not in hosted_instance_ids():
         actor = server_view_actor(post.instance_id)
@@ -123,15 +120,17 @@ def post_community_link(post) -> str:
 
 
 def live_wanted(user) -> bool:
-    """Signed in and not reading in the calm style, which has no Live (calm reading §8): a Live URL serves New."""
+    """Signed in and not reading in the calm style, which has no Live: a Live URL serves New."""
     return user.is_authenticated and getattr(user, 'reading_style', 'standard') != 'calm'
 
 
 def live_available(community, user, content_type: str, page: int) -> bool:
+    """Whether a community page can be live for `user`: only the first page of posts, in a live community."""
     return live_wanted(user) and content_type == 'posts' and page == 1 and is_live_community(community)
 
 
 def home_live_available(user, view_filter: str, page: int, tag: str) -> bool:
+    """Whether a home tab can be live for `user`: only its first page (they count from 0), without a tag filter."""
     return live_wanted(user) and view_filter in HOME_LIVE_FILTERS and page == 0 and not tag
 
 
@@ -140,7 +139,6 @@ def home_live_key(view_filter: str) -> str:
     return 'any' if view_filter in ('subscribed', 'all') else view_filter
 
 
-# The sidebar's live feed box (spec 2026-11-22-sidebar-live-feed): the All tab's posts, or the Subscribed tab's
 SIDEBAR_LIVE_FILTERS = ('all', 'subscribed')
 SIDEBAR_LIVE_LIMIT = 10
 
@@ -163,30 +161,29 @@ def sidebar_live_hidden(post, user, content_filters) -> bool:
 def live_posts(posts_query, after: int) -> list:
     """Posts from `posts_query` newer than the cursor `after` (a Post.id: local ids only grow,
     unlike a peer's `published`), recent, unpinned, newest first."""
-    # More than LIVE_LIMIT new posts: the newest LIVE_LIMIT come back and the cursor moves past
-    # the rest (by design: show the latest).
+    # More than LIVE_LIMIT new posts: only the newest come back and the cursor moves past the rest, by design.
     return posts_query.filter(Post.id > after, Post.posted_at > utcnow() - LIVE_WINDOW,
                               Post.sticky == False).order_by(desc(Post.posted_at)).limit(LIVE_LIMIT).all()
 
 
 def live_feed_keys(post, community, backfill: bool) -> set:
-    """The Live feeds a stored post belongs to (spec Amendment A, "Wake-up keys")."""
+    """The Live feeds a stored post belongs to, one for each kind of page that would list it."""
     if backfill or post.visibility != VISIBILITY_PUBLIC or post.status <= POST_STATUS_REVIEWING or post.deleted:
         return set()
     keys = {'any'}
     if is_live_community(community):
         keys.add(f'community:{community.id}')
     if community.kind == COMMUNITY_KIND_MICROBLOGS:
-        keys.add('microblog')   # Microblog mode's Following, which its replies wake too (announce_live_replies)
+        keys.add('microblog')  # replies wake it too (announce_live_replies)
     if community.instance_id in hosted_instance_ids() and community.name != LIVE_COMMUNITY:
         keys.add('local')
     if community.show_popular:
         keys.add('popular')
     if _software(community) in MEDIA_SOFTWARE or \
             post.type in (POST_TYPE_IMAGE, POST_TYPE_GALLERY) and (community.show_all or is_local_microblogs(community)):
-        keys.add('media')   # the Media tab's galleries (GALLERY_SQL, spec 2026-10-30 G2)
+        keys.add('media')
     if is_local_microblogs(community) and post.instance_id and post.instance_id not in hosted_instance_ids():
-        keys.add(f'instance:{post.instance_id}')   # its author's server view (spec 2026-10-08)
+        keys.add(f'instance:{post.instance_id}')
     return keys
 
 
@@ -210,8 +207,8 @@ def announce_live_post(post, community, backfill: bool) -> None:
 post_stored_hooks.append(announce_live_post)
 
 
-# Replies wake Following's Live (the `microblog` feed). Seen by the session itself, whatever path made the reply, and
-# told after the outermost commit, as app.mastodon.streaming.publish tells its events; a rollback forgets them.
+# Noted by the session itself, so every path that makes a reply counts, and announced only after the outermost commit; a
+# rollback forgets them.
 _REPLY_WAKE = 'live_reply_wake'
 
 
@@ -228,7 +225,8 @@ def _note_replies(session, flush_context):
 
 @event.listens_for(Session, 'after_commit')
 def _wake_after_commit(session):
-    if session.in_nested_transaction():   # a savepoint's release is not the commit
+    """Announces the replies _note_replies collected, once the outermost transaction has committed."""
+    if session.in_nested_transaction():  # a savepoint's release is not the commit
         return
     if community_ids := session.info.pop(_REPLY_WAKE, None):
         announce_live_replies(community_ids)
@@ -236,14 +234,14 @@ def _wake_after_commit(session):
 
 @event.listens_for(Session, 'after_soft_rollback')
 def _forget_replies(session, previous_transaction):
+    """Drops what _note_replies collected when the outermost transaction rolls back."""
     if previous_transaction.parent is None:
         session.info.pop(_REPLY_WAKE, None)
 
 
 def announce_live_replies(community_ids) -> None:
-    """Wake Following's Live views when a public reply was made in a microblogs community. The payload is empty:
-    each viewer fetches their own filtered entries. It reads on its own connection, as the session has just
-    committed."""
+    """Wake Following's Live views when a public reply was made in a microblogs community. The payload is empty: each
+    viewer fetches their own filtered entries. It reads on its own connection, as the session has just committed."""
     try:
         with db.engine.connect() as connection:
             microblog = connection.execute(
@@ -263,8 +261,8 @@ SIDEBAR_SERVERS = 10
 
 @cache.memoize(timeout=300)
 def busiest_microblog_servers(community_id: int) -> list:
-    """(host, posts in the last 24 h) for the servers with the most posts in the microblogs
-    community, busiest first, only those with a server view (spec: Discovery)."""
+    """(host, posts in the last 24 h) for the servers with the most posts in the microblogs community, busiest first,
+    only those with a server view."""
     count = func.count(Post.id)
     rows = (db.session.query(func.lower(Instance.domain), count)
             .join(Instance, Instance.id == Post.instance_id)
@@ -272,6 +270,6 @@ def busiest_microblog_servers(community_id: int) -> list:
                     Post.posted_at > utcnow() - timedelta(hours=24))
             .group_by(func.lower(Instance.domain))
             .order_by(count.desc(), func.lower(Instance.domain))
-            .limit(SIDEBAR_SERVERS * 2)      # headroom for hosts that have no view
+            .limit(SIDEBAR_SERVERS * 2)  # headroom for hosts that have no view
             .all())
     return [(host, posts) for host, posts in rows if server_view_instance(host) is not None][:SIDEBAR_SERVERS]

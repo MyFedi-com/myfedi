@@ -6,11 +6,11 @@ from markdown2 import Extra, Stage
 
 
 def _quoted(value: str) -> str:
-    """`value` safe inside a double-quoted attribute: a '"' in the alt text, a width or a url used to close the
-    attribute and turn the rest into attributes of the author's choosing, and a '>' hid the tag's marker from
+    """`value` safe inside a double-quoted attribute: a '"' in the alt text, a width or a url would close the attribute
+    and turn the rest into attributes of the author's choosing, and a '>' would hide the tag's marker from
     apply_enhanced_image_attributes, which reads a tag up to its first '>'. '&' is left for markdown2 and the HTML
-    parser to read as they always have, so output for markdown holding none of '"', '<' and '>' is unchanged
-    (allowlist_html writes '<' and '>' in an attribute as &lt; and &gt; whichever way they arrive)."""
+    parser to read, so output for markdown holding none of '"', '<' and '>' is unchanged (allowlist_html writes '<' and
+    '>' in an attribute as &lt; and &gt; whichever way they arrive)."""
     return value.replace('"', '&quot;').replace('<', '&lt;').replace('>', '&gt;')
 
 
@@ -44,13 +44,12 @@ class EnhancedImages(Extra):
 
     # Regex to find markdown image syntax with :: separated attributes
     # Matches: ![alt text :: attributes](url) or ![alt text :: attributes](url "title")
-    #
-    # It used to be !\[([^\]]*?)\s*::\s*([^\]]+?)\]\(([^\)]+?)\), which retried every later '::' before the ']'
-    # when the rest failed, and scanned on from every '![': quadratic, 2 s for 16 KiB of '![' + '::'. The rest
-    # cannot succeed after a later '::' when it failed after the first (it needs the same ']' and what follows
-    # it), so the alt text and its '::' are an atomic group. A start that fails dooms every later start before
-    # the same ']', and when no ')' follows that ']' at all it dooms every later start: the two last
-    # alternatives (no groups; _process_markdown_image gives them back unchanged) skip that far.
+    # Matches: ![alt text :: attributes](url) or ![alt text :: attributes](url "title"). Built to run in linear time: a
+    # plain pattern retries every later '::' before the ']' and scans on from every '![', which takes seconds on 16 KiB
+    # of '![' + '::'. What cannot match after the first '::' cannot after a later one either, so the alt text and its
+    # '::' are an atomic group. A start that fails dooms every later start before the same ']', and when no ')' follows
+    # that ']' it dooms every later start: the two last alternatives (no groups; _process_markdown_image gives them back
+    # unchanged) skip that far.
     _md_img_with_attrs_re = re.compile(
         r'!\[(?>([^\]]*?)\s*::)\s*([^\]]+?)\]'  # ![alt text :: attributes]
         r'\(([^\)]+?)\)'  # (url) or (url "title")
@@ -73,7 +72,7 @@ class EnhancedImages(Extra):
     def _process_markdown_image(self, match: re.Match) -> str:
         """Process a single markdown image and extract custom attributes"""
         if match.lastindex is None:
-            return match.group(0)   # a skip alternative: no image here
+            return match.group(0)  # a skip alternative: no image here
         alt_text = match.group(1).strip()
         attrs_string = match.group(2).strip()
         url_and_title = match.group(3).strip()
@@ -94,12 +93,6 @@ class EnhancedImages(Extra):
                     url_and_title = f"{urls[0]} {title}"
                     full_url = urls[1]
             else:
-                # No title, just split by comma. The `if len(urls) == 2` that
-                # used to guard these two lines could never be false: this
-                # branch is inside `if ',' in url_and_title`, and
-                # split(',', 1) on a string containing a comma always returns
-                # exactly two parts. Coverage reported the false arm as an
-                # unreachable arc for that reason.
                 urls = [u.strip() for u in url_and_title.split(',', 1)]
                 url_and_title = urls[0]
                 full_url = urls[1]
@@ -173,7 +166,7 @@ def apply_enhanced_image_attributes(html: str, md_instance) -> str:
 
     def add_attrs(match):
         if match.lastindex is None:
-            return match.group(0)   # the skip alternative: no enhanced image in this tag
+            return match.group(0)  # the skip alternative: no enhanced image in this tag
         attrs_str = match.group(1)
         closing = match.group(2)
 
@@ -204,11 +197,10 @@ def apply_enhanced_image_attributes(html: str, md_instance) -> str:
     return _ENHANCED_IMG_TAG_RE.sub(add_attrs, html)
 
 
-# An <img> tag with a data-enhanced-img attribute, as <img\s+([^>]*?data-enhanced-img=[^>]*?)(/?>) matched it. That
-# pattern gave back the spaces after '<img' and retried every later data-enhanced-img= when the tag did not close,
-# and scanned on from every '<img': 5 s for 64 KiB of '<img ' after one enhanced image in a post. Neither retry can
-# succeed where the first try failed, so the spaces are possessive and the first attribute atomic; a tag that
-# fails dooms every '<img' before its '>', which the skip alternative (no groups) consumes.
+# An <img> tag with a data-enhanced-img attribute, as <img\s+([^>]*?data-enhanced-img=[^>]*?)(/?>) would match it, but
+# in linear time: that pattern takes seconds on 64 KiB of '<img '. No retry can succeed where the first try failed, so
+# the spaces are possessive and the first attribute atomic; a tag that fails dooms every '<img' before its '>', which
+# the skip alternative (no groups) consumes.
 _ENHANCED_IMG_TAG_RE = re.compile(r'<img\s++((?>[^>]*?data-enhanced-img=)[^>]*?)(/?>)|<img\s+[^>]*', re.IGNORECASE)
 
 

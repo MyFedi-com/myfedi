@@ -1,16 +1,25 @@
-// The composer's characters-left count (modern UI P2 task 6). The textarea carries data-count and maxlength; the
-// count is drawn hidden and shown by this script. It is announced politely, and only at a few thresholds, so a screen
-// reader is not interrupted on every key: 100, 20 and 0 characters left. The server holds the limit.
+/**
+ * The composer's characters-left count. The textarea carries data-count and maxlength; the count is drawn hidden and
+ * shown by this script. The server holds the limit.
+ */
+
+/** The counts announced to a screen reader: only these, so it is not interrupted on every key. */
 export const THRESHOLDS = [100, 20, 0];
 
+/** How many characters are left, counted by code point, so an emoji's surrogate pair is one. */
 export function left(textarea) {
     return Number(textarea.getAttribute('maxlength')) - [...textarea.value].length;
 }
 
+/** The first threshold passed in going from `before` characters left to `after`, or undefined. */
 export function crossed(before, after) {
     return THRESHOLDS.find(mark => before > mark && after <= mark);
 }
 
+/**
+ * Shows the count and keeps it up to date, announced politely as it passes a threshold. Returns false where the page
+ * has nothing to count.
+ */
 export function setupCount(document) {
     const textarea = document.querySelector('textarea[data-count]');
     const status = document.getElementById('m-note-left');

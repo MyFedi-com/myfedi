@@ -1,6 +1,6 @@
-"""The Note a local video_channel post is pushed to Loops as (spec 2026-10-30 §3.3, O1). Loops v1.0.0-beta.15 stores
-only a Create of a Note whose attachment is a video/mp4 Document with a string url (CreateValidator), takes the
-caption from `content` alone, and names the post by its `url` in Likes and replies."""
+"""The Note a local video_channel post is pushed to Loops as. Loops v1.0.0-beta.15 stores only a Create of a Note whose
+attachment is a video/mp4 Document with a string url (CreateValidator), takes the caption from `content` alone, and
+names the post by its `url` in Likes and replies."""
 from markupsafe import escape
 
 from app.activitypub.serializers.microblog import starts_with_title, link_hashtags

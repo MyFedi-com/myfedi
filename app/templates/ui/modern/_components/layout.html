@@ -1,16 +1,7 @@
-{#- Page furniture (plan P1 task 4): side cards, the pager, tabs and sort pills. Import `with context`.
-
-    side_card(title, id='')        a titled card for the side column; its content is the caller's
-    pager(prev_url, next_url, next_label=none)
-                                   previous and next pages as links with rel, in a labelled nav; nothing when neither
-    tabs(label, items)             a nav of links; items are (href, text, current) and the current one is marked
-                                   aria-current="page"
-    sorts(label, items, more=none, more_label='')
-                                   sort pills: items as tabs'; `more` is a further list in a disclosure (the Top
-                                   periods), whose summary names the current one
--#}
-{#- collapsible: the heading opens and closes the card (a <details>, so no script is needed); modern_chrome.js
-    remembers each card's state in this browser (calm reading §8). start_closed: closed until the reader opens it. -#}
+{#- Page furniture: side cards, the pager, tabs and sort pills. Import `with context`. -#}
+{# A titled card for the side column; its content is the caller's. `collapsible`: the heading opens and closes the card
+    (a disclosure, so no script is needed), and modern_chrome.js remembers each card's state in this browser.
+    `start_closed`: closed until the reader opens it. -#}
 {% macro side_card(title, id='', collapsible=false, start_closed=false) -%}
 {%- set heading_id = (id or ('side-' ~ title|lower|replace(' ', '-'))) ~ '-title' -%}
 <section class="m-card m-side-card{{ ' m-side-card-fold' if collapsible }}" data-token-role="surface-raised border text"{% if id %} id="{{ id }}"{% endif %} aria-labelledby="{{ heading_id }}">
@@ -26,6 +17,7 @@
 </section>
 {%- endmacro %}
 
+{# Previous and next pages as links with rel, in a labelled nav; nothing when there is neither. -#}
 {% macro pager(prev_url, next_url, next_label=none) -%}
 {% if prev_url or next_url -%}
 <nav class="m-pager" aria-label="{{ _('Pages') }}">
@@ -35,12 +27,15 @@
 {%- endif %}
 {%- endmacro %}
 
+{# A nav of links: `items` are (href, text, current), and the current one is marked for screen readers too. -#}
 {% macro tabs(label, items) -%}
 <nav class="m-tabs" aria-label="{{ label }}">
   {%- for href, text, current in items %}<a class="m-tab" href="{{ href }}"{% if current %} aria-current="page"{% endif %} rel="nofollow">{{ text }}</a>{% endfor -%}
 </nav>
 {%- endmacro %}
 
+{# Sort pills: `items` as `tabs` takes them; `more` is a further list in a disclosure (the Top periods), whose summary
+    names the current one. -#}
 {% macro sorts(label, items, more=none, more_label='') -%}
 <nav class="m-sorts" aria-label="{{ label }}">
   {%- for href, text, current in items %}<a class="m-sort" href="{{ href }}"{% if current %} aria-current="page"{% endif %} rel="nofollow">{{ text }}</a>{% endfor -%}

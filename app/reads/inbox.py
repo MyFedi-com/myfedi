@@ -1,6 +1,5 @@
-"""A person's inbox and their own post lists, as Lemmy 1.0 lists them (spec 2026-11-30-lemmy-v4-design §4, §5):
-notifications, private messages received, and posts read or hidden. Model rows and queries only: views and paging
-stay with the caller."""
+"""A person's inbox and their own post lists, as Lemmy 1.0 lists them: notifications, private messages received, and
+posts read or hidden. Model rows and queries only: views and paging stay with the caller."""
 from sqlalchemy import and_, desc, or_, text
 
 from app.extensions import db
@@ -10,7 +9,6 @@ from app.local_only import without_hidden_conversations, without_hidden_here
 from app.models import ChatMessage, Notification, Post, hidden_posts, read_posts
 from app.visibility import visible_to_clause
 
-# PieFed's notifications as Lemmy 1.0's kinds: what each is about, a comment or a post
 KINDS = {NOTIF_REPLY: 'reply', NOTIF_POST: 'reply', NOTIF_MENTION: 'mention', NOTIF_USER: 'subscribed',
          NOTIF_COMMUNITY: 'subscribed', NOTIF_TOPIC: 'subscribed', NOTIF_FEED: 'subscribed'}
 
@@ -71,8 +69,10 @@ def _own_posts(table, column, user_id: int):
 
 
 def read_posts_of(user_id: int):
+    """The posts the person has marked read, as `_own_posts` limits them."""
     return _own_posts(read_posts, read_posts.c.read_post_id, user_id)
 
 
 def hidden_posts_of(user_id: int):
+    """The posts the person has hidden, as `_own_posts` limits them."""
     return _own_posts(hidden_posts, hidden_posts.c.hidden_post_id, user_id)

@@ -1,11 +1,11 @@
-"""PayPal's REST API: Subscriptions v1 for what recurs, Orders v2 for a one-off. Never offered on the onion (C11).
+"""PayPal's REST API: Subscriptions v1 for what recurs, Orders v2 for a one-off. Never offered on the onion.
 
 **Not run against PayPal.** Its API docs confirm the calls, but not the fields inside a webhook's payload, so a payload
 of another shape grants nothing, and a sandbox run is owed before anybody is charged.
 
-A subscription starts on its first completed payment, not on being approved: an approval isn't money, and the amount
-can only be checked against a payment (spec, Security). A browser coming back from PayPal does nothing: an order is
-captured when the webhook says it was approved.
+A subscription starts on its first completed payment, not on being approved: an approval isn't money, and the amount can
+only be checked against a payment. A browser coming back from PayPal does nothing: an order is captured when the webhook
+says it was approved.
 """
 import json
 from datetime import datetime, timezone
@@ -24,7 +24,7 @@ TIMEOUT_SECONDS = 20
 APPROVED = 'CHECKOUT.ORDER.APPROVED'
 CAPTURED, CAPTURE_REFUNDED, CAPTURE_REVERSED = 'PAYMENT.CAPTURE.COMPLETED', 'PAYMENT.CAPTURE.REFUNDED', 'PAYMENT.CAPTURE.REVERSED'
 SALE, SALE_REFUNDED, SALE_REVERSED = 'PAYMENT.SALE.COMPLETED', 'PAYMENT.SALE.REFUNDED', 'PAYMENT.SALE.REVERSED'
-# Suspended is what repeated failed payments lead to, and nothing is being paid while it lasts. Coming back means subscribing again.
+# Suspended follows repeated failed payments, and nothing is paid while it lasts. Coming back means subscribing again.
 ENDED = ('BILLING.SUBSCRIPTION.CANCELLED', 'BILLING.SUBSCRIPTION.EXPIRED', 'BILLING.SUBSCRIPTION.SUSPENDED')
 REQUIRED_EVENTS = (APPROVED, CAPTURED, CAPTURE_REFUNDED, CAPTURE_REVERSED, SALE, SALE_REFUNDED, SALE_REVERSED, *ENDED)
 _SIGNATURE_HEADERS = {'auth_algo': 'PAYPAL-AUTH-ALGO', 'cert_url': 'PAYPAL-CERT-URL', 'transmission_id': 'PAYPAL-TRANSMISSION-ID',
@@ -33,16 +33,20 @@ _INTERVALS = {'MONTH': 'month', 'YEAR': 'year', 'WEEK': 'week', 'DAY': 'day'}
 
 
 def _mapping(value, key: str) -> dict:
+    """The dict under `key`, or an empty one: a payload of another shape reads as saying nothing."""
     found = value.get(key) if isinstance(value, dict) else None
     return found if isinstance(found, dict) else {}
 
 
 def _text(value: dict, key: str) -> str:
+    """The text under `key`, or '' when it is missing or something else."""
     found = value.get(key)
     return found if isinstance(found, str) else ''
 
 
 def _custom(offer: Offer, user) -> str:
+    """What a checkout carries, so that its payment can be matched: the offer's id and the account's, if there is one.
+    """
     return f"{offer.id}:{user.id if user else ''}"
 
 
@@ -53,6 +57,7 @@ def _parse_custom(custom: str) -> tuple[int | None, int | None]:
 
 
 def _approval(answer: dict) -> str:
+    """The address where the member approves what was just made. Raises ProviderError if PayPal gave none."""
     link = next((link.get('href') for link in answer.get('links') or [] if isinstance(link, dict) and link.get('rel') == 'approve'), None)
     if not link:
         raise ProviderError('PayPal gave no approval address')
@@ -72,26 +77,31 @@ def _next_billing(subscription: dict) -> datetime | None:
     return moment.astimezone(timezone.utc).replace(tzinfo=None)
 
 class PaypalAdapter:
+    """PayPal behind the adapter contract: subscriptions that recur, and one-off orders."""
     kind = 'paypal'
     prepaid = False
 
     def _config(self) -> dict | None:
+        """The settings with the unsealed credentials, or None while PayPal is off, no valid sealing key included."""
         row = PaymentProvider.query.filter_by(kind=self.kind).first()
         if row is None or not row.enabled or not row.credentials:
             return None
         try:
             return {**(row.settings or {}), **unseal(row.credentials)}
         except CredentialsUnavailable:
-            return None   # C4
+            return None
 
     def available(self) -> bool:
+        """Whether it is set up well enough to be called: a client id and secret."""
         config = self._config()
         return bool(config and config.get('client_id') and config.get('client_secret'))
 
     def on_onion(self) -> bool:
-        return False   # C11
+        """Never offered there: a checkout's return address would tell PayPal of the onion."""
+        return False
 
     def _configured(self) -> dict:
+        """The settings, for a call that cannot do without them. Raises ProviderError when there are none."""
         config = self._config()
         if not config:
             raise ProviderError('PayPal is not configured')
@@ -99,9 +109,11 @@ class PaypalAdapter:
 
     @staticmethod
     def _base(config: dict) -> str:
+        """The API's address: the sandbox's where the settings say so."""
         return SANDBOX if config.get('sandbox') else LIVE
 
     def _token(self, config: dict) -> str:
+        """A new access token, which every call asks for. Raises ProviderError if the credentials are refused."""
         try:
             response = httpx.post(f'{self._base(config)}/v1/oauth2/token', data={'grant_type': 'client_credentials'},
                                   auth=(config.get('client_id', ''), config.get('client_secret', '')), timeout=TIMEOUT_SECONDS)
@@ -115,6 +127,7 @@ class PaypalAdapter:
             raise ProviderError('PayPal answered with something else') from None
 
     def _send(self, method: str, config: dict, path: str, **kwargs) -> httpx.Response:
+        """One authorized call, whatever its status: for a caller that takes some refusals as success."""
         token = self._token(config)
         headers = {'Authorization': f'Bearer {token}', 'Content-Type': 'application/json', **kwargs.pop('headers', {})}
         try:
@@ -123,6 +136,7 @@ class PaypalAdapter:
             raise ProviderError(f'PayPal unreachable: {type(error).__name__}') from None
 
     def _request(self, method: str, config: dict, path: str, **kwargs) -> dict:
+        """One authorized call whose answer must be a success with a JSON object. Raises ProviderError otherwise."""
         response = self._send(method, config, path, **kwargs)
         if response.status_code not in (200, 201):
             raise ProviderError(f'PayPal refused: {response.status_code}')
@@ -135,14 +149,17 @@ class PaypalAdapter:
         return answer
 
     def checkout(self, offer: Offer, user, success_url: str, cancel_url: str, discount=None) -> str:
+        """Make a subscription or an order for `offer`, and return its approval page. A subscription's first charge
+        waits until what the member already holds runs out. Refuses a discount: PayPal has no coupons for its
+        subscriptions."""
         if discount is not None:
-            raise ProviderError('PayPal takes no codes')   # no coupons for its subscriptions (Q3)
+            raise ProviderError('PayPal takes no codes')
         config = self._configured()
         context = {'return_url': success_url, 'cancel_url': cancel_url, 'shipping_preference': 'NO_SHIPPING'}
         if offer.kind == 'subscription':
             body = {'plan_id': offer.provider_price_id, 'custom_id': _custom(offer, user),
                     'application_context': {**context, 'user_action': 'SUBSCRIBE_NOW'}}
-            after = first_charge_after(user, offer)   # PM8: first charged when what the member holds runs out
+            after = first_charge_after(user, offer)
             if after is not None:
                 body['start_time'] = after.strftime('%Y-%m-%dT%H:%M:%SZ')
             return _approval(self._request('POST', config, '/v1/billing/subscriptions', json=body))
@@ -152,6 +169,8 @@ class PaypalAdapter:
                 'currency_code': offer.currency.upper(), 'value': from_minor(offer.amount_minor, offer.currency)}}]}))
 
     def parse_webhook(self, body: bytes, headers) -> tuple[str, list]:
+        """The event's id and neutral events, once PayPal itself has confirmed the signature. Raises InvalidWebhook for
+        one it does not confirm, and ProviderError when it cannot be asked."""
         config = self._config() or {}
         if not config.get('webhook_id'):
             raise InvalidWebhook('no webhook id')
@@ -165,7 +184,7 @@ class PaypalAdapter:
             raise InvalidWebhook('not json') from None
         if not isinstance(event, dict) or not _text(event, 'id'):
             raise InvalidWebhook('not an event')
-        # The event goes back to PayPal exactly as it came: a reserialised one fails the check
+        # The event goes back exactly as it came: a reserialised one fails the check
         content = json.dumps({**signature, 'webhook_id': config['webhook_id']})[:-1] + ', "webhook_event": ' + text + '}'
         answer = self._request('POST', config, '/v1/notifications/verify-webhook-signature', content=content)
         if answer.get('verification_status') != 'SUCCESS':
@@ -173,6 +192,7 @@ class PaypalAdapter:
         return event['id'], self._events(config, _text(event, 'event_type'), _mapping(event, 'resource'))
 
     def _events(self, config: dict, kind: str, resource: dict) -> list:
+        """What one verified event means here. Anything not known means nothing."""
         if kind == APPROVED:
             return self._capture(config, _text(resource, 'id'))
         if kind == CAPTURED:
@@ -203,6 +223,7 @@ class PaypalAdapter:
 
     @staticmethod
     def _capture_paid(resource: dict) -> list:
+        """A one-off's payment, or nothing where the payload lacks its id or a readable amount."""
         amount, reference = _mapping(resource, 'amount'), _text(resource, 'id')
         offer_id, user_id = _parse_custom(_text(resource, 'custom_id'))
         try:
@@ -219,7 +240,6 @@ class PaypalAdapter:
         subscription = _text(resource, 'billing_agreement_id')
         if not reference or not subscription:
             return []
-        # One request answers both who it is for, when the sale doesn't say, and what it is now paid through
         details = self._request('GET', config, f'/v1/billing/subscriptions/{subscription}')
         custom = _text(resource, 'custom') or _text(resource, 'custom_id') or _text(details, 'custom_id')
         offer_id, user_id = _parse_custom(custom)
@@ -247,9 +267,10 @@ class PaypalAdapter:
         return [Refunded(reference=reference)] if refunded == payment.amount_minor else []
 
     def cancel(self, reference: str) -> None:
+        """Stop charging at once. A subscription that is gone or already cancelled counts as done."""
         config = self._configured()
         response = self._send('POST', config, f'/v1/billing/subscriptions/{reference}/cancel', content='{"reason": "Cancelled by the member"}')
-        if response.status_code not in (200, 204, 404, 422):   # gone, or already cancelled: what was asked for
+        if response.status_code not in (200, 204, 404, 422):
             raise ProviderError(f'PayPal refused: {response.status_code}')
 
     def cancel_at_period_end(self, reference: str) -> datetime:
@@ -263,6 +284,7 @@ class PaypalAdapter:
         return ends
 
     def billing_portal_url(self, customer: str, return_url: str) -> str:
+        """Refused: a member manages their card at PayPal."""
         raise ProviderError('a member manages their card at PayPal')
 
     def describe_price(self, plan_id: str) -> dict:
@@ -285,4 +307,5 @@ class PaypalAdapter:
         return {'amount_minor': minor, 'currency': _text(price, 'currency_code').lower(), 'interval': interval}
 
     def check_credentials(self, values: dict) -> None:
+        """Prove `values` before an admin saves them, by asking for a token."""
         self._token(values)

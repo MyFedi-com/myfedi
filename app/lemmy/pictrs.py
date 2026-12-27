@@ -1,9 +1,5 @@
-"""Uploading an image as Lemmy does (spec 2026-11-10-lemmy-v3-design §2): Jerboa posts `images[]` to /pictrs/image
-with its token as the `jwt` cookie, then names each upload /pictrs/image/<file>.
-
-Each image is stored by alpha's upload, with its checks and rate. `file` is the stored URL signed with the site's key,
-so GET /pictrs/image/<file> redirects only to an image this server signed and is no open redirect.
-"""
+"""Uploading an image as Lemmy does: Jerboa posts `images[]` to /pictrs/image with its token as the `jwt` cookie, then
+names each upload /pictrs/image/<file>."""
 from flask import current_app, jsonify, redirect, request
 from itsdangerous import BadSignature, URLSafeSerializer
 
@@ -15,10 +11,11 @@ from app.lemmy import bp
 from app.lemmy.errors import refusal
 
 PREFIX = '/pictrs/image/'
-MAX_IMAGES = 10   # in one request: Jerboa sends one
+MAX_IMAGES = 10
 
 
 def _signer() -> URLSafeSerializer:
+    """Signs upload names with the site's key, under a salt of their own so no other signed value passes for one."""
     return URLSafeSerializer(current_app.config['SECRET_KEY'], salt='lemmy-pictrs')
 
 
@@ -50,6 +47,8 @@ def uploaded(auth: str, image) -> str:
 
 @bp.route('/pictrs/image', methods=['POST'])
 def upload_image():
+    """Stores the images sent, by the token in the Authorization header or the `jwt` cookie. Answers Lemmy's file names,
+    which are signed."""
     jwt = request.cookies.get('jwt')
     auth = request.headers.get('Authorization') or (f'Bearer {jwt}' if jwt else None)
     if auth is None:
@@ -64,13 +63,14 @@ def upload_image():
     return jsonify(msg='ok', files=files)
 
 
-upload_image.has_own_login_gate = True   # signed in by the token Jerboa sends as a cookie, which the gate never reads
+upload_image.has_own_login_gate = True  # its token comes as a cookie, which the login gate never reads
 
 
 @bp.route('/pictrs/image/<token>')
 def image(token):
+    """Redirects a signed upload name to the stored image; any other name is not found."""
     url = unsigned(token)
     return redirect(url) if url is not None else refusal('not_found', 404)
 
 
-image.has_own_login_gate = True   # a redirect to a stored image, which is open as every stored image is
+image.has_own_login_gate = True  # open to all, as the stored image is

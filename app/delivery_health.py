@@ -1,8 +1,8 @@
-"""Outbound delivery alert (spec 2026-12-10-outbound-delivery-alert-design.md).
+"""Outbound delivery alert: tells the admins when other servers stop accepting what we send.
 
 Every outbound POST adds one to an hourly Redis counter per host and status (`record_delivery`, on the Celery path;
-fastapi_server writes the same keys on the piefed_notifs path). `check` moves the counters into `delivery_count`,
-prunes it, and tells the admins when one kind of software, or one host that used to accept, refuses what we send.
+fastapi_server writes the same keys on the piefed_notifs path). `check` moves the counters into `delivery_count`, prunes
+it, and tells the admins when one kind of software, or one host that used to accept, refuses what we send.
 """
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -23,7 +23,7 @@ from app.models import Instance, Notification
 from app.tables.delivery import DeliveryAlert, DeliveryCount
 from app.utils import recipients_for
 
-# The Redis key format; fastapi_server.py writes it too (tests/test_delivery_health.py holds the two equal)
+# fastapi_server.py writes this Redis key format too
 COUNTS_PREFIX = 'delivery-counts:'
 ERRORS_PREFIX = 'delivery-errors:'
 DRAIN_PREFIX = 'delivery-drain:'
@@ -109,6 +109,7 @@ def drain() -> int:
     rows: dict[tuple[datetime, str, str], dict] = {}
 
     def row(hour, entry):
+        """The row being built for this hour and entry, or None for an entry that is not "host status"."""
         host, _, status = entry.rpartition(' ')
         if not host or not status:
             return None
@@ -135,6 +136,8 @@ def drain() -> int:
 
 
 def prune(now: datetime) -> int:
+    """Delete the counts older than KEEP_DAYS; the number deleted. The earlier days are what `findings` compares with.
+    """
     deleted = db.session.query(DeliveryCount).filter(DeliveryCount.hour < now - timedelta(days=KEEP_DAYS)).delete()
     db.session.commit()
     return deleted
@@ -142,21 +145,28 @@ def prune(now: datetime) -> int:
 
 @dataclass
 class Tally:
-    """One software's or one host's deliveries in the window."""
+    """One software's or one host's deliveries in the window. `refusals` counts by status, `refused_hosts` by host, and
+    `answers` keeps the last answer by (status, host).
+    """
     classes: Counter = field(default_factory=Counter)
-    refusals: Counter = field(default_factory=Counter)        # status: count
-    refused_hosts: Counter = field(default_factory=Counter)   # host: refusals
-    answers: dict = field(default_factory=dict)               # (status, host): last answer
+    refusals: Counter = field(default_factory=Counter)
+    refused_hosts: Counter = field(default_factory=Counter)
+    answers: dict = field(default_factory=dict)
 
     @property
     def answered(self) -> int:
+        """How many deliveries got a verdict: accepted or refused. Busy, gone and unreachable say nothing of whether
+        what we send is acceptable.
+        """
         return self.classes[ACCEPTED] + self.classes[REFUSED]
 
     @property
     def refused(self) -> int:
+        """How many deliveries were refused."""
         return self.classes[REFUSED]
 
     def add(self, host: str, status: str, count: int, last_error: str | None) -> None:
+        """Count one row of `delivery_count` into this tally."""
         kind = status_class(status)
         self.classes[kind] += count
         if kind == REFUSED:
@@ -167,6 +177,7 @@ class Tally:
 
 
 def window_start(now: datetime) -> datetime:
+    """The first hour the window covers; the current, unfinished hour is its last."""
     return now.replace(minute=0, second=0, microsecond=0) - timedelta(hours=WINDOW_HOURS - 1)
 
 
@@ -188,6 +199,9 @@ def tallies(now: datetime) -> tuple[dict[str, Tally], dict[str, Tally]]:
 
 
 def _accepted_earlier(hosts: list[str], now: datetime) -> set[str]:
+    """Those of `hosts` that accepted something in the days before the window: only for them is refusing everything a
+    change.
+    """
     if not hosts:
         return set()
     start = window_start(now)
@@ -197,7 +211,9 @@ def _accepted_earlier(hosts: list[str], now: datetime) -> set[str]:
 
 
 def findings(now: datetime) -> dict[str, tuple[str, Tally]]:
-    """{scope: (label, tally)} for every rule that holds now."""
+    """{scope: (label, tally)} for every rule that holds now: a kind of software most of whose servers refuse us, and a
+    host that used to accept and now refuses everything. A host is left out when its software is already reported.
+    """
     by_software, by_host = tallies(now)
     found = {}
     for name, tally in by_software.items():
@@ -215,6 +231,7 @@ def findings(now: datetime) -> dict[str, tuple[str, Tally]]:
 
 
 def describe(label: str, tally: Tally) -> str:
+    """One finding as text for the alert: its refusals by status and host, with sample answers."""
     share = round(100 * tally.refused / tally.answered) if tally.answered else 0
     lines = [f'{label}: {tally.refused} of {tally.answered} answers in the last {WINDOW_HOURS} h were refusals '
              f'({share}%).',
@@ -232,11 +249,13 @@ def describe(label: str, tally: Tally) -> str:
 
 
 def _title(text_: str) -> str:
+    """`text_` cut to fit a notification's title."""
     return text_ if len(text_) <= 150 else text_[:149] + '…'
 
 
 def _notify(title: str, body: str) -> None:
-    # author_id is the recipient, as for moderation notices: the API's schema requires an author, and no one caused it
+    """Tell every admin, by a notification each and one mail to ERRORS_TO when that is set."""
+    # author_id is the recipient: the API's schema requires an author, and no one caused it
     for admin in recipients_for('change instance settings'):
         db.session.add(Notification(title=_title(title), url=ACTIVITIES_URL, user_id=admin.id, author_id=admin.id,
                                     notif_type=NOTIF_DEFAULT, subtype='delivery_alert', targets={'gen': '0'}))
@@ -249,6 +268,7 @@ def _notify(title: str, body: str) -> None:
 
 
 def _alert_title(opened: list[tuple[str, Tally]]) -> str:
+    """The title of an alert: the first finding, and how many more there are."""
     label, tally = opened[0]
     first = f'{label} refused {tally.refused} of {tally.answered} deliveries in {WINDOW_HOURS} h'
     more = f' (and {len(opened) - 1} more)' if len(opened) > 1 else ''

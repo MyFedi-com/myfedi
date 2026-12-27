@@ -1,16 +1,17 @@
-// Post, comment and note text in the modern UI (calm reading spec §1). Two enhancements over text that already reads
-// without them (MU1):
-//   - each table goes in a region that scrolls sideways; the region is a tab stop with a name only while the table is
-//     wider than it, so a keyboard can scroll it and a table that fits is not one more stop;
-//   - a link to a footnote in the same text opens the footnote beside it, in a popover (Escape or a click outside
-//     closes it and focus goes back to the link). Without popover support the link jumps to the footnote, as before.
+/**
+ * Post, comment and note text in the modern UI. Two enhancements over text that already reads without them:
+ *
+ * - each table goes in a region that scrolls sideways;
+ * - a link to a footnote in the same text opens the footnote beside it, in a popover. Without popover support the link
+ *   jumps to the footnote.
+ */
 
 export const PROSE = '.m-prose, .m-comment-body, .m-note-body';
 const REGION = 'm-table-scroll';
 // Each page's popover, kept here rather than found by id: text from a post could carry an element with any id
 const pops = new WeakMap();
 
-// Each table in `root`'s text not yet in a region gets one. Returns the regions made.
+/** Gives each table in `root`'s text a region, unless it has one. Returns the regions made. */
 export function wrapTables(document, root) {
     const made = [];
     for (const table of root.querySelectorAll(PROSE.split(', ').map(p => `${p} table`).join(', '))) {
@@ -26,7 +27,10 @@ export function wrapTables(document, root) {
     return made;
 }
 
-// A region is focusable and named while its table overflows it, and is a plain box otherwise.
+/**
+ * Makes a region focusable and named while its table overflows it, so a keyboard can scroll it, and a plain box
+ * otherwise, so a table that fits is not one more tab stop. Returns whether it overflows.
+ */
 export function fit(region, label) {
     if (region.scrollWidth > region.clientWidth) {
         region.setAttribute('tabindex', '0');
@@ -40,11 +44,15 @@ export function fit(region, label) {
     return false;
 }
 
+/** Fits every region on the page. */
 export function fitAll(document, label) {
     return [...document.querySelectorAll(`.${REGION}`)].map(region => fit(region, label));
 }
 
-// The footnote a click on `link` should show: an <li> in the same text whose id the link's #fragment names, else null.
+/**
+ * The footnote a click on `link` should show: an <li> in the same text whose id the link's #fragment names, else
+ * null.
+ */
 export function footnoteFor(document, link) {
     const href = link.getAttribute('href') || '';
     const prose = link.closest(PROSE);
@@ -64,7 +72,10 @@ export function footnoteFor(document, link) {
     return target;
 }
 
-// The footnote's content for the popover: a copy, without the links that lead back to the reference.
+/**
+ * The footnote's content for the popover: a copy, without the links that lead back to the reference and without ids,
+ * which would be on the page twice.
+ */
 export function footnoteContent(footnote, link) {
     const backIds = new Set();
     for (let node = link; node && node !== footnote.ownerDocument.body; node = node.parentElement) {
@@ -85,12 +96,13 @@ export function footnoteContent(footnote, link) {
     return copy.childNodes;
 }
 
+/** Whether the browser has the popover API. */
 export function popoverSupported(document) {
     const probe = document.createElement('div');
     return typeof probe.showPopover === 'function';
 }
 
-// Below the link, inside the window; above it when there is no room below.
+/** Puts the popover below the link, inside the window; above it when there is no room below. */
 export function place(pop, rect, win) {
     const margin = 8;
     const width = pop.offsetWidth;
@@ -105,6 +117,7 @@ export function place(pop, rect, win) {
     return { left, top };
 }
 
+/** The page's one popover, made on first use. */
 export function popover(document) {
     let pop = pops.get(document);
     if (!pop) {
@@ -118,6 +131,7 @@ export function popover(document) {
     return pop;
 }
 
+/** Opens the popover with the footnote beside `link`, and moves focus into it. */
 export function showFootnote(document, win, link, footnote, label) {
     const pop = popover(document);
     pop.replaceChildren(...footnoteContent(footnote, link));
@@ -129,6 +143,10 @@ export function showFootnote(document, win, link, footnote, label) {
     return pop;
 }
 
+/**
+ * Opens a footnote on a plain click of its link; a click with a modifier key stays the browser's. Escape or a click
+ * outside closes it. Returns false without popover support.
+ */
 export function setupFootnotes(document, win, label) {
     if (!popoverSupported(document)) {
         return false;
@@ -156,6 +174,10 @@ export function setupFootnotes(document, win, label) {
     return true;
 }
 
+/**
+ * Starts both on a page, and keeps the tables fitted as htmx brings in more text and the window is resized. The
+ * labels are on the module's own script tag, translated.
+ */
 export function setup(document, win) {
     const script = document.querySelector('script[id="m-prose-js"]');   // a <script>, which no post's text can be
     const tableLabel = (script && script.dataset.tableLabel) || 'Table';

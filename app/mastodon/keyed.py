@@ -14,7 +14,7 @@ from app.mastodon.paging import DEFAULT_LIMIT, MAX_LIMIT, links
 
 EPOCH = datetime(2000, 1, 1)
 _ID_DIGITS = 10
-_MAX_MICROS_DIGITS = 17   # some 3,000 years: as far as a datetime reaches
+_MAX_MICROS_DIGITS = 17
 _BOUNDS = ('max_id', 'since_id', 'min_id')
 
 
@@ -29,6 +29,7 @@ class Kept:
 
 
 def cursor(when: datetime | None, kind: int, marker_id: int) -> str:
+    """The cursor of a marker. One made before 2000, or at no known time, counts as made at EPOCH."""
     micros = max((when or EPOCH) - EPOCH, timedelta(0)) // timedelta(microseconds=1)
     return f'{micros}{kind}{marker_id:0{_ID_DIGITS}d}'
 
@@ -44,15 +45,18 @@ def parse(raw: str) -> tuple | None:
 
 
 def limit_of(args, default: int = DEFAULT_LIMIT, most: int = MAX_LIMIT) -> int:
+    """The page size asked for, held to 1 to `most`; `default` for none."""
     value = args.get('limit', '')
     return min(max(int(value), 1), most) if value.isdigit() else default
 
 
 def _when(source: Kept):
+    """The marker's time as the pages order it: EPOCH for a row that has none."""
     return func.coalesce(source.created, EPOCH)
 
 
 def _before(source: Kept, at: tuple):
+    """The clause for the markers older than `at`, a parsed cursor, in the merged order (time, kind, id)."""
     when, kind, marker_id = at
     column = _when(source)
     if source.kind < kind:
@@ -63,6 +67,7 @@ def _before(source: Kept, at: tuple):
 
 
 def _after(source: Kept, at: tuple):
+    """The clause for the markers newer than `at`, as _before."""
     when, kind, marker_id = at
     column = _when(source)
     if source.kind > kind:

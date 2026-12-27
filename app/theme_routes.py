@@ -1,14 +1,14 @@
-"""The plain-form token editor's pages (modern UI spec §8, Q10; plan P5 task 3), on the `ui` blueprint: one view for
-every kind of set.
+"""The plain-form token editor's pages, on the `ui` blueprint: one view for every kind of set. A community's other
+appearance choices, its sidebar and a merged page's theme are here too.
 
-- `/community/<id>/appearance/theme`: a local community's (its moderators, and admins who may moderate it; Q9);
-- `/user/appearance/profile`: what visitors to the signed-in person's profile see (MU7);
-- `/user/appearance/theme`: the signed-in person's own theme, over every page they view (§5.3 layer 4);
+- `/community/<id>/appearance/theme`: a local community's (its moderators, and admins who may moderate it);
+- `/user/appearance/profile`: what visitors to the signed-in person's profile see;
+- `/user/appearance/theme`: the signed-in person's own theme, over every page they view;
 - `/admin/appearance/theme`: the current domain's (admins who may change the site's settings);
-- `/admin/themes/<id>/look`: a custom theme's counterpart (its holders; custom theme tokens spec §3.1).
+- `/admin/themes/<id>/look`: a custom theme's counterpart (its holders).
 
-Who may edit is asked of `app.tokens.sets.may_edit` on every request, and anyone else gets the same 404 as for an
-owner that does not exist. Every posted set is validated by the server whatever the form held.
+Who may edit is asked of `app.tokens.sets.may_edit` on every request, and anyone else gets the same 404 as for an owner
+that does not exist. Every posted set is validated by the server whatever the form held.
 """
 from __future__ import annotations
 
@@ -51,8 +51,9 @@ def readable(failure: str) -> str:
 
 
 def _publisher(version, kind: str, owner_id: int) -> str:
-    """Who published a kept version, as the editor names them: an admin acting on a community is named to admins
-    only, as the modlog names actors (security review)."""
+    """Who published a kept version, as the editor names them: an admin acting on a community is named to admins only,
+    as the modlog names actors.
+    """
     person = version.published_by
     if person is None:
         return ''
@@ -63,7 +64,9 @@ def _publisher(version, kind: str, owner_id: int) -> str:
 
 
 def _asset_action(kind: str, owner_id: int, action: str) -> tuple[list[str], str]:
-    """Upload one file, or remove one upload (P8); the failures and the message for success."""
+    """Upload one file, or remove one upload; the failures and the message for success. The upload to remove must be
+    this owner's.
+    """
     try:
         if action == 'upload':
             upload = request.files.get('file')
@@ -98,13 +101,17 @@ EDITORS = frozenset({'ui.community_theme', 'ui.profile_theme', 'ui.own_theme', '
 
 @bp.before_request
 def _small_bodies():
-    """The editors' posts are at most an upload's size, refused before the body is read: login_required reads the
-    form for its CSRF check before the view runs (review)."""
+    """The editors' posts are at most an upload's size, refused before the body is read: login_required reads the form
+    for its CSRF check before the view runs.
+    """
     if request.endpoint in EDITORS:
         request.max_content_length = IMAGE_BYTES + 64 * 1024
 
 
 def _editor(kind: str, owner_id: int, heading: str, back: str):
+    """Show the editor of owner (`kind`, `owner_id`)'s set, or do what the posted form asks of it. Every page here goes
+    through it, as it is where `may_edit` is asked. A set that cannot be published is kept as the draft.
+    """
     if not may_edit(kind, owner_id, current_user):
         abort(404)
     failures, posted = [], None
@@ -159,6 +166,7 @@ def _editor(kind: str, owner_id: int, heading: str, back: str):
 @bp.route('/community/<int:community_id>/appearance/theme', methods=['GET', 'POST'])
 @login_required
 def community_theme(community_id: int):
+    """The editor of a community's token set."""
     community = db.session.get(Community, community_id) if 0 < community_id < 2 ** 31 else None
     if community is None:
         abort(404)
@@ -169,25 +177,28 @@ def community_theme(community_id: int):
 @bp.route('/user/appearance/profile', methods=['GET', 'POST'])
 @login_required
 def profile_theme():
+    """The editor of the set visitors to the person's profile see."""
     return _editor('profile', current_user.id, _('Your profile\'s theme'), f'/u/{current_user.link()}')
 
 
 @bp.route('/user/appearance/theme', methods=['GET', 'POST'])
 @login_required
 def own_theme():
+    """The editor of the person's own set."""
     return _editor('user', current_user.id, _('Your theme'), url_for('user.user_settings'))
 
 
 @bp.route('/admin/appearance/theme', methods=['GET', 'POST'])
 @login_required
 def domain_theme():
+    """The editor of the current domain's set."""
     return _editor('domain', storefront.current_storefront().instance_id, _('This site\'s theme'), '/admin/')
 
 
 @bp.route('/admin/themes/<int:theme_id>/look', methods=['GET', 'POST'])
 @login_required
 def theme_look(theme_id: int):
-    """A custom theme's look in the modern UI (custom theme tokens spec §3.1): its counterpart, for its holders."""
+    """A custom theme's look in the modern UI: its counterpart, for its holders."""
     theme = db.session.get(CustomTheme, theme_id) if 0 < theme_id < 2 ** 31 else None
     if theme is None:
         abort(404)
@@ -195,9 +206,8 @@ def theme_look(theme_id: int):
                    url_for('admin.admin_domain_themes', domain_id=theme.site_domain_id))
 
 
-# --- a community's appearance beyond its token set (plan P5 task 4; spec §7, MU8)
-
 def _editable_community(community_id: int) -> Community:
+    """The community, or the same 404 for one that does not exist and one the person may not edit."""
     community = db.session.get(Community, community_id) if 0 < community_id < 2 ** 31 else None
     if community is None or not may_edit('community', community.id, current_user):
         abort(404)
@@ -205,6 +215,7 @@ def _editable_community(community_id: int) -> Community:
 
 
 def _int(raw, low: int, high: int):
+    """`raw` as a whole number from `low` to `high`, or None."""
     try:
         number = int(raw)
     except (TypeError, ValueError):
@@ -215,10 +226,12 @@ def _int(raw, low: int, high: int):
 @bp.route('/community/<int:community_id>/appearance', methods=['GET', 'POST'])
 @login_required
 def community_appearance(community_id: int):
+    """A community's appearance beyond its token set: its theme, header, banner description and defaults. A change of
+    theme is federated.
+    """
     community = _editable_community(community_id)
     errors = {}
     look = look_of(community)
-    # the community's theme (custom theme tokens spec §3.3): the classic form's choices, as radio cards here
     themes = [(value, str(label)) for value, label in
               community_theme_list(community.home_domain().id, community.theme)]
     if request.method == 'POST':
@@ -249,7 +262,7 @@ def community_appearance(community_id: int):
             theme_changed = theme != community.theme
             community.theme = theme
             db.session.commit()
-            if theme_changed:   # its theme federates (custom themes spec §3.9), as the classic edit form's does
+            if theme_changed:   # its theme federates, as the classic edit form's does
                 task_selector('edit_community', user_id=current_user.id, community_id=community.id)
             flash(_('The community\'s appearance was saved.'))
             return redirect(request.path)
@@ -268,6 +281,7 @@ def community_appearance(community_id: int):
 @bp.route('/community/<int:community_id>/appearance/sidebar', methods=['POST'])
 @login_required
 def community_sidebar(community_id: int):
+    """Move, show or hide one box of the community's sidebar."""
     community = _editable_community(community_id)
     order = sidebar_changed(community, request.form.get('op', ''), request.form.get('box', ''))
     if order is None:
@@ -277,11 +291,10 @@ def community_sidebar(community_id: int):
     return redirect(url_for('ui.community_appearance', community_id=community.id) + '#sidebar')
 
 
-# --- a merged community page's theme (plan P7; spec §7.1, MU18)
-
 @bp.route('/community/<actor>/merged_theme', methods=['POST'])
 @login_required
 def merged_theme(actor):
+    """Choose whose theme the merged page of same-named communities takes."""
     members = merged_view_members(actor)
     if not may_choose(current_user) or len(members) < 2:
         abort(404)

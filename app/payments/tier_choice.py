@@ -11,16 +11,18 @@ from flask_babel import _, lazy_gettext as _l
 from app.tables.payments import Offer
 from app.payments.offers import money
 
-METHODS = {'stripe': _l('Card'), 'paypal': _l('PayPal'), 'btcpay': _l('Bitcoin')}   # in the order they are shown
+METHODS = {'stripe': _l('Card'), 'paypal': _l('PayPal'), 'btcpay': _l('Bitcoin')}
 PERIODS = {'month': _l('Monthly'), 'year': _l('Annual')}
-NO_OFFER = -1   # no offer has this id: a combination nobody sells is refused as any other wrong tier is
+NO_OFFER = -1   # no offer has this id: a combination nobody sells is refused like any other wrong tier
 
 
 def tier_name(offer: Offer) -> str:
+    """The tier an offer's title names: what stands before its first comma or bracket."""
     return re.split(r'[,(]', offer.title, maxsplit=1)[0].strip()
 
 
 def _key(offer: Offer) -> tuple[str, str, str]:
+    """An offer as the answers to the three questions."""
     return tier_name(offer), offer.interval, offer.provider_kind
 
 
@@ -35,6 +37,7 @@ def groupable(tiers: list[Offer]) -> bool:
 
 
 def _tier_label(name: str, tiers: list[Offer]) -> str:
+    """A tier's choice in the first question, with the price of each period it is sold for."""
     prices = {offer.interval: money(offer.amount_minor, offer.currency) for offer in tiers if tier_name(offer) == name}
     if len(prices) == len(PERIODS):
         return _('%(tier)s: %(month)s a month or %(year)s a year', tier=name, month=prices['month'], year=prices['year'])

@@ -4,7 +4,7 @@
             <h5 class="mb-0">{{ _('Insert image') }}</h5>
             <button type="button" class="btn-close" aria-label="{{ _('Close') }}" id="insert_image_dialog_close"></button>
         </div>
-        {# The description goes into the Markdown of the image picked below; it was the file's name #}
+        {# The description goes into the Markdown of the image picked below, so it is asked first. #}
         <div class="mb-3">
             <label for="imageAltInput" class="form-label">{{ _('Image description (alt text)') }}</label>
             <input type="text" class="form-control" id="imageAltInput" maxlength="1500" autocomplete="off">

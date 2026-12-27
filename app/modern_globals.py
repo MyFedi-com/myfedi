@@ -1,10 +1,9 @@
 """The modern UI's template helpers that read the app's higher layers: profiles, pins and featured items, captions and
-Tube, token sets and the customizer, community looks and merged views (modern UI P1-P8).
+Tube, token sets and the customizer, community looks and merged views.
 
 They live here, not in app.ui, because app.ui is imported by app.utils, early in the app's import, and so may import
 none of the modules these need; this module is imported by app.ui_routes, after the app's modules are loaded, and so
-imports them at its top. `register` adds them to the templates' names, as app.ui.register_template_globals does its
-own.
+imports them at its top. `register` adds them to the templates' names, as app.ui.register_template_globals does its own.
 """
 from __future__ import annotations
 
@@ -45,6 +44,7 @@ PALETTE_SLOTS = 8
 
 
 def _field_html(value):
+    """The `field_html` filter: a profile field's value as safe HTML (app.profiles.field_html)."""
     return field_html(value)
 
 
@@ -54,19 +54,22 @@ def viewer_reply_ancestors(reply) -> list:
 
 
 def _tube():
+    """app.reads.tube, looked up when called."""
     return tube
 
 
 def is_tube_post(post) -> bool:
+    """Whether the post belongs in Tube, the video and audio lens (app.reads.tube)."""
     return _tube().is_tube_post(post)
 
 
 def is_audio_post(post) -> bool:
+    """Whether the post plays sound alone, so its card and player show no picture frame."""
     return _tube().is_audio(post)
 
 
 def watch_page(post) -> bool:
-    """Whether a post's page is a watch page: it is in the lens and Tube is its home mode (Q5)."""
+    """Whether a post's page is a watch page: it is in the lens and Tube is its home mode."""
     return _tube().is_tube_post(post) and _tube().home_mode_tube(post)
 
 
@@ -94,9 +97,10 @@ def _remote_video(url: str) -> tuple[str, str] | None:
 
 def tube_frame(post) -> tuple[str, str] | None:
     """The video file a Tube card shows the first frame of, as (url, mime), when the post has no picture to show: the
-    server could not make one (a host that refuses servers, spec 2026-12-12 §tube frame), so the reader's browser reads
-    the start of the file itself, as the post's own player would. A picture that is itself a video file (a Loops post
-    whose frame failed) counts as none. None when there is a picture, or no video file."""
+    server could not make one (a host that refuses servers), so the reader's browser reads the start of the file itself,
+    as the post's own player would. A picture that is itself a video file (a Loops post whose frame failed) counts as
+    none. None when there is a picture, or no video file.
+    """
     if post.image_id:
         return _remote_video(post.image.thumbnail_url() or '')
     sources = video_sources(post)
@@ -104,10 +108,14 @@ def tube_frame(post) -> tuple[str, str] | None:
 
 
 def post_captions(post) -> list:
+    """The post's caption files, by label, for the player's track list."""
     return MediaCaption.query.filter_by(post_id=post.id).order_by(MediaCaption.label, MediaCaption.id).all()
 
 
 def transcript_of(caption) -> list:
+    """A caption file as a transcript, (start in seconds, text). Empty for one that cannot be read: they are stored
+    cleaned, so only a row edited by hand.
+    """
     try:
         return transcript(caption.vtt)
     except CaptionError:   # stored cleaned, so only a row edited by hand reaches here
@@ -115,10 +123,12 @@ def transcript_of(caption) -> list:
 
 
 def pinned_by_me(post) -> bool:
+    """Whether the signed-in person has pinned this post to their profile. Ask only when somebody is signed in."""
     return ProfilePin.query.filter_by(user_id=current_user.id, post_id=post.id).first() is not None
 
 
 def post_pinnable(post) -> bool:
+    """Whether the viewer may pin this post to their profile."""
     return pinnable(post, current_user)
 
 
@@ -129,12 +139,13 @@ def my_profile_items() -> dict:
     for item in features_of(current_user):
         model = {'post': Post, 'community': Community, 'feed': Feed}.get(item.kind)
         target = utils.db.session.get(model, item.target_id) if model and item.target_id else None
-        # a target the owner may no longer see (a community gone private) is named no more, even to them
+        # A target the owner may no longer see (a community gone private) is named no more, even to them
         features.append((item, target if visible_target(item.kind, target, current_user) else None))
     return {'pins': pins, 'features': features}
 
 
 def _rgb(value) -> tuple | None:
+    """A stored flair colour as (red, green, blue), or None unless it is a plain hex colour."""
     if not isinstance(value, str) or not _FLAIR_HEX.fullmatch(value.strip()):
         return None
     digits = value.strip()[1:]
@@ -144,10 +155,11 @@ def _rgb(value) -> tuple | None:
 
 
 def flair_look(flair) -> dict:
-    """How a flair chip is coloured (plan P5 task 5; spec §7): its own text and background colours when both are
-    colours and meet 4.5:1; otherwise a slot of the community's flair palette (`m-flair-<n>`, by the flair's id),
-    whose contrast with text every published token set has passed. A stored colour is never written into the page
-    unless it is a plain hex colour, so nothing else reaches the style attribute."""
+    """How a flair chip is coloured: its own text and background colours when both are colours and meet 4.5:1; otherwise
+    a slot of the community's flair palette (`m-flair-<n>`, by the flair's id), whose contrast with text every published
+    token set has passed. A stored colour is never written into the page unless it is a plain hex colour, so nothing
+    else reaches the style attribute.
+    """
     text, background = _rgb(flair.text_color), _rgb(flair.background_color)
     if text is not None and background is not None and ratio(text, background) >= 4.5:
         return {'class': '', 'style': f'color: {flair.text_color.strip()}; background-color: '
@@ -156,15 +168,16 @@ def flair_look(flair) -> dict:
 
 
 def community_look(community) -> dict:
-    """What the modern community page takes from its moderators' appearance choices (plan P5 task 4): the header
-    style, the banner's description and focal point, the sidebar's shown boxes in order, and the default mode. A remote
-    community has none (MU9)."""
+    """What the modern community page takes from its moderators' appearance choices: the header style, the banner's
+    description and focal point, the sidebar's shown boxes in order, and the default mode. A remote community has none.
+    """
     if not community.is_local():
         return dict(DEFAULT_LOOK, boxes=list(SIDEBAR_BOXES), mode=None)
     return dict(look_of(community), boxes=shown_boxes(community, current_user), mode=default_mode(community))
 
 
 def _merged_theme_owner(community, members):
+    """The community whose token set a community page takes (app.merged_theme.theme_owner)."""
     return theme_owner(community, members)
 
 
@@ -176,18 +189,26 @@ def _merged_theme_form(members) -> dict | None:
 
 
 def _postable_members(members):
+    """The members of a merged page the viewer may post in (app.merged_theme.postable)."""
     return postable(members or [], current_user)
 
 
 def _context_banner(context):
+    """A context's banner from its token set (app.tokens.context_banner)."""
     return context_banner(context)
 
 
 def _token_preview_bridge() -> dict | None:
+    """What a customizer's framed preview needs to take live changes; None on an ordinary page
+    (app.tokens.preview.bridge).
+    """
     return bridge()
 
 
 def _customize_link(kind: str, owner_id) -> str | None:
+    """The link to the customizer for owner (`kind`, `owner_id`), or None when the viewer gets none
+    (app.tokens.customizer).
+    """
     return customize_link(kind, owner_id)
 
 
@@ -205,10 +226,12 @@ def profile_view(owner) -> dict:
 
 
 def tube_up_next(post) -> list:
+    """The posts a watch page offers next, for the viewer."""
     return _tube().up_next(current_user if has_request_context() and current_user.is_authenticated else None, post)
 
 
 def media_chapters(post) -> list:
+    """The post's chapters, for the player and the list beside it."""
     return chapters_of(post)
 
 
@@ -218,21 +241,22 @@ def boostable(post) -> bool:
 
 
 def is_tube_community(community) -> bool:
+    """Whether the community belongs in Tube."""
     return _tube().is_tube_community(community)
 
 
-RAIL_TAGS = 5   # spec 2026-12-12 TD7: the rail's followed hashtags, most recent first, then All hashtags
+RAIL_TAGS = 5   # the rail lists the most recent, then a link to all
 
 
 def rail_followed_tags() -> list:
-    """The hashtags the signed-in person follows that the rail lists (TD6, TD7); none for a visitor."""
+    """The hashtags the signed-in person follows that the rail lists; none for a visitor."""
     if not current_user.is_authenticated:
         return []
     return discovery.followed_tags(current_user, RAIL_TAGS)
 
 
 def register(app) -> None:
-    """The names the modern templates read that come from the layers above app.ui."""
+    """Give the modern templates the names above. Called once, when the app is built."""
     app.jinja_env.globals.update(
         token_stylesheets=tokens.token_stylesheets, boostable=boostable, reply_ancestors=viewer_reply_ancestors,
         is_tube_post=is_tube_post, is_audio_post=is_audio_post, watch_page=watch_page, video_sources=video_sources, tube_frame=tube_frame,

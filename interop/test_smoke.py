@@ -1,4 +1,4 @@
-"""The harness itself works: TLS, DNS, webfinger and a federated follow both ways (spec §8.1)."""
+"""The harness itself works: TLS, DNS, webfinger and a federated follow both ways."""
 import ssl
 
 import httpx
@@ -26,7 +26,7 @@ def test_bob_on_mastodon_follows_carol_on_peertube(mastodon):
 
 
 def test_castopod_serves_its_podcast_and_episode():
-    """seed_castopod.py's podcast and episode, fetched as ActivityPub through the harness CA (spec §9 step 5)."""
+    """seed_castopod.py's podcast and episode, fetched as ActivityPub through the harness CA."""
     seeded = tokens()
     ap = httpx.Client(verify=ssl.create_default_context(cafile=CA), timeout=10, headers={'Accept': 'application/activity+json'})
     actor = ap.get(seeded['castopod_podcast']).raise_for_status().json()

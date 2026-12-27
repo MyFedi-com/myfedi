@@ -1,3 +1,5 @@
+{# The member's referral code, link and QR code with what they have brought in, and the codes an admin gave them to
+   hand out (user.user_referrals). -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

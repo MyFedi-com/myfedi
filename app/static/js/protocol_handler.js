@@ -1,7 +1,11 @@
-// Opening web+ap links here: asks the browser, or takes it back, and says in the page what happened. The browser does
-// not tell a page whether it agreed, so a note in local storage says which of the two buttons to show.
+/** Opening web+ap links on this site: asks the browser, or takes it back. */
+
 const SCHEME = 'web+ap';
 
+/**
+ * Wires the two buttons and says in the page what happened. The browser does not tell a page whether it agreed, so a
+ * note in local storage says which of the two to show. Returns false where the page has none.
+ */
 export function setupProtocolHandler(document, navigator, storage) {
     const box = document.getElementById('protocol_handler');
     if (!box) {

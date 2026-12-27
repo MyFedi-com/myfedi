@@ -1,7 +1,5 @@
 """Plain community names: the web view without FediVerse instance details.
 
-Spec: docs/superpowers/specs/2026-11-19-plain-community-names-design.md
-
 A user who has not enabled "Enable FediVerse instance details" (User.show_instance_details, off by default, and off for
 signed-out visitors) sees every community by its name alone. Only the HTML a browser is served changes: the API,
 ActivityPub, stored text and every action URL (join, submit, moderate) keep the exact community.
@@ -22,14 +20,12 @@ from app.constants import MICROBLOGS_COMMUNITY_NAME
 from app.models import Community, CommunityMember
 from app.storefront import current_storefront, on_domain
 
-# Templates whose output leaves the web view: an email goes to a recipient, not the reader of the page that sent it.
+# An email goes to a recipient, not the reader of the page that sent it.
 _NOT_WEB_VIEW_TEMPLATES = ('email/',)
 # How many same-named remote communities `resolve_community_name` looks through for one the reader may see.
 _ANY_CANDIDATES = 20
-# How many names and handles mentions in one request may look up beyond those already looked up. Past it a handle links
-# to the lookup page and a bare name stays text.
+# New lookups mentions may cost one request. Past it a handle links to the lookup page and a bare name stays text.
 MENTION_LOOKUPS = 100
-# How many same-named communities one merged community page shows together (spec 2026-11-19, "The merged view").
 MERGED_MEMBERS = 20
 
 
@@ -41,20 +37,24 @@ def instance_details_shown() -> bool:
     return bool(current_user.is_authenticated and current_user.show_instance_details)
 
 
-# Set while a web-view template renders for a reader without instance details, and read by
-# Community.display_name(), which cannot import this module (it imports app.models).
+# Read by Community.display_name(), which cannot import this module (it imports app.models).
 HIDE_DOMAINS_FLAG = '_plain_hide_domains'
 
 
 def _render_started(sender, template, context, **extra) -> None:
+    """Signal receiver: a template began."""
     _count(template, +1)
 
 
 def _render_finished(sender, template, context, **extra) -> None:
+    """Signal receiver: a template ended."""
     _count(template, -1)
 
 
 def _count(template, step: int) -> None:
+    """Keep the depth of web-view and email templates now rendering, and set HIDE_DOMAINS_FLAG from it: hide only inside
+    a web-view template, with no email template open.
+    """
     counter = '_plain_render_paused' if (template.name or '').startswith(_NOT_WEB_VIEW_TEMPLATES) \
         else '_plain_render_depth'
     setattr(g, counter, max(g.get(counter, 0) + step, 0))
@@ -62,7 +62,7 @@ def _count(template, step: int) -> None:
     if hide:
         try:
             hide = not instance_details_shown()
-        except SQLAlchemyError:   # an error page after a failed transaction still renders, in today's view
+        except SQLAlchemyError:   # an error page after a failed transaction still renders, with the domains shown
             hide = False
     setattr(g, HIDE_DOMAINS_FLAG, hide)
 
@@ -121,6 +121,7 @@ def merged_view_members(name: str) -> list:
 
 
 def _merged_members(name: str, key: str) -> list:
+    """`merged_view_members` without its checks and memo."""
     representative = resolve_community_name(name)
     if representative is None:
         return []
@@ -157,12 +158,13 @@ def _mergeable(community) -> bool:
 
 
 def _resolve(name: str):
+    """`resolve_community_name` without its memo. `name` is already lower-cased."""
     local = Community.query.filter(local_clause(Community, name), Community.banned.is_(False)).first()
     if local is not None and not hidden_here(local):
         return local
     remote = Community.query.filter(func.lower(Community.name) == name, Community.ap_id.isnot(None),
                                     Community.banned.is_(False))
-    # subscribers()'s count: local subscribers only (never a remote-reported total), then the oldest
+    # subscribers()'s count: never a remote-reported total
     by_popularity = (desc(func.coalesce(Community.subscriptions_count, 0)), Community.id)
     if current_user.is_authenticated:
         joined = remote.join(CommunityMember, CommunityMember.community_id == Community.id).filter(
@@ -177,6 +179,9 @@ def _resolve(name: str):
 
 
 def _may_see(community) -> bool:
+    """Whether this request's reader may be pointed at `community` by name: not hidden on this domain, and its instance
+    neither banned nor blocked by them.
+    """
     if hidden_here(community):
         return False
     if current_user.is_authenticated and community.instance_id in \
@@ -237,9 +242,10 @@ def _rank(is_local: bool, is_member: bool, subscriber_count: int, community_id: 
 
 
 def _member_ids() -> set:
+    """The ids of the communities the reader has joined or moderates; empty when signed out."""
     if not current_user.is_authenticated:
         return set()
-    return set(utils.joined_or_modding_communities(current_user.id))   # ids
+    return set(utils.joined_or_modding_communities(current_user.id))
 
 
 def name_key(text: str) -> str:
@@ -368,10 +374,8 @@ def _keys(name: str, title: str) -> tuple:
     return ('title', name_key(title)), ('name', name_key(name))
 
 
-# A link a peer made for a community mention: its text is `!name@domain`.
 _MENTION_LINK_RE = re.compile(r'(<a\b[^>]*>)\s*!([a-zA-Z0-9_.-]+)@([a-zA-Z0-9_.-]+)\s*</a>')
 _HREF_RE = re.compile(r'''\bhref\s*=\s*(["'])[^"']*\1''')
-# A mention in text: `!name@domain`, or a bare `!name` (a sentence's closing dot is not part of the name).
 _TEXT_MENTION_RE = re.compile(r'(?<![\w/<!@&])!([a-zA-Z0-9_]+(?:[.-][a-zA-Z0-9_]+)*)(@[a-zA-Z0-9_.-]+\b)?')
 
 
@@ -398,6 +402,7 @@ def plain_community_mentions(html: str) -> str:
 
 
 def _text_mention(match) -> str:
+    """A mention found in text, as a link; the text itself when it names no community."""
     name, domain = match.group(1), match.group(2)
     if domain is not None:
         known = _known_handle(name, domain[1:])
@@ -409,6 +414,7 @@ def _text_mention(match) -> str:
 
 
 def _link_mention(match) -> str:
+    """A peer's mention link, shown as `!name` and pointed at our page for the community when we know it."""
     opening, name, host = match.group(1), match.group(2), match.group(3)
     known = _known_handle(name, host)
     if known:

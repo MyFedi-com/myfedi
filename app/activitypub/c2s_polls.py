@@ -1,8 +1,9 @@
-"""Polls through the C2S API (spec docs/superpowers/specs/2026-12-26-c2s-polls-design.md): the owner's state on a poll
-they read (Q1), a vote, FEP-9967's `Create` of a `Note` with `name` and `inReplyTo` (Q2), and the poll a `Question`
-makes (Q4). Votes go through the shared vote (app.shared.post.vote_for_poll), polls through the shared post.
+"""Polls through the C2S API (docs/superpowers/specs/2026-12-26-c2s-polls-design.md): the owner's state on a poll they
+read, a vote (FEP-9967's `Create` of a `Note` with `name` and `inReplyTo`), and the poll a `Question` makes. Votes go
+through the shared vote (app.shared.post.vote_for_poll), polls through the shared post.
 
-c2s imports this module, as it does c2s_mutes; this one imports nothing of c2s."""
+c2s imports this module, as it does c2s_mutes; this one must import nothing of c2s.
+"""
 from __future__ import annotations
 
 from app.activitypub.c2s_refusal import Refused
@@ -14,9 +15,9 @@ from app.shared import post as shared_post
 from app.shared.post_fields import end_poll_date
 from app.utils import Authorised, can_create_post_reply
 
-# Q4: the website's seven durations (CreatePollForm.finish_choices), as AS2's xsd:duration, to end_poll_date's keys
+# The website's seven durations (CreatePollForm.finish_choices), as AS2's xsd:duration, to end_poll_date's keys
 DURATIONS = {'PT30M': '30m', 'PT1H': '1h', 'PT6H': '6h', 'PT12H': '12h', 'P1D': '1d', 'P3D': '3d', 'P7D': '7d'}
-# Q4: the website's limits: CreatePollForm's fifteen choice fields, PollChoice.choice_text's 200 characters
+# The website's limits: CreatePollForm's fifteen choice fields, PollChoice.choice_text's 200 characters
 MIN_CHOICES, MAX_CHOICES, MAX_CHOICE = 2, 15, 200
 
 
@@ -29,15 +30,17 @@ def _poll(post) -> Poll | None:
 
 
 def _choices(post: Post) -> list[PollChoice]:
+    """The poll's choices in the order the website shows them."""
     return PollChoice.query.filter_by(post_id=post.id).order_by(PollChoice.sort_order, PollChoice.id).all()
 
 
 def _ended(poll: Poll) -> bool:
+    """Whether the poll no longer takes votes."""
     return poll.end_poll <= utcnow()
 
 
 def poll_state(post, owner: User) -> dict:
-    """Q1: `voted`, `votable` and `localOnly` for a poll post, as `owner` reads it; nothing for any other post."""
+    """`voted`, `votable` and `localOnly` for a poll post, as `owner` reads it; nothing for any other post."""
     poll = _poll(post)
     if poll is None:
         return {}
@@ -48,19 +51,20 @@ def poll_state(post, owner: User) -> dict:
 
 
 def looks_like_vote(obj) -> bool:
-    """Q2: FEP-9967's vote: a `Note` with a `name` and an `inReplyTo`, and no `content`. A `Note` with content is a
-    comment, whatever else it names."""
+    """FEP-9967's vote: a `Note` with a `name` and an `inReplyTo`, and no `content`. A `Note` with content is a comment,
+    whatever else it names."""
     return isinstance(obj, dict) and obj.get('type') == 'Note' and isinstance(obj.get('name'), str) and \
         'inReplyTo' in obj and 'content' not in obj
 
 
 def is_poll(row) -> bool:
+    """Whether a post or comment is a poll that votes can name; None is not."""
     return _poll(row) is not None
 
 
 def vote(post: Post, name: str, owner: User, auth: Authorised) -> None:
-    """Q2: the owner's vote for the choice `name` names (the first in the poll's order, should two share it), through
-    the shared vote, which records and federates it. A choice already voted for in a poll of several answers changes
+    """The owner's vote for the choice `name` names (the first in the poll's order, should two share it), through the
+    shared vote, which records and federates it. A choice already voted for in a poll of several answers changes
     nothing there."""
     poll = _poll(post)
     if _ended(poll):
@@ -76,8 +80,8 @@ def vote(post: Post, name: str, owner: User, auth: Authorised) -> None:
 
 
 def poll_input(obj: dict) -> dict:
-    """Q4: the shared post's `poll` from a `Question`: `oneOf` or `anyOf`, 2 to 15 `Note`s of different names of 1 to
-    200 characters (trimmed), `duration` one of the website's seven, and `localOnly` true or false."""
+    """The shared post's `poll` from a `Question`: `oneOf` or `anyOf`, 2 to 15 `Note`s of different names of 1 to 200
+    characters (trimmed), `duration` one of the website's seven, and `localOnly` true or false."""
     if ('oneOf' in obj) == ('anyOf' in obj):
         raise Refused('A poll has oneOf or anyOf', 400)
     options = obj['oneOf'] if 'oneOf' in obj else obj['anyOf']

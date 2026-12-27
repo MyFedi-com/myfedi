@@ -1,7 +1,7 @@
-"""Loops both ways (spec 2026-10-30 §3.6): Loops lucy's videos reach PieFed with their thumbnail, alt text and title, and
+"""Loops both ways: Loops lucy's videos reach PieFed with their thumbnail, alt text and title, and
 through the relay a video of mia's, whom nobody here follows; comments cross both ways; a delete arrives. PieFed
 alice's video-channel upload reaches lucy's Following feed as a Loops video, and a like and an edit follow it. A first
-Follow of a Loops account, which Loops drops (U1), ends accepted. Every wait is bounded (spec 2026-10-14 §8.1)."""
+Follow of a Loops account, which Loops drops, ends accepted. Every wait is bounded."""
 import os
 import re
 import uuid
@@ -14,7 +14,8 @@ from interop.clients import Loops, PieFed, PieFedWeb, form_errors, tokens, wait_
 pytestmark = pytest.mark.interop
 
 CLIP = os.path.join(os.path.dirname(__file__), '.loops_clip.mp4')   # run.sh makes it with Loops' ffmpeg
-ARRIVAL = 120   # Loops transcodes before it federates; the U1 re-send waits LOOPS_FOLLOW_RESEND_SECONDS (10 here)
+# Loops transcodes before it federates; PieFed's re-send of a Follow waits LOOPS_FOLLOW_RESEND_SECONDS (10 here)
+ARRIVAL = 120
 
 
 @pytest.fixture(scope='module')
@@ -33,7 +34,7 @@ def query(db, sql, *args):
 
 def follow_accepted(db, piefed, follower, handle):
     """`follower` follows the Loops account `handle` and waits for Loops' Accept: the re-send covers a first Follow
-    Loops dropped (U1)."""
+    Loops dropped."""
     target = piefed.resolve(handle)['person']
     target_id = target['person']['id'] if 'person' in target else target['id']
     piefed.follow_user(target_id)
@@ -66,9 +67,9 @@ def lucy_video(db, loops, alice_follows_lucy):
 def test_a_loops_video_arrives_with_its_thumbnail_alt_text_and_title(lucy_video):
     _, caption, (_, post_type, url, title, image, alt_text, deleted, _) = lucy_video
     assert post_type == 4 and url.startswith('https://s3.test/') and url.endswith('.mp4')   # POST_TYPE_VIDEO
-    assert image and image.startswith('https://s3.test/') and image.endswith('.jpg')       # I1
-    assert alt_text == 'a test clip'                                                        # I2
-    assert title == caption and not deleted                                                 # I3
+    assert image and image.startswith('https://s3.test/') and image.endswith('.jpg')  # noqa: S101 - a test
+    assert alt_text == 'a test clip'  # noqa: S101 - a test
+    assert title == caption and not deleted  # noqa: S101 - a test
 
 
 def test_comments_cross_both_ways(db, piefed, loops, lucy_video):
@@ -135,7 +136,7 @@ def alice_video(db, loops, alices_feed_carries_community_posts):
 
 def test_alices_video_reaches_lucys_following_feed_as_a_loops_video(alice_video):
     _, title, video = alice_video
-    assert video['caption'].startswith(title)    # the title, folded into content (L2)
+    assert video['caption'].startswith(title)  # noqa: S101 - a test
     assert video['media']['src_url'].startswith('https://s3.test/')   # Loops downloaded and transcoded our mp4
 
 
@@ -155,5 +156,5 @@ def test_an_edit_of_alices_video_updates_it_on_loops(db, piefed, loops, alice_vi
 
 def test_a_first_follow_loops_drops_ends_accepted(db):
     """dora is followed by no one and follows no one on Loops: on a fresh stack her first Follow is the first activity
-    Loops sees from her, which it drops (U1). It is accepted once PieFed re-sends it."""
+    Loops sees from her, which it drops. It is accepted once PieFed re-sends it."""
     follow_accepted(db, PieFed('dora', 'interop-dora-pw'), 'dora', '@mia@loops.test')

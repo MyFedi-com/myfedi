@@ -1,9 +1,10 @@
-"""C2S stage 27 (spec docs/superpowers/specs/2026-12-26-c2s-mutes-filters-design.md): the owner's blocks of communities,
-servers and websites, mutes of people and keyword filters, written through the outbox (F3-F5, F7), read as collections
-(F2, F6), and the filters applied to the lists (F8). Changes go through the same shared actions and Filter rows as the
-website's and the Mastodon API's.
+"""The owner's blocks of communities, servers and websites, mutes of people and keyword filters in the C2S API
+(docs/superpowers/specs/2026-12-26-c2s-mutes-filters-design.md): written through the outbox, read as collections, and
+the filters applied to the lists. Changes go through the same shared actions and Filter rows as the website's and the
+Mastodon API's.
 
-c2s imports this module, as it does c2s_media; this one imports nothing of c2s."""
+c2s imports this module, as it does c2s_media; this one must import nothing of c2s.
+"""
 from __future__ import annotations
 
 from datetime import date
@@ -27,39 +28,39 @@ from app.utils import Authorised, filtered_out_communities, user_filters_home, u
     user_filters_replies
 from app.url_checks import canonical_host
 
-TITLE_LENGTH = (3, 50)   # the website's filter form (KeywordFilterEditForm)
-KEYWORDS_LENGTH = (3, 500)   # likewise: the keywords, one a line, in at most 500 characters
-PLACES = {'home': 'filter_home', 'posts': 'filter_posts', 'comments': 'filter_replies'}   # F6: the form's three
-ACTIONS = {'warn': 0, 'hide': 1}   # F6: "make semi-transparent" and "hide completely"
+TITLE_LENGTH = (3, 50)   # the website's filter form (KeywordFilterEditForm), as KEYWORDS_LENGTH
+KEYWORDS_LENGTH = (3, 500)   # characters of all the keywords, one a line
+PLACES = {'home': 'filter_home', 'posts': 'filter_posts', 'comments': 'filter_replies'}
+ACTIONS = {'warn': 0, 'hide': 1}   # Filter.hide_type
 MUTE_KINDS = ('Block', 'Ignore')
 _PG_INT_MAX = 2 ** 31 - 1
 
 
 class Refused(c2s_refusal.Refused):
-    """A request F3-F7 refuses: 400 unless it says otherwise."""
+    """A block, mute or filter request refused: 400 unless it says otherwise."""
     default_status = 400
 
 
 def _unknown() -> Refused:
-    return Refused('unknown object', 422)   # refused and absent are one answer, as the outbox's own
+    """The refusal for what is not known here or is hidden from the owner: one answer for both, as the outbox's own."""
+    return Refused('unknown object', 422)
 
 
 def _url(value) -> str | None:
+    """The URL a property names: the string itself, or a linked object's `id`."""
     if isinstance(value, dict):
         value = value.get('id')
     return value if isinstance(value, str) and value else None
 
 
 def _log(kind: str, owner: User) -> None:
-    """F9: the account and the kind, never what was named nor a keyword."""
+    """Logs the account and the kind, never what was named nor a keyword."""
     current_app.logger.info('C2S %s by account %s', kind, owner.id)
 
 
-# ------------------------------------------------------------------------------------------------- what is named
-
-
 def server_root(value) -> str | None:
-    """The host of a server's root address (`https://{host}/`), F3's name for a server; None for anything else."""
+    """The host of a server's root address (`https://{host}/`), which is how a server is named; None for anything else.
+    """
     url = _url(value)
     if url is None:
         return None
@@ -73,7 +74,7 @@ def server_root(value) -> str | None:
 
 
 def website_domain(value) -> str | None:
-    """The domain a `Link` names by its `href` (F3's name for a website); None for anything else."""
+    """The domain a `Link` names by its `href`, which is how a website is named; None for anything else."""
     if not isinstance(value, dict) or value.get('type') != 'Link' or not isinstance(value.get('href'), str):
         return None
     try:
@@ -94,8 +95,8 @@ def named_actor(value):
 
 
 def names_person(value, owner: User) -> bool:
-    """Whether `value` names someone other than the owner whom a mute may name (F5). An Ignore of anything else is of a
-    conversation (M9)."""
+    """Whether `value` names someone other than the owner whom a mute may name. An Ignore of anything else is of a
+    conversation."""
     actor = named_actor(value)
     return isinstance(actor, User) and actor.id != owner.id and visible_person(actor) is not None
 
@@ -106,6 +107,7 @@ def undoes_mute(value, owner: User) -> bool:
 
 
 def _muted_person(value, owner: User) -> User | None:
+    """The person `value` names among those the owner mutes, else None."""
     url = _url(value)
     if url is None:
         return None
@@ -113,6 +115,7 @@ def _muted_person(value, owner: User) -> User | None:
 
 
 def _community(value) -> Community | None:
+    """The community `value` names when the owner may see it here: not banned, nor hidden on this storefront."""
     actor = named_actor(value)
     if isinstance(actor, Community) and not actor.banned and not hidden_here(actor, True):
         return actor
@@ -120,18 +123,19 @@ def _community(value) -> Community | None:
 
 
 def _server(host: str) -> Instance | None:
+    """The server `host` when it is known and visible here, else None."""
     server = Instance.query.filter(Instance.domain == host).first()
     return server if server is not None and instance_visible_here(server.id) else None
 
 
 def blocks_other(value) -> bool:
-    """Whether a Block's object names a community, a server or a website (F3) rather than a person (B3)."""
+    """Whether a Block's object names a community, a server or a website rather than a person."""
     return website_domain(value) is not None or server_root(value) is not None or _community(value) is not None
 
 
 def unblocks_other(value, owner: User) -> bool:
-    """Whether an undone Block's object names a community, a server or a website (F4): a community the owner blocked
-    may be banned since, and is still theirs to unblock; one hidden here is no more named than one never known."""
+    """Whether an undone Block's object names a community, a server or a website: a community the owner blocked may be
+    banned since, and is still theirs to unblock; one hidden here is no more named than one never known."""
     return website_domain(value) is not None or server_root(value) is not None or \
         _community(value) is not None or _blocked_community(value, owner) is not None
 
@@ -145,23 +149,22 @@ def _blocked_community(value, owner: User) -> Community | None:
         .first()
 
 
-# ------------------------------------------------------------------------------------------- F3, F4: the blocks
-
-
 def _server_item(host: str) -> dict:
+    """A blocked server as the lists and the logged activities name it."""
     return {'type': 'Application', 'id': f'https://{host}/', 'name': host}
 
 
 def _website_item(name: str) -> dict:
+    """A blocked website as the lists and the logged activities name it."""
     return {'type': 'Link', 'href': f'https://{name}/', 'name': name}
 
 
 def block(value, owner: User) -> dict:
-    """The community, server or website `value` names (blocks_other says it names one), blocked (F3); what the Block
-    is served as names it."""
+    """The community, server or website `value` names (blocks_other says it names one), blocked; what the Block is
+    served as names it."""
     auth = Authorised(owner)
     if (name := website_domain(value)) is not None:
-        if host_hidden_here(name):   # a hidden domain answers as one never known, never as this server's own
+        if host_hidden_here(name):   # a hidden domain answers as one never known
             raise _unknown()
         try:
             shared_domain.block_domain(name, SRC_API, auth)
@@ -177,19 +180,19 @@ def block(value, owner: User) -> dict:
             raise _unknown()
         try:
             shared_site.block_remote_instance(server.id, SRC_API, auth)
-        except Exception as error:   # the owner's own server
+        except Exception as error:   # its one refusal: the owner's own server
             raise Refused('You cannot block your own server', 403) from error
         _log('server block', owner)
         return _server_item(server.domain)
-    community = _community(value)   # blocks_other found it
+    community = _community(value)
     shared_community.block_community(community.id, SRC_API, auth)
     _log('community block', owner)
     return community.public_url()
 
 
 def unblock(value, owner: User) -> dict | str:
-    """The block of the community, server or website `value` names (unblocks_other says it names one), lifted (F4);
-    one not in force is lifted already, but a server or website never known here is unknown."""
+    """The block of the community, server or website `value` names (unblocks_other says it names one), lifted; one not
+    in force is lifted already, but a server or website never known here is unknown."""
     auth = Authorised(owner)
     if (name := website_domain(value)) is not None:
         if host_hidden_here(name) or db.session.query(Domain.id).filter(Domain.name == name).first() is None:
@@ -204,17 +207,14 @@ def unblock(value, owner: User) -> dict | str:
         shared_site.unblock_remote_instance(server.id, SRC_API, auth)
         _log('server unblock', owner)
         return _server_item(server.domain)
-    community = _blocked_community(value, owner) or _community(value)   # unblocks_other found one of them
+    community = _blocked_community(value, owner) or _community(value)
     shared_community.unblock_community(community.id, SRC_API, auth)
     _log('community unblock', owner)
     return community.public_url()
 
 
-# ---------------------------------------------------------------------------------------------- F5: the mutes
-
-
 def mute(value, owner: User) -> str:
-    """The person `value` names, muted until unmuted, their notifications too (§4.5b)."""
+    """The person `value` names, muted until unmuted, their notifications too."""
     person = named_actor(value)
     shared_user.mute_user(person.id, True, 0, SRC_API, Authorised(owner))
     _log('mute', owner)
@@ -224,16 +224,13 @@ def mute(value, owner: User) -> str:
 def unmute(value, owner: User) -> str:
     """The mute of the person `value` names, lifted; found among those muted by the address the list gives them."""
     person = _muted_person(value, owner)
-    if person is None and names_person(value, owner):   # undoes_mute found one or the other
+    if person is None and names_person(value, owner):
         person = named_actor(value)
-    if person is None:   # an Ignore of anything else hid a conversation (M9), which is not undone
+    if person is None:   # the Ignore hid a conversation, which cannot be undone
         raise Refused('unsupported activity', 422)
     shared_user.unmute_user(person.id, SRC_API, Authorised(owner))
     _log('unmute', owner)
     return person.public_url()
-
-
-# ----------------------------------------------------------------------------------------------- F2: the lists
 
 
 def _blocked_communities(owner: User):
@@ -251,7 +248,7 @@ def _muted_people(owner: User):
 
 
 def list_page(owner: User, term: str, number: int, size: int, community_item, person_item) -> tuple[list, bool]:
-    """One numbered page of one of the owner's lists (F2), the latest first: its items, and whether another follows.
+    """One numbered page of one of the owner's lists, the latest first: its items, and whether another follows.
     `community_item` and `person_item` draw a community and a person as the other owner reads do."""
     offset = (number - 1) * size
     if term == 'blockedCommunities':
@@ -273,7 +270,7 @@ def list_page(owner: User, term: str, number: int, size: int, community_item, pe
         rows = rows.order_by(DomainBlock.created_at.desc().nulls_last(), Domain.id.desc())
         rows = rows.offset(offset).limit(size + 1).all()
         draw = lambda website: _website_item(website.name)   # noqa: E731
-    else:   # muted: an expired mute is no mute (muted_ids)
+    else:   # the muted; an expired mute is no mute
         still = shared_user.muted_ids(owner.id)
         rows = _muted_people(owner).filter(User.id.in_(still or (0,))).order_by(UserMute.id.desc()) \
             .offset(offset).limit(size + 1).all()
@@ -281,14 +278,13 @@ def list_page(owner: User, term: str, number: int, size: int, community_item, pe
     return [draw(row) for row in rows[:size]], len(rows) > size
 
 
-# --------------------------------------------------------------------------------------------- F6, F7: filters
-
-
 def filter_url(owner: User, row: Filter) -> str:
+    """A filter's id: under its owner's address."""
     return f'{owner.public_url()}/filters/{row.id}'
 
 
 def filter_item(owner: User, row: Filter) -> dict:
+    """A filter as its owner reads and writes it, `endTime` only when it expires."""
     item = {'type': 'Filter', 'id': filter_url(owner, row), 'name': row.title or '',
             'keywords': [line.strip() for line in (row.keywords or '').splitlines() if line.strip()],
             'places': [place for place, column in PLACES.items() if getattr(row, column)],
@@ -299,6 +295,7 @@ def filter_item(owner: User, row: Filter) -> dict:
 
 
 def filters_page(owner: User, number: int, size: int) -> tuple[list, bool]:
+    """One numbered page of the owner's filters, the newest first, and whether another follows."""
     rows = Filter.query.filter(Filter.user_id == owner.id).order_by(Filter.id.desc()) \
         .offset((number - 1) * size).limit(size + 1).all()
     return [filter_item(owner, row) for row in rows[:size]], len(rows) > size
@@ -317,6 +314,7 @@ def own_filter(owner: User, value) -> Filter | None:
 
 
 def is_filter(value) -> bool:
+    """Whether an activity's object is a keyword filter, which the outbox hands to this module."""
     return isinstance(value, dict) and value.get('type') == 'Filter'
 
 
@@ -364,6 +362,7 @@ def _saved(owner: User) -> None:
 
 
 def create_filter(obj: dict, owner: User) -> dict:
+    """A new filter from a Create's object, after the website's checks; answers it as the owner reads it."""
     row = Filter(user_id=owner.id)
     _fields(row, obj)
     db.session.add(row)
@@ -373,6 +372,7 @@ def create_filter(obj: dict, owner: User) -> dict:
 
 
 def update_filter(obj: dict, owner: User) -> dict:
+    """The owner's filter that an Update names, with every field replaced; refused when it is not theirs."""
     row = own_filter(owner, obj)
     if row is None:
         raise _unknown()
@@ -389,9 +389,6 @@ def delete_filter(row: Filter, owner: User) -> str:
     _saved(owner)
     _log('filter deleted', owner)
     return url
-
-
-# --------------------------------------------------------------------------------------- F8: filtered items
 
 
 def _in_force(owner: User, place: str) -> list[tuple[str, bool, list[str]]]:
@@ -414,9 +411,9 @@ def _caught(obj, owner: User, filters: list) -> tuple[str, bool] | None:
 
 
 def screened(owner: User, place: str, objects: list, items: list[dict]) -> list[dict]:
-    """`items`, drawn from `objects`, as the owner's filters for `place` show them (F8): one caught by a filter that
-    hides completely left out, unless it is a comment, which the website shows collapsed whatever the filter (R168);
-    one caught by any other marked `filtered` with the filter's name."""
+    """`items`, drawn from `objects`, as the owner's filters for `place` show them: one caught by a filter that hides
+    completely left out, unless it is a comment, which the website shows collapsed whatever the filter; one caught by
+    any other marked `filtered` with the filter's name."""
     filters = _in_force(owner, place)
     if not filters:
         return items
@@ -433,11 +430,12 @@ def screened(owner: User, place: str, objects: list, items: list[dict]) -> list[
 
 
 def page_number(raw: str | None, last: int) -> int:
-    """A list's `page` (F2, F6): from 1 to `last`, anything else page 1."""
+    """A list's `page`: from 1 to `last`, anything else page 1."""
     raw = raw or ''
     number = int(raw) if raw.isascii() and raw.isdigit() and len(raw) <= 4 else 1
     return number if 1 <= number <= last else 1
 
 
 def requested_page(last: int) -> int:
+    """The `page` this request asks for, bounded as page_number does."""
     return page_number(request.args.get('page'), last)

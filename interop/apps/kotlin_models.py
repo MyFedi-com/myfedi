@@ -2,7 +2,7 @@
 for each data class, every property it decodes, its Kotlin type and whether it may be missing; for each enum, the
 values it takes. tests/lemmy_app_contract.py checks the API's answers against it. Jerboa decodes with
 ignoreUnknownKeys only, so a property that is neither nullable nor defaulted is required: a missing one throws, and
-the whole answer fails (spec 2026-11-10-lemmy-v3-design §2).
+the whole answer fails.
 
     python3 -m interop.apps.kotlin_models <datatypes dir>[:<dir>...] <enums file> '<library version>' <RootClass>... \
         > tests/fixtures/jerboa_models.json
@@ -23,6 +23,7 @@ ALIAS = re.compile(r'typealias\s+(\w+)\s*=\s*([\w<>?, .]+)')
 
 
 def _parameters(source: str, start: int) -> str:
+    """A constructor's parameter list, up to its closing parenthesis."""
     depth, i = 1, start
     while depth and i < len(source):
         depth += {'(': 1, ')': -1}.get(source[i], 0)
@@ -31,6 +32,7 @@ def _parameters(source: str, start: int) -> str:
 
 
 def _enum_values(body: str) -> list[str]:
+    """An enum's JSON values: the @SerialName where there is one, else the entry's name."""
     values = []
     for entry in body.split(';')[0].split('\n'):
         match = re.match(r'\s*(?:@SerialName\("([^"]+)"\)\s*)?([A-Z]\w*)\s*(?:\([^)]*\))?\s*,?\s*$', entry)
@@ -40,6 +42,7 @@ def _enum_values(body: str) -> list[str]:
 
 
 def read(directories: list[str], enums_file: str) -> dict:
+    """Every data class and enum in the sources, with type aliases resolved."""
     classes, enums, aliases = {}, {}, {}
     sources = [os.path.join(directory, name) for directory in directories for name in sorted(os.listdir(directory))
                if name.endswith('.kt')]

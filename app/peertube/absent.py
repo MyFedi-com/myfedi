@@ -1,7 +1,7 @@
-"""Every PeerTube operation PieFed has no form of, answered as PeerTube answers for nothing there (spec
-2026-11-30-peertube-pixelfed-completion §3.4, O4, O5): an empty list where none is true, 404 for an id of something
-never kept, 403 with the reason for a write PieFed cannot do or a feature that is off, and PeerTube's remaining
-administration refused to everyone. The two writes accepted are ones whose end state already holds.
+"""Every PeerTube operation PieFed has no form of, answered as PeerTube answers for nothing there: an empty list where
+none is true, 404 for an id of something never kept, 403 with the reason for a write PieFed cannot do or a feature that
+is off, and PeerTube's remaining administration refused to everyone. The two writes accepted are ones whose end state
+already holds.
 
 Each route asks for the token PeerTube's does: a read of the instance takes one optionally (so a private domain still
 asks first), a person's or an admin's needs one, and a runner's or a client log's none.
@@ -33,7 +33,6 @@ LANGUAGE = 'The interface language is a setting on the web here'
 
 # path, methods, answer, who may ask, the refusal's reason (or the empty answer's body), what the path names
 TABLE = [
-    # the instance's administration
     ('/api/v1/config/custom', ['PUT', 'DELETE'], ADMIN, PERSON, None, None),
     ('/api/v1/config/instance-banner/pick', ['POST'], ADMIN, PERSON, None, None),
     ('/api/v1/config/instance-banner', ['DELETE'], ADMIN, PERSON, None, None),
@@ -51,7 +50,6 @@ TABLE = [
     ('/api/v1/server/following/<_ref>', ['DELETE'], ADMIN, PERSON, None, None),
     ('/api/v1/videos/<video_id>/<any(hls, "web-videos"):_kind>', ['DELETE'], ADMIN, PERSON, None, None),
     ('/api/v1/videos/<video_id>/transcoding', ['POST'], ADMIN, PERSON, None, None),
-    # servers: app.peertube.admin, as the federation page's blocklist
     ('/api/v1/server/redundancy/<_ref>', ['PUT'], ADMIN, PERSON, None, None),
     ('/api/v1/server/redundancy/videos', ['GET', 'POST'], ADMIN, PERSON, None, None),
     ('/api/v1/server/redundancy/videos/<_ref>', ['DELETE'], ADMIN, PERSON, None, None),
@@ -61,7 +59,6 @@ TABLE = [
     ('/api/v1/plugins/<_ref>/settings', ['PUT'], ADMIN, PERSON, None, None),
     ('/api/v1/watched-words/server/<any(subscriptions):_kind>', ['GET', 'POST'], ADMIN, PERSON, None, None),
     ('/api/v1/watched-words/server/subscriptions/<_ref>', ['DELETE'], ADMIN, PERSON, None, None),
-    # writes PieFed cannot do, or does on the web alone (O5), and features its config says are off
     ('/api/v1/users/<int:user_id>/reset-password', ['POST'], REFUSED, OPEN,
      'Reset the password from the emailed link', None),
     ('/api/v1/users/<int:user_id>/imports/import-resumable', ['POST', 'PUT', 'DELETE'], REFUSED, PERSON,
@@ -105,7 +102,6 @@ TABLE = [
      None),
     ('/api/v1/watched-words/accounts/<handle>/lists/<_ref>', ['PUT', 'DELETE'], REFUSED, PERSON, WORDS, None),
     ('/api/v1/watched-words/accounts/<handle>/subscriptions/<_ref>', ['DELETE'], REFUSED, PERSON, WORDS, None),
-    # ids of things never kept here
     ('/api/v1/custom-pages/homepage/instance', ['GET'], MISSING, OPTIONAL, None, None),
     ('/api/v1/users/<int:user_id>/imports/latest', ['GET'], MISSING, PERSON, None, None),
     ('/api/v1/users/<int:user_id>/exports', ['GET'], MISSING, PERSON, None, None),
@@ -133,13 +129,11 @@ TABLE = [
     ('/api/v1/videos/<video_id>/comments/<int:comment_id>/approve', ['POST'], MISSING, PERSON, None, None),
     ('/api/v1/server/blocklist/public-log', ['GET'], MISSING, OPTIONAL, None, None),
     ('/api/v1/plugins/<_ref>/public-settings', ['GET'], MISSING, OPTIONAL, None, None),
-    # no plugin is installed or offered: the lists are empty and any one named is not found
     ('/api/v1/plugins/<_ref>', ['GET'], MISSING, PERSON, None, None),
     ('/api/v1/plugins/<_ref>/registered-settings', ['GET'], MISSING, PERSON, None, None),
     ('/feeds/<any(videos, "video-comments", subscriptions):_kind>.<_ref>', ['GET'], MISSING, OPTIONAL, None,
      None),
     ('/feeds/podcast/videos.xml', ['GET'], MISSING, OPTIONAL, None, None),
-    # none: an empty answer, of something that exists when the path names it
     ('/api/v1/server/followers', ['GET'], EMPTY, OPTIONAL, None, None),
     ('/api/v1/users/me/videos/imports', ['GET'], EMPTY, PERSON, None, None),
     ('/api/v1/videos/ownership', ['GET'], EMPTY, PERSON, None, None),
@@ -159,9 +153,8 @@ TABLE = [
      'channel'),
     ('/api/v1/video-playlists/privacies', ['GET'], EMPTY, OPTIONAL, {'1': 'Public', '2': 'Unlisted', '3': 'Private'},
      None),
-    # accepted: the state asked for already holds
-    ('/api/v1/users/me/new-feature-info/read', ['POST'], ACCEPTED, PERSON, None, None),   # none is shown
-    ('/api/v1/metrics/playback', ['POST'], ACCEPTED, OPEN, None, None),   # kept nowhere, as views (W2.2)
+    ('/api/v1/users/me/new-feature-info/read', ['POST'], ACCEPTED, PERSON, None, None),
+    ('/api/v1/metrics/playback', ['POST'], ACCEPTED, OPEN, None, None),
 ]
 
 FINDERS = {'video': lambda kwargs: find_video(kwargs['video_id']),
@@ -170,6 +163,8 @@ FINDERS = {'video': lambda kwargs: find_video(kwargs['video_id']),
 
 
 def answer(kind: str, detail, names):
+    """The view of one TABLE row. `names` is the FINDERS key of what the path names, which must exist for this reader
+    first."""
     def view(**kwargs):
         if names is not None and FINDERS[names](kwargs) is None:
             return not_found()
@@ -186,6 +181,7 @@ def answer(kind: str, detail, names):
 
 
 def endpoint_of(path: str, methods: list) -> str:
+    """An endpoint name unique to a path and its methods."""
     return 'absent_' + re.sub(r'\W+', '_', path).strip('_') + '_' + '_'.join(method.lower() for method in methods)
 
 

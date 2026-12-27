@@ -1,6 +1,6 @@
-"""What an API route asks of an OAuth token (plan W0.2 step 6; spec
-docs/superpowers/specs/2026-11-07-mastodon-client-api-design.md §3.1, §5): unrevoked, its person still able to sign in,
-its scopes covering the route. Refusals are Mastodon's."""
+"""What an API route asks of an OAuth token: unrevoked, its person still able to sign in, its scopes covering the route.
+Refusals are Mastodon's.
+"""
 from datetime import timedelta
 from functools import wraps
 
@@ -27,6 +27,7 @@ def bearer_token() -> OAuthToken | None:
 
 
 def _refuse(status: int, error: str):
+    """Mastodon's JSON error, with RFC 6750's challenge on a 401."""
     response = jsonify({'error': error})
     if status == 401:
         # RFC 6750 §3.1: a request that lacks any authentication information (none, or another scheme) gets the
@@ -45,6 +46,9 @@ def insufficient_scope(scope: str):
 
 
 def record_use(token: OAuthToken) -> None:
+    """Note when `token` was last used, for the authorised apps page. Written at most once an hour, to spare a commit on
+    every request.
+    """
     now = utcnow()
     if token.last_used_at is None or token.last_used_at < now - LAST_USED_RESOLUTION:
         token.last_used_at = now
@@ -53,11 +57,13 @@ def record_use(token: OAuthToken) -> None:
 
 def require_oauth(scope: str | None = None, user_required: bool = True, optional: bool = False, public: bool = False):
     """The route needs a token covering `scope`, and one acting for a person unless `user_required` is False. Sets
-    g.oauth_token and g.oauth_user (None for an app's own token, or for nobody). With `optional`, a request with no
+    g.oauth_token and g.oauth_user (None for an app's own token, or for nobody). The request then acts as on the
+    person's home domain. On a private instance an app's own token is refused. With `optional`, a request with no
     Authorization header comes in as nobody, as Mastodon's public reads do, except on a private instance; a header
     that does not check out is still refused. With `public`, the route answers what the web serves logged out on a
     private instance too (its about, privacy and sign-up pages: app.login_gate.OPEN), so neither nobody nor an app's
-    own token is refused there."""
+    own token is refused there.
+    """
     def decorator(view):
         @wraps(view)
         def guarded(*args, **kwargs):
@@ -70,12 +76,12 @@ def require_oauth(scope: str | None = None, user_required: bool = True, optional
             if scope is not None and not covers(token.scope, scope):
                 return insufficient_scope(scope)
             if token.user_id is None and login_required_here() and not public:
-                return _refuse(401, 'The access token is invalid')   # spec §5: on a private instance, a person's only
+                return _refuse(401, 'The access token is invalid')
             if user_required and token.user_id is None:
                 return _refuse(422, 'This method requires an authenticated user')
             user = db.session.get(User, token.user_id) if token.user_id else None
             if user is not None:
-                act_in_this_request(user.home_domain())   # its fetches name its domain, as the alpha API's do
+                act_in_this_request(user.home_domain())
             record_use(token)
             g.oauth_token, g.oauth_user = token, user
             return view(*args, **kwargs)

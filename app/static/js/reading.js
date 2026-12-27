@@ -1,15 +1,19 @@
-// Where you stopped, and what is new (calm reading spec §7), on a post's page. Kept in this browser only, one entry
-// per post in localStorage: the scroll position and when the page was last opened (the server's time, from the page,
-// so a device's wrong clock does not matter). Entries go after 30 days and beyond the newest 500 (owner ruling CR2).
-//   - Back on a post opened at the top, a "Continue where you left off" button scrolls to where the reader was. It
-//     never scrolls by itself, and goes once used or once the reader scrolls.
-//   - Comments posted since the last visit are marked New, and a line above the comments says how many, with a link
-//     to the first. Comments htmx brings in later are marked against the same visit. The first visit marks nothing.
+/**
+ * Where you stopped, and what is new, on a post's page. Kept in this browser only, one entry per post in
+ * localStorage: the scroll position (y), when the post was last visited by the server's clock (s), and when the entry
+ * was last touched by this device's (t). Comments are compared with `s`, so a device's wrong clock does not matter.
+ *
+ * - Back on a post opened at the top, a "Continue where you left off" button scrolls to where the reader was. It
+ *   never scrolls by itself, and goes once used or once the reader scrolls.
+ * - Comments posted since the last visit are marked New, and a line above the comments says how many, with a link
+ *   to the first. Comments htmx brings in later are marked against the same visit. The first visit marks nothing.
+ */
 
 export const KEY = 'm-reading';
 export const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 export const KEEP_MAX = 500;
 
+/** Every post's entry, or {} when there are none or they cannot be read. */
 export function load(storage) {
     try {
         const value = JSON.parse(storage.getItem(KEY) || '{}');
@@ -19,7 +23,7 @@ export function load(storage) {
     }
 }
 
-// The entries touched in the last 30 days, the newest 500 of them.
+/** The entries touched within KEEP_MS, the newest KEEP_MAX of them. */
 export function prune(entries, now) {
     const kept = Object.entries(entries)
         .filter(([, entry]) => entry && typeof entry.t === 'number' && now - entry.t <= KEEP_MS)
@@ -28,6 +32,7 @@ export function prune(entries, now) {
     return Object.fromEntries(kept);
 }
 
+/** Stores the entries. Returns false when the browser refuses; never throws. */
 export function save(storage, entries) {
     try {
         storage.setItem(KEY, JSON.stringify(entries));
@@ -37,13 +42,16 @@ export function save(storage, entries) {
     }
 }
 
+/** A date's milliseconds, or null when it is not one. */
 function time(value) {
     const ms = Date.parse(value);
     return Number.isNaN(ms) ? null : ms;
 }
 
-// Mark the comments in `root` posted after `seen` (not the reader's own, not ones already looked at). Returns how many
-// it marked, and the first of them in page order.
+/**
+ * Marks the comments in `root` posted after `seen` (not the reader's own, not ones already looked at). Returns how
+ * many it marked, and the first of them in page order.
+ */
 export function markNew(document, root, seen, label) {
     const since = time(seen);
     let count = 0;
@@ -79,7 +87,7 @@ export function markNew(document, root, seen, label) {
     return { count, first };
 }
 
-// The line above the comments: how many are new, and a link to the first. One line, updated as more arrive.
+/** The line above the comments: how many are new, and a link to the first. One line, updated as more arrive. */
 export function summarise(document, section, state, strings) {
     if (!section || !state.count) {
         return null;
@@ -100,7 +108,10 @@ export function summarise(document, section, state, strings) {
     return line;
 }
 
-// Saved when the page is hidden or left: the position if the reader is more than a screen down, else none.
+/**
+ * The entries with this post's position, for when the page is hidden or left: kept if the reader is more than a
+ * screen down, else dropped.
+ */
 export function remember(entries, postId, win, now) {
     const entry = { ...(entries[postId] || {}), t: now };
     if (win.scrollY > win.innerHeight) {
@@ -111,6 +122,10 @@ export function remember(entries, postId, win, now) {
     return { ...entries, [postId]: entry };
 }
 
+/**
+ * Shows the button for a stored position more than a screen down, unless the page has already scrolled or its address
+ * names a place in it. Returns the button, or null.
+ */
 export function offerResume(document, win, entry, label) {
     if (!entry || typeof entry.y !== 'number' || entry.y <= win.innerHeight || win.scrollY > 0
             || (win.location && win.location.hash)) {
@@ -130,6 +145,10 @@ export function offerResume(document, win, entry, label) {
     return button;
 }
 
+/**
+ * Starts all of it on a post's page; the post, the server's time and the translated words are on the module's own
+ * script tag. Returns null on any other page.
+ */
 export function setup(document, win, storage, now = Date.now()) {
     const script = document.querySelector('script[id="m-reading-js"]');   // a <script>, which no post's text can be
     if (!script || !script.dataset.post) {

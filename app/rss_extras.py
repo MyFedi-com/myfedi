@@ -48,7 +48,7 @@ class SlashEntryExtension(BaseExtension):
         self._comments = str(value)
 
 PODCAST_NS = 'https://podcastindex.org/namespace/1.0'
-# Podcast Namespace 1.0, <podcast:guid>: the namespace its UUIDv5 values are made in
+# the namespace of <podcast:guid>'s UUIDv5 values, fixed by Podcast Namespace 1.0
 PODCAST_GUID_NAMESPACE = uuid.UUID('ead4c236-bf58-58c6-a2c6-a6b28d128cb6')
 
 
@@ -59,17 +59,19 @@ def podcast_guid(feed_url: str) -> str:
 
 
 class PodcastIndexExtension(BaseExtension):
-    """The Podcasting 2.0 tags feedgen has no extension for (spec §4.5): the channel's <podcast:locked> and
-    <podcast:guid>. The namespace allows <podcast:guid> only on the channel (parent <channel>, count single): an
-    episode is told apart by its RSS <guid>."""
+    """The Podcasting 2.0 tags feedgen has no extension for: the channel's <podcast:locked> and <podcast:guid>. The
+    namespace allows <podcast:guid> only on the channel (parent <channel>, count single): an episode is told apart by
+    its RSS <guid>."""
     def __init__(self):
         self._locked = None
         self._guid = None
 
     def extend_ns(self):
+        """Called by feedgen while it renders: the namespace these tags are in."""
         return {'podcast': PODCAST_NS}
 
     def extend_rss(self, rss_feed):
+        """Called by feedgen while it renders: adds the tags that were set to the channel."""
         if self._locked is not None:
             xml_elem('{%s}locked' % PODCAST_NS, rss_feed[0]).text = self._locked
         if self._guid:
@@ -77,24 +79,26 @@ class PodcastIndexExtension(BaseExtension):
         return rss_feed
 
     def locked(self, value: bool):
+        """Whether other podcast hosts are asked not to import this show."""
         self._locked = 'yes' if value else 'no'
 
     def guid(self, value: str):
+        """Sets the show's <podcast:guid>, as podcast_guid makes it."""
         self._guid = value
 ####################################################################################################
 
 
 def itunes_image_ok(url) -> bool:
-    """feedgen's itunes:image takes only a URL ending exactly in .jpg or .png (a channel's silently drops any other,
-    an item's raises), so those are the only images this feed offers it. A control character is refused too: lxml
-    raises on one when the feed is rendered, which would fail the whole feed for one image."""
+    """feedgen's itunes:image takes only a URL ending exactly in .jpg or .png (a channel's silently drops any other, an
+    item's raises), so those are the only images this feed offers it. A control character is refused too: lxml raises on
+    one when the feed is rendered, which would fail the whole feed for one image."""
     return (isinstance(url, str) and not has_unsafe_url_scheme(url) and url.endswith(('.jpg', '.png'))
             and _is_valid_xml_utf8(url))
 
 
 @dataclass
 class PodcastChannel:
-    """A podcast community's show fields for its feed (spec §3.3, §10 A17.6)."""
+    """A podcast community's show fields for its feed."""
     category: str | None
     image: str
     author: str
@@ -102,13 +106,13 @@ class PodcastChannel:
 
 
 def episode_item_fields(post) -> dict:
-    """What an episode's feed item adds (A17.6), from its media record and episode fields."""
+    """What an episode's feed item adds, from its media record and episode fields."""
     media = media_of(post)
     episode = episode_of(post)
     fields = {'enclosure': (post.url, str(media['bytes']), media['mime']), 'duration': media['duration_s'],
               'explicit': 'yes' if episode.get('explicit') or post.nsfw or post.nsfl else 'no'}
     for key in ('episode_number', 'season'):
-        if type(episode.get(key)) is int and episode[key] >= 1:   # a stored value is trusted only in this shape
+        if type(episode.get(key)) is int and episode[key] >= 1:  # a stored value is trusted only in this shape
             fields[key] = episode[key]
     if post.image is not None and itunes_image_ok(post.image.source_url):
         fields['image'] = post.image.source_url
@@ -128,7 +132,7 @@ class RSSFeed:
         fg.register_extension('slash', SlashExtension, SlashEntryExtension)
         fg.load_extension('dc')
 
-        # A string the community's owner chose can hold a character XML forbids; lxml would fail the whole feed
+        # A string the community's owner chose can hold a character XML forbids; lxml would fail the whole feed.
         fg.title(title if _is_valid_xml_utf8(title) else link)
         fg.subtitle(description if _is_valid_xml_utf8(description) else ' ')
         if logo:
@@ -216,14 +220,14 @@ class RSSFeed:
         if podcast:
             fields = episode_item_fields(post)
             url, length, mime = fields['enclosure']
-            fields['enclosure'] = (storefront_link(url), length, mime)   # a stored URL, shown on this storefront
+            fields['enclosure'] = (storefront_link(url), length, mime)
             if 'image' in fields:
                 fields['image'] = storefront_link(fields['image'])
             cls._add_episode(fe, fields)
 
     @staticmethod
     def _add_episode(entry, fields):
-        """What an episode's fields add to one feed entry (A17.6). The feed and its fuzz target both write them here."""
+        """What an episode's fields add to one feed entry. The feed and its fuzz target both write them here."""
         entry.enclosure(*fields['enclosure'])
         entry.podcast.itunes_duration(fields['duration'])
         entry.podcast.itunes_explicit(fields['explicit'])
@@ -257,10 +261,10 @@ class RSSFeed:
         :post    Post
         :fe      FeedEntry object
         """
-        gallery = post.gallery_pictures()   # not the rows remembering a blocked image
+        gallery = post.gallery_pictures()  # not the rows remembering a blocked image
         for file in gallery:
             url = file.source_url
-            medium = {'url': storefront_link(url)}   # a stored URL, shown on this storefront
+            medium = {'url': storefront_link(url)}
             type = mimetype_from_url(url)
             if type:
                 medium['type'] = type
@@ -273,7 +277,7 @@ class RSSFeed:
         url = post.url
         if not url:  # image is only used when post.url is not None, so the thumbnail for galleries will not be used unless it's given as URL.
             return
-        medium = {'url': storefront_link(url)}   # a stored URL, shown on this storefront
+        medium = {'url': storefront_link(url)}
         type = mimetype_from_url(url)
         if type:
             medium['type'] = type

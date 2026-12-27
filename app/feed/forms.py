@@ -8,8 +8,7 @@ from wtforms.validators import DataRequired, Length, Optional
 
 from app.local_names import local_named
 from app.models import Blocklist, Community, Feed, User
-# The module, not the names: app.shared.feed reaches this file through a blueprint
-# package before they are defined (import cycle: app.shared.feed)
+# The module, not the names: app.shared.feed reaches this file through a blueprint package before they are defined.
 import app.shared.feed as shared_feed
 from app.utils import apply_feed_url_rules
 
@@ -33,16 +32,14 @@ class AddCopyFeedForm(FlaskForm):
     def validate(self, extra_validators=None):
         if not super().validate():
             return False
-        # an absent or disabled input reads as '' (app/form_input.py); a POST without
-        # the field is a form error, as a blank one is, not a 500.
         if not self.url.data or self.url.data.strip() == '':
             self.url.errors.append(_l('Url is required.'))
             return False
         else:
             if not apply_feed_url_rules(self):
                 return False
-            # apply_feed_url_rules compares the url as typed, but make_feed stores it
-            # slugified, so 'afeed_' passed there and collided with 'afeed' (D681)
+            # apply_feed_url_rules compares the url as typed, but make_feed stores it slugified: 'afeed_' would pass
+            # there and collide with 'afeed'
             name = shared_feed.feed_machine_name(self.url.data, self.public.data, current_user)
             # a feed's name, and the user and community names it may not take, are unique on the owner's home domain
             domain = current_user.home_domain()
@@ -80,7 +77,7 @@ class AddCopyFeedForm(FlaskForm):
 
 class EditFeedForm(FlaskForm):
     feed_id = 0
-    feed_domain = None   # the edited feed's home domain (the route sets it): a new name is unique there
+    feed_domain = None  # the edited feed's home domain, set by the route: a new name must be unique there
     title = StringField(_l('Name'), validators=[DataRequired()])
     url = StringField(_l('Url'), validators=[Length(max=50)])
     description = TextAreaField(_l('Description'))
@@ -99,15 +96,15 @@ class EditFeedForm(FlaskForm):
     def validate(self, extra_validators=None):
         if not super().validate():
             return False
-        if self.url.raw_data:  # sent: when editing a feed with subscribers this field is disabled, and absent
+        if self.url.raw_data:  # absent when the field is disabled, as for a feed with subscribers
             if self.url.data.strip() == '':
-                self.url.errors.append(_l('Url is required.'))  # D740: the create form's message
+                self.url.errors.append(_l('Url is required.'))
                 return False
             else:
                 if not apply_feed_url_rules(self):
                     return False
-                # apply_feed_url_rules compares the url as typed, but edit_feed stores it slugified: 'news_' is 'news'
-                # (D681, as AddCopyFeedForm checks it). Checked on the feed's own domain, the feed itself aside.
+                # apply_feed_url_rules compares the url as typed, but edit_feed stores it slugified: 'news_' is 'news'.
+                # Checked on the feed's own domain, the feed itself aside.
                 owner = SimpleNamespace(user_name=getattr(self, 'owner_user_name', current_user.user_name))
                 name = shared_feed.feed_machine_name(self.url.data, self.public.data, owner)
                 domain = self.feed_domain or current_user.home_domain()

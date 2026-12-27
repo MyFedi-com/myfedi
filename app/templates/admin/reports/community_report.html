@@ -1,3 +1,4 @@
+{# One row of the report queue: a reported community. admin/reports.html includes it by the report's type. -#}
 <tr class="align-middle" id="report_{{ report.id }}">
     {% include "admin/reports/_select.html" %}
     <td width="*">
@@ -16,8 +17,7 @@
                         {% if report.targets.suspect_community_name %}
                             {{ target_link(report.targets, 'suspect_community_name', 'text-start') }}
                         {% else %}
-                            {# a report stored before D1393 added the name: show the
-                               id as text rather than guess a url from it #}
+                            {# an older report stored no name: show the id as text rather than guess a url from it #}
                             <p>{{ _('Community') }} {{ report.suspect_community_id }}</p>
                         {% endif %}
                     </div>

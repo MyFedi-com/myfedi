@@ -1,11 +1,9 @@
-"""Mastodon's paging (plan W1.2): `max_id`, `since_id` and `min_id` bound a page, `limit` sizes it (20, at most 40),
-and a `Link` header names the next and previous pages, without which some apps show no second page (plan W1.0
-inventory).
+"""Mastodon's paging: `max_id`, `since_id` and `min_id` bound a page, `limit` sizes it (20, at most 40), and a `Link`
+header names the next and previous pages, without which some apps show no second page.
 
 A timeline may draw on posts and comments both. Each source is ordered by (posted_at, table, row id), which the
 posted_at index serves, and is cut at the bounds; the page is the top of the sources merged. Ids follow that order to
-the second (app.mastodon.ids).
-"""
+the second (app.mastodon.ids)."""
 from dataclasses import dataclass
 from urllib.parse import urlencode
 
@@ -22,6 +20,7 @@ _BOUNDS = ('max_id', 'since_id', 'min_id')
 
 @dataclass(frozen=True)
 class Window:
+    """The page a request asks for, made by `window`: each bound a (posted, table, row id) or None, and the size."""
     max_id: tuple | None
     since_id: tuple | None
     min_id: tuple | None
@@ -46,15 +45,18 @@ class Source:
 
 
 def _posted_column(model):
-    # a comment from before posted_at was kept has only created_at (app.mastodon.ids.posted)
+    """When a row was posted, in SQL, as app.mastodon.ids.posted. Only a comment can lack posted_at; it then has
+    created_at."""
     return func.coalesce(model.posted_at, model.created_at) if model is PostReply else model.posted_at
 
 
 def _kind(model) -> int:
+    """app.mastodon.ids.kind_of for a model."""
     return 1 if model is PostReply else 0
 
 
 def _before(model, at: tuple):
+    """The clause for the rows older than `at`, a bound, in the merged order."""
     when, kind, row_id = at
     column = _posted_column(model)
     if _kind(model) < kind:
@@ -65,6 +67,7 @@ def _before(model, at: tuple):
 
 
 def _after(model, at: tuple):
+    """The clause for the rows newer than `at`, as _before."""
     when, kind, row_id = at
     column = _posted_column(model)
     if _kind(model) > kind:
@@ -75,13 +78,14 @@ def _after(model, at: tuple):
 
 
 def _key(row) -> tuple:
+    """The merged order's key of a row."""
     return posted(row), kind_of(row), row.id
 
 
 def page(sources: list[Source], win: Window) -> list:
     """The rows of one page, newest first."""
     rows = []
-    ascending = win.min_id is not None   # the oldest rows newer than min_id, as Mastodon gives them
+    ascending = win.min_id is not None  # the page is the oldest rows newer than min_id, as Mastodon gives them
     for source in sources:
         query, model = source.query, source.model
         if win.max_id is not None:

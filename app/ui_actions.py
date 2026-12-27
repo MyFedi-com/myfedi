@@ -1,14 +1,13 @@
-"""Actions that work without JavaScript (modern UI spec MU1; plan P1 task 3).
+"""Actions that work without JavaScript.
 
-A vote, a bookmark or a notification toggle is an htmx POST that answers with a fragment to swap in. A modern page
-puts each of those buttons in a real form, so with scripts off the browser posts the same form to the same route and
-would be shown that bare fragment as a page. `fragment_or_back` sends it back to the page it came from instead.
+A vote, a bookmark or a notification toggle is an htmx POST that answers with a fragment to swap in. A modern page puts
+each of those buttons in a real form, so with scripts off the browser posts the same form to the same route and would be
+shown that bare fragment as a page. `fragment_or_back` sends it back to the page it came from instead.
 
-Opt-in, so nothing else changes: the modern form carries a hidden `FIELD`, and only a POST with that field and without
-`HX-Request` is sent back. htmx submits the field too, with its header, and gets the fragment as before; classic pages
-and every other client never send the field. Only the answer's shape changes, never what the route decides, and a
-redirect or an error from the route passes through as it is. The way back is `back()`, which follows the Referer only
-when it is on this site.
+Opt-in: the modern form carries a hidden `FIELD`, and only a POST with that field and without `HX-Request` is sent back.
+htmx submits the field too, with its header, and gets the fragment; classic pages and every other client never send the
+field. Only the answer's shape changes, never what the route decides, and a redirect or an error from the route passes
+through as it is. The way back is `back()`, which follows the Referer only when it is on this site.
 """
 from __future__ import annotations
 
@@ -39,28 +38,35 @@ def fragment_or_back(default: str | Callable[..., str] = '/'):
 
 
 def to_post(post_id: int, **_ignored) -> str:
+    """The way back from an action on a post, for `fragment_or_back`."""
     return f'/post/{post_id}'
 
 
 def to_comment(comment_id: int, **_ignored) -> str:
+    """The way back from an action on a comment."""
     return f'/comment/{comment_id}'
 
 
 def to_reply(post_reply_id: int, **_ignored) -> str:
+    """As `to_comment`, for the routes that name their argument `post_reply_id`."""
     return f'/comment/{post_reply_id}'
 
 
 def to_community(community_id: int, **_ignored) -> str:
+    """The way back from an action on a community."""
     return f'/community/{community_id}'
 
 
 def to_topic(topic_id: int, **_ignored) -> str:
+    """The way back from an action on a topic: the list of topics."""
     return '/topics'
 
 
 def to_feed(feed_id: int, **_ignored) -> str:
+    """The way back from an action on a feed: the list of feeds."""
     return '/feeds'
 
 
 def to_user(user_id: int, **_ignored) -> str:
+    """The way back from an action on a person."""
     return f'/user/{user_id}'

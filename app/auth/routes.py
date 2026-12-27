@@ -59,6 +59,7 @@ from app.utils import (
 
 
 def provider_configured(name: str) -> bool:
+    """Whether this instance has credentials for the social login provider `name`."""
     return oauth.create_client(name) is not None
 
 
@@ -82,7 +83,7 @@ def login():
         return redirect_next_page()
 
     form = LoginForm()
-    # Onion only: the proof-of-work (or wait token) first, before anything that looks the account up or counts
+    # The proof-of-work (or wait token) first, before anything that looks the account up or counts
     if request.method == "POST" and not onion_proof_refused(form) and form.validate_on_submit():
         return process_login(form)
 
@@ -102,7 +103,7 @@ def totp_login():
 
     form = TotpLoginForm()
     if form.validate_on_submit():
-        if totp_matched(user, form.code.data.strip()):   # the API's logins ask the same (app.lemmy.site)
+        if totp_matched(user, form.code.data.strip()):
             session.pop('totp_login_user_id', None)
             return finish_totp_login(user, form.trust_device.data)
         flash(_('Invalid code, please try again.'), 'error')
@@ -131,17 +132,15 @@ def register():
         return register_on_paid_domain(form)
     referral = referral_mode_on(g.site)
     if referral and request.method == 'GET' and normalise_code(request.args.get('ref')):
-        # A referral link: the code fills the answer, and is kept for an OAuth signup started from this page (RC5)
         session['referral_code'] = form.question.data = normalise_code(request.args.get('ref'))
-    # this domain's accounts are made by staff, not by sign-up -- unless a referral code opens it (RC11, RC11a). A
-    # Closed mode is closed here (MT6): the template hides the form; a direct POST gets the same refusal
+    # The template hides the form; this refuses a direct POST too
     if not signup_open_to(current_storefront(), referral):
         return render_registration_form(form)
     if g.site.tos_url is None or not g.site.tos_url.strip():
         del form.terms
     if g.site.registration_mode == 'Open':
         del form.question
-    # The proof (onion, or where the admin picked it) first, before the form's validators look the name and email up
+    # The proof first, before the form's validators look the name and email up
     if request.method == "POST" and not onion_proof_refused(form, 'register') and form.validate_on_submit():
         return process_registration_form(form)
 
@@ -151,8 +150,9 @@ def register():
 @bp.route('/onion_wait', methods=['GET'])
 @limiter.limit("300 per day;10 per 5 minutes", methods=["GET"])
 def onion_wait():
-    """The no-JavaScript wait step for the onion login and registration forms (spec 3.7a A), and for the clearnet
-    registration form where the admin picked the proof-of-work (usability A11)."""
+    """The no-JavaScript wait step for the onion login and registration forms, and for the clearnet registration form
+    where the admin picked the proof-of-work.
+    """
     if not proof_asked(onion_wait_form()):
         abort(404)
     return render_template('auth/onion_wait.html', title=_('One moment'), target=onion_wait_target(),
@@ -162,7 +162,7 @@ def onion_wait():
 @bp.route('/captcha', methods=['GET'])
 @limiter.limit("300 per day;10 per 5 minutes", methods=["GET"])
 def new_captcha():
-    """A fresh registration captcha for the form's "New code" button (usability A11): its uuid, image and audio as
+    """A fresh registration captcha for the form's "New code" button: its uuid, image and audio as
     data URIs, not cached. 404 wherever registration asks for no image."""
     if current_user.is_authenticated or registration_check() != 'image':
         abort(404)
@@ -193,8 +193,7 @@ def resend_email():
         return redirect(url_for('main.index'))
     form = ResendEmailForm()
     if form.validate_on_submit():
-        # D1129: the same answer whether or not an account has the address (verification_resent sends to it if one
-        # does), as `reset_password_request` next door answers
+        # The same answer whether or not an account has the address
         try:
             verification_resent(form.email.data)
             flash(_("If an account exists, a link has been sent"))
@@ -217,8 +216,8 @@ def reset_password_request():
         if not reset_address_allowed(form.email.data):
             flash(_('Sorry, you cannot use that email address.'), 'error')
         else:
-            password_reset_requested(form.email.data)   # Lemmy's password_reset asks the same (app.lemmy)
-            # one answer, whether or not an account has the address: the message, its colour and the page it is on
+            password_reset_requested(form.email.data)
+            # One answer, whether or not an account has the address: the message, its colour and the page it is on
             flash(_('If an account exists, a link has been sent.'))
             return redirect(url_for('auth.login'))
     return render_template('auth/reset_password_request.html', title=_('Reset Password'), form=form)
@@ -242,7 +241,7 @@ def reset_password(token):
 
 @bp.route('/verify_email/<token>')
 def verify_email(token):
-    # An account that hasn't paid has been sent no link, and nothing a link does should happen to it (plan S13)
+    # An account that hasn't paid has been sent no link, and nothing a link does should happen to it
     user = User.query.filter_by(verification_token=token, registration_pending_since=None).first()
     if user is not None:
         if user.banned:
@@ -251,7 +250,7 @@ def verify_email(token):
         if user.verified:  # guard against users double-clicking the link in the email
             flash(_('Thank you for verifying your email address.'))
             return redirect(url_for('auth.login'))
-        confirm_email(user)   # Lemmy's verify_email does the same (app.lemmy)
+        confirm_email(user)
         flash(_('Thank you for verifying your email address.'))
     else:
         flash(_('Email address validation failed.'), 'error')
@@ -356,7 +355,7 @@ def google_connect_callback():
         flash(_('Your Google account has been connected successfully.'), 'success')
         return redirect(url_for('user.connect_oauth'))
     except Exception as e:
-        # Logged, not shown: the OAuth client's error may hold a token, a code or an internal address (D1136).
+        # Logged, not shown: the OAuth client's error may hold a token, a code or an internal address
         current_app.logger.warning('Google OAuth connect failed: %s', e)
         flash(_('Failed to connect Google account. Please try again.'), 'error')
         return redirect(url_for('user.connect_oauth'))
@@ -389,7 +388,7 @@ def mastodon_authorize():
             if user:
                 if not user.is_ban_exempt() and (user.banned or user_ip_banned() or user_cookie_banned()):
                     return handle_banned_user(user, ip)
-                elif user.login_disabled or user_email_blocked(user):   # an admin's disable or address block
+                elif user.login_disabled or user_email_blocked(user):
                     flash(_('Your login has been disabled.'), 'error')
                     return redirect(url_for('auth.login'))
                 elif user.deleted:
@@ -399,12 +398,12 @@ def mastodon_authorize():
                     # User already exists, finalize login
                     return finalize_user_login(user, None, ip, country)
             else:
-                refusal = refuse_banned_visitor(form.email.data)  # D1142
+                refusal = refuse_banned_visitor(form.email.data)
                 if refusal is not None:
                     return refusal
                 email = form.email.data.strip()
-                if email_already_registered(email):  # D1141
-                    session["user_info"] = user_info  # they get another try
+                if email_already_registered(email):
+                    session["user_info"] = user_info
                     form.email.errors.append(str(ADDRESS_REFUSED))
                     return render_template('auth/mastodon_authorize.html',
                                            form=form, user_info=user_info)
@@ -427,8 +426,7 @@ def mastodon_authorize():
                     return redirect(url_for("auth.please_wait"))
                 return redirect_next_page() if user.finished_onboarding else redirect(url_for('auth.filter_selection'))
         elif request.method == "POST":
-            # Show what was wrong with the form: handle_oauth_authorize would ask for a token the provider has already
-            # spent (D1141).
+            # Not handle_oauth_authorize, which would ask for a token the provider has already spent
             return render_template('auth/mastodon_authorize.html', form=form,
                                    user_info=session["user_info"])
 
@@ -475,7 +473,7 @@ def mastodon_connect_callback():
         flash(_('Your Mastodon account has been connected successfully.'), 'success')
         return redirect(url_for('user.connect_oauth'))
     except Exception as e:
-        # Logged, not shown: the OAuth client's error may hold a token, a code or an internal address (D1136).
+        # Logged, not shown: the OAuth client's error may hold a token, a code or an internal address
         current_app.logger.warning('Mastodon OAuth connect failed: %s', e)
         flash(_('Failed to connect Mastodon account. Please try again.'), 'error')
         return redirect(url_for('user.connect_oauth'))
@@ -533,7 +531,7 @@ def discord_connect_callback():
         flash(_('Your Discord account has been connected successfully.'), 'success')
         return redirect(url_for('user.connect_oauth'))
     except Exception as e:
-        # Logged, not shown: the OAuth client's error may hold a token, a code or an internal address (D1136).
+        # Logged, not shown: the OAuth client's error may hold a token, a code or an internal address
         current_app.logger.warning('Discord OAuth connect failed: %s', e)
         flash(_('Failed to connect Discord account. Please try again.'), 'error')
         return redirect(url_for('user.connect_oauth'))

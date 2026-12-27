@@ -1,6 +1,6 @@
-{#- The viewer's own settings, last of all (MU5; §3.3's `viewer` layer). The text size comes from the classic UI's
-    font size control, a number the cookie holds: anything that is not a number between 0.5 and 3 is ignored. The
-    user's own additional CSS is theirs and unlayered, so it beats every layer, as in the classic UI. -#}
+{#- The viewer's own settings, included by base.html last in the head, so they come after every stylesheet. The text
+    size comes from the classic UI's font size control, a number the cookie holds: anything that is not a number between
+    0.5 and 3 is ignored. The user's own additional CSS is unlayered, so it beats every layer, as in the classic UI. -#}
 {% set size = viewer_font_scale() -%}
 {% if size or current_user.font -%}
 <style>

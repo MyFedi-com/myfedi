@@ -1,3 +1,5 @@
+{# Tells a member that their organizer reward ends, as too few of the members they referred still pay
+   (send_organizer_reward_email). -#}
 <p>{{ _('Hello %(name)s,', name=user.display_name()) }}</p>
 <p>{{ _('Fewer than %(num)d of the members you referred are paying at the moment, so your subscription %(plan)s is not free after %(date)s.', num=threshold, plan=plan, date=date) }}</p>
 <p><a href="{{ renew_url }}">{{ _('Renew my subscription') }}</a></p>

@@ -8,5 +8,6 @@ class Refused(Exception):
     default_status = 422
 
     def __init__(self, message: str, status: int | None = None):
+        """`status` overrides the class's `default_status` for one refusal."""
         super().__init__(message)
         self.status = self.default_status if status is None else status

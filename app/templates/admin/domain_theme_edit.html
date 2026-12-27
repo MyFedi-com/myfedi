@@ -1,3 +1,5 @@
+{# Edits one of a domain's own themes (admin.admin_domain_theme_edit): its CSS, its images and fonts, and, for those
+   who may change theme code, its template overrides and script. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

@@ -1,5 +1,6 @@
-{#- Notifications about replies to a post (plan P1 task 8): a toggle button in a form; htmx swaps it for the route's
-    answer, and without scripts the route sends the browser back. -#}
+{#- Notifications about replies to a post: a toggle button in a form; htmx swaps it for the route's answer, and without
+    scripts the route sends the browser back. Included by post/_post_full.html and user/alerts.html, and rendered again
+    by app/shared/post.py. Takes `post`. -#}
 {% set on = post.notify_new_replies(current_user.id) -%}
 <form method="post" action="{{ url_for('post.post_notification', post_id=post.id) }}" class="m-inline-form"
       hx-post="{{ url_for('post.post_notification', post_id=post.id) }}" hx-trigger="submit throttle:1s" hx-swap="outerHTML">

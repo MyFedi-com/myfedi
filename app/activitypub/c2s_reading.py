@@ -1,10 +1,11 @@
-"""The reading half of the ActivityPub client-to-server API (spec docs/superpowers/specs/2026-12-18-c2s-api-design.md §3
-and the later C2S read specs): what a signed-in member may read of their own (outbox, inbox, likes, saves, follows,
+"""The reading half of the ActivityPub client-to-server API (docs/superpowers/specs/2026-12-18-c2s-api-design.md and the
+later C2S read specs): what a signed-in member may read of their own (outbox, inbox, likes, saves, follows,
 notifications, messages, blocks) and of this server (communities, people, timelines, Tube, search, tags, comments).
 
 Mostly in pairs: `*_reader_refused` checks the request's token, and `*_page` gives one page of rows, which
 app.activitypub.routes renders. The writing half, the outbox, is app.activitypub.c2s; feeds and topics are listed by
-c2s_feeds, and the blocks of anything but people, mutes and filters by c2s_mutes."""
+c2s_feeds, and the blocks of anything but people, mutes and filters by c2s_mutes.
+"""
 import re
 from datetime import datetime, timedelta
 
@@ -47,8 +48,8 @@ from app.visibility import can_view
 
 
 def known_actor(url: str):
-    """The person or community `url` names, if known here; never fetched (C3). None for another server's banned or
-    deleted one; but a deleted person or a banned community of this server's own is returned, so the caller checks."""
+    """The person or community `url` names, if known here; never fetched. None for another server's banned or deleted
+    one; but a deleted person or a banned community of this server's own is returned, so the caller checks."""
     if not activitypub_actor.validate_remote_actor(url):
         return None
     found = activitypub_actor.find_actor_by_url(url)
@@ -56,6 +57,7 @@ def known_actor(url: str):
 
 
 def _blocked_people(user: User):
+    """The query for the people `user` blocks, a deleted one left out."""
     return User.query.join(UserBlock, UserBlock.blocked_id == User.id).filter(UserBlock.blocker_id == user.id,
                                                                               User.deleted.is_(False))
 
@@ -69,9 +71,9 @@ def _banned_from(owner: User) -> list[int]:
 
 
 def reads_own_outbox(user: User):
-    """Whether this GET of `user`'s outbox is its owner's, with a Bearer token covering `read:statuses` (spec §3): True
-    for the owner's, False for anyone else's or none (another scheme is a peer's business), or the refusal of an invalid
-    token (401) or of the owner's without the scope (403)."""
+    """Whether this GET of `user`'s outbox is its owner's, with a Bearer token covering `read:statuses`: True for the
+    owner's, False for anyone else's or none (another scheme is a peer's business), or the refusal of an invalid
+    token or of the owner's without the scope."""
     if bearer_credentials(request.headers.get('Authorization')) is None:
         return False
     token = bearer_token()
@@ -86,21 +88,22 @@ def reads_own_outbox(user: User):
 
 
 def invalid_token():
+    """The 401 for a missing, unknown or expired Bearer token."""
     response = jsonify({'error': 'The access token is invalid'})
     response.headers['WWW-Authenticate'] = 'Bearer error="invalid_token"'
     return response, 401
 
 
 def inbox_reader_refused(user: User):
-    """None when this GET of `user`'s inbox is its owner's, with a Bearer token covering `read:statuses` (spec
-    2026-12-19-c2s-inbox-read-design I5), else the refusal, as owner_reader_refused's."""
+    """None when this GET of `user`'s inbox is its owner's, with a Bearer token covering `read:statuses`, else the
+    refusal, as owner_reader_refused's."""
     return _viewer_refused(user, 'read:statuses', 'inbox')
 
 
 def inbox_page(user: User, size: int) -> tuple[list, str | None, bool]:
-    """One page of the owner's inbox (I2, I3): its rows newest first, at most `size`, each once; the `max_id` it
-    continues from (None for the first page); and whether older rows remain. Each source gives its own top `size + 1`
-    past the cursor, which together hold the top of their union, since no source repeats a row."""
+    """One page of the owner's inbox: its rows newest first, at most `size`, each once; the `max_id` it continues from
+    (None for the first page); and whether older rows remain. Each source gives its own top `size + 1` past the
+    cursor, which together hold the top of their union, since no source repeats a row."""
     cursor = bound(request.args.get('max_id', ''), lambda row: readable(row, user.id))
     window = Window(max_id=cursor, since_id=None, min_id=None, limit=size + 1)
     rows = sorted((row for source in timelines.inbox_sources() for row in page([source], window)),
@@ -114,9 +117,8 @@ def inbox_page(user: User, size: int) -> tuple[list, str | None, bool]:
 
 
 def liked_reader_refused(user: User):
-    """For a GET of `user`'s liked collection with a Bearer token (spec 2026-12-19-c2s-liked-read-design L5): None when
-    it is the owner's and covers `read:favourites`, else the refusal. Without a Bearer the route serves the public count
-    and never calls this."""
+    """For a GET of `user`'s liked collection with a Bearer token: None when it is the owner's and covers
+    `read:favourites`, else the refusal. Without a Bearer the route serves the public count and never calls this."""
     return owner_reader_refused(user, 'read:favourites', 'likes')
 
 
@@ -148,15 +150,15 @@ _LIKED_KINDS = ((PostVote, PostVote.post_id, Post, 'p'), (PostReplyVote, PostRep
 
 
 def liked_cursor(when: datetime, kind: str, vote_id: int) -> str:
-    """The `max_id` after a liked item (L2): the vote's time in microseconds, its kind and its row."""
+    """The `max_id` after a liked item: the vote's time in microseconds, its kind and its row."""
     return f"{(when - _EPOCH) // timedelta(microseconds=1)}-{kind}{vote_id}"
 
 
 def liked_page(user: User, size: int) -> tuple[list[tuple[datetime, str, int, str]], str | None, bool]:
-    """One page of the owner's likes (L2, L3): (time, kind, vote id, object id) newest first, at most `size`; the
-    cursor it continues from (None for the first page); and whether older likes remain. Deleted objects, and comments
-    on deleted posts, are left out. Order is (time, kind, row), a post before a comment at the same time; a vote with
-    no recorded time counts as the earliest."""
+    """One page of the owner's likes: (time, kind, vote id, object id) newest first, at most `size`; the cursor it
+    continues from (None for the first page); and whether older likes remain. Deleted objects, and comments on
+    deleted posts, are left out. Order is (time, kind, row), a post before a comment at the same time; a vote with no
+    recorded time counts as the earliest."""
     rows, cursor, more = _dated_page(_LIKED_KINDS, user, size, lambda row: row.effect > 0)
     return [(when, kind, row_id, target.ap_id) for when, kind, row_id, target in rows], cursor, more
 
@@ -166,9 +168,9 @@ _SAVED_KINDS = ((PostBookmark, PostBookmark.post_id, Post, 'p'), (PostReplyBookm
 
 
 def saved_page(user: User, size: int) -> tuple[list, str | None, str | None]:
-    """One page of the owner's saves (S2), as `liked_page` pages likes: the posts and comments saved, newest first; the
-    cursor it continues from; and the next page's cursor, if older saves remain. A save the owner may no longer open is
-    left out, but the next cursor is the last save's on the page, shown or not, so paging still moves on."""
+    """One page of the owner's saves, as `liked_page` pages likes: the posts and comments saved, newest first; the
+    cursor it continues from; and the next page's cursor, if older saves remain. A save the owner may no longer open
+    is left out, but the next cursor is the last save's on the page, shown or not, so paging still moves on."""
     rows, cursor, more = _dated_page(_SAVED_KINDS, user, size, None)
     following = liked_cursor(*rows[-1][:3]) if more else None
     return [saved for *_, saved in rows if readable(saved, user.id)], cursor, following
@@ -176,8 +178,8 @@ def saved_page(user: User, size: int) -> tuple[list, str | None, str | None]:
 
 def _dated_page(kinds, user: User, size: int, condition) -> tuple[list, str | None, bool]:
     """A keyset page of the owner's rows of `kinds` (each (row model, its object's column, the object's model, a
-    letter)), newest first, with the cursor of L2: (time, kind, row id, object), the cursor continued from, and whether
-    older rows remain. Deleted objects, and comments on deleted posts, are left out; `condition` narrows the rows."""
+    letter)), newest first: (time, kind, row id, object), the cursor (`liked_cursor`) continued from, and whether older
+    rows remain. Deleted objects, and comments on deleted posts, are left out; `condition` narrows the rows."""
     found = _LIKED_CURSOR.fullmatch(request.args.get('max_id', ''))
     after = None
     if found is not None:
@@ -189,7 +191,7 @@ def _dated_page(kinds, user: User, size: int, condition) -> tuple[list, str | No
                  .filter(row_model.user_id == user.id, model.deleted.isnot(True)))
         if condition is not None:
             query = query.filter(condition(row_model))
-        if model is PostReply:   # nor a comment on a deleted post (L3)
+        if model is PostReply:
             query = query.join(Post, Post.id == PostReply.post_id).filter(Post.deleted.isnot(True))
         if after is not None:
             at, after_kind, after_id = after
@@ -203,13 +205,12 @@ def _dated_page(kinds, user: User, size: int, condition) -> tuple[list, str | No
 
 
 def saves_reader_refused(user: User):
-    """For a GET of `user`'s saves (S2): as liked_reader_refused, with `read:bookmarks`."""
+    """For a GET of `user`'s saves: as liked_reader_refused, with `read:bookmarks`."""
     return owner_reader_refused(user, 'read:bookmarks', 'saves')
 
 
 def following_reader_refused(user: User):
-    """For a GET of `user`'s following collection with a Bearer token (spec 2026-12-19-c2s-following-read-design F5):
-    as liked_reader_refused, with `read:follows`."""
+    """For a GET of `user`'s following collection with a Bearer token: as liked_reader_refused, with `read:follows`."""
     return owner_reader_refused(user, 'read:follows', 'follows')
 
 
@@ -217,9 +218,9 @@ _FOLLOWING_CURSOR = re.compile(r'^([uc])(\d{1,12})$')
 
 
 def following_page(user: User, size: int) -> tuple[list[tuple[str, int, str]], str | None, bool]:
-    """One page of whom the owner follows (F2-F4): (kind, key, actor id), at most `size`, the people first by their
-    follow row, newest first, then the communities by community; the cursor it continues from (None for the first
-    page); and whether more remain. Accepted follows and memberships only, local-only ones included."""
+    """One page of whom the owner follows: (kind, key, actor id), at most `size`, the people first by their follow row,
+    newest first, then the communities by community; the cursor it continues from (None for the first page); and
+    whether more remain. Accepted follows and memberships only, local-only ones included."""
     found = _FOLLOWING_CURSOR.fullmatch(request.args.get('max_id', ''))
     after_kind, after_key = (found.group(1), int(found.group(2))) if found is not None else (None, None)
     rows = []
@@ -243,7 +244,7 @@ def following_page(user: User, size: int) -> tuple[list[tuple[str, int, str]], s
 
 
 def following_cursor(kind: str, key: int) -> str:
-    """The `max_id` after a following item (F2)."""
+    """The `max_id` after a following item."""
     return f"{kind}{key}"
 
 
@@ -252,19 +253,21 @@ _SEARCH_LIMIT = 100
 
 def communities_reader_refused(user: User, scope: str):
     """None when this GET of one of `user`'s community reads is its owner's, with a Bearer token covering `scope`
-    (spec 2026-12-20-c2s-communities-read-design K6: `read:follows` for the joined list and the directory,
-    `read:statuses` for a community's posts), else the refusal, as the other owner reads'."""
+    (`read:follows` for the joined list and the directory, `read:statuses` for a community's posts), else the
+    refusal, as the other owner reads'."""
     return _viewer_refused(user, scope, 'communities')
 
 
 def _int_arg(name: str) -> int | None:
+    """A positive integer argument within PostgreSQL's integer range, else None."""
     value = request.args.get(name, '')
     return int(value) if value.isdigit() and 0 < int(value) <= _PG_INT_MAX else None
 
 
 def joined_communities_page(user: User, size: int) -> tuple[list[Community], int | None, bool]:
-    """One page of the communities the owner joined (K3): what F3 holds of communities, by title (case ignored) then
-    id, at most `size`; the community id it continues after (None for the first page); and whether more remain."""
+    """One page of the communities the owner joined: the communities the following collection holds, by title (case
+    ignored) then id, at most `size`; the community id it continues after (None for the first page); and whether more
+    remain."""
     title = func.lower(Community.title)
     query = (db.session.query(Community).join(CommunityMember, CommunityMember.community_id == Community.id)
              .filter(CommunityMember.user_id == user.id, CommunityMember.is_banned.isnot(True),
@@ -279,10 +282,10 @@ def joined_communities_page(user: User, size: int) -> tuple[list[Community], int
 
 
 def visible_communities(user: User):
-    """The communities this server knows that the owner may see (K4), by the alpha API's community-list gates for a
-    signed-in person (app.api.alpha.utils.community.get_community_list): not banned; a private one only to a member;
-    local-only ones as the owner may see them; not one they are banned from, nor one on an instance or of a community
-    they blocked; NSFW, NSFL and AI-generated ones only when their settings show them."""
+    """The communities this server knows that the owner may see, by the alpha API's community-list gates for a signed-in
+    person (app.api.alpha.utils.community.get_community_list): not banned; a private one only to a member; local-only
+    ones as the owner may see them; not one they are banned from, nor one on an instance or of a community they
+    blocked; NSFW, NSFL and AI-generated ones only when their settings show them."""
     member_of = db.session.query(CommunityMember.community_id).filter(CommunityMember.user_id == user.id,
                                                                       CommunityMember.is_banned.isnot(True))
     query = Community.query.filter(Community.banned.isnot(True),
@@ -301,13 +304,13 @@ def visible_communities(user: User):
 
 
 def directory_search() -> str:
-    """The directory's `q` (K4), cut to its limit, without surrounding spaces."""
+    """The directory's `q`, cut to its limit, without surrounding spaces."""
     return request.args.get('q', '')[:_SEARCH_LIMIT].strip()
 
 
 def directory_page(user: User, size: int) -> tuple[list[Community], int | None, bool]:
-    """One page of the directory (K4): the communities the owner may see, matching `q` when given, most members first
-    then id, at most `size`; the community id it continues after (None for the first page); whether more remain."""
+    """One page of the directory: the communities the owner may see, matching `q` when given, most members first then
+    id, at most `size`; the community id it continues after (None for the first page); whether more remain."""
     members = func.coalesce(Community.total_subscriptions_count, 0)
     query = visible_communities(user)
     if text := directory_search():
@@ -324,21 +327,22 @@ def directory_page(user: User, size: int) -> tuple[list[Community], int | None, 
 
 
 def seen_community(user: User, community_id: int) -> Community | None:
-    """The community `community_id` when the owner may see it (K5: K4's gates), else None (a 404)."""
+    """The community `community_id` when the owner may see it (`visible_communities`), else None, which the route
+    answers 404."""
     if not 0 < community_id <= _PG_INT_MAX:
         return None
     return visible_communities(user).filter(Community.id == community_id).first()
 
 
 def is_joined(user: User, community: Community) -> bool:
-    """Whether the owner belongs to `community` (K2 `joined`): a membership they are not banned from."""
+    """A community's `joined`: a membership of it the owner is not banned from."""
     return db.session.query(CommunityMember.user_id).filter(CommunityMember.user_id == user.id,
                                                        CommunityMember.community_id == community.id,
                                                        CommunityMember.is_banned.isnot(True)).first() is not None
 
 
 def community_posts_page(user: User, community: Community, size: int) -> tuple[list, str | None, bool]:
-    """One page of a community's posts as the owner is shown them (K5), newest first, at most `size`; the `max_id` it
+    """One page of a community's posts as the owner is shown them, newest first, at most `size`; the `max_id` it
     continues from (None for the first page); and whether older posts remain. The inbox's paging over the Mastodon
     API's list source for the community."""
     return _posts_page(user, timelines.community_sources(community.id), size)
@@ -346,24 +350,24 @@ def community_posts_page(user: User, community: Community, size: int) -> tuple[l
 
 def media_reader_refused(user: User):
     """None when this GET of `user`'s `uploadMedia` or an upload of theirs is its owner's, with a Bearer token covering
-    `write:media` (spec 2026-12-23-c2s-media-upload-design U2, U4, U10), else the refusal."""
+    `write:media`, else the refusal."""
     return owner_reader_refused(user, c2s_media.SCOPE, 'uploads')
 
 
 def person_reader_refused(user: User):
-    """None when this GET of one of `user`'s person reads is its owner's, with a Bearer token covering `read:statuses`
-    (P5, as stage 6's K6), else the refusal."""
+    """None when this GET of one of `user`'s person reads is its owner's, with a Bearer token covering `read:statuses`,
+    else the refusal."""
     return _viewer_refused(user, 'read:statuses', 'person')
 
 
 def search_reader_refused(user: User):
-    """None when this GET of `user`'s search is its owner's, with a Bearer token covering `read:statuses` (spec
-    2026-12-24-c2s-sort-search-design R3, as the person reads' P5), else the refusal."""
+    """None when this GET of `user`'s search is its owner's, with a Bearer token covering `read:statuses`, else the
+    refusal."""
     return _viewer_refused(user, 'read:statuses', 'search')
 
 
 def seen_person(url) -> User | None:
-    """The person the `id` argument names (P2), as this server knows them, or None: unknown here, deleted, banned, a
+    """The person the `id` argument names, as this server knows them, or None: unknown here, deleted, banned, a
     community, or hidden on this storefront from a signed-in person. Never fetched."""
     found = known_actor(url) if isinstance(url, str) and url else None
     if not isinstance(found, User) or found.deleted or found.banned or hidden_here(found, True):
@@ -372,16 +376,17 @@ def seen_person(url) -> User | None:
 
 
 def person_item(owner: User, person: User) -> dict:
-    """`person` as the owner reads them (P2): their names, about text, this server's copies of their picture and cover
-    (M2), their page on the owner's domain, and the addresses of their posts and comments; for the owner's own person,
-    the about text's Markdown too."""
+    """`person` as the owner reads them: their names, about text, this server's copies of their picture and cover, their
+    page on the owner's domain, and the addresses of their posts and comments; for the owner's own person, the about
+    text's Markdown too."""
     base = reader_media.reader_base(owner)
     item = {'type': 'Service' if person.bot else 'Person', 'id': person.public_url(),
             'preferredUsername': person.user_name, 'url': f'{base}/u/{person.link()}',
             'posts': person_posts_url(owner, person), 'comments': person_comments_url(owner, person)}
     if person.title:
         item['name'] = person.title
-    if person.about_html and not (person.is_local() and person.ban_posts):   # as the actor document (silenced)
+    # A silenced person's about text stays unpublished, as in their actor document
+    if person.about_html and not (person.is_local() and person.ban_posts):
         item['summary'] = person.about_html
     for key, file in (('icon', person.avatar if person.avatar_id is not None else None),
                       ('image', person.cover if person.cover_id is not None else None)):
@@ -393,43 +398,44 @@ def person_item(owner: User, person: User) -> dict:
 
 
 def person_posts_page(user: User, person: User, size: int) -> tuple[list, str | None, bool]:
-    """One page of `person`'s posts as the owner is shown them (P3), newest first: the shared listing of a person's
-    posts, their profile privacy binding the owner, as the website's profile shows them to a member."""
+    """One page of `person`'s posts as the owner is shown them, newest first: the shared listing of a person's posts,
+    their profile privacy binding the owner, as the website's profile shows them to a member."""
     listing = Listing(sort='', person_id=person.id, ignore_sticky=True, profile_privacy=True)
     return _posts_page(user, [Source(post_listing(user, Restrictions(user.id), listing, KEYSET_PAGES).posts, Post)],
                        size)
 
 
 def person_comments_page(user: User, person: User, size: int) -> tuple[list, str | None, bool]:
-    """One page of `person`'s comments as the owner is shown them (P4), newest first."""
+    """One page of `person`'s comments as the owner is shown them, newest first."""
     listing = CommentListing(person_id=person.id, profile_privacy=True)
     replies = comment_listing(user.id, Restrictions(user.id), listing).replies.filter(PostReply.deleted == False)  # noqa: E712
-    return _posts_page(user, [Source(replies, PostReply)], size)   # a deleted one is no placeholder here, as the profile
+    return _posts_page(user, [Source(replies, PostReply)], size)
 
 
 def feeds_reader_refused(user: User, scope: str):
     """None when this GET of one of `user`'s feed or topic reads is its owner's, with a Bearer token covering `scope`
-    (spec 2026-12-26-c2s-feeds-topics-design G12: `read:follows` for the lists and the topic tree, `read:statuses` for
-    posts), else the refusal, as K6's."""
+    (`read:follows` for the lists and the topic tree, `read:statuses` for posts), else the refusal."""
     return _viewer_refused(user, scope, 'feeds')
 
 
 def feed_posts_page(user: User, feed_id: int, size: int) -> tuple[list, str | None, bool]:
-    """One page of a feed's posts as the owner is shown them (G4), as community_posts_page."""
+    """One page of a feed's posts as the owner is shown them, as community_posts_page."""
     return _posts_page(user, timelines.feed_sources(feed_id), size)
 
 
 def topic_posts_page(user: User, topic_id: int, size: int) -> tuple[list, str | None, bool]:
-    """One page of a topic's posts as the owner is shown them (G6), as community_posts_page."""
+    """One page of a topic's posts as the owner is shown them, as community_posts_page."""
     return _posts_page(user, timelines.topic_sources(topic_id), size)
 
 
 def page_after() -> int | None:
-    """The `max_id` a keyset list continues after (K3, G3), or None."""
+    """The `max_id` a keyset list continues after, or None."""
     return _int_arg('max_id')
 
 
 def _posts_page(user: User, sources: list, size: int) -> tuple[list, str | None, bool]:
+    """One page of `sources`' posts or comments newest first, as the Mastodon API's lists page; an unreadable `max_id`
+    gives the first page."""
     cursor = bound(request.args.get('max_id', ''), lambda row: readable(row, user.id))
     window = Window(max_id=cursor, since_id=None, min_id=None, limit=size + 1)
     rows = page(sources, window)
@@ -442,43 +448,43 @@ _TIMELINES = {'following': timeline.following, 'local': timeline.local, 'federat
 
 def timelines_reader_refused(user: User):
     """None when this GET of one of `user`'s timelines or Tube lists is its owner's, with a Bearer token covering
-    `read:statuses` (spec 2026-12-21-c2s-timelines-read-design T8, as stage 6's K6), else the refusal."""
+    `read:statuses`, else the refusal."""
     return _viewer_refused(user, 'read:statuses', 'timelines')
 
 
 def timeline_page(user: User, name: str, size: int) -> tuple[list, str | None, str | None]:
-    """One page of Following, Local or Federated (T3, T4): the website's own entries, each folded reply in its own
-    place; the `max_id` it continues from (None for the first page); and the next page's (None at the end)."""
+    """One page of Following, Local or Federated: the website's own entries, each folded reply in its own place; the
+    `max_id` it continues from (None for the first page); and the next page's (None at the end)."""
     before = timeline.parse_cursor(request.args.get('max_id'))
     shown = _TIMELINES[name](user, before, size)
     return timeline.unfolded(shown.entries), request.args['max_id'] if before is not None else None, shown.older
 
 
 def joined_posts_page(user: User, size: int) -> tuple[list, str | None, bool]:
-    """One page of the posts of the communities on the owner's front page (T5), paged as a community's (K5)."""
+    """One page of the posts of the communities on the owner's front page, paged as a community's."""
     return _posts_page(user, timelines.front_page_sources(), size)
 
 
 def page_number() -> int:
-    """A numbered read's `page` (T6): from 1 to TUBE_LAST_PAGE, anything else page 1."""
+    """A numbered read's `page`: from 1 to TUBE_LAST_PAGE, anything else page 1."""
     raw = request.args.get('page', '')
     number = int(raw) if raw.isascii() and raw.isdigit() and len(raw) <= 4 else 1
     return number if 1 <= number <= TUBE_LAST_PAGE else 1
 
 
 def tube_page(user: User, name: str, size: int) -> tuple[list, int, bool]:
-    """One page of a Tube list (T6): the website's kiosk, the page's number, and whether another follows."""
+    """One page of a Tube list: the website's kiosk, the page's number, and whether another follows."""
     number = page_number()
     shown = tube.kiosk(user, name, number, size)
     return shown.items, number, shown.has_next and number < TUBE_LAST_PAGE
 
 
 def watch_details(user: User, post: Post) -> dict:
-    """What a Tube item's object also says (T7): its length, when known, and a picture this server stores a copy of. A
+    """What a Tube item's object also says: its length, when known, and a picture this server stores a copy of. A
     picture only another server holds is left out: loading it would tell that server the reader's address."""
     details = {}
     seconds = (media_of(post) or {}).get('duration_s')
-    if type(seconds) is int and seconds > 0:   # as the PeerTube and podcast objects check it: not a bool, whole
+    if type(seconds) is int and seconds > 0:   # type() and not isinstance, which would take a bool
         details['duration'] = f'PT{seconds}S'
     if post.image_id is not None and (post.image.thumbnail_path or post.image.file_path):
         details['preview'] = image_object(post.image.medium_url() if post.image.thumbnail_path is None
@@ -486,43 +492,45 @@ def watch_details(user: User, post: Post) -> dict:
     return details
 
 
-# R1: the website's post sorts and their names in post_listing, in the order R4 lists them
+# The website's post sorts and their names in post_listing
 POST_SORTS = {'hot': 'Hot', 'active': 'Active', 'new': 'New', 'old': 'Old', 'top_12h': 'TopTwelveHour',
               'top': 'TopDay', 'top_1w': 'TopWeek', 'top_1m': 'TopMonth', 'top_1y': 'TopYear', 'top_all': 'TopAll'}
-COMMENT_SORTS = ('hot', 'top', 'new', 'old')   # R2: thread_replies' orders, the website's comment sorts
-SEARCH_TYPES = ('posts', 'people')   # R3
+COMMENT_SORTS = ('hot', 'top', 'new', 'old')
+SEARCH_TYPES = ('posts', 'people')
 
 
 def unknown(what: str):
-    """The refusal of a `sort` or `type` a read does not take (R1-R3)."""
+    """The refusal of a `sort` or `type` a read does not take."""
     return jsonify({'error': f'unknown {what}'}), 400
 
 
 def default_comment_sort(user: User) -> str:
-    """R4's `defaultSort`: the owner's comment sort setting, `hot` when unset or not one R2 takes."""
+    """The comments collection's `defaultSort`: the owner's comment sort setting, `hot` when unset or not one it takes.
+    """
     return user.default_comment_sort if user.default_comment_sort in COMMENT_SORTS else 'hot'
 
 
 def _numbered(query, size: int) -> tuple[list, int, bool]:
+    """One numbered page of `query`, its number, and whether another follows. The query must have a total order."""
     number = page_number()
     rows = query.offset((number - 1) * size).limit(size + 1).all()
     return rows[:size], number, len(rows) > size and number < TUBE_LAST_PAGE
 
 
 def sorted_posts_page(sort: str, size: int, community: Community | None = None) -> tuple[list, int, bool]:
-    """One page of a community's posts, or of the joined communities' posts (R1), in `sort`'s order: its rows, its
-    number and whether another follows. The viewer is the owner the read's refusal check named (g.oauth_user)."""
+    """One page of a community's posts, or of the joined communities' posts, in `sort`'s order: its rows, its number and
+    whether another follows. The viewer is the owner the read's refusal check named (g.oauth_user)."""
     return _numbered(timelines.sorted_posts(POST_SORTS[sort], community.id if community is not None else None), size)
 
 
 def search_text() -> str:
-    """Search's `q` (R3), as the directory's: cut to its limit, without surrounding spaces."""
+    """Search's `q`, as the directory's: cut to its limit, without surrounding spaces."""
     return directory_search()
 
 
 def search_page(user: User, kind: str, size: int) -> tuple[list, int, bool]:
-    """One page of search (R3): the posts or the people this server holds that the website's search finds for the
-    owner, in its order; nothing for an empty query, and nothing fetched from another server."""
+    """One page of search: the posts or the people this server holds that the website's search finds for the owner, in
+    its order; nothing for an empty query, and nothing fetched from another server."""
     text = search_text()
     if not text:
         return [], page_number(), False
@@ -530,30 +538,31 @@ def search_page(user: User, kind: str, size: int) -> tuple[list, int, bool]:
         listing = Listing(sort='Relevance', query=text)
         query = post_listing(user, Restrictions(user.id), listing, OFFSET_PAGES).posts
         banned = _banned_from(user)
-        if banned:   # as the website's search: not the posts of a community the owner is banned from
+        if banned:   # not the posts of a community the owner is banned from, as in the website's search
             query = query.filter(Post.community_id.not_in(banned))
-        # the full-text rank often ties, and pages by number need one order: the newest first, then by id
+        # The full-text rank often ties, and pages by number need one order
         query = query.order_by(desc(Post.posted_at), desc(Post.id))
-    else:   # as the website's people search (instance_people), without its fallback to other servers' directories
+    else:
         query = directory_people(user.id, None, signed_in=True).search(text, sort=True).order_by(
             desc(User.post_count + User.post_reply_count + User.reputation))
     return _numbered(query, size)
 
 
 def tag_reader_refused(user: User):
-    """None when this GET of `user`'s tag read is its owner's, with a Bearer token covering `read:statuses` (spec
-    2026-12-25-c2s-links-design L5, as R3), else the refusal."""
+    """None when this GET of `user`'s tag read is its owner's, with a Bearer token covering `read:statuses`, else the
+    refusal."""
     return _viewer_refused(user, 'read:statuses', 'tag')
 
 
 def tag_name() -> str:
-    """L5's `name`: without a leading `#` or surrounding spaces, in lower case as tags are kept, cut to its limit."""
+    """The tag read's `name`: without a leading `#` or surrounding spaces, in lower case as tags are kept, cut to its
+    limit."""
     return request.args.get('name', '').strip().removeprefix('#').strip()[:_SEARCH_LIMIT].lower()
 
 
 def tag_page(user: User, size: int) -> tuple[list, int, bool]:
-    """One page of a tag's posts (L5): those the website's tag page shows the owner, newest first, then by id;
-    nothing for a tag this server does not have, or no name."""
+    """One page of a tag's posts: those the website's tag page shows the owner, newest first, then by id; nothing for a
+    tag this server does not have, or no name."""
     name = tag_name()
     if not name:
         return [], page_number(), False
@@ -562,13 +571,14 @@ def tag_page(user: User, size: int) -> tuple[list, int, bool]:
 
 
 def comments_reader_refused(user: User):
-    """None when this GET of a post's comments is its owner's, with a Bearer token covering `read:statuses` (spec
-    2026-12-20-c2s-comments-read-design C5, as stage 6's K6), else the refusal."""
+    """None when this GET of a post's comments is its owner's, with a Bearer token covering `read:statuses`, else the
+    refusal."""
     return _viewer_refused(user, 'read:statuses', 'comments')
 
 
 def seen_post(user: User, post_id: int) -> Post | None:
-    """The post `post_id` when the owner may open it (C4: `readable`), local or remote, else None (a 404)."""
+    """The post `post_id` when the owner may open it (`readable`), local or remote, else None, which the route answers
+    404."""
     if not 0 < post_id <= _PG_INT_MAX:
         return None
     post = db.session.get(Post, post_id)
@@ -576,8 +586,8 @@ def seen_post(user: User, post_id: int) -> Post | None:
 
 
 def post_thread(user: User, post: Post, sort: str = 'old') -> list[PostReply]:
-    """`post`'s comments as the owner is shown them (C2, C3), depth first, each level in `sort`'s order (R2): the web's
-    thread less deleted comments and those the owner may not view, as the Mastodon API's context
+    """`post`'s comments as the owner is shown them, depth first, each level in `sort`'s order: the web's thread less
+    deleted comments and those the owner may not view, as the Mastodon API's context
     (app.mastodon.timelines.status_context). A comment whose parent is left out goes with it, as reply_tree hangs it
     from nothing."""
     shown = [reply for reply in thread_replies(post, user, Restrictions(user.id), sort, WHOLE_THREAD)
@@ -586,36 +596,34 @@ def post_thread(user: User, post: Post, sort: str = 'old') -> list[PostReply]:
 
 
 def _depth_first(entries: list[dict]):
+    """The comments of a reply tree, each before its own replies."""
     for entry in entries:
         yield entry['comment']
         yield from _depth_first(entry['replies'])
 
 
-# The kinds the owner's notifications collection lists: every kind the website's notifications page lists (spec
-# 2026-12-24-c2s-notification-kinds-design W1; 2026-12-19-c2s-notifications-read-design N3)
 NOTIFICATION_KINDS = tuple(NOTIFICATION_KIND_NAMES)
 FOLLOW_KINDS = (NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST)
 _PG_INT_MAX = 2 ** 31 - 1
 
 
 def notifications_reader_refused(user: User):
-    """None when this GET of `user`'s notifications is its owner's, with a Bearer token covering `read:notifications`
-    (N5), else the refusal."""
+    """None when this GET of `user`'s notifications is its owner's, with a Bearer token covering `read:notifications`,
+    else the refusal."""
     return owner_reader_refused(user, 'read:notifications', 'notifications')
 
 
 def unread_notifications_count(user: User) -> int:
-    """How many of the owner's unread notifications their pages list (spec 2026-12-21-c2s-media-design M6): the kinds
-    they list, through the same gate."""
+    """How many of the owner's unread notifications their pages list: the kinds they list, through the same gate."""
     rows = Notification.query.filter(Notification.user_id == user.id, Notification.notif_type.in_(NOTIFICATION_KINDS),
                                      Notification.read.is_(False)).all()
     return len(shown(rows, user.id)) if rows else 0
 
 
 def notifications_page(user: User, size: int) -> tuple[list[tuple], int | None, int | None, bool]:
-    """One page of the owner's notifications (N2-N4): (notification, author, subject) for each one they may be told of,
-    newest first, from at most `size` rows read; the cursor it continues from (None for the first page); the id of the
-    last row read, which the next page continues after; and whether older rows remain. The page is cut before the gate
+    """One page of the owner's notifications: (notification, author, subject) for each one they may be told of, newest
+    first, from at most `size` rows read; the cursor it continues from (None for the first page); the id of the last
+    row read, which the next page continues after; and whether older rows remain. The page is cut before the gate
     (app.mastodon.notifications.shown) leaves any out, so a page of hidden ones still leads on."""
     value = request.args.get('max_id', '')
     after = int(value) if value.isdigit() and 0 < int(value) <= _PG_INT_MAX else None
@@ -629,36 +637,36 @@ def notifications_page(user: User, size: int) -> tuple[list[tuple], int | None, 
 
 
 def messages_reader_refused(user: User):
-    """None when this GET of `user`'s conversations is its owner's, with a Bearer token covering `read:statuses` (spec
-    2026-12-20-c2s-messages-design M7), else the refusal."""
+    """None when this GET of `user`'s conversations is its owner's, with a Bearer token covering `read:statuses`, else
+    the refusal."""
     return _viewer_refused(user, 'read:statuses', 'conversations')
 
 
 def unread_conversations_count(user: User) -> int:
-    """How many of the conversations the owner's list holds have a message to them still unread (M6), as each item's
-    `unread` says."""
+    """How many of the conversations the owner's list holds have a message to them still unread, as each item's `unread`
+    says."""
     unread = db.session.query(ChatMessage.conversation_id).filter(
         ChatMessage.recipient_id == user.id, ChatMessage.read.is_(False), ChatMessage.deleted.is_(False))
     return listed_conversations(user.id).filter(Conversation.id.in_(unread)).count()
 
 
 def conversations_page(user: User, size: int) -> tuple[list[Conversation], int | None, bool]:
-    """One page of the owner's conversations (M2), at most `size`; the conversation id it continues after (None for the
-    first page); and whether more remain."""
+    """One page of the owner's conversations, at most `size`; the conversation id it continues after (None for the first
+    page); and whether more remain."""
     after = _int_arg('max_id')
     rows = conversations_after(user.id, str(after or ''), size + 1)
     return rows[:size], after, len(rows) > size
 
 
 def conversation_with(user: User, url: str) -> list[Conversation]:
-    """The owner's conversation with the person `url` names (M6), hidden by the owner or not: one, or none."""
+    """The owner's conversation with the person `url` names, hidden by the owner or not: one, or none."""
     person = known_actor(url)
     found = Conversation.find_existing_conversation(recipient=person, sender=user) if isinstance(person, User) else None
     return [found] if found is not None and member_conversation(found.id) is not None else []
 
 
 def messages_page(conversation: Conversation, size: int) -> tuple[list[ChatMessage], int | None, bool]:
-    """One page of a conversation's messages (M4), newest first, as conversations_page."""
+    """One page of a conversation's messages, newest first, as conversations_page."""
     after = _int_arg('max_id')
     query = conversation_messages(conversation.id)
     if after is not None:
@@ -668,17 +676,17 @@ def messages_page(conversation: Conversation, size: int) -> tuple[list[ChatMessa
 
 
 def participant(person: User, base: str) -> dict:
-    """A person as the owner's lists name them (B2, F2)."""
+    """A person as the owner's lists name them."""
     item = {'type': 'Service' if person.bot else 'Person', 'id': person.public_url(),
             'preferredUsername': person.user_name, 'name': person.display_name(), 'url': person.public_url()}
-    # only this server's copy of the avatar (spec 2026-12-21-c2s-media-design M4)
+    # Only this server's copy: loading a remote avatar would tell that server the reader's address
     if (icon := reader_media.reader_image(person.avatar if person.avatar_id is not None else None, base)) is not None:
         item['icon'] = icon
     return item
 
 
 def conversation_item(user: User, conversation: Conversation) -> dict:
-    """A conversation as the owner's list holds it (M3)."""
+    """A conversation as the owner's list holds it."""
     address = conversation_url(user, conversation.id)
     item = {'type': 'OrderedCollection', 'id': address, 'first': f'{address}?page=true',
             'participants': [participant(person, reader_media.reader_base(user))
@@ -694,14 +702,14 @@ def conversation_item(user: User, conversation: Conversation) -> dict:
 
 
 def blocked_reader_refused(user: User):
-    """None when this GET of the people `user` blocks is its owner's, with a Bearer token covering `read:blocks` (spec
-    2026-12-20-c2s-block-report-design B2), else the refusal."""
+    """None when this GET of the people `user` blocks is its owner's, with a Bearer token covering `read:blocks`, else
+    the refusal."""
     return owner_reader_refused(user, 'read:blocks', 'blocks')
 
 
 def blocked_page(user: User, size: int) -> tuple[list[dict], int | None, int | None, bool]:
-    """One page of the people the owner blocks (B2), the latest block first; the block id it continues after (None
-    for the first page), the one the next page would, and whether more remain."""
+    """One page of the people the owner blocks, the latest block first; the block id it continues after (None for the
+    first page), the one the next page would, and whether more remain."""
     after = _int_arg('max_id')
     query = without_hidden_here(_blocked_people(user), User, True).add_columns(UserBlock.id)
     if after is not None:
@@ -713,16 +721,16 @@ def blocked_page(user: User, size: int) -> tuple[list[dict], int | None, int | N
 
 
 def message_item(user: User, message: ChatMessage) -> dict:
-    """A direct message as an activity (M5). The Create has no id, as none was kept for it."""
+    """A direct message as an activity. The Create has no id, as none was kept for it."""
     sender, to = message.sender.public_url(), [db.session.get(User, message.recipient_id).public_url()]
     published = ap_datetime(message.created_at)
     note = {'type': 'Note', 'id': message.ap_id, 'attributedTo': sender, 'to': to, 'published': published,
             'content': message.body_html or ''}
     if message.sender_id == user.id:
         note['source'] = {'content': message.body or '', 'mediaType': 'text/markdown'}
-    files = [file for file in message.files if file.source_url]   # message_attachments' own, in its order
+    files = [file for file in message.files if file.source_url]
     if attachments := reader_media.reader_attachments(message_attachments(message), files,
-                                                      reader_media.reader_base(user)):   # media M2
+                                                      reader_media.reader_base(user)):
         note['attachment'] = attachments
     item = {'type': 'Create', 'actor': sender, 'to': to, 'published': published, 'object': note,
             'message': f'{conversation_url(user, message.conversation_id)}#{message.id}'}
@@ -732,7 +740,7 @@ def message_item(user: User, message: ChatMessage) -> dict:
 
 
 def created_here(activity_id: str) -> dict | None:
-    """The Create a C2S client made, by the id kept on its post or comment, while anyone may read that (spec §2.5)."""
+    """The Create a C2S client made, by the id kept on its post or comment, while anyone may read that."""
     for model in (Post, PostReply):
         row = model.query.filter(model.ap_create_id == activity_id).first()
         if row is not None and row.author.is_local() and readable(row, None):

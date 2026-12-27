@@ -1,5 +1,6 @@
-"""C3: the language variant of a post or comment a viewer sees (docs/superpowers/specs/2026-10-12-ap-interop-c3-
-multi-language-design.md). Variants are stored at ingest in `language_variants`; nothing here queries per item."""
+"""The language variant of a post or comment a viewer sees. Variants are stored at ingest in `language_variants`;
+nothing here queries per item, so a page may call `shown` for each of its items.
+"""
 from collections import namedtuple
 from urllib.parse import urlencode
 

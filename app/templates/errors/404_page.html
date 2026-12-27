@@ -1,3 +1,4 @@
+{# The 404 page (not_found_error in app/errors/handlers.py). -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

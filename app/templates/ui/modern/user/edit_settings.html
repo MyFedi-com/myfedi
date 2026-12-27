@@ -1,10 +1,11 @@
-{#- Settings (user.user_settings; plan P1 task 13): classic user/edit_settings.html's sections and fields, the
-    Interface choice first in Appearance, through the modern field component. The sections are linked from the top.
-    The content languages get a search box (checklist_search.js). "Find a setting" (settings_search.js, classic's) and the text size buttons (font_size.js) are drawn hidden and
-    shown by their scripts; neither has a name, so neither is sent with the form. -#}
+{#- Settings (user.user_settings), the Interface choice first in Appearance. The sections are linked from the top. The
+    content languages get a search box (checklist_search.js). "Find a setting" (settings_search.js, classic's) and the
+    text size buttons (font_size.js) are drawn hidden and shown by their scripts; neither has a name, so neither is sent
+    with the form. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
 {% from 'ui/modern/_components/theme_cards.html' import theme_cards with context %}
+{# The field `name`, or nothing when this form does not have it. -#}
 {% macro maybe(name, hint='') -%}{% if name in form %}{{ field(form[name], hint=hint) }}{% endif %}{%- endmacro %}
 {% block app_content %}
 <div class="m-page">

@@ -1,4 +1,4 @@
-"""Named, versioned workarounds for peer software (interop spec D12).
+"""Named, versioned workarounds for peer software.
 
 Matchers dispatch on object shape, never on `software` or host. Only this registry may read `Instance.software` and
 `version`; each entry records what it covers, why it exists and when it was observed, so it can be retired.
@@ -15,16 +15,17 @@ from app.tables.discovery import DiscoveryEntry
 from app.utils import remote_instance_software
 
 UNKNOWN_SOFTWARE = ('', 'unknown')   # find_instance_id creates a row with software='unknown' until nodeinfo is read
-NODEINFO_TIMEOUT = 5                 # seconds for the whole read: it runs on the inbox path
-FAILED_READ_TTL = 24 * 60 * 60       # a host whose nodeinfo failed is not asked again for a day
+NODEINFO_TIMEOUT = 5                 # seconds for the whole read, as it runs on the inbox path
+FAILED_READ_TTL = 24 * 60 * 60       # seconds before a host whose nodeinfo failed is asked again
 # Directories that list one platform's servers only (SepiaSearch: PeerTube; index.castopod.org: Castopod), so a host
 # they list runs that software. Read when nodeinfo cannot be: many Castopod servers answer neither nodeinfo nor
-# NodeInfo2, and their podcasts then never got a community (the primary domain, 2026-10-07: 126 in one sync).
+# NodeInfo2, and their podcasts would never get a community
 DIRECTORY_SOFTWARE = ('castopod', 'peertube')
 
 
 @dataclass(frozen=True)
 class Workaround:
+    """One peer behaviour this server allows for: an entry of WORKAROUNDS, which a matcher here looks up by `name`."""
     name: str
     software: str               # Instance.software, lowercased
     versions: tuple[str, str]   # the oldest and newest versions observed to need it
@@ -41,6 +42,7 @@ WORKAROUNDS = {w.name: w for w in (
 
 
 def _host(url) -> str:
+    """The lowercased host of a url, or '' when it has none or cannot be parsed."""
     try:
         return (urlsplit(url).hostname or '').lower() if isinstance(url, str) else ''
     except ValueError:
@@ -49,9 +51,9 @@ def _host(url) -> str:
 
 def instance_software(instance) -> str:
     """`instance.software`, lowercased. Unknown software is read once from the host's nodeinfo (capped at
-    NODEINFO_TIMEOUT) and stored on the row; an offline instance, or nodeinfo that cannot be read, stays unknown ('').
-    A failed or unknown read is remembered per domain for FAILED_READ_TTL, so a host whose nodeinfo is slow, broken
-    or missing costs one request a day rather than one per actor (security review of a035710ec)."""
+    NODEINFO_TIMEOUT) and stored on the row; an offline instance, or nodeinfo that cannot be read, stays unknown ('')
+    unless a directory lists it. A failed or unknown read is remembered per domain for FAILED_READ_TTL, so a host whose
+    nodeinfo is slow, broken or missing costs one request a day rather than one per actor."""
     software = (instance.software or '').strip().lower()
     if software not in UNKNOWN_SOFTWARE:
         return software
@@ -68,7 +70,7 @@ def instance_software(instance) -> str:
     if software in UNKNOWN_SOFTWARE:
         cache.set(failed_key, True, timeout=FAILED_READ_TTL)
         return _software_from_directory(instance)
-    instance.software = software[:50]   # Instance.software is String(50)
+    instance.software = software[:50]
     db.session.commit()
     return instance.software
 
@@ -91,8 +93,8 @@ def is_castopod_podcast(actor_json, instance) -> bool:
 
 def _software_from_directory(instance) -> str:
     """The platform a single-platform directory lists `instance`'s host under; '' when none does. Never stored: it is
-    third-party data, so the row stays unknown and nodeinfo is asked again once the failure expires, and wins
-    (security review of fc632a22c: a wrong or hostile listing must not misclassify a host for good)."""
+    third-party data, so the row stays unknown and nodeinfo is asked again once the failure expires, and wins. A wrong
+    or hostile listing must not misclassify a host for good."""
     domain = instance.domain.strip().lower()
     row = db.session.query(DiscoveryEntry.platform).filter(db.func.lower(DiscoveryEntry.host) == domain,
                                                            DiscoveryEntry.platform.in_(DIRECTORY_SOFTWARE)).first()

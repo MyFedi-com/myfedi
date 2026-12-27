@@ -1,4 +1,4 @@
-"""Spec 2026-10-14 §1 row 1: a post in PieFed's local microblogs shows on Mastodon as alice's own status, and
+"""Microblogs on Mastodon: a post in PieFed's local microblogs shows on Mastodon as alice's own status, and
 Mastodon's replies, favourites and boosts land in its PieFed thread."""
 import uuid
 

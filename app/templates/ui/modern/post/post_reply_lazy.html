@@ -1,10 +1,10 @@
-{#- A post's comments, fetched once the reader reaches them (post.post_lazy_replies; plan P1 task 8). htmx swaps the
-    fragment in; without scripts the reader follows a link here and gets the comments as a page of their own. -#}
+{#- A post's comments, fetched once the reader reaches them (post.post_lazy_replies). htmx swaps the fragment in;
+    without scripts the reader follows a link here and gets the comments as a page of their own. -#}
 {% extends 'ui/modern/_fragment.html' if request.headers.get('HX-Request') else 'ui/modern/base.html' %}
 {% block app_content %}
 {% if not request.headers.get('HX-Request') -%}
 <p><a href="{{ post.slug or '/post/' ~ post.id }}">{{ _('Back to the post') }}</a></p>
-{#- D1085: a post its author deleted is named for no one but its staff -#}
+{#- A post its author deleted is named for no one but its staff. -#}
 {% set staff = post.community.is_moderator() or post.community.is_owner() or user_access('administer all communities', current_user.get_id(), on=post) or user_access('remove and restore content', current_user.get_id(), on=post) -%}
 <h1>{% if post.deleted and post.deleted_by == post.user_id and not staff %}{{ _('Comments on a deleted post') }}{% else %}{{ _('Comments on %(title)s', title=post.title) }}{% endif %}</h1>
 {% endif -%}

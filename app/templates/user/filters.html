@@ -20,7 +20,6 @@
         {% include "user/_user_nav.html" %}
         <form method='post' enctype="multipart/form-data" role="form">
             {{ form.csrf_token() }}
-            {# what you see, not who sees you: the settings page's Privacy section is that (usability M12) #}
             <h5>{{ _('Hide from your feed') }}</h5>
             {{ render_field(form.ignore_bots) }}
             <small class="field_hint">{{ _('Bots automatically create posts from major news organisations, etc which can be annoying.') }}</small>

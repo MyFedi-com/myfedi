@@ -1,17 +1,24 @@
-// The bot challenge page (app/templates/anoobis.html, app/anoobis.py): solve the signed challenge with the onion
-// forms' solver, then go to the pass URL, which checks the answer, sets the pass cookie and redirects to `next`.
-// Where crypto.subtle is missing (it is only offered to secure contexts) or a hash fails, the page says so and offers
-// the login instead.
-//
-// Every browser dependency is passed in, so the tests drive it all under node. Only the bootstrap at the bottom
-// touches real globals.
+/**
+ * The bot challenge page (app/templates/anoobis.html, app/anoobis.py): solves the signed challenge with the onion
+ * forms' solver, then goes to the pass URL, which checks the answer, sets the pass cookie and redirects to `next`.
+ *
+ * Every browser dependency is passed in, so the tests drive it all under node. Only the bootstrap at the bottom
+ * touches real globals.
+ */
+
 import { solve } from './onion_pow.js';
 
+/** The pass URL for a solved challenge: its token, the nonce found and where to go next. */
 export function passUrl(main, nonce) {
     const query = new URLSearchParams({ token: main.dataset.token, nonce, next: main.dataset.next });
     return `${main.dataset.pass}?${query}`;
 }
 
+/**
+ * Solves the page's challenge and calls `go` with the pass URL. Where crypto.subtle is missing (it is only offered to
+ * secure contexts) or a hash fails, it shows the page's failure message, which offers the login instead, and resolves
+ * to false.
+ */
 export async function runChallenge({ document, subtle, go }) {
     const main = document.getElementById('anoobis');
     if (!main) return false;

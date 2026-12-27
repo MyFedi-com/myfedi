@@ -1,12 +1,14 @@
-// The compose form's "Insert image" on modern pages, and the markdown editor when the member turned it on. Classic's
-// media_library.js needs Bootstrap's dropdowns and shows its buttons only on hover; this is the same library for
-// keyboards too: the member's images are buttons that insert `![description](url)` at the cursor, each with a delete
-// button that asks once more before it deletes. Uploads go to the alpha API, as classic's do. The button is drawn
-// hidden and only this script shows it; without scripts the form takes an image as an attachment instead.
+/**
+ * The compose form's "Insert image" on modern pages, and the markdown editor when the member turned it on. Classic's
+ * media_library.js needs Bootstrap's dropdowns and shows its buttons only on hover; this is the same library for
+ * keyboards too. Uploads go to the alpha API, as classic's do.
+ */
+
 export const LIST = '/api/alpha/user/media?limit=50';
 export const UPLOAD = '/api/alpha/upload/image';
 export const DELETE = '/api/alpha/image/delete';
 
+/** The Markdown for an image put between `before` and `after`, on a line of its own unless the text is empty. */
 export function markdownFor(before, after, alt, url) {
     const lead = before.trim().length === 0 ? '' : '\n';
     const trail = after.trim().length === 0 && before.trim().length === 0 ? '' : '\n';
@@ -14,6 +16,7 @@ export function markdownFor(before, after, alt, url) {
     return `${lead}![${alt.replace(/[[\]]/g, '')}](${url})${trail}`;
 }
 
+/** Puts the image at the textarea's cursor, moves the cursor after it, and returns the Markdown. */
 export function insertAt(textarea, alt, url) {
     const at = textarea.selectionStart;
     const before = textarea.value.substring(0, at);
@@ -25,6 +28,10 @@ export function insertAt(textarea, alt, url) {
     return markdown;
 }
 
+/**
+ * The dialog of the member's images: each is a button that inserts `![description](url)` at the cursor, with a delete
+ * button that asks once more before it deletes. Its words come from the dialog's data attributes.
+ */
 export class MediaPicker {
     constructor(document, fetch, dialog, textarea) {
         this.document = document;
@@ -38,15 +45,18 @@ export class MediaPicker {
         this.text = dialog.dataset;
     }
 
+    /** Shows a message in the dialog's status region, or clears it. */
     say(message) {
         this.status.textContent = message || '';
     }
 
+    /** Opens the dialog and loads the images. */
     open() {
         this.dialog.showModal();
         return this.load();
     }
 
+    /** Lists the member's images, and returns how many there are. */
     async load() {
         this.say(this.text.loading);
         let media;
@@ -65,6 +75,7 @@ export class MediaPicker {
         return media.length;
     }
 
+    /** One image's row: the button that inserts it and the one that deletes it. */
     item(image) {
         const document = this.document;
         const row = document.createElement('li');
@@ -88,6 +99,7 @@ export class MediaPicker {
         return row;
     }
 
+    /** Closes the dialog and inserts the image, described by the dialog's text or else its file name. */
     pick(image) {
         const alt = this.alt.value.trim() || image.name;
         this.alt.value = '';
@@ -95,6 +107,7 @@ export class MediaPicker {
         return insertAt(this.textarea, alt, image.url);
     }
 
+    /** Deletes the image on the button's second press; the first only asks. Returns whether it was deleted. */
     async remove(image, button) {
         if (!('armed' in button.dataset)) {
             button.dataset.armed = '';
@@ -117,6 +130,7 @@ export class MediaPicker {
         return true;
     }
 
+    /** Uploads the chosen file, if it is an image, and lists it. Returns whether it was uploaded. */
     async upload(FormData) {
         const file = this.file.files[0];
         if (!file) {
@@ -146,7 +160,9 @@ export class MediaPicker {
     }
 }
 
-// The markdown editor (classic's DownArea), when the member chose it; its image tool opens the picker instead.
+/**
+ * Starts the markdown editor (classic's DownArea); its image tool opens the picker instead. Returns whether it does.
+ */
 export function startEditor(DownArea, textarea, openPicker) {
     new DownArea({ elem: textarea, resize: DownArea.RESIZE_VERTICAL, hide: ['heading', 'bold-italic'], value: textarea.value });
     const wrapper = textarea.closest('.downarea');
@@ -164,6 +180,10 @@ export function startEditor(DownArea, textarea, openPicker) {
     return true;
 }
 
+/**
+ * Wires the button, the dialog and the editor. The button is drawn hidden and only this shows it; without scripts the
+ * form takes an image as an attachment instead. Returns the picker, or null.
+ */
 export function setupMediaPicker(document, fetch, FormData, DownArea) {
     const button = document.querySelector('[data-media-picker]');
     const textarea = button ? document.getElementById(button.dataset.mediaPicker) : null;

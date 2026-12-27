@@ -1,8 +1,8 @@
-// Adding a passkey on the modern Security page (classic's is in scripts.js): the server's options, the browser's own
-// prompt, then the server's check. The form is drawn hidden and only this script shows it, since nothing else can make
-// a passkey. A failure is said in the page, in the form's alert region.
+/** Adding a passkey on the modern Security page (classic's is in scripts.js). */
+
 const YEAR = 60 * 60 * 24 * 365;
 
+/** The response, or an error when the server refused. */
 async function answered(response) {
     if (!response.ok) {
         throw new Error(response.statusText);
@@ -10,7 +10,10 @@ async function answered(response) {
     return response;
 }
 
-// The account name the server answers with, which the sign-in page reads back from the `passkey` cookie.
+/**
+ * The server's options, the browser's own prompt, then the server's check. Resolves to the account name the server
+ * answers with, which the sign-in page reads back from the `passkey` cookie; throws when any step fails.
+ */
 export async function register(form, device, { fetch, startRegistration }) {
     const options = await (await answered(await fetch(form.dataset.options))).json();
     const credential = await startRegistration({ optionsJSON: options });
@@ -26,6 +29,10 @@ export async function register(form, device, { fetch, startRegistration }) {
     return name;
 }
 
+/**
+ * Shows the form and wires it: it is drawn hidden, since nothing but this script can make a passkey. A failure is
+ * said in the page, in the form's alert region. Returns false where there is no form.
+ */
 export function setupPasskeyAdd(document, location, tools) {
     const form = document.querySelector('#add_passkey');
     if (!form) {

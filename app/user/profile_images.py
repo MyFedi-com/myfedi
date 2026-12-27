@@ -1,5 +1,5 @@
 """A person's avatar and banner, replaced by an upload: the web profile page's and the Mastodon API's
-(`update_credentials`, plan W1.1) one way of doing it."""
+(`update_credentials`) one way of doing it."""
 from app.extensions import cache, db
 from app.community.util import save_banner_file, save_icon_file
 from app.models import File, User

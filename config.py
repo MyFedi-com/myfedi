@@ -10,10 +10,9 @@ basedir = os.path.abspath(os.path.dirname(__file__))
 
 
 def _app_version():
-    """app.constants.VERSION, read from the file rather than imported: importing
-    app.constants runs app/__init__.py, which does `from config import Config`, so
-    `import config` first in a fresh interpreter failed (import cycle: config).
-    app/constants.py imports nothing, so loading it standalone is safe."""
+    """app.constants.VERSION, read from the file rather than imported: importing app.constants runs app/__init__.py,
+    which imports Config from here, so `import config` first in a fresh interpreter would fail. app/constants.py
+    imports nothing, so loading it standalone is safe."""
     spec = importlib.util.spec_from_file_location('_piefed_constants',
                                                   os.path.join(basedir, 'app', 'constants.py'))
     module = importlib.util.module_from_spec(spec)
@@ -24,19 +23,12 @@ load_dotenv(os.path.join(basedir, '.env'))
 
 
 def ip_list(value, default: str = '') -> list:
-    """One or more IP addresses from configuration, as a list of strings.
+    """One or more IP addresses from configuration, always as a list of strings.
 
-    D1396. Accepts the comma-separated string an environment variable carries
-    AND the list a Python config sets, because `x in y` means two different
-    things depending on which one arrived: membership over a list, and a
-    SUBSTRING test over a string. `SKIP_RATE_LIMIT_IPS` was
-    `os.environ.get(...) or ['127.0.0.1']`, so it was a list only while the
-    variable was unset, and the one caller compares `request.remote_addr`
-    against it to exempt two rate limits.
-
-    Used at both ends -- here to parse the environment, and by the caller to
-    normalise whatever it was handed -- so the two cannot disagree.
-    """
+    Accepts the comma-separated string an environment variable carries and the list a Python config sets. Never compare
+    an address against the raw setting: `x in y` is membership over a list but a SUBSTRING test over a string, so
+    '2.168.1.1' would match '192.168.1.10' and gain its exemption. Used here to parse the environment and by the caller
+    to normalise what it was handed, so the two cannot disagree."""
     if value is None or value == '':
         value = default
     if isinstance(value, str):
@@ -53,7 +45,7 @@ def safe_int_env(var_name: str, default: int = 0) -> int:
 
 
 def limits_redis_uri(url: str) -> str:
-    """A Redis URL as the limits library reads it: a unix socket is `redis+unix://`."""
+    """A Redis URL as the limits library reads it, for RATELIMIT_STORAGE_OPTIONS: a unix socket is `redis+unix://`."""
     return 'redis+' + url if url.startswith('unix://') else url
 
 
@@ -66,8 +58,7 @@ class Config(object):
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     MAIL_SERVER = os.environ.get('MAIL_SERVER') or None
     MAIL_PORT = int(os.environ.get('MAIL_PORT') or 25)
-    # True = STARTTLS on a plain connection; False (unset, or a false word) = implicit TLS (SMTP_SSL). Being merely
-    # present used to mean True, so MAIL_USE_TLS=False meant STARTTLS.
+    # True = STARTTLS on a plain connection; False (unset, or a false word) = implicit TLS (SMTP_SSL)
     MAIL_USE_TLS = (os.environ.get('MAIL_USE_TLS') or '').strip().lower() not in ('', '0', 'false', 'no', 'off')
     MAIL_USERNAME = os.environ.get('MAIL_USERNAME') or None
     MAIL_PASSWORD = os.environ.get('MAIL_PASSWORD') or None
@@ -75,11 +66,10 @@ class Config(object):
     MAIL_FROM = os.environ.get('MAIL_FROM') or 'noreply@' + os.environ.get('SERVER_NAME')
     ERRORS_TO = os.environ.get('ERRORS_TO') or ''
     ERROR_MAIL_INTERVAL = float(os.environ.get('ERROR_MAIL_INTERVAL') or 300)   # seconds between error reports, per process
-    # count WARNING-and-worse log records per day (app/error_counts.py); the tests turn it off
     ERROR_COUNTS = os.environ.get('ERROR_COUNTS', 'True') in ('True', 'true', '1')
     LANGUAGES = ['ca', 'ceb', 'de', 'en', 'es', 'eu', 'fi', 'fil', 'fr', 'hi', 'it', 'ja', 'ko', 'pl', 'ru', 'uk', 'zh']
     FULL_AP_CONTEXT = bool(int(os.environ.get('FULL_AP_CONTEXT', 0)))
-    # S2.1 (ap-security-track): refuse an inbound HTTP signature that does not cover (request-target), host,
+    # Refuse an inbound HTTP signature that does not cover (request-target), host,
     # date (and digest on a POST). Off logs the gap instead; switched on only after the logs are reviewed.
     SIG_REQUIRED_HEADERS_ENFORCE = os.environ.get('SIG_REQUIRED_HEADERS_ENFORCE', '0') == '1'
     CACHE_TYPE = os.environ.get('CACHE_TYPE') or 'FileSystemCache'
@@ -94,7 +84,7 @@ class Config(object):
     # Seconds the onion client and the limiter's onion storage wait to connect, and for a reply. The store is a local
     # container that answers in well under a millisecond, so half a second is only ever reached when it is gone: an
     # unreachable host that drops packets (not refusing them) then costs an onion request half a second per call, not
-    # a hang. The main Redis keeps redis-py's defaults, as before.
+    # a hang.
     ONION_REDIS_TIMEOUT = 0.5
     CACHE_DIR = os.environ.get('CACHE_DIR') or '/dev/shm/pyfedi'
     CACHE_DEFAULT_TIMEOUT = 300
@@ -119,7 +109,7 @@ class Config(object):
     # when a CDN in front of PieFed publishes the real client there and the client
     # cannot supply it themselves (Cloudflare: CF-Connecting-IP). See env.sample.
     TRUSTED_CLIENT_IP_HEADER = os.environ.get('TRUSTED_CLIENT_IP_HEADER') or ''
-    # The address of Caddy's internal onion listener on pyfedi.network (onion storefront spec section 3.7). A request
+    # The address of Caddy's internal onion listener on pyfedi.network. A request
     # is onion only when it carries `X-PieFed-Via: onion` AND its TCP peer is this one address. Unset, no request is.
     ONION_PROXY_IP = os.environ.get('ONION_PROXY_IP')
 
@@ -150,9 +140,9 @@ class Config(object):
     IPINFO_TOKEN = os.environ.get('IPINFO_TOKEN') or ''
 
     NUM_CPU = int(os.environ.get('NUM_CPU') or 0)
-    # How many peers refresh_instance_chooser asks at once (Owner, 2026-12-18: configurable, default 4)
+    # How many peers refresh_instance_chooser asks at once
     INSTANCE_CHOOSER_FETCHES = max(1, int(os.environ.get('INSTANCE_CHOOSER_FETCHES') or 4))
-    # Loops drops a first Follow (spec 2026-10-30 §3.4): seconds until it is sent again; the interop harness waits less
+    # Loops drops a first Follow: seconds until it is sent again
     LOOPS_FOLLOW_RESEND_SECONDS = int(os.environ.get('LOOPS_FOLLOW_RESEND_SECONDS') or 300)
 
     DB_POOL_SIZE = os.environ.get('DB_POOL_SIZE') or 10
@@ -163,15 +153,14 @@ class Config(object):
 
     PAYMENT_SECRETS_KEY = os.environ.get('PAYMENT_SECRETS_KEY') or ''
 
-    # Connected accounts (spec 2026-11-13-connected-accounts-design.md §3): members' tokens are sealed under
-    # CONNECTIONS_SECRETS_KEY (Fernet, newest first, comma separated); each service needs its app's credentials
+    # Fernet keys, newest first, comma separated: members' tokens for connected accounts are sealed under them
     CONNECTIONS_SECRETS_KEY = os.environ.get('CONNECTIONS_SECRETS_KEY') or ''
     BLUESKY_OAUTH_KEY = os.environ.get('BLUESKY_OAUTH_KEY') or ''
     # where Bluesky identities resolve: did:plc documents, handles DNS alone names, and the sign-in for no handle
     BLUESKY_PLC_URL = os.environ.get('BLUESKY_PLC_URL') or 'https://plc.directory'
     BLUESKY_RESOLVER = os.environ.get('BLUESKY_RESOLVER') or 'https://bsky.social'
     BLUESKY_DEFAULT_SERVER = os.environ.get('BLUESKY_DEFAULT_SERVER') or 'https://bsky.social'
-    # Bluesky accounts PieFed hosts on its own PDS (spec 2026-11-23-atproto-federation-design.md §9, §10): its address
+    # Bluesky accounts PieFed hosts on its own PDS: its address
     # and admin password; how many may be active at once, and how many the PDS may hold (the relay's account limit);
     # how slots are kept (sticky | ranked); and the PDS-wide write budget a second, an hour and a day
     ATPROTO_PDS_URL = (os.environ.get('ATPROTO_PDS_URL') or '').rstrip('/')
@@ -233,12 +222,8 @@ class Config(object):
 
     # enable the aplha api
     ENABLE_ALPHA_API = os.environ.get('ENABLE_ALPHA_API') or False
-    # D1396. A list, always. Set from the environment this was a string, and
-    # `request.remote_addr in '192.168.1.10'` is true for the callers
-    # '92.168.1.1' and '2.168.1.1' as well -- both routable addresses. What that
-    # bought is unmetered password guessing: the two limits this exemption
-    # reaches are /api/alpha/user/login (20/hour) and
-    # /api/alpha/user/verify_credentials (6/hour).
+    # Always a list (see ip_list): these addresses skip the limits on password guessing at /api/alpha/user/login and
+    # /api/alpha/user/verify_credentials.
     SKIP_RATE_LIMIT_IPS = ip_list(os.environ.get('SKIP_RATE_LIMIT_IPS'), '127.0.0.1')
     SERVE_API_DOCS = os.environ.get('SERVE_API_DOCS') or False
     RATELIMIT_ENABLED = os.environ.get('RATELIMIT_ENABLED', 'True') in ('True', 'true', '1')
@@ -258,7 +243,7 @@ class Config(object):
 
     NOTIF_SERVER = os.environ.get('NOTIF_SERVER') or ''
 
-    # Mastodon streaming (spec 2026-11-07-mastodon-client-api-design §9): empty is off. Otherwise the base URL apps
+    # Mastodon streaming: empty is off. Otherwise the base URL apps
     # connect to, e.g. 'wss://piefed.example'; '{domain}' in it is each domain's own name ('wss://{domain}'). The
     # process (entrypoint_streaming.sh) and the proxy's /api/v1/streaming route must be there before it is set.
     STREAMING_URL = os.environ.get('STREAMING_URL') or ''
@@ -281,12 +266,10 @@ class Config(object):
     # Largest request body accepted, in bytes; anything bigger is refused with 413 before it is read
     MAX_CONTENT_LENGTH = int(os.environ.get('MAX_CONTENT_LENGTH') or 100 * 1024 * 1024)
 
-    # Custom themes' limits, in bytes and files (custom themes spec CT8)
     CUSTOM_THEME_MAX_FILE_BYTES = int(os.environ.get('CUSTOM_THEME_MAX_FILE_BYTES') or 2 * 1024 * 1024)
     CUSTOM_THEME_MAX_BYTES = int(os.environ.get('CUSTOM_THEME_MAX_BYTES') or 10 * 1024 * 1024)
     CUSTOM_THEME_MAX_FILES = int(os.environ.get('CUSTOM_THEME_MAX_FILES') or 50)
     CUSTOM_THEME_MAX_CSS_BYTES = int(os.environ.get('CUSTOM_THEME_MAX_CSS_BYTES') or 512 * 1024)
-    # Theme code and archives (custom themes phase 6)
     CUSTOM_THEME_MAX_TEMPLATES = int(os.environ.get('CUSTOM_THEME_MAX_TEMPLATES') or 100)
     CUSTOM_THEME_MAX_TEMPLATE_BYTES = int(os.environ.get('CUSTOM_THEME_MAX_TEMPLATE_BYTES') or 256 * 1024)
     CUSTOM_THEME_MAX_SCRIPT_BYTES = int(os.environ.get('CUSTOM_THEME_MAX_SCRIPT_BYTES') or 512 * 1024)
@@ -299,7 +282,7 @@ class Config(object):
     MEDIA_PROXY_DISK_RESERVE = int(os.environ['MEDIA_PROXY_DISK_RESERVE']) \
         if os.environ.get('MEDIA_PROXY_DISK_RESERVE') else None
 
-    # Copies of other servers' videos, played through the C2S API (spec 2026-12-22-c2s-video-copies-design §6). Unset
+    # Copies of other servers' videos, played through the C2S API. Unset
     # VIDEO_COPY_DIR turns the feature off; the directory is never created by the app, and the web server serves it.
     VIDEO_COPY_DIR = os.environ.get('VIDEO_COPY_DIR') or None
     VIDEO_COPY_MAX_SIDE = int(os.environ.get('VIDEO_COPY_MAX_SIDE') or 480)                  # a copy's short side, px

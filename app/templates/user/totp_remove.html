@@ -1,3 +1,4 @@
+{# Removes the member's second factor, given the current password and a current code (user.user_totp_delete). -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

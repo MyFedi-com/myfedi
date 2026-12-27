@@ -1,6 +1,6 @@
-{#- A thread past the cutoff, as a page (post.continue_discussion; plan P1 task 8): the post, then the comment and its
-    replies, with the way back up. In a microblog conversation (P2 task 7) it is the focused reply's page: the post and
-    the replies above it as notes ("read before you reply", idea 6), then the reply and its own replies. -#}
+{#- A thread past the cutoff, as a page (post.continue_discussion): the post, then the comment and its replies, with the
+    way back up. In a microblog conversation it is the focused reply's page: the post and the replies above it as notes,
+    to be read before answering, then the reply and its own replies. -#}
 {% extends 'ui/modern/base.html' %}
 {% set context_tokens = ('community', post.community.id) %}
 {% set conversation = is_microblog_post(post) %}

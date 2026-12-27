@@ -1,6 +1,6 @@
 """Read lemmy-js-client's TypeScript types (its npm package's `dist/types/*.d.ts`, which ts-rs writes from Lemmy's Rust
-structs) into a JSON contract (tests/fixtures/lemmy_v4_models.json) for Lemmy's API v4 (spec
-2026-11-30-lemmy-v4-design §8). tests/lemmy_v4_contract.py checks the API's answers against it.
+structs) into a JSON contract (tests/fixtures/lemmy_v4_models.json) for Lemmy's API v4.
+tests/lemmy_v4_contract.py checks the API's answers against it.
 
     python3 -m interop.apps.ts_models <dist/types dir> '<library version>' <RootType>... \
         > tests/fixtures/lemmy_v4_models.json
@@ -24,6 +24,7 @@ PRIMITIVES = {'string', 'number', 'boolean', 'Map'}
 
 
 def _uncommented(source: str) -> str:
+    """The source without its comments and imports."""
     source = re.sub(r'/\*.*?\*/', '', source, flags=re.DOTALL)
     source = re.sub(r'(?m)^\s*//.*$', '', source)
     return re.sub(r'(?m)^\s*import\s.*$', '', source)
@@ -52,6 +53,7 @@ def _fields(body: str) -> list[dict]:
 
 
 def parse(name: str, parameters: str | None, body: str) -> dict:
+    """One type declaration as a model of its kind."""
     body = body.strip()
     model: dict = {'params': [part.strip() for part in parameters.split(',')]} if parameters else {}
     variants = VARIANT.findall(body)
@@ -69,6 +71,7 @@ def parse(name: str, parameters: str | None, body: str) -> dict:
 
 
 def read(directory: str) -> dict:
+    """Every type the package declares, by name."""
     types = {}
     for file_name in sorted(os.listdir(directory)):
         if not file_name.endswith('.d.ts'):
@@ -80,6 +83,7 @@ def read(directory: str) -> dict:
 
 
 def _named(model: dict) -> list[str]:
+    """The type names a model refers to."""
     expressions = [field['type'] for field in model.get('fields', [])] + list(model.get('variants', {}).values())
     expressions += [model['type']] if 'type' in model else []
     return [word for expression in expressions for word in re.findall(r'\w+', expression)]

@@ -1,3 +1,4 @@
-{#- The Live view's new posts, each as the page that asked shows them. -#}
+{#- The Live view's new posts, a microblog post as a note and any other as a card: the fragment live_feed.js asks for
+    (community.live_posts_fragment, main.home_live_posts, tag.tag_live_posts). Takes `posts`. -#}
 {% from 'ui/modern/_components/note.html' import note with context -%}
 {% for post in posts -%}{% if is_microblog_post(post) %}{{ note(post) }}{% else %}{% include 'ui/modern/post/_post_teaser.html' %}{% endif %}{% endfor -%}

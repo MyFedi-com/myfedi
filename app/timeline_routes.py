@@ -1,9 +1,9 @@
-"""Microblog mode's pages (modern UI plan P2 tasks 4 and 6), on the `ui` blueprint: the Following, Local and Federated
-timelines, and the composer. Live on each timeline: app.timeline_live.
+"""Microblog mode's pages, on the `ui` blueprint: the Following, Local and Federated timelines, and the composer. Live
+on each timeline: app.timeline_live.
 
 These are modern pages only. A classic viewer, or a script that is not a modern page's (`ui.modern_page`), is sent to
-the classic page closest to each: Following to the home
-page's Subscribed tab, Local and Federated to the microblogs community. A visitor asking for Following is sent to Local.
+the classic page closest to each: Following to the home page's Subscribed tab, Local and Federated to the microblogs
+community. A visitor asking for Following is sent to Local.
 """
 from __future__ import annotations
 
@@ -48,8 +48,9 @@ def _with_connections(form: NoteForm) -> NoteForm:
 
 def _note_form() -> NoteForm:
     """A fresh composer: "this server only" starts as the member's own setting (User.microblogs_private), and the
-    connected accounts ticked as the full compose form ticks them (a microblog post always to Bluesky, ATProto spec
-    A5), as the quick post box sends it."""
+    connected accounts ticked as the full compose form ticks them (a microblog post always to Bluesky), as the quick
+    post box sends it.
+    """
     form = _with_connections(NoteForm(formdata=None,
                                       private_microblog='private' if current_user.microblogs_private else 'public'))
     microblogs = find_microblogging_community(current_user.home_domain())
@@ -79,6 +80,9 @@ def _composer_open(live: bool) -> bool:
 
 
 def _page(tab: str, form: NoteForm | None = None, status: int = 200):
+    """One timeline page, or for htmx its entries alone. Opening the top of Following records the visit "You're caught
+    up" counts from.
+    """
     before = timeline.parse_cursor(request.args.get('before'))
     viewer = current_user if current_user.is_authenticated else None
     if tab == 'following':
@@ -87,14 +91,14 @@ def _page(tab: str, form: NoteForm | None = None, status: int = 200):
         result = (timeline.local if tab == 'local' else timeline.federated)(viewer, before)
     caught_up = seen = None
     if tab == 'following' and before is None:
-        # "You're caught up" (idea 19): the entries older than the last time the viewer saw this page's top
+        # "You're caught up": the entries older than the last time the viewer saw this page's top
         seen = current_user.timeline_seen_at
         caught_up = caught_up_index(result.entries, seen, lambda entry: entry.at)
         current_user.timeline_seen_at = utcnow()
         db.session.commit()
     posts = [entry.post for entry in result.entries]
     context = dict(tab=tab, entries=result.entries, older=result.older, caught_up=caught_up,
-                   seen_at=seen if caught_up is not None else None,   # the last visit, not this one (calm reading §3)
+                   seen_at=seen if caught_up is not None else None,   # the last visit, not this one
                    thread_lengths=timeline.thread_lengths(posts, viewer.id if viewer else None),
                    recently_upvoted=sorted(recently_upvoted_posts(viewer.id)) if viewer else [],
                    recently_upvoted_replies=sorted(recently_upvoted_post_replies(viewer.id)) if viewer else [],
@@ -117,6 +121,7 @@ def _page(tab: str, form: NoteForm | None = None, status: int = 200):
 
 
 def _tab(tab: str):
+    """The tab's page, or the classic page closest to it."""
     if not _modern():
         return redirect(CLASSIC[tab])
     return _page(tab)
@@ -124,6 +129,7 @@ def _tab(tab: str):
 
 @bp.route('/timeline', methods=['GET'])
 def timeline_following():
+    """The posts of the people the member follows; a visitor is sent to Local."""
     if not current_user.is_authenticated:
         return redirect(url_for('ui.timeline_local'))
     return _tab('following')
@@ -131,18 +137,21 @@ def timeline_following():
 
 @bp.route('/timeline/local', methods=['GET'])
 def timeline_local():
+    """This server's microblog posts."""
     return _tab('local')
 
 
 @bp.route('/timeline/federated', methods=['GET'])
 def timeline_federated():
+    """Every server's microblog posts."""
     return _tab('federated')
 
 
 @bp.route('/timeline/servers', methods=['GET'])
 def timeline_servers():
-    """Servers to explore, the whole list (spec 2026-12-12-tag-and-server-discovery-design.md TD2): the side column's
-    See more, SERVERS_PAGE a page. The modern UI's only; classic has no server views to join from a list."""
+    """Servers to explore, the whole list: the side column's See more, SERVERS_PAGE a page. The modern UI's only;
+    classic has no server views to join from a list.
+    """
     if not _modern():
         return redirect(url_for('ui.timeline_following'))
     page = max(request.args.get('page', 1, type=int), 1)
@@ -191,7 +200,7 @@ def timeline_post():
         fields['language_id'] = str(language_id)
     if form.private_microblog.data in ('public', 'private'):
         fields['private_microblog'] = form.private_microblog.data
-    # the accounts the author ticked; none ticked is none (dispatch.form_choice), and only their own count
+    # none ticked is none (dispatch.form_choice), and only the author's own count
     fields.setlist('crosspost_to', [str(connection_id) for connection_id in form.crosspost_to.data or []])
     shared = _NoteDiscussion(formdata=fields, meta={'csrf': False})
     del shared.flair

@@ -191,7 +191,7 @@ class ArticleInfo(typing.NamedTuple):
             name = entry[:-len(":full")] if entry.casefold().endswith(":full") else ""
             value = headers.get(name.casefold()) if name else None
             extra.append(f"{name}: {value}" if value is not None else "")
-        # The overview line separates fields with TAB: one inside a field (a title, say) would shift the rest.
+        # The overview line separates fields with TAB: one inside a field (a title, say) would shift the rest
         return "\t".join(
             field.replace("\t", " ")
             for field in [
@@ -285,7 +285,7 @@ class NNTPServer(abc.ABC, socketserver.ThreadingMixIn, socketserver.TCPServer):
                 raise ValueError(
                     "You set use_ssl to True but the ssl module could not be imported."
                 )
-            # One context for every connection, its certificate loaded here so a bad path fails at start-up.
+            # One context for every connection, its certificate loaded here so a bad path fails at start-up
             self.ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             self.ssl_context.load_cert_chain(certfile, keyfile)
         super().__init__(*args, **kwargs)
@@ -628,7 +628,7 @@ class NNTPConnectionHandler(socketserver.BaseRequestHandler):
         if len(tokens) > 1 and range_ is None:   # before the group is selected: the reply is the 501 alone
             self.send_lines(["501 Syntax Error"])
             return
-        # Selecting the group sends the 211 status line (or 411) the way GROUP does: the reply must not have two.
+        # Selecting the group sends the 211 status line (or 411) the way GROUP does: the reply must not have two
         selecting = group_name != self.current_selected_newsgroup
         if selecting and not self.select_group(group_name):
             return
@@ -746,14 +746,14 @@ class NNTPConnectionHandler(socketserver.BaseRequestHandler):
             self.request.sendall(bytes(line, "utf-8") + _CRLF)
 
     def _getline(self, strip_crlf: bool = True) -> str:
-        # Refuse a line once it passes _MAXLINE, so the buffer never holds more than one line limit and one read. A
-        # bare LF ends a line as CRLF does (RFC 3977 3.1).
+        # Refuse a line once it passes _MAXLINE, so the buffer never holds more than one line limit and one read. A bare
+        # LF ends a line as CRLF does (RFC 3977 3.1).
         while b"\n" not in self._buffer:
             if len(self._buffer) > _MAXLINE:
                 raise NNTPDataError("Too big a line.")
             chunk = self.request.recv(_MAXLINE + 1)
             if not chunk:
-                raise EOFError  # the client closed the connection
+                raise EOFError
             self._buffer += chunk
         end = self._buffer.index(b"\n")
         if end > _MAXLINE:
@@ -900,7 +900,7 @@ class NNTPConnectionHandler(socketserver.BaseRequestHandler):
                         pass
                 self.send_lines(["."])
                 return
-            if not tokens[0].startswith("<"):   # neither a range nor a message-id
+            if not tokens[0].startswith("<"):
                 self.send_lines(["501 Syntax Error"])
                 return
             try:
@@ -978,7 +978,7 @@ class NNTPConnectionHandler(socketserver.BaseRequestHandler):
                 return
         else:
             number = article_number(tokens[0])
-            if number is None and not tokens[0].startswith("<"):   # neither an article number nor a message-id
+            if number is None and not tokens[0].startswith("<"):
                 self.send_lines(["501 Syntax Error"])
                 return
             if number == 0:
@@ -1031,7 +1031,7 @@ class NNTPConnectionHandler(socketserver.BaseRequestHandler):
                 return
         else:
             number = article_number(tokens[0])
-            if number is None and not tokens[0].startswith("<"):   # neither an article number nor a message-id
+            if number is None and not tokens[0].startswith("<"):
                 self.send_lines(["501 Syntax Error"])
                 return
             if number == 0:
@@ -1080,7 +1080,7 @@ You can submit an article by issuing `POST` and the article content with each li
 
 You can authenticate by issuing `AUTHINFO USER ` followed by your username and then `AUTHINFO PASS ` followed by your password."""
 
-        # Paragraph by paragraph: wrapping the whole text keeps its line breaks inside the wrapped lines.
+        # Paragraph by paragraph: wrapping the whole text keeps its line breaks inside the wrapped lines
         lines: typing.List[str] = []
         for paragraph in server_help.split("\n"):
             lines += wrapper.wrap(paragraph) or [""]

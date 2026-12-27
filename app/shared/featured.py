@@ -1,12 +1,12 @@
-"""A person's followed hashtags, featured hashtags and featured accounts (ruling R7, 2026-11-30): Mastodon's followed
-tags, featured tags and endorsements (account pins), kept on this server. A followed tag's posts join the person's
-Mastodon home timeline (and their web home, when they ask for it); the featured ones are shown on their profile, and
-federate both ways as the actor's `featuredTags` and `endorsements` (app.activitypub.featured_collections; spec
-2026-11-30-peertube-pixelfed-completion §12.5, §14.6).
+"""A person's followed hashtags, featured hashtags and featured accounts: Mastodon's followed tags, featured tags and
+endorsements (account pins), kept on this server. A followed tag's posts join the person's Mastodon home timeline (and
+their web home, when they ask for it); the featured ones are shown on their profile, and federate both ways as the
+actor's `featuredTags` and `endorsements` (app.activitypub.featured_collections).
 
 Only a hashtag PieFed already knows (one some post has carried), and not one an admin banned, is followed or featured:
 none is made up from a name. An account is featured only while the person follows it, as Mastodon requires and as its
-unfollow drops it; an endorsement whose follow has gone is not shown."""
+unfollow drops it; an endorsement whose follow has gone is not shown.
+"""
 from sqlalchemy import and_, func
 
 from app.extensions import db
@@ -22,7 +22,7 @@ SUGGESTIONS = 10
 
 
 def follow_tag(user_id: int, tag: Tag) -> None:
-    """Raises Exception('too_many') at MAX_FOLLOWED_TAGS. Following again changes nothing."""
+    """Follow a hashtag. Raises Exception('too_many') at MAX_FOLLOWED_TAGS. Following again changes nothing."""
     if db.session.get(FollowedTag, (user_id, tag.id)) is not None:
         return
     if db.session.query(func.count()).select_from(FollowedTag).filter(FollowedTag.user_id == user_id).scalar() \
@@ -33,6 +33,7 @@ def follow_tag(user_id: int, tag: Tag) -> None:
 
 
 def unfollow_tag(user_id: int, tag: Tag) -> None:
+    """Stop following a hashtag; nothing happens when it is not followed."""
     FollowedTag.query.filter_by(user_id=user_id, tag_id=tag.id).delete()
     db.session.commit()
 
@@ -57,6 +58,7 @@ def feature_tag(user_id: int, tag: Tag) -> FeaturedTag:
 
 
 def unfeature_tag(user_id: int, tag: Tag) -> None:
+    """Take a hashtag off the person's profile; nothing happens when it is not featured."""
     FeaturedTag.query.filter_by(user_id=user_id, tag_id=tag.id).delete()
     db.session.commit()
 
@@ -68,9 +70,9 @@ def featured_tags_of(user_id: int) -> list[FeaturedTag]:
 
 
 def tag_use(user: User, tag_id: int) -> tuple[int, object]:
-    """How many of `user`'s posts carry the hashtag, and when the newest was posted (None for none), counting only
-    what anyone may list of theirs: public, published, not in a private community, and of a local person's community
-    posts only if their profile shows them (spec 2026-11-26-profile-privacy). A featured tag's numbers are public."""
+    """How many of `user`'s posts carry the hashtag, and when the newest was posted (None for none), counting only what
+    anyone may list of theirs: public, published, not in a private community, and of a local person's community posts
+    only if their profile shows them. A featured tag's numbers are public."""
     shown = [Post.user_id == user.id, Post.deleted.is_(False), Post.status > POST_STATUS_REVIEWING,
              Post.visibility == VISIBILITY_PUBLIC, Community.private.is_(False)]
     if user.is_local() and not user.profile_community_posts:
@@ -92,13 +94,15 @@ def suggested_tags(user_id: int) -> list[Tag]:
 
 
 def _follows(user_id: int, target_id: int) -> bool:
+    """Whether `user_id` follows `target_id` (an accepted follow)."""
     return db.session.query(UserFollower.id).filter(
         UserFollower.local_user_id == user_id, UserFollower.remote_user_id == target_id,
         UserFollower.is_inward.is_(False), UserFollower.is_accepted.is_(True)).first() is not None
 
 
 def endorse(user: User, target: User) -> None:
-    """Raises Exception('cannot_endorse_self'), ('not_following') or ('too_many'). Again changes nothing."""
+    """Feature `target` on `user`'s profile. Raises Exception('cannot_endorse_self'), ('not_following') or ('too_many').
+    Featuring again changes nothing."""
     if target.id == user.id:
         raise Exception('cannot_endorse_self')
     if not _follows(user.id, target.id):
@@ -112,6 +116,7 @@ def endorse(user: User, target: User) -> None:
 
 
 def unendorse(user_id: int, target_id: int) -> None:
+    """Take an account off the person's profile; nothing happens when it is not featured."""
     Endorsement.query.filter_by(user_id=user_id, target_id=target_id).delete()
     db.session.commit()
 
@@ -129,6 +134,7 @@ def endorsed_ids(user_id: int):
 
 
 def endorsed(user_id: int, target_id: int) -> bool:
+    """Whether `user_id`'s profile features `target_id` now (`endorsed_ids`)."""
     return endorsed_ids(user_id).filter(Endorsement.target_id == target_id).first() is not None
 
 

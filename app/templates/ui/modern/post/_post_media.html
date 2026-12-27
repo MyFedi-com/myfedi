@@ -1,10 +1,12 @@
-{#- A post's media on its own page, by type (plan P1 task 8): classic post/_post_full.html's sources and embeds,
-    unchanged, in modern markup. Every embed is an <iframe> with a title, in a box that keeps its 16:9 shape. Included
-    with the page's context; `blur_images` from post.blur_images. -#}
+{#- A post's media by type, with classic post/_post_full.html's sources and embeds. Included with the page's context by
+    post/_post_full.html, post/_watch.html and the note macro. Every embed is an iframe with a title, in a box that
+    keeps its 16:9 shape. Takes `post` and `blur_images` (post.blur_images). -#}
 {% set blur = ' m-blurred' if blur_images else '' -%}
+{# A player or page of another site, in a frame that loads when it is scrolled to. -#}
 {% macro embed(src, label) -%}
 <div class="m-embed"><iframe src="{{ src }}" title="{{ label }}" loading="lazy" allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
 {%- endmacro %}
+{# The pictures of a gallery post, each a link to its full size. `blur` is the class that blurs them, or nothing. -#}
 {% macro gallery(blur) -%}
 {% set pictures = post.gallery_pictures() -%}
 {% if pictures %}<div class="m-gallery">{% for picture in pictures %}<a href="{{ picture.view_url(resize=low_bandwidth) }}" rel="nofollow ugc"><img src="{{ picture.medium_url() }}" alt="{{ picture.alt_text or post.title }}" loading="lazy" referrerpolicy="same-origin" class="{{ blur }}"{% if picture.width and picture.height %} width="{{ picture.width }}" height="{{ picture.height }}"{% endif %}></a>{% endfor %}</div>{% endif %}

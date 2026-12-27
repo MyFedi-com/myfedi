@@ -4,8 +4,6 @@ from __future__ import annotations
 import copy
 
 
-# Every `type` the inbox dispatches on (process_inbox_request in routes.py and the handlers it calls), so an
-# array-valued type resolves to the one this instance acts on rather than to an extension alias listed first.
 DISPATCHED_AP_TYPES = frozenset({
     'Accept', 'Add', 'Announce', 'Block', 'ChooseAnswer', 'Create', 'Delete', 'Dislike', 'EmojiReact', 'Flag',
     'Follow', 'Like', 'Lock', 'Move', 'PollVote', 'QuoteRequest', 'Reject', 'Remove', 'Undo', 'Update',
@@ -18,8 +16,7 @@ NO_STRING_TYPE_MESSAGE = 'Activity type has no single string value'
 def _single_type(value):
     """`value` unchanged unless it is an array. For an array: its one type the inbox dispatches on, else its first
     string, else None. None too when it names several dispatched types: a peer picking another one would act on a type
-    never checked here.
-    """
+    never checked here."""
     if not isinstance(value, list):
         return value
     strings = [entry for entry in value if isinstance(entry, str)]
@@ -41,8 +38,8 @@ def _type_holders(activity: dict) -> list:
 
 
 def normalise_activity_types(activity: dict) -> dict | None:
-    """The activity with each array-valued `type` the dispatcher reads reduced to one string (interop C1 item 8), or
-    None when an array holds no usable type (_single_type) or the document is not an object.
+    """The activity with each array-valued `type` the dispatcher reads reduced to one string, or None when an array
+    holds no usable type (_single_type) or the document is not an object.
 
     The original, which is stored, logged and LD-verified, is never changed: the result is `activity` itself when
     there is nothing to reduce, else a deep copy.

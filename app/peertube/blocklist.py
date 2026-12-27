@@ -1,8 +1,7 @@
-"""A person's blocks from PeerTube's app (spec 2026-11-30-peertube-pixelfed-completion §3.2): their account and server
-blocks, through the shared functions the web and the Mastodon API call, and the status of accounts and hosts.
-`blockedByServer` says, for a host, whether this site has banned it, which the web's instances page shows anyone; for
-an account it is false, as a banned account is not found here (O9).
-"""
+"""A person's blocks from PeerTube's app: their account and server blocks, through the shared functions the web and the
+Mastodon API call, and the status of accounts and hosts. `blockedByServer` says, for a host, whether this site has
+banned it, which the web's instances page shows anyone; for an account it is false, as a banned account is not found
+here."""
 from flask import g, jsonify, request
 from sqlalchemy import desc
 
@@ -23,11 +22,13 @@ MAX_ASKED = 50   # names in one status request
 
 
 def _fields() -> dict:
+    """The request's JSON object, or its form when it sent none."""
     fields = request.get_json(silent=True)
     return fields if isinstance(fields, dict) else request.form.to_dict()
 
 
 def _blocked_account(row) -> dict:
+    """A (User, when) row as PeerTube's AccountBlock."""
     person, when = row
     return {'byAccount': entities.account(g.oauth_user), 'blockedAccount': entities.account(person),
             'createdAt': entities.timestamp(when or entities.EPOCH)}
@@ -36,6 +37,7 @@ def _blocked_account(row) -> dict:
 @bp.route('/api/v1/users/me/blocklist/accounts')
 @signed_in()
 def blocked_accounts():
+    """The accounts the person blocks, newest first."""
     query = db.session.query(User, UserBlock.created_at).join(UserBlock, UserBlock.blocked_id == User.id).filter(
         UserBlock.blocker_id == g.oauth_user.id, User.deleted == False)
     query = without_hidden_here(query, User, True)
@@ -45,13 +47,14 @@ def blocked_accounts():
 @bp.route('/api/v1/users/me/blocklist/accounts', methods=['POST'])
 @signed_in('write')
 def block_account():
+    """Block an account the person can see, through the shared block."""
     handle = _fields().get('accountName')
     person = find_person(handle) if isinstance(handle, str) else None
     if person is None:
         return not_found()
     try:
         block_another_user(person.id, SRC_API, Authorised(g.oauth_user))
-    except Exception as error:   # oneself, or another refusal of the shared block
+    except Exception as error:
         return failure(error)
     return '', 204
 
@@ -59,6 +62,7 @@ def block_account():
 @bp.route('/api/v1/users/me/blocklist/accounts/<person>', methods=['DELETE'])
 @signed_in('write')
 def unblock_account(person):
+    """Take back a block; 404 when there is none."""
     found = find_person(person)
     if found is None or UserBlock.query.filter_by(blocker_id=g.oauth_user.id, blocked_id=found.id).first() is None:
         return not_found()
@@ -67,6 +71,7 @@ def unblock_account(person):
 
 
 def _blocked_server(row) -> dict:
+    """An (Instance, when) row as PeerTube's ServerBlock."""
     server, when = row
     return {'byAccount': entities.account(g.oauth_user), 'blockedServer': {'host': server.domain},
             'createdAt': entities.timestamp(when or entities.EPOCH)}
@@ -75,6 +80,7 @@ def _blocked_server(row) -> dict:
 @bp.route('/api/v1/users/me/blocklist/servers')
 @signed_in()
 def blocked_servers():
+    """The servers the person blocks, newest first."""
     query = db.session.query(Instance, InstanceBlock.created_at).join(
         InstanceBlock, InstanceBlock.instance_id == Instance.id).filter(InstanceBlock.user_id == g.oauth_user.id,
                                                                         Instance.id.not_in(hidden_instance_ids()))
@@ -92,11 +98,12 @@ def _server(host) -> Instance | None:
 @bp.route('/api/v1/users/me/blocklist/servers', methods=['POST'])
 @signed_in('write')
 def block_server():
+    """Block a server known here; the shared block refuses one's own."""
     server = _server(_fields().get('host'))
     if server is None:
         return problem(400, 'invalid_request', 'No server of that host is known here')
     try:
-        block_remote_instance(server.id, SRC_API, Authorised(g.oauth_user))   # refuses the person's own instance
+        block_remote_instance(server.id, SRC_API, Authorised(g.oauth_user))
     except Exception as error:
         return failure(error)
     return '', 204
@@ -105,6 +112,7 @@ def block_server():
 @bp.route('/api/v1/users/me/blocklist/servers/<domain>', methods=['DELETE'])
 @signed_in('write')
 def unblock_server(domain):
+    """Take back a server block; 404 when there is none."""
     server = _server(domain)
     if server is None or InstanceBlock.query.filter_by(user_id=g.oauth_user.id, instance_id=server.id).first() is None:
         return not_found()
@@ -113,6 +121,7 @@ def unblock_server(domain):
 
 
 def _asked(name: str) -> list[str]:
+    """The names asked for, repeated, bracketed or joined by commas; at most MAX_ASKED."""
     values = request.args.getlist(name) + request.args.getlist(f'{name}[]')
     return [value.strip() for raw in values for value in raw.split(',') if value.strip()][:MAX_ASKED]
 
@@ -120,6 +129,7 @@ def _asked(name: str) -> list[str]:
 @bp.route('/api/v1/blocklist/status')
 @signed_in(optional=True)
 def blocklist_status():
+    """Whether this site or the person blocks each account and host asked about. A signed-out reader has no blocks."""
     me = entities.viewer()
     accounts = {}
     for handle in _asked('accounts'):

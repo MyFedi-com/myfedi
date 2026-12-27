@@ -1,3 +1,5 @@
+{# The member's connected accounts (user.user_connections): each one's state and what it does, a Bluesky account
+   hosted here, and the services still to connect. Connecting is offered on the main domain only. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

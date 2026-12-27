@@ -54,24 +54,25 @@ NONCE_PATTERN = re.compile(r'[0-9A-Za-z]{1,32}')
 MAX_TOKEN_LENGTH = 512
 MOBILE = re.compile(r'Mobi|Android|iPhone|iPad|iPod|Windows Phone')
 ALLOWED_AGENTS = (
-    # fediverse software fetching a link preview
     'Mastodon', 'Friendica', 'PieFed', 'Lemmy', 'Misskey', 'Sharkey', 'Iceshrimp', 'Firefish', 'Calckey', 'Catodon',
     'CherryPick', 'Foundkey', 'Cutiekey', 'Meisskey', 'Pleroma', 'Akkoma', 'GoToSocial', 'Mbin', 'Pixelfed', 'PeerTube', 'Hubzilla', 'Bridgy', 'Synapse', 'Bluesky',
-    # search engines
     'Googlebot', 'GoogleOther', 'bingbot', 'Kagibot', 'DuckDuckBot', 'Applebot',
-    # link previews in chat and social apps
     'FlipboardProxy', 'Discordbot', 'Slackbot', 'TelegramBot', 'WhatsApp', 'Twitterbot', 'facebookexternalhit',
     'LinkedInBot', 'Iframely',
 )
 
 
 class Challenge(NamedTuple):
+    """One challenge as the page needs it: the signed `token` to send back, and the `salt` and `bits` to work on, which
+    the token also holds, so the browser cannot make its own easier.
+    """
     token: str
     salt: str
     bits: int
 
 
 def _now() -> float:
+    """The clock every age in this module is measured on, in one place so a test can move it."""
     return time.time()
 
 
@@ -83,6 +84,7 @@ class _ClockSigner(TimestampSigner):
 
 
 def _serializer(salt: str) -> URLSafeTimedSerializer:
+    """The signer for one kind of token. A `salt` per kind keeps one kind from passing as another."""
     return URLSafeTimedSerializer(current_app.config['SECRET_KEY'], salt=salt, signer=_ClockSigner)
 
 
@@ -97,6 +99,7 @@ def _load(salt: str, token, max_age: int):
 
 
 def leading_zero_bits(digest: bytes) -> int:
+    """How much work a digest shows: the zero bits before its first set bit."""
     return len(digest) * 8 - int.from_bytes(digest, 'big').bit_length()
 
 
@@ -107,6 +110,9 @@ def difficulty() -> int:
 
 
 def issue_challenge() -> Challenge:
+    """A fresh challenge for this request's browser, for the challenge page. Nothing is stored: `verify` reads it back
+    from the signed token.
+    """
     salt, bits = token_hex(16), difficulty()
     return Challenge(_serializer(CHALLENGE_SALT).dumps({'salt': salt, 'bits': bits}), salt, bits)
 
@@ -124,6 +130,8 @@ def verify(token, nonce) -> bool:
 
 
 def pass_token() -> str:
+    """The value of the pass cookie, set once a challenge is solved. It names nobody; only its signature and age count.
+    """
     return _serializer(PASS_SALT).dumps(1)
 
 
@@ -133,10 +141,11 @@ def passed() -> bool:
 
 
 def allowed_agent(user_agent: str) -> bool:
+    """Whether the user agent names software in ALLOWED_AGENTS. Asked only when no classifier gives a verdict, as
+    anybody can send such a name.
+    """
     return any(name in user_agent for name in ALLOWED_AGENTS)
 
-
-# --- what a guarded page does -----------------------------------------------------------------------------------------
 
 PAGE = 'page'
 CHALLENGE = 'challenge'
@@ -161,7 +170,8 @@ def decision() -> str:
 
 
 ANCIENT = 'ancient-browser'   # the classifier's signal for a browser too far out of date to be anyone's
-# Open to every client, and what password guessers and account scanners ask for: here the classifier may name any signal
+# Open to every client, and what password guessers and account scanners ask for: here the classifier may name any
+# signal.
 SIGN_IN = frozenset({'auth.login', 'auth.register'})
 
 
@@ -198,8 +208,6 @@ def challenge_needed() -> bool:
     return decision() != PAGE
 
 
-# --- the optional classifier (docs/anoobis-classifier.md) -------------------------------------------------------------
-
 HUMAN = 'likely-human'
 LEGIT = 'likely-legitimate-bot'
 MALICIOUS = 'likely-malicious'
@@ -215,19 +223,25 @@ _last_logged: float | None = None
 
 
 class Verdict(NamedTuple):
+    """A classifier's answer about one request: `cls`, one of CLASSES, and the `signals` it gave as reasons."""
     cls: str
     signals: tuple[str, ...]
 
 
 def classifier_configured() -> bool:
+    """Whether this site has a classifier. Without one ALLOWED_AGENTS decides and nothing is reported."""
     return bool(current_app.config.get('ANOOBIS_CLASSIFIER_URL'))
 
 
 def tarpit_url() -> str:
+    """Where likely-malicious clients are redirected, or '' when this site has no tarpit."""
     return current_app.config.get('ANOOBIS_TARPIT_URL') or ''
 
 
 def _http() -> httpx.Client:
+    """This process's one client for the classifier, made at first use so its connections are reused. It follows no
+    redirect, as the request carries a token.
+    """
     global _client
     with _client_lock:
         if _client is None:
@@ -235,7 +249,6 @@ def _http() -> httpx.Client:
         return _client
 
 
-# The request headers sent to the classifier (docs/anoobis-classifier.md): field -> header.
 CLASSIFIER_HEADERS = {'sec_fetch_mode': 'Sec-Fetch-Mode', 'sec_ch_ua': 'Sec-CH-UA', 'accept_language': 'Accept-Language',
                       'sec_fetch_site': 'Sec-Fetch-Site', 'sec_fetch_dest': 'Sec-Fetch-Dest',
                       'sec_ch_ua_platform': 'Sec-CH-UA-Platform', 'sec_ch_ua_mobile': 'Sec-CH-UA-Mobile',
@@ -245,6 +258,9 @@ MAX_HEADER = 512
 
 
 def _payload() -> dict:
+    """What the classifier is told about this request (docs/anoobis-classifier.md): its address, headers, and whether
+    robots.txt disallows it.
+    """
     headers = request.headers
     payload = {'address': get_ip_address(), 'user_agent': (request.user_agent.string or '')[:MAX_USER_AGENT]}
     payload.update({field: headers.get(header, '')[:MAX_HEADER] for field, header in CLASSIFIER_HEADERS.items()})
@@ -287,6 +303,7 @@ def clean_signals(signals) -> tuple[str, ...]:
 
 
 def classifier_verdict() -> Verdict | None:
+    """The classifier's verdict on this request, or None when there is no usable answer, so the caller falls back."""
     answer = ask_classifier('verdict')
     if answer is None or answer.get('class') not in CLASSES or not isinstance(answer.get('signals'), list):
         return None
@@ -320,6 +337,7 @@ def trap_token() -> str:
 
 
 def trap_token_valid(token) -> bool:
+    """Whether `token` is a fresh hidden link served to this same client."""
     return _load(TRAP_SALT, token, CHALLENGE_MAX_AGE) == _client_tag()
 
 
@@ -329,15 +347,14 @@ def note_robots():
         ask_classifier('robots')
 
 
-# --- robots.txt --------------------------------------------------------------------------------------------------------
-
 ROBOTS_CACHE_SECONDS = 300
 # storefront domain -> (expires, parsed groups), for this process: each domain's robots.txt allows its own members'
-# profiles (app/profile_search.py)
+# profiles
 _robots: dict[str, tuple[float, list]] = {}
 
 
 def robots_text() -> str:
+    """This storefront's robots.txt: what `/robots.txt` serves, and what `robots_disallowed` holds clients to."""
     return render_template('robots.txt', use_rsl=not current_app.config['ALLOW_AI_CRAWLERS'], tarpit=tarpit_url(),
                            profile_names=listed_profile_names())
 
@@ -370,6 +387,7 @@ def parse_robots(text: str) -> list[tuple[tuple[str, ...], list[tuple[bool, str]
 
 
 def _pattern_matches(pattern: str, path: str) -> bool:
+    """Whether a robots.txt path pattern (`*` anywhere, `$` at the end) matches the start of `path` (RFC 9309)."""
     anchored = pattern.endswith('$')
     regex = '.*'.join(re.escape(part) for part in pattern.rstrip('$').split('*'))
     return re.match(regex + ('$' if anchored else ''), path) is not None

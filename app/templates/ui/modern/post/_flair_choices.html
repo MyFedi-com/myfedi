@@ -1,6 +1,6 @@
-{#- post.post_flair_list on a modern page: the post's flair and its NSFW, NSFL and AI labels, as a form the More
-    menu loads into the post (htmx alone; without scripts the menu links to the Set flair page). Saving on a card
-    swaps the card for its new self; on the post page the route reloads the page. -#}
+{#- The post's flair and its NSFW, NSFL and AI labels, as a form the More menu loads into the post
+    (post.post_flair_list; htmx alone, without scripts the menu links to the Set flair page). Saving on a card swaps the
+    card for its new self; on the post page the route reloads the page. -#}
 <form class="m-flair-form m-stack" hx-post="{{ url_for('post.post_set_flair', post_id=post_id) }}" hx-target="#post_{{ post_id }}" hx-swap="outerHTML">
   {% if flair_objs -%}
   <fieldset class="m-fieldset">

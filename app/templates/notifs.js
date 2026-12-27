@@ -2,6 +2,9 @@
 let eventSource;
 let reconnectAttempts = 0;
 
+/**
+ * Shows `numNotifs` wherever the page shows the unread count, and in its title, when it is more than the page showed.
+ */
 function showUnread(numNotifs) {
     if(numNotifs > unreadNotifications) {      // unreadNotifications is set in base.html when the page loads initially.
         const outputs = document.getElementsByClassName('unreadNotificationDisplay');
@@ -38,8 +41,10 @@ function showUnread(numNotifs) {
     }
 }
 
-// Whether the page at `path` shows conversation `id`, the one page whose messages a new one should reload: reloading
-// marks them read (chat_conversation), so any other page must leave them unread
+/**
+ * Whether the page at `path` shows conversation `id`, the one page whose messages a new one should reload: reloading
+ * marks them read (chat_conversation), so any other page must leave them unread.
+ */
 function showsConversation(path, id) {
     return path.replace(/\/+$/, '') === `/chat/${id}`;
 }
@@ -52,7 +57,7 @@ function connect() {
         console.log('received message');
         const data = JSON.parse(event.data);
         console.log(data);
-        // the event says only that the count changed: this storefront says what it may show (follow-up F6)
+        // the event says only that the count changed: this storefront says what it may show
         if(data['notifs_changed']) {
             fetch('/notifications/unread_count')
                 .then(function(response) {

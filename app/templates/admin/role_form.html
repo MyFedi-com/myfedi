@@ -1,3 +1,5 @@
+{# Creates, edits or duplicates a role (_role_form_page in app/admin/roles_routes.py): its details, its permissions
+   and the domains each one reaches. `confirm`, the number of users affected, asks before a change of access is saved. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

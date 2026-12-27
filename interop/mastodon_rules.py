@@ -1,6 +1,6 @@
 """Mastodon's inbox rules, read by hand from its source, as a contract in the shape interop/rust_models.py writes
 (tests/fixtures/ap_contracts/mastodon.json), so tests/ap_peer_contract.py checks our documents against Mastodon as it
-does against Lemmy and Mbin (spec 2026-12-11-federation-interop-contracts-design.md §3.4, §3.6).
+does against Lemmy and Mbin.
 
     python3 -m interop.mastodon_rules > tests/fixtures/ap_contracts/mastodon.json
 
@@ -24,25 +24,31 @@ VERSION = 'mastodon 5.0.1'
 
 
 def field(key: str, kind: str, required: bool = False, with_: str | None = None, source: str = '') -> dict:
+    """One field rule: its JSON name and shape, whether the peer needs it, the helper that changes the shapes accepted,
+    and the source line it was read from."""
     return {'key': key, 'aliases': [], 'type': kind, 'required': required, 'with': with_, 'flatten': False,
             'source': source}
 
 
 def struct(source: str, *fields: dict) -> dict:
+    """An object with these fields. Unknown fields are allowed: the peer ignores them."""
     return {'source': f'{VERSION} {source}', 'kind': 'struct', 'fields': list(fields), 'deny_unknown': False}
 
 
 def values(source: str, *accepted: str) -> dict:
+    """A string that must be one of these exact values."""
     return {'source': f'{VERSION} {source}', 'kind': 'enum', 'untagged': False,
             'variants': [{'name': value, 'value': value} for value in accepted]}
 
 
 def union(source: str, *kinds: str) -> dict:
+    """One of several types, tried in order."""
     return {'source': f'{VERSION} {source}', 'kind': 'enum', 'untagged': True,
             'variants': [{'name': kind, 'type': kind} for kind in kinds]}
 
 
 def newtype(source: str, kind: str) -> dict:
+    """Another name for a type."""
     return {'source': f'{VERSION} {source}', 'kind': 'newtype', 'type': kind}
 
 
@@ -54,6 +60,8 @@ ID = field('id', 'Option<String>', False, source='A:189 (logging; a handler stor
 
 
 def activity(kind: str, source: str, *fields: dict) -> dict:
+    """An activity the inbox takes: its exact type, the id and actor rules every activity shares, and its own fields.
+    """
     return struct(source, field('type', kind, True, source='A:30-65 (an exact string)'), ID, ACTOR, *fields)
 
 
@@ -210,6 +218,7 @@ TYPES['OtherTagType'] = newtype('act/create.rb:218-234', 'String')
 
 
 def contract() -> dict:
+    """The whole contract, as tests/fixtures/ap_contracts/ stores it."""
     return {'server': 'mastodon', 'sources': ['mastodon 5.0.1 (653bf4a2b), read by hand: interop/mastodon_rules.py'],
             'objects': {}, 'types': TYPES}
 

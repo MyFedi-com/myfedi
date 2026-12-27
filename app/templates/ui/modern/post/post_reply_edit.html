@@ -2,6 +2,7 @@
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
 {% set context_tokens = ('community', post.community.id) %}
+{# What the comment answers (the post, or the comment above), folded, its content warning kept. -#}
 {% macro answered(summary, item) -%}
 <details class="m-more-options"><summary>{{ summary }}</summary>
   {% if item.content_warning %}<details class="m-cw"><summary>{{ item.content_warning }}</summary>{% endif %}

@@ -1,11 +1,10 @@
-"""Mastodon's timelines, a status and its thread (plan W1.2; spec 2026-11-07-mastodon-client-api-design §3.3, rulings
-M2-M5). Every list comes from the shared read layer (app.reads), so the viewer's blocks, memberships and visibility
-apply as in the alpha API.
+"""Mastodon's timelines, a status and its thread. Every list comes from the shared read layer (app.reads), so the
+viewer's blocks, memberships and visibility apply as in the alpha API.
 
 - public: the posts of the communities shown in All; `local` this domain's communities, `remote` the others.
-- home (M2): the posts and comments of the people the viewer follows, and their own, as far as each local author's
-  microblog feed setting carries them (app.microblog_feed); and the posts of the hashtags they follow (R7).
-- list/:id (M2): a community the viewer joined is a list; its timeline is the community's posts.
+- home: the posts and comments of the people the viewer follows, and their own, as far as each local author's
+  microblog feed setting carries them (app.microblog_feed); and the posts of the hashtags they follow.
+- list/:id: a community the viewer joined is a list; its timeline is the community's posts.
 - tag/:name: posts carrying the hashtag.
 - link?url=: posts linking that URL.
 - accounts/:id/statuses: a person's posts and, unless `exclude_replies`, comments; for a local person, only what their
@@ -44,26 +43,32 @@ _MEDIA = (POST_TYPE_IMAGE, POST_TYPE_GALLERY)
 
 
 def _not_found():
+    """Mastodon's 404 answer."""
     return jsonify({'error': 'Record not found'}), 404
 
 
 def _truthy(name: str) -> bool:
+    """Whether a field of the query means yes."""
     return request.args.get(name, '').lower() in ('1', 'true')
 
 
 def _viewer_id() -> int | None:
+    """The signed-in person's id, or None."""
     return g.oauth_user.id if g.oauth_user else None
 
 
 def _restrictions() -> Restrictions:
+    """The viewer's blocks and memberships."""
     return Restrictions(_viewer_id())
 
 
 def _posts(listing: Listing):
+    """The posts of a listing, as the viewer is shown them. Its order is left to the caller."""
     return post_listing(g.oauth_user, _restrictions(), listing, KEYSET_PAGES).posts
 
 
 def _comments(listing: CommentListing):
+    """The comments of a listing, as the viewer is shown them."""
     return comment_listing(_viewer_id(), _restrictions(), listing).replies
 
 
@@ -76,6 +81,7 @@ def _without_muted(sources: list[Source]) -> list[Source]:
 
 
 def _respond(sources: list[Source]):
+    """A page of the statuses the sources hold, with its Link header."""
     viewer_id = _viewer_id()
     rows = page(sources, window(request.args, lambda row: readable(row, viewer_id)))
     response = jsonify(Page(g.oauth_user, rows).statuses(rows))
@@ -91,6 +97,7 @@ def _media_only() -> bool:
 
 
 def _only_media(query, wanted: bool):
+    """The posts with pictures alone, when `wanted`."""
     return query.filter(Post.type.in_(_MEDIA)) if wanted else query
 
 
@@ -109,17 +116,17 @@ def _placed(posts, local: bool, remote: bool):
     return posts
 
 
-# Each timeline's statuses, as one query per table: the REST route pages them, the streaming server
-# (app.mastodon.streaming.render) narrows them to the one row it was told of, so a stream sends exactly what the
-# timeline lists. Each reads g.oauth_user, as the route sets it.
-
 def public_sources(local: bool, remote: bool, only_media: bool) -> list[Source]:
+    """The public timeline's posts. Every `*_sources` here gives a timeline as one query per table, and reads
+    g.oauth_user: the route pages them, and the streaming server (app.mastodon.streaming.render) narrows them to the one
+    row it was told of, so a stream sends exactly what the timeline lists."""
     posts = _posts(Listing(type='Local' if local else 'All', sort='', ignore_sticky=True))
     posts = _placed(posts, False, remote)
     return _without_muted([Source(_only_media(posts, only_media), Post)])
 
 
 def tag_sources(tag: str, local: bool, remote: bool, only_media: bool) -> list[Source]:
+    """The posts carrying a hashtag."""
     posts = _placed(_posts(Listing(sort='', ignore_sticky=True, tag=tag.lower().lstrip('#'))), local, remote)
     return _without_muted([Source(_only_media(posts, only_media), Post)])
 
@@ -127,12 +134,14 @@ def tag_sources(tag: str, local: bool, remote: bool, only_media: bool) -> list[S
 @bp.route('/api/v1/timelines/public')
 @require_oauth('read:statuses', optional=True)
 def public_timeline():
+    """The public timeline."""
     return _respond(public_sources(_truthy('local'), _truthy('remote'), _truthy('only_media')))
 
 
 @bp.route('/api/v1/timelines/tag/<tag>')
 @require_oauth('read:statuses', optional=True)
 def tag_timeline(tag):
+    """A hashtag's timeline."""
     return _respond(tag_sources(tag, _truthy('local'), _truthy('remote'), _truthy('only_media')))
 
 
@@ -149,6 +158,7 @@ def link_timeline():
 
 
 def _followed_ids(user_id: int) -> tuple[int, ...]:
+    """The person and everyone they follow."""
     rows = db.session.query(UserFollower.remote_user_id).filter(UserFollower.local_user_id == user_id,
                                                                 UserFollower.is_inward.is_(False),
                                                                 UserFollower.is_accepted.is_(True))
@@ -156,13 +166,13 @@ def _followed_ids(user_id: int) -> tuple[int, ...]:
 
 
 def home_sources() -> list[Source]:
+    """The home timeline: posts and comments of the people followed, and the posts of the hashtags followed."""
     people = _followed_ids(g.oauth_user.id)
     posts = _posts(Listing(sort='', person_ids=people, ignore_sticky=True)).filter(feed_posts_clause())
     comments = _comments(CommentListing(person_ids=people)).filter(feed_replies_clause())
     sources = [Source(posts, Post), Source(comments, PostReply)]
     if tag_ids := tuple(featured.followed_tag_ids(g.oauth_user.id)):
-        # R7: the followed hashtags' posts, as the tag timeline has them; none the first source already pages (a
-        # followed person's post their feed carries), so no post comes twice
+        # none the first source already pages (a followed person's post their feed carries), so no post comes twice
         tagged = _posts(Listing(sort='', tag_ids=tag_ids, ignore_sticky=True)).filter(
             not_(and_(Post.user_id.in_(people), feed_posts_clause())))
         sources.append(Source(tagged, Post))
@@ -170,10 +180,9 @@ def home_sources() -> list[Source]:
 
 
 def inbox_sources() -> list[Source]:
-    """The owner's C2S inbox (spec 2026-12-19-c2s-inbox-read-design I3): the home timeline and the posts of the
-    communities they joined, each under the same blocks, mutes and visibility rules, without their own posts and
-    comments, which are their outbox. Two sources may hold the same post (a followed person's post in a joined
-    community); the reader drops the repeat."""
+    """The owner's C2S inbox: the home timeline and the posts of the communities they joined, each under the same
+    blocks, mutes and visibility rules, without their own posts and comments, which are their outbox. Two sources may
+    hold the same post (a followed person's post in a joined community); the reader drops the repeat."""
     me = g.oauth_user.id
     joined = _without_muted([Source(_posts(Listing(type='Subscribed', sort='', ignore_sticky=True)), Post)])
     return [Source(source.query.filter(source.model.user_id != me), source.model)
@@ -188,16 +197,15 @@ def _front_page_ids():
 
 def front_page_sources() -> list[Source]:
     """The posts of the communities the owner joined and keeps on their front page, as the website's Joined tab draws
-    them (spec 2026-12-21-c2s-timelines-read-design T5)."""
+    them."""
     posts = _posts(Listing(type='Subscribed', sort='', ignore_sticky=True)).filter(Post.community_id.in_(_front_page_ids()))
     return _without_muted([Source(posts, Post)])
 
 
 def sorted_posts(sort: str, community_id: int | None = None):
-    """The posts a community's read (`community_id`) or the front page's lists, ordered by the listing's `sort` (one
-    of post_listing's: Hot, Active, New, Old or a named Top), pinned posts first as the website shows them: the C2S
-    sorted read (spec 2026-12-24-c2s-sort-search-design R1). Hot orders by its ranking, then time, as a community's
-    page does, without the storefront's domain boost."""
+    """The posts a community's read (`community_id`) or the front page's lists, ordered by the listing's `sort` (one of
+    post_listing's: Hot, Active, New, Old or a named Top), pinned posts first as the website shows them: the C2S sorted
+    read. Hot orders by its ranking, then time, as a community's page does, without the storefront's domain boost."""
     listing = Listing(sort=sort, community_id=community_id) if community_id is not None else \
         Listing(type='Subscribed', sort=sort)
     built = post_listing(g.oauth_user, _restrictions(), listing, KEYSET_PAGES)
@@ -212,6 +220,7 @@ def sorted_posts(sort: str, community_id: int | None = None):
 @bp.route('/api/v1/timelines/home')
 @require_oauth('read:statuses')
 def home_timeline():
+    """The home timeline."""
     return _respond(home_sources())
 
 
@@ -225,20 +234,19 @@ def joined(user_id: int, community_id: int) -> Community | None:
 
 
 def community_sources(community_id: int) -> list[Source]:
-    """A community's posts as the viewer is shown them, joined or not (the caller decides whether they may see it):
-    the list timeline's source, and the C2S read of a community's posts (spec 2026-12-20-c2s-communities-read-design
-    K5)."""
+    """A community's posts as the viewer is shown them, joined or not (the caller decides whether they may see it): the
+    list timeline's source, and the C2S read of a community's posts."""
     return _without_muted([Source(_posts(Listing(sort='', community_id=community_id, ignore_sticky=True)), Post)])
 
 
 def feed_sources(feed_id: int) -> list[Source]:
     """A feed's posts as the viewer is shown them (the caller checked they may read it): the C2S read of a feed's
-    posts (spec 2026-12-26-c2s-feeds-topics-design G4)."""
+    posts."""
     return _without_muted([Source(_posts(Listing(sort='', feed_id=feed_id, ignore_sticky=True)), Post)])
 
 
 def topic_sources(topic_id: int) -> list[Source]:
-    """A topic's posts as the viewer is shown them, its sub-topics' too when it says so (G6)."""
+    """A topic's posts as the viewer is shown them, its sub-topics' too when it says so."""
     return _without_muted([Source(_posts(Listing(sort='', topic_id=topic_id, ignore_sticky=True)), Post)])
 
 
@@ -252,6 +260,7 @@ def list_sources(list_id: int) -> list[Source] | None:
 @bp.route('/api/v1/timelines/list/<int:list_id>')
 @require_oauth('read:lists')
 def list_timeline(list_id):
+    """A list's timeline."""
     sources = list_sources(list_id)
     return _not_found() if sources is None else _respond(sources)
 
@@ -259,13 +268,14 @@ def list_timeline(list_id):
 @bp.route('/api/v1/accounts/<int:account_id>/statuses')
 @require_oauth('read:statuses', optional=True)
 def account_statuses(account_id):
+    """An account's statuses, or with `pinned` those pinned to its profile, in the person's order."""
     if account_id > _PG_INT_MAX:
         return _not_found()
     try:
         person = reads_users.person_by_id(account_id, g.oauth_user is not None, reads_users.BY_NAME)
     except NoResultFound:
         return _not_found()
-    if _truthy('pinned'):   # modern UI P4: the person's pinned posts the viewer may see, in their order
+    if _truthy('pinned'):
         rows = pinned_posts_for(person, g.oauth_user)
         return jsonify(Page(g.oauth_user, rows).statuses(rows))
     posts = _posts(Listing(sort='', person_id=person.id, ignore_sticky=True)).filter(feed_posts_clause())
@@ -277,6 +287,7 @@ def account_statuses(account_id):
 
 
 def _status_row(raw: str):
+    """The post or comment an id names, if the viewer may read it, or None."""
     row = find_status(raw)
     return row if readable(row, _viewer_id()) else None
 
@@ -284,6 +295,7 @@ def _status_row(raw: str):
 @bp.route('/api/v1/statuses/<status_id>')
 @require_oauth('read:statuses', optional=True)
 def get_status(status_id):
+    """One status, or a chat message as one."""
     if (message := find_chat(status_id)) is not None:
         if not readable_chat(message, _viewer_id()):
             return _not_found()
@@ -295,6 +307,7 @@ def get_status(status_id):
 
 
 def _flatten(entries: list[dict]) -> list:
+    """The comments of a reply tree, in thread order."""
     rows = []
     for entry in entries:
         rows.append(entry['comment'])
@@ -303,6 +316,7 @@ def _flatten(entries: list[dict]) -> list:
 
 
 def _ancestors(reply: PostReply, viewer_id) -> list:
+    """The post, then the readable comments above this one, outermost first."""
     chain = []
     parent_id = reply.parent_id
     while parent_id is not None:
@@ -319,7 +333,7 @@ def _ancestors(reply: PostReply, viewer_id) -> list:
 def status_context(status_id):
     """Ancestors from the post down, descendants in thread order: the comments the viewer may read whose every parent
     they may read too (a reply to one they cannot see would hang from nothing)."""
-    if (message := find_chat(status_id)) is not None:   # a chat message: its conversation either side of it
+    if (message := find_chat(status_id)) is not None:
         if not readable_chat(message, _viewer_id()):
             return _not_found()
         return jsonify(chat_context(message, _viewer_id()))

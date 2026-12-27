@@ -1,5 +1,5 @@
-{#- A thread past the cutoff, continued in place (post.continue_discussion_ajax; plan P1 task 8): it replaces the
-    comment's <li> with the comment and its replies, as list items of the same list. -#}
+{#- A thread past the cutoff, continued in place (post.continue_discussion_ajax): it replaces the comment's list item
+    with the comment and its replies, as items of the same list. -#}
 {% for reply in replies or [] -%}
   {%- with post_reply=reply['comment'], children=reply['replies'], has_continued=1 %}
     {%- if reply.restricted %}{% include 'ui/modern/post/_post_reply_restricted.html' %}{% else %}{% include 'ui/modern/post/_post_reply_teaser.html' %}{% endif %}

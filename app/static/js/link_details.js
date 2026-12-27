@@ -1,7 +1,12 @@
-// A new link post (modern UI): once htmx has put what the link's page calls itself under the address
-// (community/check_url_posted.html), the title, the text and the preview image that are still empty are filled from it.
+/** A new link post in the modern UI: fills the form from what the link's page calls itself. */
+
+/** The form fields to fill, and the data attribute each is filled from. */
 const BOXES = { title: 'linkTitle', body: 'linkDescription', og_image_url: 'linkImage' };
 
+/**
+ * Once htmx has put the page's details under the address (community/check_url_posted.html), fills the title, the text
+ * and the preview image that are still empty. Returns false where the page has no such place.
+ */
 export function setupLinkDetails(document) {
     const place = document.getElementById('urlUsed');
     if (!place) {

@@ -1,7 +1,7 @@
 """Filling a newly found community with its moderators and its latest posts."""
 from flask import current_app
 from sqlalchemy import desc, text
-# not psycopg2's, which SQLAlchemy never raises (D1432)
+# not psycopg2's, which SQLAlchemy never raises
 from sqlalchemy.exc import IntegrityError
 from time import sleep
 
@@ -36,7 +36,7 @@ def _stored_object_id(announce, by_reference: bool):
         return None
     inner = obj.get('object')
     if isinstance(inner, str):
-        return inner    # a Create whose object is a url
+        return inner
     if isinstance(inner, dict):
         return inner.get('id') if isinstance(inner.get('id'), str) else None
     return obj.get('id') if isinstance(obj.get('id'), str) else None
@@ -93,16 +93,21 @@ def _walk_outbox_pages(first):
     return dict(first_page, orderedItems=items)
 
 
-# The name it always had: a task queued before an update is run after it.
+# The task keeps this name so that one queued before an update still runs after it.
 @celery.task(name='app.community.util.retrieve_mods_and_backfill')
 def retrieve_mods_and_backfill(community_id: int, server, name, community_json=None, stop_at_known=False):
+    """Fills a remote community with its moderators, up to BACKFILL_ITEMS of its latest posts with their replies, and
+    its pinned posts. Run once when a community is first found; app.discovery.backfill runs it again with
+    `stop_at_known`, which ends at the first post already stored. A local community is left alone: its rows are here
+    already. Returns BACKFILL_NO_OUTBOX or BACKFILL_UNREADABLE when the outbox gave nothing, else None.
+
+    Everything read comes from other servers, so types are checked, a bad entry is skipped rather than ending the run,
+    and no server may speak for another's moderators, authors or objects."""
     with current_app.app_context():
         session = get_task_session()
         try:
             with patch_db_session(session):
                 community = session.get(Community, community_id)
-                # A local community's moderators, outbox and featured posts are rows here already: never fetched
-                # from ourselves (plan C4)
                 if not community or community.is_local():
                     return
 
@@ -113,21 +118,18 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                 elif community.ap_profile_id.startswith('https://ovo.st/club'):
                     is_guppe = True
 
-                # get mods
                 if community.ap_moderators_url:
-                    # PERM-5: moderator is a power on this instance, so only the
-                    # community's own host may say who holds it.
+                    # a moderator holds power on this instance, so only the community's own host may say who is one
                     if host_of(community.ap_moderators_url) != host_of(community.ap_profile_id):
                         current_app.logger.warning(f'Not reading moderators of {community.ap_profile_id} '
                                                    f'from another host: {community.ap_moderators_url}')
                         mods_data = None
                     else:
                         mods_data = remote_object_to_json(community.ap_moderators_url)
-                    # whatever the remote instance sent, so the types are checked (D1397)
                     if (mods_data and isinstance(mods_data, dict) and mods_data.get('type') == 'OrderedCollection'
                             and isinstance(mods_data.get('orderedItems'), list)):
                         for actor in mods_data['orderedItems']:
-                            # PERM-5 for each entry too: the collection is the community's, but it can name anyone
+                            # checked for each entry too: the collection is the community's, but it can name anyone
                             if not isinstance(actor, str) or host_of(actor) != host_of(community.ap_profile_id):
                                 current_app.logger.warning(f'Not making {actor} a moderator of '
                                                            f'{community.ap_profile_id}: another host')
@@ -151,7 +153,6 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                     mods = community_json['attributedTo']
                     if isinstance(mods, list):
                         for m in mods:
-                            # a url, or an object, as app/activitypub/util.py reads a list `attributedTo` (D1397)
                             if isinstance(m, str):
                                 actor = m
                             elif isinstance(m, dict) and m.get('type') == 'Person':
@@ -160,7 +161,7 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                                 continue
                             if not isinstance(actor, str) or not actor:
                                 continue
-                            if host_of(actor) != host_of(community.ap_profile_id):  # PERM-5, as above
+                            if host_of(actor) != host_of(community.ap_profile_id):  # as above
                                 current_app.logger.warning(f'Not making {actor} a moderator of '
                                                            f'{community.ap_profile_id}: another host')
                                 continue
@@ -181,13 +182,10 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                     community.restricted_to_mods = True
                 session.commit()
 
-                # only backfill nsfw if a domain shows nsfw communities (the storage rule)
                 if (community.nsfw and not any_domain('enable_nsfw')) or \
                         (community.nsfl and not any_domain('enable_nsfl')):
                     return
 
-                # download 50 old posts (with Celery, or just 2 without). A paginated outbox is
-                # walked from `first` along `next` until 50 items or BACKFILL_MAX_PAGES pages (D173 follow-up)
                 outcome = None
                 if community.ap_outbox_url:
                     outbox_data = remote_object_to_json(community.ap_outbox_url)
@@ -205,15 +203,13 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                     if 'type' in outbox_data and (outbox_data['type'] == 'OrderedCollection' or outbox_data['type'] == 'OrderedCollectionPage') and 'orderedItems' in outbox_data:
                         activities_processed = 0
                         for announce in outbox_data['orderedItems']:
-                            # an entry may be any type; a bad one must not end the backfill (D1397)
                             announce = _as_dict(announce)
                             if stop_at_known:
                                 known_id = _stored_object_id(announce, is_peertube or is_guppe)
                                 if known_id and Post.get_by_ap_id(known_id) is not None:
-                                    break   # outboxes are newest first: everything after this is here already
+                                    break
                             activity = None
                             if is_peertube or is_guppe:
-                                # an Announce may lack an `object`
                                 if 'object' not in announce:
                                     continue
                                 activity = remote_object_to_json(announce['object'])
@@ -223,12 +219,12 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                                 activity = announce['object']
                                 is_wordpress = True
                             if not activity:
-                                continue    # `return` here threw away every
-                                            # entry after a malformed one
+                                continue
+                                            # not `return`: one malformed entry must not end the run
                             served_by = announce['object'] if is_peertube or is_guppe else community.ap_outbox_url
                             activity = _as_its_origin_serves_it(activity, served_by)
-                            # A PeerTube video names its channel and account in a list; its channel's moderator,
-                            # found above on the channel's own server, is the author of the videos on that server
+                            # A PeerTube video names its channel and account in a list; its channel's moderator, found
+                            # above on the channel's own server, is the author of the videos on that server.
                             credit_mod = is_peertube and mod is not None and activity is not None and \
                                 host_of(activity.get('id')) == host_of(mod.ap_profile_id)
                             if activity is None or (not credit_mod and not _attributed_to_its_host(activity)):
@@ -245,7 +241,7 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                                 continue
                             if user.is_local():
                                 continue
-                            if not can_create_post(user, community):  # PERM-3: the inbound Create gate
+                            if not can_create_post(user, community):
                                 current_app.logger.warning(f'Backfill of {community.ap_profile_id} skipped '
                                                            f'{activity.get("id")}: author may not post')
                                 continue
@@ -259,12 +255,11 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                                 post = create_post(True, community, request_json, user, announce['id'], backfill=True)
                             except Exception as e:
                                 session.rollback()
-                                # Log the error but continue processing other posts
                                 print(f"Error creating post: {e}")
                                 continue
                             if not session.is_active:
-                                # create_post can swallow a failed flush (an id longer than its column) and return
-                                # None; without a rollback the next entry's first query raises PendingRollbackError
+                                # create_post can swallow a failed flush (an id longer than its column) and return None;
+                                # without a rollback the next entry's first query raises PendingRollbackError.
                                 session.rollback()
                                 current_app.logger.warning(f'Backfill of {community.ap_profile_id} skipped '
                                                            f'{activity.get("id")}: it could not be stored')
@@ -272,7 +267,7 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                             if post:
                                 if 'published' in activity:
                                     # Dated and ranked by when it was published, or a backfilled channel sorts by
-                                    # ingestion order. An unreadable date keeps the arrival date.
+                                    # arrival. An unreadable date keeps the arrival date.
                                     published = parse_ap_published(activity['published'])
                                     if published is not None:
                                         post.posted_at = published
@@ -281,65 +276,54 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                                         post.ranking_scaled = int(post.ranking + community.scale_by())
                                     session.commit()
 
-                                    # create post_replies based on activity['replies'], if it exists
                                     if 'replies' in activity and isinstance(activity['replies'], str):
                                         replies = remote_object_to_json(activity['replies'])
                                         if replies and 'type' in replies and replies['type'] == 'OrderedCollection' and 'orderedItems' in replies:
                                             for reply_data in replies['orderedItems']:
-                                                # an entry may have no id or no author
                                                 if not isinstance(reply_data, dict) or 'id' not in reply_data:
                                                     continue
-                                                # Skip if reply already exists
                                                 if session.query(PostReply).filter_by(ap_id=reply_data['id']).first():
                                                     continue
                                                 reply_data = _as_its_origin_serves_it(reply_data, activity['replies'])
                                                 if reply_data is None or not _attributed_to_its_host(reply_data):
                                                     continue
 
-                                                # Refuse non-public replies, as create_post_reply does. reply_data is
-                                                # the object itself here.
                                                 if activitypub_visibility(reply_data) != 'public':
                                                     continue
 
-                                                # Find the author of the reply
                                                 if 'attributedTo' not in reply_data:
                                                     continue
                                                 reply_author = find_actor_or_create(reply_data['attributedTo'], retry=True)
                                                 if not reply_author or reply_author.is_local():
-                                                    continue    # a reply of ours is a row here already, as a post is
-                                                if not can_create_post_reply(reply_author, community):  # PERM-3
+                                                    continue
+                                                if not can_create_post_reply(reply_author, community):
                                                     current_app.logger.warning(f'Backfill of {community.ap_profile_id} skipped '
                                                                                f'{reply_data["id"]}: author may not reply')
                                                     continue
                                                 
-                                                # Extract reply content
                                                 body = body_html = ''
                                                 if 'content' in reply_data:
                                                     if not (reply_data['content'].startswith('<p>') or reply_data['content'].startswith('<blockquote>')):
                                                         reply_data['content'] = '<p>' + reply_data['content'] + '</p>'
                                                     body_html = allowlist_html(reply_data['content'])
-                                                    source_markdown = markdown_source(reply_data)  # D1346
+                                                    source_markdown = markdown_source(reply_data)
                                                     if source_markdown is not None:
                                                         body = source_markdown
                                                         body_html = markdown_to_html(body)
                                                     else:
                                                         body = html_to_text(body_html)
                                                 
-                                                # Find parent (post or comment this is replying to)
                                                 in_reply_to = None
                                                 if 'inReplyTo' in reply_data:
-                                                    # Check if replying to the post itself
                                                     if reply_data['inReplyTo'] == post.ap_id:
-                                                        in_reply_to = None  # Direct reply to post
+                                                        in_reply_to = None
                                                     else:
-                                                        # Check if replying to another comment
                                                         parent_comment = session.query(PostReply).filter_by(ap_id=reply_data['inReplyTo']).first()
                                                         if parent_comment:
                                                             in_reply_to = parent_comment
                                                 
-                                                # Get language
                                                 language_id = None
-                                                ap_language = language_from_ap(reply_data.get('language'))  # D1355
+                                                ap_language = language_from_ap(reply_data.get('language'))
                                                 if ap_language is not None:
                                                     language = find_language_or_create(*ap_language,
                                                                                        session=session)
@@ -347,13 +331,11 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                                                     session.flush()
                                                     language_id = language.id
                                                 
-                                                # Check if distinguished
                                                 distinguished = reply_data.get('distinguished', False)
                                                 answer = reply_data.get('answer', False)
 
-                                                # Create the reply
-                                                # this id becomes PostReply.ap_id, an href in a template, and a
-                                                # fetched tree has not had the inbox's check (D1406)
+                                                # this id becomes PostReply.ap_id, an href in a template, and a fetched
+                                                # tree has not had the inbox's check
                                                 if _as_url(reply_data.get('id')) is None:
                                                     continue
                                                 try:
@@ -365,7 +347,6 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                                                     session.commit()
                                                 except Exception as e:
                                                     session.rollback()
-                                                    # Log the error but continue processing other replies
                                                     print(f"Error creating post reply: {e}")
                                                     continue
                             activities_processed += 1
@@ -373,7 +354,7 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                                 break
                         if community.post_count > 0:
                             newest = session.query(Post).filter(Post.community_id == community.id).order_by(desc(Post.posted_at)).first()
-                            if newest:      # post_count is a counter, not a count
+                            if newest:
                                 community.last_active = newest.posted_at
                                 session.commit()
                 else:

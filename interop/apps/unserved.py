@@ -12,6 +12,7 @@ REQUEST = re.compile(r'"(GET|POST|PUT|PATCH|DELETE) (/[^ "?]*)[^ "]* HTTP/[\d.]+
 
 
 def unserved(lines) -> Counter:
+    """How often each unserved request appears in the log lines, by status, method and path."""
     found = Counter()
     for line in lines:
         match = REQUEST.search(line)
@@ -24,6 +25,7 @@ def unserved(lines) -> Counter:
 
 
 def main() -> int:
+    """Print them, the most frequent first."""
     for request, count in sorted(unserved(sys.stdin).items(), key=lambda item: (-item[1], item[0])):
         print(f'{count:6} {request}')
     return 0

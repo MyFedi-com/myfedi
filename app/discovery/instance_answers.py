@@ -1,5 +1,5 @@
-"""What the inbox needs to read an Accept or Reject of the instance actor's Follow (interop D24). It imports nothing
-from app.activitypub, so routes.py can import it at the top without a cycle through instance_actor -> signature."""
+"""What the inbox needs to read an Accept or Reject of the instance actor's Follow. It imports nothing from
+app.activitypub, so routes.py can import it at the top without a cycle through instance_actor -> signature."""
 from urllib.parse import urlsplit
 
 from flask import current_app
@@ -8,27 +8,28 @@ from app.extensions import db
 from app.discovery import SYNC_ACCEPTED, SYNC_FAILED
 from app.tables.discovery import DiscoveryPersonSync, DiscoverySync
 
-# Delivery answers that mean the peer will not take this Follow as sent; a 5xx and 429 are retried by the send
-# queue, and a transport failure is transient, so neither is final
+# Final refusals. The send queue retries a 5xx or 429, and a transport failure may pass.
 DEFINITIVE_REFUSALS = (401, 403, 404, 406, 410)
 
 
 def instance_actor_url() -> str:
+    """The actor id proactive Follows are sent from."""
     return f"{current_app.config['SERVER_URL']}/actor"
 
 
 def _host(url: str) -> str:
+    """A URL's host in lower case, or '' (which matches no host) when it cannot be parsed."""
     try:
         return (urlsplit(url).hostname or '').lower()
-    except ValueError:   # a netloc urlsplit refuses (unbalanced IPv6 bracket) is a host that matches nothing
+    except ValueError:
         return ''
 
 
-# A channel's row and a Pixelfed person's (spec 2026-10-29) answer the same way: one Follow uuid names one row of one
 SYNC_TABLES = (DiscoverySync, DiscoveryPersonSync)
 
 
 def _by_uuid(session, follow_uuid: str):
+    """The channel's or person's sync row that sent the Follow with this uuid, or None."""
     for table in SYNC_TABLES:
         row = session.query(table).filter_by(follow_uuid=follow_uuid).first()
         if row is not None:
@@ -37,6 +38,7 @@ def _by_uuid(session, follow_uuid: str):
 
 
 def _by_target(target: str):
+    """The sync row that follows this actor, whatever the case of its URL, or None."""
     for table in SYNC_TABLES:
         row = db.session.query(table).filter(db.func.lower(table.follow_target) == target.lower()).first()
         if row is not None:
@@ -75,6 +77,7 @@ def instance_actor_answer(activity: dict, signer: str):
 
 
 def record_answer(row, state: str) -> None:
+    """Store the peer's answer (SYNC_ACCEPTED or SYNC_REJECTED) on the sync row."""
     row.follow_state = state
     db.session.commit()
 

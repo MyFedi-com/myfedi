@@ -16,10 +16,12 @@ api = httpx.Client(base_url=f'{BASE}/api/rest/v1', verify='/tmp/harness-ca.crt',
 
 
 def csrf(path):
+    """The CSRF token of the form at `path`, which every admin POST must carry."""
     return re.search(r'name="csrf_test_name" value="([^"]+)"', web.get(path).raise_for_status().text).group(1)
 
 
 def podcast_id():
+    """The id of dave's podcast, or None before it is made."""
     for p in api.get('/podcasts').raise_for_status().json():
         if p['handle'] == 'dave':
             return p['id']

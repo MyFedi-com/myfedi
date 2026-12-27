@@ -1,4 +1,4 @@
-"""What a post becomes on ATProto (spec §6), through a Session (app.atproto).
+"""What a post becomes on ATProto, through a Session (app.atproto).
 
 A microblog post becomes a full post: its text, cut to 300 characters with a link back when longer, with link and
 hashtag facets in UTF-8 byte offsets; its pictures, video or link card; and self-labels for NSFW or NSFL. Behind a
@@ -25,12 +25,12 @@ from app.media_paths import media_of
 from app.utils import is_local_microblogs
 
 POST = 'app.bsky.feed.post'
-MAX_GRAPHEMES = 300          # app.bsky.feed.post text: counted here in code points, never fewer than graphemes
-# (its 3000-byte limit needs no check: 300 code points are at most 1200 bytes)
+MAX_GRAPHEMES = 300          # counted here in code points, never fewer than graphemes
+# The lexicon's 3000-byte limit needs no check: 300 code points are at most 1200 bytes
 MAX_IMAGES = 4
 MAX_IMAGE_BYTES = 950_000    # under the lexicon's 1,000,000 (an image, and an external card's thumb)
 MAX_IMAGE_SIDE = 2000
-MAX_VIDEO_BYTES = 300_000_000   # app.bsky.embed.video's blob: video/mp4 only, up to this (CA spec 19.5)
+MAX_VIDEO_BYTES = 300_000_000   # app.bsky.embed.video's limit, for video/mp4 only
 LINK = re.compile(r'https?://[^\s<>"\]\)]+')
 TAG = re.compile(r'(?:^|(?<=\s))#([^\s#\.,!?;:()\[\]"\']{1,64})')
 QUOTE_LINK = re.compile(r'https://bsky\.app/profile/([A-Za-z0-9._:%-]+)/post/([A-Za-z0-9._~:-]{1,512})')
@@ -73,6 +73,7 @@ def as_jpeg(data: bytes) -> tuple[bytes, int, int] | None:
 
 
 def labels(post) -> dict | None:
+    """The self-labels that tell Bluesky a post is NSFW or NSFL, None when it is neither."""
     values = ([{'val': 'sexual'}] if post.nsfw else []) + ([{'val': 'graphic-media'}] if post.nsfl else [])
     return {'$type': 'com.atproto.label.defs#selfLabels', 'values': values} if values else None
 
@@ -84,6 +85,7 @@ def new_tid() -> str:
 
 
 def now() -> str:
+    """The current time as a record's `createdAt`."""
     return stamp(datetime.now(timezone.utc))
 
 
@@ -106,6 +108,7 @@ def existing_record(session: Session, rkey: str, collection: str = POST) -> str 
 
 
 def _error_of(response) -> str | None:
+    """The error name in a refused XRPC call's answer, None when it gives none."""
     try:
         body = response.json()
     except ValueError:
@@ -114,14 +117,15 @@ def _error_of(response) -> str | None:
 
 
 def upload_blob(session: Session, data: bytes, mime: str) -> dict:
+    """Store a file on the account's PDS and return the blob reference a record names it by."""
     return session.xrpc('POST', 'com.atproto.repo.uploadBlob', content=data,
                         headers={'Content-Type': mime}).json()['blob']
 
 
 def upload_video(post, session: Session) -> dict | None:
-    """The post's uploaded video as a blob on the account's PDS (CA spec 19.5): uploaded as a picture is, and
-    processed by Bluesky once the post is there. None when it cannot go: not an MP4, larger than the lexicon takes,
-    or refused by the PDS (whose own limit may be lower): the post then goes as text and link."""
+    """The post's uploaded video as a blob on the account's PDS: uploaded as a picture is, and processed by Bluesky once
+    the post is there. None when it cannot go: not an MP4, larger than the lexicon takes, or refused by the PDS (whose
+    own limit may be lower): the post then goes as text and link."""
     media = media_of(post) or {}
     if post.content_warning or media.get('mime') != 'video/mp4':
         return None
@@ -137,6 +141,7 @@ def upload_video(post, session: Session) -> dict | None:
 
 
 def video_embed(post, blob: dict) -> dict:
+    """The embed of an uploaded video, with its aspect ratio when the dimensions are known."""
     embed = {'$type': 'app.bsky.embed.video', 'video': blob}
     media = media_of(post) or {}
     width, height = media.get('width'), media.get('height')
@@ -216,9 +221,9 @@ def build_record(post, session: Session, video: dict | None = None, created_at: 
 
 
 def build_card(post, session: Session, created_at: str | None = None) -> dict:
-    """The card record for a post outside the microblogs (spec §6, A5): its title as the text, and an external
-    embed linking back to it, with its description and its first picture as the thumbnail. Behind a content
-    warning: the warning as the text, and the card without description or picture."""
+    """The card record for a post outside the microblogs: its title as the text, and an external embed linking back to
+    it, with its description and its first picture as the thumbnail. Behind a content warning: the warning as the
+    text, and the card without description or picture."""
     title = (post.title or '').strip()
     external = {'uri': post.ap_id, 'title': cut(title, 300), 'description': ''}
     if post.content_warning:
@@ -237,7 +242,7 @@ def build_card(post, session: Session, created_at: str | None = None) -> dict:
 
 
 def goes_whole(post) -> bool:
-    """A post in the local microblogs goes as a full post; any other as a card (spec §6, A5)."""
+    """A post in the local microblogs goes as a full post; any other as a card."""
     community = getattr(post, 'community', None)
     return community is not None and is_local_microblogs(community)
 
@@ -245,9 +250,9 @@ def goes_whole(post) -> bool:
 def send_copy(post, session: Session, progress, before_write=None) -> str:
     """Make the post's copy (a full post or a card) and return its at:// URI.
 
-    The record key is chosen before the first attempt and kept in `progress` (CA spec 19.2), so a retry first asks the
-    PDS whether the record was made. A video is uploaded once. A backfilled copy keeps the post's own time.
-    `before_write` is called just before the record is made (a hosted account takes its budget there).
+    The record key is chosen before the first attempt and kept in `progress`, so a retry first asks the PDS whether the
+    record was made. A video is uploaded once. A backfilled copy keeps the post's own time. `before_write` is called
+    just before the record is made (a hosted account takes its budget there).
     """
     rkey = progress.data.get('rkey')
     uri = existing_record(session, rkey) if rkey else None

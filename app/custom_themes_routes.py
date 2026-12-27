@@ -1,5 +1,6 @@
-"""What a page in a custom theme loads from its own domain: the theme's stylesheet, script and files (custom themes spec
-§3.3, §3.7; theme code spec §3.3)."""
+"""What a page in a custom theme loads from its own domain: the theme's stylesheet, script and files. Each answers only
+on the domain that owns the theme.
+"""
 import os
 
 from flask import Blueprint, Response, abort, request, send_file
@@ -19,7 +20,7 @@ SVG_POLICY = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 
 @bp.route('/theme/<int:theme_id>/styles.css', methods=['GET'])
 def stylesheet(theme_id):
-    """A custom theme's CSS, only on the domain that owns it (CT3). On the onion, off-site references are emptied."""
+    """A custom theme's CSS, only on the domain that owns it. On the onion, off-site references are emptied."""
     domain = current_storefront()
     theme = custom_theme_here(custom_identifier(theme_id), domain)
     if theme is None:
@@ -34,7 +35,7 @@ def stylesheet(theme_id):
 
 @bp.route('/theme/<int:theme_id>/scripts.js', methods=['GET'])
 def script(theme_id):
-    """A custom theme's own scripts.js (theme code spec §3.3), only on the domain that owns it (CT3)."""
+    """A custom theme's own scripts.js, only on the domain that owns it."""
     theme = custom_theme_here(custom_identifier(theme_id), current_storefront())
     if theme is None or not theme.script:
         abort(404)
@@ -48,7 +49,7 @@ def script(theme_id):
 @bp.route('/theme/<int:theme_id>/files/<filename>', methods=['GET'])
 def theme_file(theme_id, filename):
     """One of a custom theme's files, as `url(files/<filename>)` in its CSS names it, with the type its content was
-    checked to be, only on the domain that owns the theme (CT3)."""
+    checked to be, only on the domain that owns the theme."""
     theme = custom_theme_here(custom_identifier(theme_id), current_storefront())
     file = next((file for file in theme.files if file.filename == filename), None) if theme is not None else None
     if file is None or not os.path.isfile(f'app{file.path}'):

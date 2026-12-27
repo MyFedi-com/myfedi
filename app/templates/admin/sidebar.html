@@ -1,3 +1,5 @@
+{# Orders, shows and hides the sidebar boxes of the site or, with `row`, of one domain (sidebar_page in
+   app/admin/sidebar_routes.py). Every button is a plain form post, so it needs no script. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

@@ -1,4 +1,5 @@
-"""How an instance takes money (spec docs/superpowers/specs/2026-11-05-monetization-infrastructure-design.md)."""
+"""The payments blueprint: how an instance takes money. The design is in
+docs/superpowers/specs/2026-11-05-monetization-infrastructure-design.md."""
 from flask import Blueprint
 
 bp = Blueprint('payments', __name__)

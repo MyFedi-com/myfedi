@@ -1,8 +1,8 @@
-{#- Referral code, and the codes an admin made for this member to hand out (user.user_referrals): classic
-    user/referrals.html. -#}
+{#- Referral code, and the codes an admin made for this member to hand out (user.user_referrals). -#}
 {% extends 'ui/modern/user/_settings_page.html' %}
 {% from 'ui/modern/_components/settings.html' import section, send, ask with context %}
 
+{# A value to copy, in a read-only box. -#}
 {% macro shown(id, label, value) -%}
 <div class="m-field"><label class="m-label" for="{{ id }}">{{ label }}</label><input type="text" class="m-input" id="{{ id }}" value="{{ value }}" readonly></div>
 {%- endmacro %}

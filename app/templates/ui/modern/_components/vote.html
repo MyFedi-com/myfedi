@@ -1,15 +1,11 @@
-{#- The vote control (plan P1 task 4; mockups Community and Thread).
-
-    vote(item, kind, up_ids, down_ids, community, can_up_here=none, can_down_here=none, disable_voting=false,
-         communities_banned_from_list=none, label='')
-      item       a Post (kind 'post') or a PostReply (kind 'comment')
-      up_ids, down_ids   the viewer's recent votes, sorted (recently_upvoted / recently_upvoted_replies and the rest)
-      can_*_here the page's answer to can_upvote/can_downvote, when it has one; otherwise asked here
-      label      what is being voted on, for the buttons' names ("Upvote: <title>")
+{#- The up and down vote control of posts and comments. Import `with context`. -#}
+{# `item` is a Post (`kind` 'post') or a PostReply ('comment'); `up_ids` and `down_ids` are the viewer's recent votes,
+    sorted. `can_up_here` and `can_down_here` are the page's answers to can_upvote and can_downvote, when it has them;
+    otherwise they are asked here. `label` is what is being voted on, for the buttons' names.
 
     Each button is a form posting to the route classic's htmx posts to, so it works with scripts off
-    (app/ui_actions.py); htmx swaps the whole control for the route's answer, this same template's partial. The score
-    shows per MU23 (app.ui.score_visible): when it is hidden there is no number anywhere in the markup. -#}
+    (app/ui_actions.py); htmx swaps the whole control for the route's answer, this same macro. When the score is hidden
+    (app.ui.score_visible) there is no number anywhere in the markup. -#}
 {% macro vote(item, kind, up_ids, down_ids, community, can_up_here=none, can_down_here=none, disable_voting=false,
               communities_banned_from_list=none, label='') -%}
 {% set base = ('/post/' if kind == 'post' else '/comment/') ~ item.id -%}

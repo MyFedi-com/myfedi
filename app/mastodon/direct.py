@@ -1,9 +1,7 @@
-"""Pixelfed's direct messages for its official app (plan W1.4b1; spec 2026-11-10-pixelfed-app-design §6, rulings
-2026-11-11), in its server's shapes (DirectConversationController, DirectMessagePayloadService). Messages are PieFed's
-chat, sent through the web chat's own send (app.chat.util.send_message); each member's state is app.chat.membership's.
-One-to-one: a group is refused, as /api/v2.1/config says. Photos (W1.4b2) are the sender's uploads, through
-/api/v2/media.
-"""
+"""Pixelfed's direct messages for its official app, in its server's shapes (DirectConversationController,
+DirectMessagePayloadService). Messages are PieFed's chat, sent through the web chat's own send
+(app.chat.util.send_message); each member's state is app.chat.membership's. One-to-one: a group is refused, as
+/api/v2.1/config says. Photos are the sender's uploads, through /api/v2/media."""
 from flask import g, jsonify, request
 from sqlalchemy import and_, func, select
 
@@ -29,6 +27,7 @@ LARGEST_ID = 2 ** 31 - 1
 
 
 def _refused(reason: str, status: int = 422):
+    """An error answer in Pixelfed's shape."""
     return jsonify({'error': reason}), status
 
 
@@ -40,7 +39,7 @@ def whole_number(value, low: int = 1, high: int = LARGEST_ID) -> int | None:
 
 def _membership(conversation_id):
     """The viewer's conversation `conversation_id` and their membership of it, or None: for one they are not in, have
-    left, nobody holds, or is hidden here alike (follow-up F6)."""
+    left, nobody holds, or is hidden here alike."""
     number = whole_number(conversation_id)
     conversation = found_here(Conversation, number) if number else None
     found = membership.member(conversation.id, g.oauth_user.id) if conversation else None
@@ -48,19 +47,23 @@ def _membership(conversation_id):
 
 
 def _not_found():
+    """The 404 answer."""
     return _refused('Record not found', 404)
 
 
 def _messages(conversation: Conversation):
+    """A conversation's messages that are neither deleted nor without a recipient."""
     return ChatMessage.query.filter(ChatMessage.conversation_id == conversation.id, ChatMessage.deleted.is_(False),
                                     ChatMessage.recipient_id.isnot(None))
 
 
 def _unread(conversation: Conversation, viewer_id: int):
+    """The messages to the viewer that they have not read."""
     return _messages(conversation).filter(ChatMessage.recipient_id == viewer_id, ChatMessage.read.is_(False))
 
 
 def _last_read_id(conversation: Conversation, viewer_id: int) -> str | None:
+    """The newest message to the viewer that they have read, or None."""
     newest = db.session.query(func.max(ChatMessage.id)).filter(
         ChatMessage.conversation_id == conversation.id, ChatMessage.recipient_id == viewer_id,
         ChatMessage.read.is_(True)).scalar()
@@ -68,16 +71,20 @@ def _last_read_id(conversation: Conversation, viewer_id: int) -> str | None:
 
 
 def message_entity(message: ChatMessage, viewer_id: int) -> dict:
+    """Pixelfed's direct message, as the viewer is shown it."""
     pictures = [attachment(file) for file in message.files if file.view_url()]
-    kind = 'photos' if len(pictures) > 1 else 'photo' if pictures else 'text'   # Pixelfed's message types
+    kind = 'photos' if len(pictures) > 1 else 'photo' if pictures else 'text'
     return {'id': str(message.id), 'conversation_id': str(message.conversation_id),
             'sender_id': str(message.sender_id), 'is_author': message.sender_id == viewer_id, 'type': kind,
             'text': message.body or '', 'media': pictures, 'meta': None, 'sensitive': False, 'in_reply_to_id': None,
-            # edited_at moves on any change of the row (its read flag's too): an edit cannot be told from a reading
+            # Always null: the row's edited_at moves on any change, its read flag's too, so an edit cannot be told from
+            # a reading
             'edited_at': None, 'created_at': timestamp(message.created_at)}
 
 
 def _state(conversation: Conversation, found) -> dict:
+    """The viewer's standing in a conversation: its state, unread count, and whether it is muted or hidden. The app's
+    small updates answer this."""
     viewer_id = g.oauth_user.id
     return {'id': str(conversation.id), 'state': found.state if found.joined else 'left',
             'unread_count': _unread(conversation, viewer_id).count(), 'muted': found.muted, 'hidden': found.hidden,
@@ -85,6 +92,7 @@ def _state(conversation: Conversation, found) -> dict:
 
 
 def conversation_entity(conversation: Conversation, found) -> dict:
+    """Pixelfed's direct conversation: _state's fields with the other people and the last message."""
     viewer_id = g.oauth_user.id
     others = [person for person in conversation.members if person.id != viewer_id]
     last = _messages(conversation).order_by(ChatMessage.id.desc()).first()
@@ -119,6 +127,7 @@ def _inbox(viewer_id: int, kind: str):
 @bp.route('/api/v1.1/direct/conversations')
 @require_oauth('read')
 def direct_conversations():
+    """One of the app's tabs (FILTERS), a page at a time; the cursor is an offset."""
     kind = request.args.get('filter', 'primary')
     limit = whole_number(request.args.get('limit', 20), high=MAX_CONVERSATIONS)
     raw_cursor = request.args.get('cursor') or '0'
@@ -135,6 +144,7 @@ def direct_conversations():
 @bp.route('/api/v1.1/direct/unread_count')
 @require_oauth('read')
 def direct_unread_count():
+    """How many primary conversations hold something unread, muted ones aside, and how many requests wait."""
     viewer_id = g.oauth_user.id
     member = conversation_member.c
     primary = _inbox(viewer_id, 'primary').filter(member.muted.is_(False), select(ChatMessage.id).where(
@@ -177,7 +187,7 @@ LOOKUP_LIMIT = 8
 @require_oauth('read')
 def direct_lookup():
     """The app's New message search (Pixelfed's composeLookup): up to eight accounts whose name (or remote address,
-    with an '@' in it) holds `q`, from the people listing W1's search reads (nothing is fetched from another server),
+    with an '@' in it) holds `q`, from the people listing the search reads (nothing is fetched from another server),
     without blocks either way. Each is wrapped as Pixelfed wraps one, or with `_pe` the account itself."""
     me = g.oauth_user
     fields = request.get_json(silent=True)
@@ -198,7 +208,7 @@ def direct_lookup():
 
 def may_message(sender: User, recipient: User):
     """None when `sender` may message `recipient`, else the refusal: a block either way, a local-only account and a
-    remote one (spec 3.4), or the sender's own standing (can_send_pm_to, as the web chat asks)."""
+    remote one, or the sender's own standing (can_send_pm_to, as the web chat asks)."""
     if recipient.has_blocked_user(sender.id) or sender.has_blocked_user(recipient.id):
         return _refused('You cannot message this account.', 403)
     if refuses_remote_contact(sender, recipient):
@@ -236,13 +246,14 @@ def direct_start():
     status = 200
     if conversation is None:
         conversation, status = membership.start_conversation(me, recipient), 201
-    membership.update_member(conversation.id, me.id, joined=True, hidden=False)   # opening it again shows it
+    membership.update_member(conversation.id, me.id, joined=True, hidden=False)
     return jsonify(conversation_entity(conversation, membership.member(conversation.id, me.id))), status
 
 
 @bp.route('/api/v1.1/direct/conversations/<int:conversation_id>')
 @require_oauth('read')
 def direct_conversation(conversation_id):
+    """One conversation of the person's."""
     found = _membership(conversation_id)
     return jsonify(conversation_entity(*found)) if found else _not_found()
 
@@ -276,8 +287,8 @@ def direct_messages(conversation_id):
 @bp.route('/api/v1.1/direct/conversations/<int:conversation_id>/messages', methods=['POST'])
 @require_oauth('write')
 def direct_send(conversation_id):
-    """Text, photos (the sender's own uploads, through /api/v2/media; W1.4b2) or both, through the web chat's own
-    send; whoever had left is in the conversation again, as the web's new message does (D748)."""
+    """Text, photos (the sender's own uploads, through /api/v2/media) or both, through the web chat's own send; whoever
+    had left is in the conversation again, as the web's new message does."""
     found = _membership(conversation_id)
     if not found:
         return _not_found()
@@ -353,6 +364,7 @@ def mark_read(me: User, unread) -> set:
 
 
 def _set(conversation_id, **values):
+    """Sets columns of the viewer's membership, and answers their standing after it."""
     found = _membership(conversation_id)
     if not found:
         return _not_found()
@@ -363,30 +375,35 @@ def _set(conversation_id, **values):
 @bp.route('/api/v1.1/direct/conversations/<int:conversation_id>/accept', methods=['POST'])
 @require_oauth('write')
 def direct_accept(conversation_id):
+    """Accepts a message request, which moves it to the primary tab."""
     return _set(conversation_id, state=membership.ACTIVE)
 
 
 @bp.route('/api/v1.1/direct/conversations/<int:conversation_id>/mute', methods=['POST'])
 @require_oauth('write')
 def direct_mute(conversation_id):
+    """Mutes a conversation for the viewer."""
     return _set(conversation_id, muted=True)
 
 
 @bp.route('/api/v1.1/direct/conversations/<int:conversation_id>/unmute', methods=['POST'])
 @require_oauth('write')
 def direct_unmute(conversation_id):
+    """Unmutes it."""
     return _set(conversation_id, muted=False)
 
 
 @bp.route('/api/v1.1/direct/conversations/<int:conversation_id>/hide', methods=['POST'])
 @require_oauth('write')
 def direct_hide(conversation_id):
+    """Moves a conversation to the viewer's hidden tab."""
     return _set(conversation_id, hidden=True)
 
 
 @bp.route('/api/v1.1/direct/conversations/<int:conversation_id>/unhide', methods=['POST'])
 @require_oauth('write')
 def direct_unhide(conversation_id):
+    """Takes it out of the hidden tab."""
     return _set(conversation_id, hidden=False)
 
 

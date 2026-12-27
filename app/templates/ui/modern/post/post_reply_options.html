@@ -1,6 +1,6 @@
-{#- A comment's More menu (post.post_reply_options; plan P1 task 8): classic post/post_reply_options.html's items and
-    who sees each, as links and forms (ui/modern/_components/menu.html). A fragment for htmx, a page without scripts;
-    translate, the AI check and markdown source are in the fragment alone. -#}
+{#- A comment's More menu (post.post_reply_options): classic post/post_reply_options.html's items and who sees each, as
+    links and forms (ui/modern/_components/menu.html). A fragment for htmx, a page without scripts; translate, the AI
+    check and markdown source are in the fragment alone. -#}
 {% extends 'ui/modern/_fragment.html' if request.headers.get('HX-Request') else 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/menu.html' import link, act, swap, page_head, group with context %}
 {% block app_content %}
@@ -9,8 +9,7 @@
 {% set restorer = staff or user_access('remove and restore content', current_user.get_id(), on=post_reply) -%}
 {% set mine = current_user.is_authenticated and post_reply.user_id == current_user.id -%}
 {% set v = shown(post_reply) -%}
-{#- Grouped as the post menu is (usability, 2026-12-05): the reader's, hiding and blocking, moderation, then the ones
-    that delete, last and apart. -#}
+{#- Grouped as the post menu is: deleting comes last and apart. -#}
 {% set signed_in = current_user.is_authenticated -%}
 {% set moderates = signed_in and (post_reply.community.is_moderator() or user_access('moderate all communities', current_user.get_id(), on=post_reply)) -%}
 {% set reader -%}

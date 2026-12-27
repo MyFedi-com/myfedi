@@ -1,11 +1,9 @@
-"""People, as a Mastodon app asks for them beyond one account: accounts by id, account search, followers and
-following, familiar followers, featured tags and accounts (endorsements, R7); and identity proofs, which PieFed keeps
-none of, answered empty as apps show a 404 as an error.
+"""People, as a Mastodon app asks for them beyond one account: accounts by id, account search, followers and following,
+familiar followers, featured tags and accounts (endorsements).
 
 Followers are shown as the person's profile setting says (app.profile_privacy: a list, a count or nothing), familiar
-followers too, and are those user_followers_count counts. Whom a person follows has no setting, and PieFed's
-ActivityPub collection answers only its count, so it is listed to the person and their staff alone.
-"""
+followers too, and are those user_followers_count counts. Whom a person follows has no setting, and PieFed's ActivityPub
+collection answers only its count, so it is listed to the person and their staff alone."""
 from urllib.parse import urlencode
 
 from flask import g, jsonify, request
@@ -28,14 +26,16 @@ from app.mastodon.extras import tag_entity
 from app.shared import featured
 
 _PG_INT_MAX = 2 ** 31 - 1
-MAX_IDS = 40   # accounts asked for by id at once (Mastodon's own limit)
+MAX_IDS = 40  # Mastodon's own limit
 
 
 def _viewer_id():
+    """The signed-in person's id, or None."""
     return g.oauth_user.id if g.oauth_user else None
 
 
 def _person(account_id: int) -> User | None:
+    """The account an id names, or None for one the reader may not be shown."""
     if account_id > _PG_INT_MAX:
         return None
     try:
@@ -45,22 +45,26 @@ def _person(account_id: int) -> User | None:
 
 
 def _ids(name: str) -> list[int]:
+    """The account ids of a repeated query field (`name[]` or `name`), at most MAX_IDS."""
     values = request.args.getlist(f'{name}[]') or request.args.getlist(name)
     return [int(value) for value in values[:MAX_IDS] if value.isdigit() and int(value) <= _PG_INT_MAX]
 
 
 def _not_found():
+    """Mastodon's 404 answer."""
     return jsonify({'error': 'Record not found'}), 404
 
 
 def _limit() -> int:
+    """The page size asked for: Mastodon's 40 unless given, at most 80."""
     value = request.args.get('limit', '')
-    return min(max(int(value), 1), MAX_LIMIT * 2) if value.isdigit() else DEFAULT_LIMIT * 2   # Mastodon: 40, 80
+    return min(max(int(value), 1), MAX_LIMIT * 2) if value.isdigit() else DEFAULT_LIMIT * 2
 
 
 @bp.route('/api/v1/accounts')
 @require_oauth('read:accounts', optional=True)
 def accounts_by_id():
+    """The accounts the ids name, without those not found."""
     found = []
     for account_id in _ids('id'):
         person = _person(account_id)
@@ -72,6 +76,7 @@ def accounts_by_id():
 @bp.route('/api/v1/accounts/search')
 @require_oauth('read:accounts')
 def search_accounts():
+    """Accounts by name."""
     q = request.args.get('q', '').strip()
     if not q:
         return jsonify([])
@@ -115,6 +120,7 @@ def _page(people_query):
 @bp.route('/api/v1/accounts/<int:account_id>/followers')
 @require_oauth('read:accounts', optional=True)
 def account_followers(account_id):
+    """An account's followers, or none where its profile setting hides the list."""
     person = _person(account_id)
     if person is None:
         return _not_found()
@@ -126,6 +132,7 @@ def account_followers(account_id):
 @bp.route('/api/v1/accounts/<int:account_id>/following')
 @require_oauth('read:accounts', optional=True)
 def account_following(account_id):
+    """Whom a local account follows, listed only to that person and their staff."""
     person = _person(account_id)
     if person is None:
         return _not_found()
@@ -159,22 +166,22 @@ def familiar_followers():
 @bp.route('/api/v1/featured_tags')
 @require_oauth('read:accounts')
 def featured_tags():
-    """The person's own featured hashtags (R7)."""
+    """The person's own featured hashtags."""
     return jsonify([featured_tag_entity(row, g.oauth_user) for row in featured.featured_tags_of(g.oauth_user.id)])
 
 
 @bp.route('/api/v1/featured_tags/suggestions')
 @require_oauth('read:accounts')
 def featured_tag_suggestions():
-    """The hashtags the person has used most and not featured, as Tags (R7)."""
+    """The hashtags the person has used most and not featured, as Tags."""
     return jsonify([tag_entity(tag) for tag in featured.suggested_tags(g.oauth_user.id)])
 
 
 @bp.route('/api/v1/accounts/<int:account_id>/featured_tags')
 @require_oauth('read:accounts', optional=True)
 def account_featured_tags(account_id):
-    """An account's featured hashtags (R7): a remote one's are those its actor's featuredTags named when its profile
-    was last refreshed (app.activitypub.featured_collections)."""
+    """An account's featured hashtags: a remote one's are those its actor's featuredTags named when its profile was last
+    refreshed (app.activitypub.featured_collections)."""
     person = _person(account_id)
     if person is None:
         return _not_found()
@@ -191,14 +198,14 @@ def accounts_empty(account_id):
 @bp.route('/api/v1/endorsements')
 @require_oauth('read:accounts')
 def endorsements():
-    """The accounts the person features and still follows (R7), a page as followers are paged."""
+    """The accounts the person features and still follows, a page as followers are paged."""
     return _page(_people(g.oauth_user).filter(User.id.in_(featured.endorsed_ids(g.oauth_user.id))))
 
 
 @bp.route('/api/v1/accounts/<int:account_id>/endorsements')
 @require_oauth('read:accounts', optional=True)
 def account_endorsements(account_id):
-    """The accounts a person features on their profile (R7): public, as their choice to show them."""
+    """The accounts a person features on their profile: public, as they chose to show them."""
     person = _person(account_id)
     if person is None:
         return _not_found()

@@ -1,4 +1,4 @@
-"""An admin's deletion of a community, with a grace period (usability D8).
+"""An admin's deletion of a community, with a grace period.
 
 The admin's confirmation hides the community (banned) and schedules its deletion for GRACE_DAYS later, logged with the
 admin's reason. Until then any admin who may administer it can restore it from the Communities list, which puts
@@ -25,7 +25,7 @@ def schedule_deletion(community: Community, actor, reason: str) -> CommunityDele
         db.session.add(pending)
         add_to_modlog('delete_community', actor=actor, reason=reason, community=community,
                       link_text=community.display_name())
-    community.banned = True   # hidden from everyone until it is restored or deleted
+    community.banned = True
     db.session.commit()
     return pending
 

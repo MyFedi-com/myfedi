@@ -27,8 +27,8 @@ def check_user_application(application_id, send_async=True):
                 continue
 
             try:
-                # An applicant who registered over the onion stores the sentinel IP, which is not an address (onion
-                # unlinkability spec 2026-10-26, goal 2a): there is nothing to ask about, so only the email leg runs.
+                # An applicant who registered over the onion stores the sentinel IP, which is not an address: there is
+                # nothing to ask about, so only the email leg runs.
                 if application.user.ip_address and not is_onion_account(application.user):
                     # Generate fake IP addresses
                     fake_ips = []
@@ -39,7 +39,7 @@ def check_user_application(application_id, send_async=True):
                     ip_index = random.randint(0, len(fake_ips))
                     ip_list = fake_ips[:]
                     ip_list.insert(ip_index, application.user.ip_address)
-                    # a peer-controlled domain: its answer is read under the cap and the deadline, the status kept
+                    # a peer-controlled domain: its answer is read under the cap and the deadline
                     ip_response = _capped_request(
                         'POST',
                         f'https://{domain.strip()}/api/is_ip_banned',

@@ -33,10 +33,11 @@ def unpublished_refused(post: Post, viewer_id: int | None) -> bool:
 def refuse_unreadable_post(post: Post, user_id: int | None, restrictions: Restrictions) -> None:
     """Refuse the post `post` to the viewer `user_id` (None: nobody signed in) when they may not read it on its own.
 
-    A post they may not see (followers-only, unpublished, or local-only to an anonymous reader) is `post not
-    found`, the answer for an id nobody holds, so it does not confirm that the post exists (interop D7). A post of
-    a private community they do not belong to is refused by name. A deleted post is not refused (its view blanks
-    it), nor one by a person or instance the viewer blocked."""
+    A post they may not see (followers-only, unpublished, or local-only to an anonymous reader) is `post not found`, the
+    answer for an id nobody holds, so it does not confirm that the post exists. A post of a private community they do
+    not belong to is refused by name. A deleted post is not refused (its view blanks it), nor one by a person or
+    instance the viewer blocked.
+    """
     if not can_view(post, user_id) or unpublished_refused(post, user_id):
         raise Exception('post not found')
     if post.community.private and post.community_id not in restrictions.private_community_ids:
@@ -56,15 +57,14 @@ def refuse_private_thread(community: Community | None, user_id: int | None) -> N
 
 
 def refuse_private_community(community_id, community_name, user_id, user):
-    """Refuse a post list of the private community `community_id` or `community_name` names to a caller who is not
-    a member. A community nobody holds and one hidden here (`hidden_here`) are not refused and list nothing, so the
-    answer tells neither from the other (follow-up F6, m2)."""
+    """Refuse a post list of the private community `community_id` or `community_name` names to a caller who is not a
+    member. A community nobody holds and one hidden here (`hidden_here`) are not refused and list nothing, so the answer
+    tells neither from the other."""
     if community_id:
         community = db.session.get(Community, community_id)
     else:
-        # parse community_name to get the community
         if '@' not in community_name:
-            community_name_lookup = f"{community_name}@{domain_authority(current_storefront())}"   # the storefront's
+            community_name_lookup = f"{community_name}@{domain_authority(current_storefront())}"
         else:
             community_name_lookup = community_name
         name, ap_domain = normalise_actor_string(community_name_lookup)
@@ -74,7 +74,6 @@ def refuse_private_community(community_id, community_name, user_id, user):
 
     if community is None or not community.private or hidden_here(community, user_id is not None):
         return
-    # community is private, check if user is a member
     if not user_id:
         raise Exception('Private community - authentication required')
     if not community.is_member(user):

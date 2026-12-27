@@ -1,10 +1,9 @@
 #!/bin/bash
+# Creates the directories compose.yaml mounts, owned by the user who runs this. Run it once, before the first start.
 
-# Get the currently logged-in user
 USER_NAME=$(whoami)
 USER_GROUP=$(id -gn "$USER_NAME")
 
-# List of directories to create and change ownership
 DIRS=("pgdata" "media" "logs" "tmp")
 
 for DIR in "${DIRS[@]}"; do

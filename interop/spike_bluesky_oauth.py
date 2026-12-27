@@ -1,4 +1,4 @@
-"""Connected accounts P0 spike (spec 2026-11-13 §10): atproto OAuth as a confidential client, against a real PDS.
+"""Connected accounts spike: atproto OAuth as a confidential client, against a real PDS.
 
 Plays PieFed's part. Serves its client metadata and JWKS at https://bskyclient.piefed.internal (Caddy -> this container :8700),
 resolves the handle alice.pds.test, pushes the authorization request (PAR) with a private_key_jwt client assertion and
@@ -6,7 +6,8 @@ DPoP, signs alice in on the PDS's own page with Playwright, swaps the code for D
 PieFed will do with them: upload a blob, post with an image, a link facet and a self-label, try an edit, refresh, delete
 and revoke. Each step is recorded, pass or fail, in interop/spike_bluesky/report.json and printed at the end.
 
-Run by `interop/run.sh bluesky-spike`, never by hand.
+Run by `interop/run.sh bluesky-spike`, never by hand; `--identity` adds the wider scope of an account used as the
+member's identity.
 """
 import base64
 import re
@@ -34,11 +35,11 @@ REDIRECT_URI = f'{CLIENT_ORIGIN}/callback'
 HANDLE = 'alice.pds.test'
 PASSWORD = 'interop-alice-bsky-pw'
 SCOPE = 'atproto repo:app.bsky.feed.post?action=create&action=delete blob:*/*'
-# ATProto spec 2026-11-23 §5: a connected account that is the member's identity asks for these as well
+# A connected account that is the member's identity asks for these as well
 IDENTITY_SCOPE = (' repo:app.bsky.feed.like?action=create&action=delete repo:app.bsky.feed.repost?action=create&action=delete'
                   ' repo:app.bsky.graph.follow?action=create&action=delete repo:app.bsky.graph.block?action=create&action=delete'
                   ' rpc:app.bsky.notification.listNotifications?aud=*')
-IDENTITY = '--identity' in sys.argv   # `interop/run.sh bluesky-spike --identity`
+IDENTITY = '--identity' in sys.argv
 if IDENTITY:
     SCOPE += IDENTITY_SCOPE
 OUT = os.path.join(os.path.dirname(__file__), 'spike_bluesky')
@@ -50,15 +51,18 @@ dpop_key = ECKey.generate_key('P-256', private=True)
 
 
 def step(name, ok, **detail):
+    """Record one finding in the report and print it. A failed step does not stop the spike."""
     report['steps'].append({'step': name, 'ok': ok, **detail})
     print(('PASS ' if ok else 'FAIL ') + name, json.dumps(detail)[:600], flush=True)
 
 
 def b64url(data: bytes) -> str:
+    """Unpadded base64url, as JOSE and PKCE want it."""
     return base64.urlsafe_b64encode(data).rstrip(b'=').decode()
 
 
 def client_metadata():
+    """The OAuth client metadata document. Its URL is the client id: the PDS fetches it to learn who asks."""
     return {
         'client_id': CLIENT_ID,
         'client_name': 'PieFed connected accounts (spike)',
@@ -76,6 +80,7 @@ def client_metadata():
 
 
 class Handler(BaseHTTPRequestHandler):
+    """PieFed's side as the PDS and the browser see it: the client metadata, the public key and the redirect target."""
     def log_message(self, fmt, *args):
         report.setdefault('client_server_log', []).append(fmt % args)
 
@@ -104,6 +109,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def client_assertion(issuer):
+    """The private_key_jwt that proves to the authorization server that this is the client. Made anew for each request:
+    it lives a minute."""
     now = int(time.time())
     return jwt.encode({'alg': 'ES256', 'kid': 'piefed-1'},
                       {'iss': CLIENT_ID, 'sub': CLIENT_ID, 'aud': issuer, 'jti': secrets.token_urlsafe(16),
@@ -111,6 +118,8 @@ def client_assertion(issuer):
 
 
 def dpop_proof(method, url, nonce=None, access_token=None):
+    """The DPoP proof for one request. `access_token` binds it to that token, which the PDS demands; `nonce` is the
+    server's latest."""
     claims = {'jti': secrets.token_urlsafe(16), 'htm': method, 'htu': url.split('?')[0], 'iat': int(time.time())}
     if nonce:
         claims['nonce'] = nonce
@@ -141,6 +150,8 @@ class Session:
         return r
 
     def xrpc(self, method, pds, nsid, token, **kw):
+        """One XRPC call to the PDS with a DPoP-bound token, retried once on use_dpop_nonce. The answer is returned
+        whatever its status."""
         url = f'{pds}/xrpc/{nsid}'
         for _ in range(2):
             headers = dict(kw.pop('headers', {}), Authorization=f'DPoP {token}',
@@ -156,6 +167,7 @@ class Session:
 
 
 def tiny_png(width=4, height=3):
+    """A valid PNG of one colour, so the spike needs no image library."""
     raw = b''.join(b'\x00' + bytes([200, 60, 60]) * width for _ in range(height))
 
     def chunk(kind, data):
@@ -166,6 +178,7 @@ def tiny_png(width=4, height=3):
 
 
 def wait_up(http, url, seconds=180):
+    """Whether `url` answered with something other than a server error within `seconds`."""
     for _ in range(seconds):
         try:
             if http.get(url).status_code < 500:
@@ -253,7 +266,7 @@ class StubAppView(BaseHTTPRequestHandler):
 
 
 def identity_steps(s, pds, did, access, tokens):
-    """ATProto spec 2026-11-23 P0: the wider OAuth scope of a connected account used as the member's identity."""
+    """What an account used as the member's identity needs beyond posting: likes, follows and notifications."""
     step('identity scope granted', all(part in str(tokens.get('scope', '')).split() for part in IDENTITY_SCOPE.split()),
          scope=tokens.get('scope'))
     now = datetime.now(timezone.utc).isoformat()
@@ -271,6 +284,7 @@ def identity_steps(s, pds, did, access, tokens):
 
 
 def main():
+    """Every step, in order; it stops early only when a connection fails, since nothing after it could run."""
     stub = ThreadingHTTPServer(('0.0.0.0', 8701), StubAppView)
     threading.Thread(target=stub.serve_forever, daemon=True).start()
     os.makedirs(OUT, exist_ok=True)
@@ -287,7 +301,6 @@ def main():
     step('account alice', r.status_code == 200 or 'Handle already taken' in r.text, status=r.status_code,
          body=r.text[:200])
 
-    # handle -> DID -> DID document -> PDS -> its authorization server
     r = http.get(f'https://{HANDLE}/.well-known/atproto-did')
     did = r.text.strip()
     step('handle resolves by https well-known', did.startswith('did:plc:'), did=did)
@@ -311,7 +324,6 @@ def main():
     if IDENTITY:
         identity_steps(s, pds, did, access, tokens)
 
-    # what PieFed does with it
     r = s.xrpc('POST', pds, 'com.atproto.repo.uploadBlob', access, content=tiny_png(),
                headers={'Content-Type': 'image/png'})
     blob = r.json().get('blob')

@@ -35,16 +35,21 @@ KINDS = ('post', 'reply', 'vote', 'follow')
 
 @dataclass(frozen=True)
 class Resend:
-    kind: str         # one of KINDS
-    label: str        # one line for the operator: what, by whom, where
-    task: Callable    # the celery task that sent it the first time
-    args: tuple       # that task's arguments, as its usual caller passes them
+    """One activity to send again: its `kind` (of KINDS), a one-line `label` for the operator, and the Celery `task`
+    that sent it the first time, with `args` as its usual caller passes them.
+    """
+    kind: str
+    label: str
+    task: Callable
+    args: tuple
 
     def queue(self):
+        """Queue the task. It makes its own checks again, so it may still send nothing."""
         self.task.delay(*self.args)
 
 
 def _software_matches(instance, software: str | None) -> bool:
+    """Whether `instance` runs `software` (any, if None). A missing instance matches nothing."""
     if instance is None:
         return False
     return software is None or (instance.software or '').lower() == software.lower()
@@ -60,10 +65,12 @@ def _federates(community: Community | None, software: str | None) -> bool:
 
 
 def _local_members():
+    """The ids of the accounts whose activity this instance sends: local, not deleted and not banned."""
     return db.session.query(User.id).filter(User.ap_id.is_(None), User.deleted.is_(False), User.banned.is_(False))
 
 
 def _in_window(column, since: datetime, until: datetime | None):
+    """The clauses that put `column` in [since, until), open-ended when `until` is None."""
     clauses = [column >= since]
     if until is not None:
         clauses.append(column < until)
@@ -71,6 +78,7 @@ def _in_window(column, since: datetime, until: datetime | None):
 
 
 def _content(model, since, until, software):
+    """The `model` rows (posts or comments) made in the window that were meant to leave this instance, oldest first."""
     rows = (db.session.query(model)
             .filter(model.user_id.in_(_local_members()), model.deleted.is_(False),
                     *_in_window(model.posted_at, since, until))
@@ -80,12 +88,14 @@ def _content(model, since, until, software):
 
 
 def _posts(since, until, software):
+    """The posts to send again."""
     return [Resend('post', f'post {post.id} by {post.author.user_name} in {post.community.link()}', make_post,
                    (True, post.id))
             for post in _content(Post, since, until, software)]
 
 
 def _replies(since, until, software):
+    """The comments to send again."""
     return [Resend('reply', f'comment {reply.id} by {reply.author.user_name} in {reply.community.link()}',
                    make_reply, (True, reply.id, reply.parent_id))
             for reply in _content(PostReply, since, until, software)]
@@ -102,6 +112,7 @@ def _direction(vote) -> str | None:
 
 
 def _votes(since, until, software):
+    """The post votes and comment votes to send again. A private vote is never among them."""
     found = []
     for model, target, target_id, task, noun in ((PostVote, Post, PostVote.post_id, vote_for_post, 'post'),
                                                   (PostReplyVote, PostReply, PostReplyVote.post_reply_id,
@@ -121,6 +132,7 @@ def _votes(since, until, software):
 
 
 def _follows(since, until, software):
+    """The community joins and the follows of remote people to send again. A follow that was rejected is not."""
     found = []
     memberships = (db.session.query(CommunityMember, Community)
                    .join(Community, CommunityMember.community_id == Community.id)
@@ -168,7 +180,8 @@ def plan(since: datetime, until: datetime | None = None, software: str | None = 
 
 
 def apply(resends: list[Resend]) -> int:
-    """Queue every resend; returns how many were queued."""
+    """Queue every resend; returns how many were queued. This sends to other servers: show the operator the plan first.
+    """
     for resend in resends:
         resend.queue()
     return len(resends)

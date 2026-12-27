@@ -1,5 +1,5 @@
-"""Token sets as people edit them (modern UI spec §5.2-§5.4, plan P5 task 2): drafts, publishing, history and
-rollback, removal, and who may do each.
+"""Token sets as people edit them: drafts, publishing, history and rollback, removal, and who
+may do each.
 
 - A **draft** is checked for types and bounds only, so a set can be worked on while its colours still fail contrast.
 - **Publishing** checks it whole, contrast included, and changes nothing when it fails: the failures name each pair.
@@ -30,15 +30,15 @@ from app.tables import themes
 HISTORY_KEPT = 10
 MODLOG = {'publish': 'publish_community_look', 'rollback': 'rollback_community_look',
           'remove': 'remove_community_look'}
-# a custom theme's counterpart: logged as the theme's other changes are, for admins only (custom themes §3.5)
+# for admins only
 THEME_MODLOG = {'publish': 'publish_theme_look', 'rollback': 'rollback_theme_look', 'remove': 'remove_theme_look'}
 
 
 def may_edit(kind: str, owner_id, user) -> bool:
     """Whether `user` may edit owner (`kind`, `owner_id`)'s set: a local community's, its moderators and the admins who
-    may moderate it (Q9: the people who may edit its settings); a profile's or a person's own, that local person; a
+    may moderate it (the people who may edit its settings); a profile's or a person's own, that local person; a
     domain's, an admin who may change the site's settings, on that domain; a custom theme's counterpart, the theme's
-    holders (custom themes CT4), from any domain, as its other changes are (custom theme tokens spec §3.1)."""
+    holders, from any domain, as its other changes are."""
     if user is None or not getattr(user, 'is_authenticated', False) or user.banned or kind not in tokens_pkg.KINDS or \
             not isinstance(owner_id, int) or isinstance(owner_id, bool):
         return False
@@ -57,15 +57,15 @@ def may_edit(kind: str, owner_id, user) -> bool:
 
 
 def row_of(kind: str, owner_id: int, create: bool = False, lock: bool = False):
-    """The owner's row; made when `create`; locked until the transaction ends when `lock`, so two people publishing
-    at once take turns (each version number is used once)."""
-    db.session.flush()   # this project's sessions do not autoflush: a row made earlier in the request is found
-    if create:   # two first saves at once: one inserts, the other finds it (security review), never a 500
+    """The owner's row; made when `create`; locked until the transaction ends when `lock`, so two people publishing at
+    once take turns (each version number is used once). A created or locked row is read afresh, as a copy loaded earlier
+    could hold an old version. Two first saves at once make one row."""
+    db.session.flush()   # sessions here do not autoflush: find a row made earlier in the request
+    if create:
         db.session.execute(insert(themes.TokenSet).values(owner_kind=kind, owner_id=owner_id, published=None, version=0,
                                                           updated_at=utcnow())
                            .on_conflict_do_nothing(constraint='uq_token_set_owner'))
     query = db.session.query(themes.TokenSet).filter_by(owner_kind=kind, owner_id=owner_id)
-    # locked, and read afresh: a copy loaded earlier in the request could hold an old version number
     return (query.with_for_update().populate_existing() if lock or create else query).first()
 
 
@@ -75,6 +75,7 @@ def forget() -> None:
 
 
 def _forget() -> None:
+    """Drop the request's memo, so that a page rendered after a change shows it."""
     if has_request_context():
         request.environ.pop(tokens_pkg._MEMO, None)
 
@@ -90,16 +91,19 @@ def save_draft(kind: str, owner_id: int, data) -> list[str]:
 
 
 def discard_draft(kind: str, owner_id: int) -> None:
+    """Drop the owner's draft, and the row with it when nothing was ever published. The caller commits."""
     row = row_of(kind, owner_id, lock=True)
     if row is None:
         return
-    if row.published is None:   # nothing else was kept
+    if row.published is None:
         db.session.delete(row)
     else:
         row.draft, row.draft_updated_at = None, None
 
 
 def _published(row, data, by, action: str) -> None:
+    """Make `data` the row's next version, keep it in the history (the last HISTORY_KEPT) and log it. Pass a locked row
+    and a set already checked."""
     row.published, row.version, row.updated_at = data, row.version + 1, utcnow()
     row.published_by_id = by.id if by is not None else None
     db.session.add(themes.TokenSetVersion(token_set_id=row.id, version=row.version, data=data,
@@ -115,6 +119,8 @@ def _published(row, data, by, action: str) -> None:
 
 
 def _logged(row, by, action: str) -> None:
+    """Enter a change in the moderation log: a community's publicly unless the community is private, a theme's as its
+    other changes are. A change by nobody (`by` None) and any other kind is not logged. add_to_modlog commits."""
     if row.owner_kind == 'theme' and by is not None:
         theme = db.session.get(themes.CustomTheme, row.owner_id)
         if theme is not None:
@@ -125,7 +131,6 @@ def _logged(row, by, action: str) -> None:
         return
     community = db.session.get(models.Community, row.owner_id)
     if community is not None:
-        # a private community's name and changes stay out of a public modlog (security review)
         add_to_modlog(MODLOG[action], actor=by, community=community, link=f'c/{community.link()}',
                       link_text=community.display_name(), public=not community.private)
 
@@ -133,7 +138,7 @@ def _logged(row, by, action: str) -> None:
 def publish(kind: str, owner_id: int, by, data=None) -> list[str]:
     """Publish `data`, or the owner's draft when `data` is None, checked whole; the failures, and nothing changed,
     when it does not pass. A published draft is gone."""
-    if data is not None:   # checked before anything is made
+    if data is not None:
         tokens, failures = parse(data, assets=asset_kinds(kind, owner_id))
         if tokens is None:
             return failures
@@ -180,7 +185,7 @@ def remove(kind: str, owner_id: int, by) -> bool:
         return False
     db.session.query(themes.TokenSetVersion).filter_by(token_set_id=row.id).delete(synchronize_session=False)
     db.session.delete(row)
-    # logged last: add_to_modlog commits, which would release the lock before the removal (security review)
+    # last: add_to_modlog commits, which would release the lock before the removal
     _logged(row, by, 'remove')
     _forget()
     return True

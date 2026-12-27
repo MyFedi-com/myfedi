@@ -19,11 +19,12 @@ UNSAFE_SRC_SCHEMES = UNSAFE_URL_SCHEMES - {'data'}
 
 
 def url_is_storable(url) -> bool:
-    """Whether a peer's url may be stored in `Post.url`, which pages render as a bare `href` and we federate on (D1404):
+    """Whether a peer's url may be stored in `Post.url`, which pages render as a bare `href` and we federate on:
     urlparse reads it, its scheme is not a dangerous one, and a browser visits the host a domain ban would be checked
     for.
 
-    A blocklist of schemes, not an http(s) allowlist: which schemes peers use in link posts is not known."""
+    A blocklist of schemes, not an http(s) allowlist: which schemes peers use in link posts is not known.
+    """
     return url_is_parseable(url) and not has_unsafe_url_scheme(url) and _host_reads_alike(url)
 
 
@@ -84,7 +85,7 @@ def _host_reads_alike(url: str) -> bool:
                 return False
         except UnicodeError:
             return False
-        # nameprep reads Unicode 3.2 and a browser current Unicode (UTS46), so a newer compatibility character
+        # nameprep reads Unicode 3.2 and a browser current Unicode, so a newer compatibility character
         # ('b\U0001F130nned' is 'banned') passes nameprep unchanged.
         if unicodedata.normalize('NFKC', label).casefold() != label:
             return False
@@ -135,15 +136,16 @@ def url_is_parseable(url) -> bool:
         # banned-domain check.
         urlparse(url.lower())
     except ValueError:
-        # An unbalanced IPv6 bracket, two '::' runs, or a netloc that fails urllib's NFKC check.
+        # an unbalanced IPv6 bracket, two '::' runs, or a netloc that fails urllib's NFKC check
         return False
     return True
 
 
 def canonical_host(host: str) -> str:
     """`host` in the form a domain or instance ban is stored and compared in: an IPv6 literal, bracketed or not, in
-    ipaddress's compressed form without brackets, so a ban on one spelling matches the others (owner ruling 2026-10-13).
-    Anything else, an IPv4 address or a 'host:port' included, is returned unchanged."""
+    ipaddress's compressed form without brackets, so a ban on one spelling matches the others. Anything else, an IPv4
+    address or a 'host:port' included, is returned unchanged.
+    """
     if ':' not in host:
         return host
     literal = host[1:-1] if host.startswith('[') and host.endswith(']') else host

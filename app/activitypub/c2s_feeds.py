@@ -1,11 +1,11 @@
-"""Feeds and topics in the C2S API (spec 2026-12-26-c2s-feeds-topics-design): the owner's lists of feeds, the topic
-tree, and the writes the outbox hands over (subscribing, making, editing, deleting and filling a feed). A leaf module:
-the routes render what it finds, and the outbox (app.activitypub.c2s) calls its writes."""
+"""Feeds and topics in the C2S API (docs/superpowers/specs/2026-12-26-c2s-feeds-topics-design.md): the owner's lists of
+feeds, the topic tree, and the writes the outbox hands over (subscribing, making, editing, deleting and filling a feed).
+A leaf module: the routes render what it finds, and the outbox (app.activitypub.c2s) calls its writes."""
 from __future__ import annotations
 
 from sqlalchemy import func, not_
 
-import app.shared.feed as shared_feed   # the module, as app.reads.posts imports it
+import app.shared.feed as shared_feed
 from app.activitypub import c2s_refusal
 from app.constants import SRC_API
 from app.extensions import db
@@ -21,7 +21,7 @@ ADDRESS_MAX = 50    # the website's edit form, and feed_machine_name's cap
 
 
 def _keyset_page(query, after: int | None, size: int) -> tuple[list[Feed], int | None, bool]:
-    """One page of `query`'s feeds by title (case ignored) then id, after the feed `after` names (G3)."""
+    """One page of `query`'s feeds by title (case ignored) then id, after the feed `after` names."""
     title = func.lower(Feed.title)
     cursor = query.filter(Feed.id == after).first() if after is not None else None
     if cursor is not None:
@@ -32,8 +32,8 @@ def _keyset_page(query, after: int | None, size: int) -> tuple[list[Feed], int |
 
 
 def own_feeds_page(user: User, after: int | None, size: int) -> tuple[list[Feed], int | None, bool]:
-    """G3 `feeds`: the feeds the owner made or subscribed to (a membership they are not banned from), never one this
-    storefront hides."""
+    """For the `feeds` collection: the feeds the owner made or subscribed to (a membership they are not banned from),
+    never one this storefront hides."""
     member_of = db.session.query(FeedMember.feed_id).filter(FeedMember.user_id == user.id,
                                                             FeedMember.is_banned.isnot(True))
     query = Feed.query.filter((Feed.user_id == user.id) | Feed.id.in_(member_of),
@@ -42,41 +42,38 @@ def own_feeds_page(user: User, after: int | None, size: int) -> tuple[list[Feed]
 
 
 def feed_directory_page(user: User, after: int | None, size: int) -> tuple[list[Feed], int | None, bool]:
-    """G3 `feedDirectory`: the feeds the website's feed list shows the owner (`feed_tree_public` for the owner's
-    domain, signed in): public ones of that domain and remote ones, never one this storefront hides."""
+    """For the `feedDirectory` collection: the feeds the website's feed list shows the owner (`feed_tree_public` for the
+    owner's domain, signed in): public ones of that domain and remote ones, never one this storefront hides."""
     query = Feed.query.filter(Feed.public.is_(True), not_(hidden_here_clause(Feed, True)),
                               feeds_on_domain_clause(feed_view_domain(user)))
     return _keyset_page(query, after, size)
 
 
 def seen_feed(user: User, feed_id: int) -> Feed | None:
-    """The feed `feed_id` when the owner may read it (G4: `feed_readable_by`), else None (a 404)."""
+    """The feed `feed_id` when the owner may read it (`feed_readable_by`), else None, which the route answers 404."""
     feed = found_here(Feed, feed_id) if 0 < feed_id <= _PG_INT_MAX else None
     return feed if feed is not None and feed_readable_by(feed, user.id) else None
 
 
 def is_subscribed(user: User, feed: Feed) -> bool:
-    """G2 `subscribed`: a membership of `feed` the owner is not banned from (its maker is a member too)."""
+    """A feed's `subscribed`: a membership of it the owner is not banned from (its maker is a member too)."""
     return db.session.query(FeedMember.id).filter(FeedMember.user_id == user.id, FeedMember.feed_id == feed.id,
                                                   FeedMember.is_banned.isnot(True)).first() is not None
 
 
 def feed_community_ids(feed: Feed) -> list[int]:
-    """The ids of the communities in `feed`, for G2's `items` (the caller keeps those the owner may see)."""
+    """The ids of the communities in `feed`, for its `items`. The caller must keep only those the owner may see."""
     return [row.community_id for row in FeedItem.query.filter_by(feed_id=feed.id).order_by(FeedItem.id)]
 
 
 def topics() -> list[dict]:
-    """G5: the topic tree, each node `{'topic': Topic, 'children': [...]}`, by name."""
+    """The topic tree, each node `{'topic': Topic, 'children': [...]}`, by name."""
     return topic_tree()
 
 
 def seen_topic(topic_id: int) -> Topic | None:
-    """The topic `topic_id`, or None (a 404, G6)."""
+    """The topic `topic_id`, or None, which the route answers 404."""
     return db.session.get(Topic, topic_id) if 0 < topic_id <= _PG_INT_MAX else None
-
-
-# ------------------------------------------------------------------------------------------------------- the writes
 
 
 class Refused(c2s_refusal.Refused):
@@ -85,17 +82,18 @@ class Refused(c2s_refusal.Refused):
 
 
 def subscribe(feed: Feed, owner: User) -> None:
-    """G7: the owner subscribes as the website's Subscribe does (`join_feed`); a second Follow changes nothing."""
+    """The owner subscribes as the website's Subscribe does (`join_feed`); a second Follow changes nothing."""
     if not is_subscribed(owner, feed):
         shared_feed.join_feed(feed.link(), owner.id, SRC_API)
 
 
 def unsubscribe(feed: Feed, auth: Authorised) -> None:
-    """G7: the Undo of the Follow (`leave_feed`: one not subscribed changes nothing; its maker is refused)."""
+    """The Undo of the Follow (`leave_feed`: one not subscribed changes nothing; its maker is refused)."""
     shared_feed.leave_feed(feed, SRC_API, auth)
 
 
 def _text(obj: dict, name: str, most: int | None = None) -> str | None:
+    """The text field `name` of a `Feed` object, None when absent; refused when it is not text or longer than `most`."""
     value = obj.get(name)
     if value is not None and not isinstance(value, str):
         raise Refused(f'{name} must be text')
@@ -105,6 +103,7 @@ def _text(obj: dict, name: str, most: int | None = None) -> str | None:
 
 
 def _flag(obj: dict, name: str) -> bool | None:
+    """The boolean field `name` of a `Feed` object, None when absent; refused when it is anything but true or false."""
     value = obj.get(name)
     if value is not None and not isinstance(value, bool):
         raise Refused(f'{name} must be true or false')
@@ -112,7 +111,7 @@ def _flag(obj: dict, name: str) -> bool | None:
 
 
 def _description(obj: dict) -> str | None:
-    """G8: the description, as Markdown: `source.content` when the object carries one, else `summary` as given."""
+    """The description, as Markdown: `source.content` when the object carries one, else `summary` as given."""
     source = obj.get('source')
     if isinstance(source, dict) and isinstance(source.get('content'), str):
         return source['content']
@@ -125,8 +124,8 @@ def _handles(communities: list[Community]) -> str:
 
 
 def _input(obj: dict, feed: Feed | None, communities: list[Community] | None) -> dict:
-    """The shared code's API input for a Create (`feed` None) or an Update of `feed`, from the `Feed` object (G8,
-    G9): a field the object leaves out takes the feed's value, or the website's default when making one."""
+    """The shared code's API input for a Create (`feed` None) or an Update of `feed`, from the `Feed` object: a field
+    the object leaves out takes the feed's value, or the website's default when making one."""
     title, address = _text(obj, 'name', TITLE_MAX), _text(obj, 'preferredUsername', ADDRESS_MAX)
     description = _description(obj)
     public, nsfw, nsfl = _flag(obj, 'public'), _flag(obj, 'sensitive'), _flag(obj, 'nsfl')
@@ -168,13 +167,13 @@ def _shared(call):
 
 
 def make(obj: dict, owner: User, communities: list[Community], auth: Authorised) -> Feed:
-    """G8: a feed made through `make_feed`, as the website's and the alpha API's."""
+    """A feed made through `make_feed`, as the website's and the alpha API's."""
     data = _input(obj, None, communities)
     return _shared(lambda: shared_feed.make_feed(data, SRC_API, auth))
 
 
 def edit(obj: dict, feed: Feed, owner: User, communities: list[Community] | None, auth: Authorised) -> Feed:
-    """G9: the fields the object names change, through `edit_feed`; a feed the owner may not edit (may_edit_feed) is
+    """The fields the object names change, through `edit_feed`; a feed the owner may not edit (may_edit_feed) is
     refused."""
     if not shared_feed.may_edit_feed(feed, owner.id):
         raise Refused('This action is not allowed', 403)
@@ -184,15 +183,15 @@ def edit(obj: dict, feed: Feed, owner: User, communities: list[Community] | None
 
 
 def delete(feed: Feed, owner: User, auth: Authorised) -> None:
-    """G10: the owner's own feed deleted through `delete_feed`, subscribers elsewhere told."""
+    """The owner's own feed deleted through `delete_feed`, subscribers elsewhere told."""
     if feed.user_id != owner.id:
         raise Refused('This action is not allowed', 403)
     shared_feed.delete_feed(feed.id, SRC_API, auth)
 
 
 def fill(feed: Feed, community: Community, owner: User, add: bool) -> None:
-    """G11: `community` put into or taken out of a feed the owner may edit (may_edit_feed; another is refused); already
-    in (or not in), nothing changes."""
+    """`community` put into or taken out of a feed the owner may edit (may_edit_feed; another is refused); already in
+    (or not in), nothing changes."""
     if not shared_feed.may_edit_feed(feed, owner.id):
         raise Refused('This action is not allowed', 403)
     held = FeedItem.query.filter_by(feed_id=feed.id, community_id=community.id).first() is not None

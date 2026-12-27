@@ -39,8 +39,8 @@ def passkey_options():
         abort(400)
     username = request_json.get('username')
     user = passkey_user(username)
-    # D888: a name with no account (or banned, or remote), or no passkey, gets options of the same shape offering a
-    # decoy credential, so this endpoint never tells whether an account exists or has a passkey. The login then fails
+    # A name with no account (or banned, or remote), or no passkey, gets options of the same shape offering a decoy
+    # credential, so this endpoint never tells whether an account exists or has a passkey. The login then fails
     # generically.
     credentials = allowed_credentials(user) if user else []
     options = generate_authentication_options(
@@ -59,7 +59,7 @@ def passkey_options():
 
 # ----------------------------------------------------------------------
 def decoy_credential(username) -> PublicKeyCredentialDescriptor:
-    """A credential no device holds, the same on every request for the same name (D888)."""
+    """A credential no device holds, the same on every request for the same name."""
     key = str(current_app.config['SECRET_KEY']).encode()
     return PublicKeyCredentialDescriptor(
         id=hmac.new(key, str(username or '').lower().encode(), hashlib.sha256).digest())
@@ -79,23 +79,23 @@ def passkey_verification():
     request_json = request.get_json(force=True)
     if not isinstance(request_json, dict):
         abort(400)
-    # `.get`: this endpoint is unauthenticated and takes whatever body it is posted.
+    # `.get`: this endpoint is unauthenticated and takes whatever body it is posted
     username = request_json.get('username')
     redirect = request_json.get('redirect')
     error_message = ''
 
-    # a body that is no credential is a malformed request, refused before any account is looked at, so the answer
-    # names no one (fuzz-routes finding, 2026-11-13)
+    # A body that is no credential is a malformed request, refused before any account is looked at, so the answer names
+    # no one
     try:
         auth_credential = parse_authentication_credential_json(request_json.get('response'))
     except (InvalidJSONStructure, InvalidAuthenticationResponse, ValueError):
         abort(400)
     user = passkey_user(username)
     if user:
-        # .count(), not truthiness: User.passkeys is lazy='dynamic', and an AppenderQuery is always true.
+        # .count(), not truthiness: User.passkeys is lazy='dynamic', and an AppenderQuery is always true
         if not user.passkeys.count():
-            # D888: the same answer as an unknown name or a failed assertion, so
-            # this endpoint cannot be used to test whether an account exists
+            # The same answer as an unknown name or a failed assertion, so this endpoint cannot be used to test whether
+            # an account exists
             error_message = f'No valid passkeys found for {username}'
         else:
             challenge = cache.get(f'challenge_{user.id}')
@@ -104,9 +104,8 @@ def passkey_verification():
                 try:
                     credential_public_key = passkey.public_key
 
-                    # D886: the stored counter, so the library refuses a count that did
-                    # not advance (a cloned authenticator), unless both are 0 -- an
-                    # authenticator with no counter. The reported count is then kept.
+                    # The stored counter, so the library refuses a count that did not advance (a cloned authenticator),
+                    # unless both are 0: an authenticator with no counter. The reported count is then kept.
                     verification = verify_authentication_response(
                         credential=auth_credential,
                         expected_rp_id=current_storefront().domain,
@@ -135,6 +134,6 @@ def passkey_verification():
     else:
         login_user(user, remember=True)
         # `redirect` is the login page's `?next=`, which the browser assigns to `location.href`: unchecked, it could
-        # leave the site or run `javascript:` just after the login (D1373).
+        # leave the site or run `javascript:` just after the login
         redirect_to = safe_redirect_target(redirect, '/')
         return jsonify({'verified': True, 'redirectTo': redirect_to})

@@ -23,6 +23,7 @@ ENUM = re.compile(r'\benum\s+(\w+)\s*\{([^}]*)\}')
 
 
 def _body(source: str, start: int) -> str:
+    """A class's body, up to its closing brace."""
     depth, i = 1, start
     while depth and i < len(source):
         depth += {'{': 1, '}': -1}.get(source[i], 0)
@@ -31,6 +32,7 @@ def _body(source: str, start: int) -> str:
 
 
 def _enum_values(body: str) -> list:
+    """An enum's JSON values: the @JsonValue where there is one, else the entry's name."""
     values = []
     for match in re.finditer(r'(?:@JsonValue\(([^)]*)\)\s*)?(\w+)\s*(?:\([^)]*\))?\s*[,;]?', body.split(';')[0]):
         raw, name = match.groups()
@@ -45,6 +47,7 @@ def _enum_values(body: str) -> list:
 
 
 def read(lib: str) -> dict:
+    """Every @JsonSerializable class and every enum under `lib`, leaving out generated files."""
     classes, enums = {}, {}
     for directory, _, names in os.walk(lib):
         for name in sorted(names):

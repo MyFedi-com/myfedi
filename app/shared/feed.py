@@ -126,8 +126,8 @@ def join_feed(actor, user_id, src=SRC_WEB):
             abort(404)
     except Exception:
         db.session.rollback()
-        # The peer already has our Follow: undo it the way leaving does. This runs before the join
-        # request is deleted below, because the Undo names the Follow by that request's uuid.
+        # The peer already has our Follow: undo it the way leaving does. This runs before the join request is deleted
+        # below, because the Undo names the Follow by that request's uuid.
         if follow_sent:
             try:
                 task_selector('leave_feed', send_async=False, user_id=user_id, feed_id=feed.id)
@@ -164,7 +164,7 @@ def leave_feed(feed: int | Feed, src, auth=None, bulk_leave=False):
         # A surviving join request reads as SUBSCRIPTION_PENDING (Feed.subscribed), and join_feed only acts on
         # NONMEMBER, so it would lock the user out of rejoining.
         db.session.query(FeedJoinRequest).filter_by(user_id=user_id, feed_id=feed_id).delete()
-        if feed.subscriptions_count:  # D710: floor and NULL guard
+        if feed.subscriptions_count:
             feed.subscriptions_count -= 1
         db.session.commit()
 
@@ -179,8 +179,7 @@ def leave_feed(feed: int | Feed, src, auth=None, bulk_leave=False):
             if user.feed_auto_leave:
                 feed_items = db.session.query(FeedItem).filter_by(feed_id=feed_id).all()
                 for feed_item in feed_items:
-                    # Only communities this user joined, and joined through a feed: leave_community reads the
-                    # membership with .one(). The web's route (app/feed/routes.py) does the same.
+                    # Only communities joined through a feed: leave_community reads the membership with .one().
                     membership = db.session.query(CommunityMember).filter_by(
                         user_id=user_id, community_id=feed_item.community_id).first()
                     if membership and membership.joined_via_feed:
@@ -198,7 +197,6 @@ def leave_feed(feed: int | Feed, src, auth=None, bulk_leave=False):
             flash(_('You cannot leave your own feed'), 'warning')
             return
 
-    # As leave_community does: the API callers assign either result to the same local.
     if src == SRC_API:
         return user_id
 
@@ -214,7 +212,7 @@ def feed_identity(domain, name: str) -> dict:
 
 def feed_machine_name(url, public, user):
     """The name a feed is stored and served under, from what the caller submitted: slugified, a private feed's with its
-    owner's name after it (D1371).
+    owner's name after it.
 
     At most 50 characters: `Feed.machine_name` is String(50), and the API does not cap the name.
     """
@@ -309,9 +307,8 @@ def make_feed(input, src, auth=None, uploaded_icon_file=None, uploaded_banner_fi
             raise Exception('is_instance_feed requires an admin account')
         is_instance_feed = False
 
-    # One normalised name for `name` and all the ActivityPub URLs, as in edit_feed (D1371).
     url = feed_machine_name(url, public, user)
-    # a feed name is unique on its domain: refuse a taken one here, not as an IntegrityError at commit (D681)
+    # a feed name is unique on its domain: refuse a taken one here, not as an IntegrityError at commit
     if db.session.query(Feed).filter(local_named(Feed, url, home)).first() is not None:
         raise Exception('A feed with that url already exists')
 
@@ -357,8 +354,8 @@ def make_feed(input, src, auth=None, uploaded_icon_file=None, uploaded_banner_fi
 
 
 def may_edit_feed(feed: Feed, user_id: int) -> bool:
-    """A feed is its owner's to edit. An admin may edit someone else's public one (D697); a private one is its owner's
-    alone, admins included (O5, spec 2026-11-03-rbac-design.md)."""
+    """A feed is its owner's to edit. An admin may edit someone else's public one; a private one is its owner's alone,
+    admins included."""
     return feed.user_id == user_id or (feed.public and user_access('manage instance feeds', user_id))
 
 
@@ -396,33 +393,31 @@ def edit_feed(input, feed, src, auth=None, uploaded_icon_file=None, uploaded_ban
 
     icon_url_changed = banner_url_changed = False
 
-    # Authorise before any field is assigned to the live feed: a refusal raises without rolling back, so the next
-    # commit would save the rejected edit. The only gate on the API path; it runs for from_scratch too (D694).
+    # Authorise before any field is assigned to the live feed: a refusal raises without rolling back, so the next commit
+    # would save the rejected edit. The only gate on the API path; it runs for from_scratch too.
     if not may_edit_feed(feed, user.id):
         raise Exception('incorrect_login')
 
-    # Resolve the parent here too, before any field is assigned to the live feed: a refusal raises without rolling
-    # back, so the next commit would persist whatever was assigned first.
+    # Resolve the parent before any field is assigned too, for the same reason.
     parent_feed_id = _parent_or_refuse(feed.home_domain(), parent_feed_id, src)
 
     if url:
-        # D697: an admin may edit someone else's feed, and a private feed's name carries its owner's suffix
+        # an admin may edit someone else's feed, and a private feed's name carries its owner's suffix
         owner = user if feed.user_id == user.id else db.session.get(User, feed.user_id)
         url = feed_machine_name(url, public, owner)
-        # D696: subscribers follow the feed by its name, so once it has any (the owner is one) it is not renamed
+        # subscribers follow the feed by its name, so once it has any (the owner is one) it is not renamed
         if url != feed.name and feed.subscriptions_count > 1:
             if src == SRC_API:
                 raise Exception('feed_has_subscribers')
             abort(400)
         # a feed name is unique on the feed's domain: refuse a taken one here, before anything is assigned, not as an
-        # IntegrityError at commit (D681). The web form refuses it first (EditFeedForm.validate).
+        # IntegrityError at commit
         if db.session.query(Feed).filter(local_named(Feed, url, feed.home_domain()), Feed.id != feed.id).first() \
                 is not None:
             raise Exception('A feed with that url already exists')
-        # A local public feed's name is part of its ActivityPub URLs, so they change together (D1371). A remote feed's
-        # URLs belong to its server, and a private feed is not federated.
+        # A local public feed's name is part of its ActivityPub URLs, so they change together. A remote feed's URLs
+        # belong to its server, and a private feed is not federated.
         if feed.name != url and feed.is_local() and public:
-            # the feed's home domain never changes, so only the name-derived columns are rewritten
             identity = feed_identity(feed.home_domain(), url)
             for column in ('ap_profile_id', 'ap_public_url', 'ap_followers_url', 'ap_following_url', 'ap_outbox_url',
                            'ap_domain'):
@@ -472,7 +467,7 @@ def edit_feed(input, feed, src, auth=None, uploaded_icon_file=None, uploaded_ban
         db.session.commit()
         feed.image_id = file.id
         make_image_sizes(feed.image_id, 878, 1600, 'feeds', False)
-        # Only delete old banner after new one is successfully saved, from_scratch or not (D699)
+        # Only delete old banner after new one is successfully saved, from_scratch or not
         if old_banner_id and old_banner_id != feed.image_id:
             remove_file = db.session.get(File, old_banner_id)
             if remove_file:
@@ -480,18 +475,17 @@ def edit_feed(input, feed, src, auth=None, uploaded_icon_file=None, uploaded_ban
                 db.session.delete(remove_file)
                 cache.delete_memoized(Feed.header_image, feed)
 
-    # the site switches gate setting a flag, never clearing one (D698)
+    # the site switches gate setting a flag, never clearing one
     if g.site.enable_nsfw or not nsfw:
         feed.nsfw = nsfw
     if g.site.enable_nsfl or not nsfl:
         feed.nsfl = nsfl
     # unsubscribe every feed member except owner when moving from public to private
     if feed.public and not public:
-        # Each statement is scoped to this feed.
         db.session.query(FeedMember).filter(FeedMember.feed_id == feed.id,
                                             FeedMember.is_owner == False).delete()
         db.session.query(FeedJoinRequest).filter_by(feed_id=feed.id).delete()
-        # The feed's remaining rows, the owner's included, as make_feed counts one that has only its owner
+        # the owner's row counts, as make_feed counts one that has only its owner
         feed.subscriptions_count = db.session.query(FeedMember).filter(
             FeedMember.feed_id == feed.id).count()
     feed.public = public
@@ -531,9 +525,8 @@ def delete_feed(feed_id: int, src, auth=None):
     if feed.user_id != user_id:
         abort(404)
 
-    # Announce the deletion to remote subscribers. Their inboxes are gathered here, while the rows still exist, and
-    # passed to the task, which runs after they are gone (D1369). The actor's key is not passed, so it stays out of the
-    # broker: the task loads the User.
+    # The inboxes are gathered here, while the rows still exist, and passed to the task, which runs after they are gone.
+    # The actor's key is not passed, so it stays out of the broker: the task loads the User.
     if feed.public:
         inboxes = remote_subscriber_inboxes(feed)
         if current_app.debug:
@@ -542,7 +535,6 @@ def delete_feed(feed_id: int, src, auth=None):
             announce_feed_delete_to_subscribers.delay(user_id, feed.ap_public_url,
                                                       inboxes)
 
-    # strip out any feedmembers and join requests before deleting
     db.session.query(FeedMember).filter(FeedMember.feed_id == feed.id).delete()
     db.session.query(FeedJoinRequest).filter(FeedJoinRequest.feed_id == feed.id).delete()
 
@@ -559,7 +551,7 @@ def _feed_add_community(community_id: int, current_feed_id: int, feed_id: int, u
     if current_feed_id != 0:
         current_feed_item = FeedItem.query.filter_by(feed_id=current_feed_id).filter_by(
             community_id=community_id).first()
-        # The caller chooses both ids, and nothing has to be moved out of a feed the community was never in (D1316).
+        # The caller chooses both ids, and nothing has to be moved out of a feed the community was never in.
         if current_feed_item is None:
             current_feed_id = 0
         else:
@@ -580,8 +572,7 @@ def _feed_add_community(community_id: int, current_feed_id: int, feed_id: int, u
             else:
                 announce_feed_add_remove_to_subscribers.delay("Remove", current_feed.id, community.id)
 
-    # Nothing in the schema stops a second FeedItem for the pair, which would be counted again, and the route is a GET
-    # (D1317).
+    # Nothing in the schema stops a second FeedItem for the pair, which would be counted again, and the route is a GET.
     if FeedItem.query.filter_by(feed_id=feed_id, community_id=community_id).first():
         return
 
@@ -638,7 +629,7 @@ def _feed_remove_community(community_id: int, current_feed_id: int):
                 if not community.is_local():  # this is a remote community, so activitypub is needed
                     if not community.instance.gone_forever:
                         follow_id = activity_id('follow', user)
-                        # D89 (owner ruling): the original Follow's id, for every peer rather than only ovo.st
+                        # the original Follow's id, which some peers match an Undo by
                         join_request = db.session.query(CommunityJoinRequest).filter_by(user_id=user.id,
                                                                                         community_id=community.id).first()
                         if join_request:
@@ -685,7 +676,7 @@ def _feed_remove_community(community_id: int, current_feed_id: int):
 
 @celery.task
 def announce_feed_add_remove_to_subscribers(action: str, feed_id: int, community_id: int):
-    # D663: a celery task reads everything through its own session, never the request-scoped db.session
+    # a celery task reads everything through its own session, never the request-scoped db.session
     session = get_task_session()
     try:
         # find the feed
@@ -723,8 +714,8 @@ def announce_feed_add_remove_to_subscribers(action: str, feed_id: int, community
 
             # look up the feedmembers
             feed_members = session.query(FeedMember).filter_by(feed_id=feed.id).all()
-            # a feed that does not exist to other servers (an onion feed, or one an onion account owns) is announced
-            # to none of them; its local members still follow the community (task 7)
+            # a feed that does not exist to other servers (an onion feed, or one an onion account owns) is announced to
+            # none of them; its local members still follow the community
             federates = not feed_local_only(feed) and not community_local_only(community)
 
             # for each member
@@ -736,7 +727,6 @@ def announce_feed_add_remove_to_subscribers(action: str, feed_id: int, community
                 if fm_user.id == feed.user_id:
                     continue
                 if fm_user.is_local():
-                    # user is local so lets auto-subscribe them to the community, if they opted in
                     if fm_user.feed_auto_follow and feed_may_join(community, fm_user):
                         actor = actor_handle(community)   # its own domain: a worker has no storefront
                         community_subscribe.do_subscribe(actor, fm_user.id, joined_via_feed=True)
@@ -756,7 +746,7 @@ def announce_feed_add_remove_to_subscribers(action: str, feed_id: int, community
 
 
 def remote_subscriber_inboxes(feed) -> List[str]:
-    """The inboxes a change to `feed` has to be announced to. Called while its FeedMember rows still exist (D1369).
+    """The inboxes a change to `feed` has to be announced to. Called while its FeedMember rows still exist.
 
     Skips the feed's owner and local members, and keeps a remote member's instance only if it has an inbox, is online
     and is not banned. Each inbox appears once however many of its users subscribe.
@@ -794,7 +784,7 @@ def announce_feed_delete_to_subscribers(user_id, feed_ap_public_url, inbox_urls)
             "@context": default_context(),
             "type": "Delete",
             "actor": user.ap_public_url,
-            "id": f"{owner_base(user)}/delete/{gibberish(15)}",   # the owner's activity: on its domain (plan C3)
+            "id": f"{owner_base(user)}/delete/{gibberish(15)}",   # the owner's activity: on its domain
             "object": {
                 "type": "Feed",
                 "id": feed_ap_public_url
@@ -819,7 +809,7 @@ def form_communities_to_ids(form_communities: str) -> set:
     result = set()
     parts = form_communities.strip().split('\n')
     for community_ap_id in parts:
-        if not community_ap_id.strip():  # D663: a blank line names no community, so nothing is searched for
+        if not community_ap_id.strip():  # a blank line names no community, so nothing is searched for
             continue
         if not community_ap_id.startswith('!'):
             community_ap_id = '!' + community_ap_id
@@ -856,7 +846,7 @@ def subscribe_feed(feed_id: int, subscribe, src, auth=None):
                 flash(_(msg))
 
     elif not feed_readable_by(feed, user_id):
-        # as the web toggle (feed_notification): a feed the caller may not read is answered as one nobody holds (D1394)
+        # as the web toggle (feed_notification): a feed the caller may not read is answered as one nobody holds
         raise Exception('feed_not_found')
     else:
         if existing_notification:

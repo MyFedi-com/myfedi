@@ -1,11 +1,10 @@
-"""The streaming process's ASGI app (spec §9.1, §9.6): Mastodon's WebSocket at /api/v1/streaming and its server-sent
-events at /api/v1/streaming/<stream>, fed by Redis.
+"""The streaming process's ASGI app: Mastodon's WebSocket at /api/v1/streaming and its server-sent events at
+/api/v1/streaming/<stream>, fed by Redis.
 
 One event loop holds every connection; what it must ask PieFed is `render.Renderer`'s synchronous code, run through
 `blocking` (the thread pool in production). Every queue is bounded: a consumer that falls behind is dropped, an event
-past the intake is dropped and logged, and the subscriptions of a connection and the connections of a person and the
-process are limited. The clock, the feed, the sleeping and the thread pool are passed in for tests.
-"""
+past the intake is dropped and logged, and the subscriptions of a connection and the connections of a person, a client
+address and the process are limited. The clock, the feed, the sleeping and the thread pool are passed in for tests."""
 import asyncio
 import ipaddress
 import json
@@ -26,8 +25,8 @@ from app.mastodon.streaming.render import CLOSE, Denied
 
 logger = logging.getLogger(__name__)
 
-HEARTBEAT = object()   # a connection's queue item: SSE's `:thump`
-ENDED = object()       # a connection's queue item: stop now
+HEARTBEAT = object()
+ENDED = object()
 CLOSE_IDLE, CLOSE_TOKEN, CLOSE_SLOW = 1000, 1008, 1013
 TIMELINE_EVENTS = ('status', 'edit')
 
@@ -48,22 +47,25 @@ LOOPBACK = trusted_networks('127.0.0.1,::1')
 
 @dataclass(frozen=True)
 class Settings:
+    """The streaming process's limits, made from the app's configuration by `from_config`. `remembered` is how many sent
+    statuses a connection keeps, to pass on their deletion."""
     max_per_user: int = 8
     max_connections: int = 2000
     queue: int = 100
     backlog: int = 1000
     idle_seconds: float = 300
     heartbeat_seconds: float = 15
-    sweep_every: int = 4            # heartbeats between checks of every connection's token
+    sweep_every: int = 4  # heartbeats between checks of every connection's token
     max_subscriptions: int = 32
-    remembered: int = 1000          # the statuses a connection remembers sending, for their delete
+    remembered: int = 1000
     threads: int = 4
-    max_per_ip: int = 16            # connections from one client address, whoever they sign in as
-    trusted_ip_header: str = ''     # TRUSTED_CLIENT_IP_HEADER: a CDN's single-address header, else X-Forwarded-For
-    trusted_proxies: tuple = LOOPBACK   # the peers whose forwarded header is believed (STREAMING_TRUSTED_PROXIES)
+    max_per_ip: int = 16
+    trusted_ip_header: str = ''  # a CDN's single-address header; X-Forwarded-For when empty
+    trusted_proxies: tuple = LOOPBACK  # the peers whose forwarded header is believed
 
     @classmethod
     def from_config(cls, config) -> 'Settings':
+        """The limits the app's configuration sets."""
         return cls(max_per_user=config['STREAMING_MAX_PER_USER'], max_connections=config['STREAMING_MAX_CONNECTIONS'],
                    queue=config['STREAMING_QUEUE'], backlog=config['STREAMING_BACKLOG'],
                    idle_seconds=config['STREAMING_IDLE_SECONDS'], threads=config['STREAMING_THREADS'],
@@ -73,12 +75,15 @@ class Settings:
 
 
 class Connection:
+    """One open WebSocket or SSE response: its viewer, its subscriptions, and the queue its handler sends from. The
+    queue also carries HEARTBEAT (SSE's `:thump`) and ENDED, which stops the handler. `sent` maps each status sent to
+    the labels of the streams it went out on, so its deletion goes to the same ones."""
     def __init__(self, viewer, websocket: bool, settings: Settings, now: float, address: str = ''):
         self.viewer, self.websocket, self.settings, self.address = viewer, websocket, settings, address
         self.queue = asyncio.Queue(settings.queue)
-        self.subscriptions = {}            # Subscription -> None, in the order made
-        self.sent = OrderedDict()          # status id -> the stream labels it was sent on
-        self.closed = None                 # the close code, once closed
+        self.subscriptions = {}
+        self.sent = OrderedDict()
+        self.closed = None
         self.idle_since = now
 
     def offer(self, item) -> None:
@@ -91,14 +96,16 @@ class Connection:
             self.close(CLOSE_SLOW)
 
     def close(self, code: int) -> None:
+        """Ends the connection with a close code; only the first call counts."""
         if self.closed is not None:
             return
         self.closed = code
-        while not self.queue.empty():   # nothing queued is sent now: make room for the end
+        while not self.queue.empty():  # nothing queued is sent now: make room for the end
             self.queue.get_nowait()
         self.queue.put_nowait(ENDED)
 
     def remember(self, status_id: str, label: list) -> None:
+        """Notes that a status was sent on a stream, forgetting the oldest past the limit."""
         self.sent.setdefault(status_id, [])
         if label not in self.sent[status_id]:
             self.sent[status_id].append(label)
@@ -121,6 +128,7 @@ def _wanted(connection: Connection, event: dict) -> bool:
 
 
 def _chunks(items: list, parts: int) -> list[list]:
+    """The items in at most `parts` runs of about one size."""
     size = -(-len(items) // max(parts, 1))
     return [items[start:start + size] for start in range(0, len(items), size)]
 
@@ -175,6 +183,8 @@ class Hub:
             logger.warning('the streaming backlog is full: an event was dropped (%d so far)', self.dropped)
 
     async def dispatch(self, event: dict) -> None:
+        """Sends one event to every connection that may have it. The connections are shared out among the pool's
+        threads."""
         if event.get('event') == 'delete':
             self._delete(str(event.get('status_id', '')))
             return
@@ -191,6 +201,7 @@ class Hub:
                 self._deliver(connection, outcome)
 
     def _deliver(self, connection: Connection, outcome) -> None:
+        """Queues what the renderer answered for one connection."""
         if outcome is CLOSE:
             connection.close(CLOSE_TOKEN)
             return
@@ -200,17 +211,19 @@ class Hub:
             connection.offer(message)
 
     def _delete(self, status_id: str) -> None:
+        """Passes a deletion on to the streams the status was sent on. Nobody else learns of it."""
         for connection in list(self.connections):
             labels = connection.sent.pop(status_id, None)
             for label in labels or ():
                 connection.offer(Deleted(label, status_id))
 
     async def run_dispatcher(self) -> None:
+        """Dispatches the queued events one at a time, for as long as the process lives."""
         while True:
             event = await self.events.get()
             try:
                 await self.dispatch(event)
-            except Exception:   # one event that fails must not stop the next
+            except Exception:  # one event that fails must not stop the next
                 logger.exception('a streaming event could not be sent')
 
     async def tick(self) -> None:
@@ -233,20 +246,24 @@ class Hub:
 
 @dataclass(frozen=True)
 class Deleted:
+    """The message that a status is gone. It has the shape of render.Message, with the status's id as its payload."""
     stream: list
     status_id: str
     event: str = 'delete'
 
     @property
     def payload(self) -> str:
+        """The status's id, as Mastodon sends it."""
         return self.status_id
 
 
 def ws_text(message) -> str:
+    """A message as the WebSocket sends it."""
     return json.dumps({'stream': message.stream, 'event': message.event, 'payload': message.payload})
 
 
 def sse_text(item) -> str:
+    """A queue item as a server-sent event."""
     if item is HEARTBEAT:
         return ':thump\n\n'
     return f'event: {item.event}\ndata: {item.payload}\n\n'
@@ -264,6 +281,7 @@ def _token_of(headers, query, protocols: list[str] | None = None) -> str | None:
 
 
 def _is_trusted(address: str, trusted: tuple) -> bool:
+    """Whether the address is in one of the networks."""
     try:
         parsed = ipaddress.ip_address(address)
     except ValueError:
@@ -290,6 +308,7 @@ def client_address(headers, client, trusted_header: str, trusted: tuple) -> str:
 
 
 def _error(message: str, status: int) -> JSONResponse:
+    """Mastodon's JSON error."""
     return JSONResponse({'error': message}, status_code=status)
 
 
@@ -391,7 +410,7 @@ def build_app(renderer, settings: Settings, feed, blocking, enabled: bool = True
                 await websocket.send_text(item if isinstance(item, str) else ws_text(item))
             await websocket.close(connection.closed)
         except (WebSocketDisconnect, RuntimeError):
-            pass   # the app went away while a message was on its way
+            pass  # the app went away while a message was on its way
         finally:
             reader.cancel()
             await asyncio.gather(reader, return_exceptions=True)

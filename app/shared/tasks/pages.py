@@ -25,7 +25,6 @@ from flask import current_app
 from flask_babel import _, force_locale, gettext
 
 
-
 """ Post JSON format
 {
   'id':
@@ -66,7 +65,6 @@ from flask_babel import _, force_locale, gettext
   'audience':       (not in Announce)
 }
 """
-
 
 
 @celery.task
@@ -117,7 +115,7 @@ def reply_recipients(reply, parent, allow_fetch=True) -> list:
 
 
 def send_microblog_note(post, user, community, recipients: list, edit: bool) -> None:
-    """Push a local microblogs post as the Note microblog_note builds (spec 2026-10-14 §4.2, §6.1, §10 A6).
+    """Push a local microblogs post as the Note microblog_note builds.
 
     Two independent fan-outs. The community Announces a public post to its threadiverse followers, as any local
     community does. The author's Create (or Update) goes to every mentioned user's and every follower's instance,
@@ -139,7 +137,7 @@ def send_microblog_note(post, user, community, recipients: list, edit: bool) -> 
         microblog_announce = {'id': announce_id, 'type': 'Announce', 'actor': community.public_url(),
                               'object': post.ap_id, 'to': note['to'], 'cc': [community.ap_followers_url],
                               '@context': default_context()}
-        # Lemmy and mbin file a post by its audience: only the copy for them names the community (spec §10 A9)
+        # Lemmy and mbin file a post by its audience: only the copy for them names the community
         audience = community.public_url()
         group_announce = dict(microblog_announce,
                               object=dict(inner, audience=audience, object=dict(note, audience=audience)))
@@ -171,12 +169,12 @@ def send_microblog_note(post, user, community, recipients: list, edit: bool) -> 
 
 
 def send_peertube_video(post, user, community, recipients: list, edit: bool) -> None:
-    """Push a ready video of a local video_channel community as the Video peertube_video builds (spec 2026-10-14
-    §6.1, §10 A11, A15.5). One activity per instance. PeerTube gets the author's Create (or Update): it ignores the
-    Announce of a Create that threadiverse followers get. Microblog apps get the community's Announce of the id, or the
-    author's Update on edit, as for any post. Other followers get the community's Announce of the author's activity,
-    naming the community as its audience (§10 A9). Then the users the body mentions and, when the author's microblog
-    feed setting carries community posts, the author's followers get the author's activity."""
+    """Push a ready video of a local video_channel community as the Video peertube_video builds. One activity per
+    instance. PeerTube gets the author's Create (or Update): it ignores the Announce of a Create that threadiverse
+    followers get. Microblog apps get the community's Announce of the id, or the author's Update on edit, as for any
+    post. Other followers get the community's Announce of the author's activity, naming the community as its audience.
+    Then the users the body mentions and, when the author's microblog feed setting carries community posts, the author's
+    followers get the author's activity."""
     video = peertube_video(post)
     verb = 'update' if edit else 'create'
     remote_author = not user.is_local()   # as send_post: only the community's Announce goes out for it
@@ -213,7 +211,7 @@ def send_peertube_video(post, user, community, recipients: list, edit: bool) -> 
     for instance in targets + followers:
         if instance.domain in sent_to or not can_deliver_to(user, instance):
             continue
-        if instance.software == 'loops':   # Loops stores only a Note with a video/mp4 Document (spec 2026-10-30 §3.3)
+        if instance.software == 'loops':   # Loops stores only a Note with a video/mp4 Document
             if uses_loops_video(post):
                 note = loops_video(post)
                 send_post_request(instance.inbox, dict(activity, object=note, to=note['to'], cc=note['cc']),
@@ -226,7 +224,7 @@ def send_peertube_video(post, user, community, recipients: list, edit: bool) -> 
 def send_post(post_id, edit=False, session=None):
     post = session.get(Post, post_id)
     media = media_of(post)
-    if media is not None and media.get('status') != 'ready':   # spec §5.3: media federates only when ready
+    if media is not None and media.get('status') != 'ready':   # media federates only when ready
         return
     user = post.author
     community = post.community
@@ -262,8 +260,8 @@ def send_post(post_id, edit=False, session=None):
                     session.commit()
     recipients = federated_mentions(recipients)   # a local-only account is Mentioned as plain text only
     post_body_html = link_mentions(post_body_html, recipients)   # the handles the Mention tags below name, linked
-    # A moderator's flair or NSFW edit of a remote author's post in a local community: the community still Announces
-    # the Update (its key, its domain), but nothing goes out as the author, whose key only its own server holds
+    # A moderator's flair or NSFW edit of a remote author's post in a local community: the community still Announces the
+    # Update (its key, its domain), but nothing goes out as the author, whose key only its own server holds
     remote_author = not user.is_local()
     if remote_author and not community.is_local():
         return
@@ -272,21 +270,21 @@ def send_post(post_id, edit=False, session=None):
         return
 
     # local_only communities do not federate
-    if community.local_only or community.private or community.is_gone():   # interop C1 item 10: nothing goes to a gone Group
+    if community.local_only or community.private or community.is_gone():   # nothing goes to a deleted Group
         return
 
-    banned = user_banned_from_community(user.id, community.id)  # D995
+    banned = user_banned_from_community(user.id, community.id)
     if banned:
         return
     if not community.is_local():
         if user.has_blocked_instance(community.instance.id) or instance_banned(community.instance.domain):
             return
 
-    if uses_microblog_note(post):   # spec 2026-10-14 §10 A1: the Note push and fetch share one builder
+    if uses_microblog_note(post):   # the Note push and fetch share one builder
         send_microblog_note(post, user, community, recipients, edit)
         return
 
-    if uses_peertube_video(post):   # spec 2026-10-14 §10 A15.5: the Video push and fetch share one builder
+    if uses_peertube_video(post):   # the Video push and fetch share one builder
         send_peertube_video(post, user, community, recipients, edit)
         return
 
@@ -296,7 +294,7 @@ def send_post(post_id, edit=False, session=None):
         type = 'Event'
     else:
         type = 'Page'
-    # Amendment B (S7.2): a followers-only post is addressed to the author's followers, never to Public or the community
+    # a followers-only post is addressed to the author's followers, never to Public or the community
     followers_only = not is_open(post)
     if followers_only:
         addressing = followers_only_addressing(user, recipients)
@@ -312,14 +310,14 @@ def send_post(post_id, edit=False, session=None):
     language = {'identifier': post.language_code(), 'name': post.language_name()}
     source = {'content': post.body, 'mediaType': 'text/markdown'}
     attachment = []
-    # EVENT too, as post_to_page attaches it, so the pushed document matches the fetched one (D300)
-    if uses_podcast_episode(post):   # spec §10 A17.2: the Document post_to_page serves too
+    # EVENT too, as post_to_page attaches it, so the pushed document matches the fetched one
+    if uses_podcast_episode(post):   # the Document post_to_page serves too
         attachment.append(episode_attachment(post))
     elif (post.type == POST_TYPE_LINK or post.type == POST_TYPE_VIDEO or post.type == POST_TYPE_EVENT) and post.url is not None:
         attachment.append({'href': post.url, 'type': 'Link'})
     elif post.type == POST_TYPE_IMAGE and post.image_id:
         attachment.append({'type': 'Image', 'url': post.image.source_url, 'name': post.image.alt_text})
-    elif post.type == POST_TYPE_GALLERY:   # as post_to_page (spec 2026-11-01 G-4)
+    elif post.type == POST_TYPE_GALLERY:   # as post_to_page
         attachment.extend(gallery_documents(post) + [{'href': post.public_url(), 'type': 'Link'}])
 
     page = {
@@ -349,7 +347,7 @@ def send_post(post_id, edit=False, session=None):
     if edit:
         page['updated'] = ap_datetime(utcnow())
     if post.image_id:
-        # a local file is named on the post's domain (plan C3): the source_url, else the file, else its thumbnail
+        # a local file is named on the post's domain
         base = object_base(post)
         page['image'] = {'type': 'Image', 'url': post.image.view_url(base=base) or post.image.thumbnail_url(base=base)}
     # a post's type does not guarantee its Poll or Event row exists
@@ -366,7 +364,7 @@ def send_post(post_id, edit=False, session=None):
             page['startTime'] = ap_datetime(event.start)
         if event.end is not None:
             page['endTime'] = ap_datetime(event.end)
-        # D306 (owner ruling): a property the event does not have is left out, not sent as a null
+        # a property the event does not have is left out, not sent as a null
         optional = {'timezone': event.timezone,
                     'maximumAttendeeCapacity': event.max_attendees,
                     'participantCount': event.participant_count,
@@ -380,7 +378,7 @@ def send_post(post_id, edit=False, session=None):
                     'feeAmount': event.event_fee_amount,
                     'location': event.location}
         page.update({key: value for key, value in optional.items() if value is not None})
-        if event.more_info_url:  # R223
+        if event.more_info_url:
             page['attachment'].append(more_info_link(event.more_info_url))
 
     activity = 'create' if not edit else 'update'
@@ -407,7 +405,7 @@ def send_post(post_id, edit=False, session=None):
     # Announce of Poll doesn't work for Mastodon, so don't add domain to domains_sent_to, so they receive it if they're also following the User or they get Mentioned
     # if the community is remote, send activity directly
     if followers_only:
-        pass    # S7.2: it never reaches the community's followers, so the community never Announces it
+        pass    # it never reaches the community's followers, so the community never Announces it
     elif not community.local_only:  # pragma: no branch -- see proof in test_shared_tasks_send_post.py
         if community.is_local():
             del create['@context']
@@ -494,7 +492,7 @@ def send_post(post_id, edit=False, session=None):
         return
 
     # send the amended copy of the Create to anyone who is following the User, but hasn't already received something
-    # S7.2: a followers-only post's cc is its mentions; the followers collection in `to` already names its followers
+    # a followers-only post's cc is its mentions; the followers collection in `to` already names its followers
     for follower in ([] if followers_only else followers):
         # remote_user_id is nullable, and SQLAlchemy warns about get() with a NULL primary key.
         user_details = (session.get(User, follower.remote_user_id)
@@ -508,7 +506,6 @@ def send_post(post_id, edit=False, session=None):
         if instance.domain not in domains_sent_to and instance.id not in hosted and (followers_only or instance.software != 'piefed'):
             if can_deliver_to(user, instance):
                 send_post_request(instance.inbox, create, user.private_key, user.public_url() + '#main-key')
-
 
 
 """ JSON format
@@ -555,7 +552,7 @@ def move_object(session, user_id, object, origin, target):
 
     if community.local_only or community.private or not (community.instance_id and community.instance.online()):
         return
-    if not is_open(object):     # Amendment B (S7.4): move_post refuses this; never federate one that got through
+    if not is_open(object):     # move_post refuses this; never federate one that got through
         return
 
     move_id = activity_id('move', user)

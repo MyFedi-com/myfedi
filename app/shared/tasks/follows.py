@@ -12,7 +12,6 @@ from markupsafe import Markup
 from flask_babel import _
 
 
-
 """ JSON format
 {
   'id':
@@ -46,7 +45,7 @@ def join_community(send_async, user_id, community_id, src):
             community = session.query(Community).filter_by(id=community_id).one()
 
             pre_load_message = {}
-            banned = user_banned_from_community(user_id, community_id)  # D995
+            banned = user_banned_from_community(user_id, community_id)
             if banned:
                 if not send_async:
                     if src == SRC_WEB:
@@ -234,7 +233,7 @@ def follow_user(to_follow_id, user_id, send_async=True):
 
             _send_user_follow(user, to_follow, join_request.uuid)
             if to_follow.instance.software == 'loops':
-                # Loops drops the first activity of an actor it has not stored yet (spec 2026-10-30 §3.4, U1)
+                # Loops drops the first activity of an actor it has not stored yet
                 resend_pending_follow.apply_async(args=(to_follow_id, user_id, str(join_request.uuid)),
                                                   countdown=current_app.config['LOOPS_FOLLOW_RESEND_SECONDS'])
     except Exception:
@@ -244,8 +243,9 @@ def follow_user(to_follow_id, user_id, send_async=True):
         session.close()
 
 
-
 def _send_user_follow(user, to_follow, request_uuid):
+    """Send the Follow to the person's inbox, with the pending request's uuid in its id so that an answer or an Undo can
+    name it."""
     follow = {
         'id': activity_id('follow_user', user, request_uuid),
         'type': 'Follow',
@@ -259,8 +259,8 @@ def _send_user_follow(user, to_follow, request_uuid):
 
 @celery.task
 def resend_pending_follow(to_follow_id, user_id, request_uuid):
-    """The same Follow once more, when it is still unanswered and still the user's request: Loops dropped it if it
-    was the first activity Loops saw from this user (U1)."""
+    """The same Follow once more, when it is still unanswered and still the user's request: Loops dropped it if it was
+    the first activity Loops saw from this user."""
     session = get_task_session()
     try:
         to_follow: User = session.get(User, to_follow_id)

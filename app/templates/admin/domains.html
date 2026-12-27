@@ -1,3 +1,5 @@
+{# Admin list of the domains this site answers on (admin.admin_domains), with links to each one's own settings pages
+   and, for those who may manage domains, the form that adds one. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

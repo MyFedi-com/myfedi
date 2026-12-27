@@ -1,5 +1,6 @@
-{# Join or Leave a server view (/c/microblogs@<host>): local only, nothing federates (spec 2026-10-13).
-   Takes view_actor, view_joined, and optionally button_class. -#}
+{# Join or Leave a server view (/c/microblogs@<host>): local only, nothing federates. Takes view_actor, view_joined,
+   and optionally button_class. Included by the side pane, the community nav and the communities list, and sent back
+   by itself when htmx posts it. -#}
 {% set button_class = button_class or 'btn-sm' -%}
 {% if view_joined -%}
 <form method="post" action="/community/{{ view_actor }}/unsubscribe" class="d-inline"

@@ -1,3 +1,5 @@
+{# The frame around an email whose text an admin wrote (compose in app/messaging/render.py): the logo, the text and,
+   where it applies, the unsubscribe link. `content` is already rendered and escaped there. -#}
 <p style="margin-bottom: 0;"><a href="{{ site_url }}/"><img src="{{ site_url }}{{ branding.logo if branding.logo else '/static/images/piefed_logo_icon_t_75.png' }}" style="max-width: 100%; margin-bottom: 20px;" width="50" height="50" alt="{{ branding.name }}" /></a></p>
 {{ content | safe }}
 {% if unsubscribe_url %}

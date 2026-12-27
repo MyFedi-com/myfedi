@@ -1,6 +1,5 @@
-{#- The hashtags directory in the modern UI (spec 2026-12-12-tag-and-server-discovery-design.md TD5): the hashtags the
-    member follows, this week's trending ones (on the first page), a search, then every hashtag the server knows, by
-    name and paged as classic's /tags. Takes tag.routes.tags's context. -#}
+{#- The hashtags directory (tag.tags): the hashtags the member follows, this week's trending ones (on the first page), a
+    search, then every hashtag the server knows, by name and paged. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/layout.html' import pager, tabs with context %}
 {% block app_content %}

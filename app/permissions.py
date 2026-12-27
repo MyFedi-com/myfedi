@@ -1,4 +1,4 @@
-"""Who may do what, and on which domain (spec docs/superpowers/specs/2026-11-03-rbac-design.md, Check API).
+"""Who may do what, and on which domain.
 
 A user passes a permission check when they are user 1, hold the built-in Admin role, hold an unexpired instance-wide
 grant of a role carrying the permission, or -- for a scopable permission asked about an object -- hold an unexpired
@@ -9,7 +9,7 @@ only refuse a domain-scoped holder, never let one through. A menu asking "does t
 `anywhere=True`; nothing that authorises an action may.
 
 Answers are memoized per (permission, user, domain) under a per-user version that every change to the user's grants, or
-to a role they hold, bumps (RB10), so a revocation is seen on the next request on every worker.
+to a role they hold, bumps, so a revocation is seen on the next request on every worker.
 """
 from typing import NamedTuple
 
@@ -22,19 +22,21 @@ from app.permission_cache import permission_version, permissions_changed  # noqa
 
 
 class Permission(NamedTuple):
+    """One entry of the catalogue. `group` is the heading the role editor lists it under; `scopable`, whether a grant on
+    one domain may carry it; `staff`, whether the seeded Staff role holds it; `guards`, what it lets its holder do, in
+    the role editor's words.
+    """
     name: str
-    group: str        # the role editor groups its checklist by this
-    scopable: bool    # whether a grant on one domain may carry it (RB7)
-    staff: bool       # whether the seeded Staff role holds it, which keeps what Staff can do today (RB2)
-    guards: str       # what it lets its holder do, in the role editor's words
+    group: str
+    scopable: bool
+    staff: bool
+    guards: str
 
 
-# The permission catalogue (spec, Permission catalogue). Each permission guards code paths, so the list is code, not
-# data (RB15): a permission nobody holds is still a permission (D937). Admin holds every one of them implicitly and
-# appears in no row of role_permission. tests/test_role_permissions.py fails if this drifts from the strings the code
-# checks.
+# Each permission guards code paths, so the list is code, not data: a permission nobody holds is still a permission.
+# Admin holds every one of them implicitly and appears in no row of role_permission. tests/test_role_permissions.py
+# fails if this drifts from the strings the code checks.
 CATALOGUE = (
-    # site
     Permission('change instance settings', 'site', False, False,
                'Site profile, misc settings, the instance chooser, federation, activities, emoji, moving a community'),
     Permission('masquerade', 'site', False, False, 'Log in as another user'),
@@ -43,7 +45,6 @@ CATALOGUE = (
                'Change the text of the emails the site sends by itself, password resets and email checks included'),
     Permission('edit cms pages', 'site', False, False, 'Create, edit and delete the CMS pages'),
     Permission('manage monetization', 'site', False, False, 'Payment providers, offers and the payment ledger'),
-    # domains
     Permission('manage domains', 'domains', False, False, 'Add and delete domains, and whether each federates'),
     Permission('edit domain branding', 'domains', True, False,
                "A domain's name, description, logos and registration mode"),
@@ -54,7 +55,6 @@ CATALOGUE = (
     Permission('manage domain connected accounts', 'domains', True, False,
                "A domain's own apps for connected accounts (Meta, Instagram, Google, Bluesky), which its members use "
                'instead of the instance\'s, and which services they may connect'),
-    # users
     Permission('approve registrations', 'users', True, True, 'Approve and refuse registration applications'),
     Permission('administer all users', 'users', True, True,
                'The user list, editing and deleting accounts, adding users, referrals, reports on users'),
@@ -65,7 +65,6 @@ CATALOGUE = (
                'profile'),
     Permission('generate referral codes', 'users', False, True,
                "Generate referral codes when the setting is \"Admins and holders of 'generate referral codes'\""),
-    # communities
     Permission('create local communities', 'communities', True, False,
                'Create local communities when only admins may'),
     Permission('add remote communities', 'communities', False, True,
@@ -82,31 +81,23 @@ CATALOGUE = (
     Permission('administer communities pages', 'communities', True, True,
                'The admin pages listing and editing communities and their content'),
     Permission('manage topics', 'communities', False, True, 'Create, edit, import and delete topics'),
-    # content
     Permission('feature instance-wide', 'content', False, False, 'Pin a post to the whole instance'),
     Permission('manage media', 'content', False, True, "The media list, and deleting a file or all of a user's"),
     Permission('view modlog', 'content', True, True, 'The private entries in the modlog'),
-    # federation
     Permission('manage remote instances', 'federation', False, True,
                'Edit and contact remote instances, create offline ones, ban lists'),
-    # blocklists
     Permission('manage blocklists', 'blocklists', False, True, 'Blocked images, banned link domains and banned tags, and the IP addresses and e-mail addresses '
                'refused at sign-up and sign-in'),
-    # analytics
     Permission('view vote analytics', 'analytics', False, True,
                'Votes, serial downvoters, posting patterns, and who upvoted what'),
-    # private messages
     Permission('read private messages', 'private messages', False, False,
                "Read and act on other people's conversations, and the reports on them"),
-    # feeds
     Permission('manage instance feeds', 'feeds', False, False,
                "Instance feeds, copying feeds, editing and seeing others' feeds, private ones included"),
-    # exemptions
     Permission('exempt from upload limits', 'exemptions', False, True,
                'Upload when only admins may, and send private messages past their restrictions'),
     Permission('exempt from account limits', 'exemptions', False, False,
                'No referral caps or new-account limits, and always trusted'),
-    # display
     Permission('shown as admin', 'display', True, False,
                "Shown among the domain's admins on its own host. Gives no power by itself"),
 )
@@ -122,15 +113,19 @@ REPORT_ON_USER = 0
 
 
 def is_scopable(permission: str) -> bool:
+    """Whether a grant on one domain may carry `permission`. A name not in the catalogue is not scopable."""
     return permission in SCOPABLE_PERMISSIONS
 
 
 def primary_domain_id() -> int | None:
-    """The primary domain's row, the primary domain. It owns the local rows no domain was stamped on (storefront.on_domain)."""
+    """The id of the primary domain's row. It owns the local rows no domain was stamped on (storefront.on_domain)."""
     return db.session.execute(text('SELECT id FROM site_domain WHERE is_primary')).scalar()
 
 
 def _domain_of(table: str, row_id) -> int | None:
+    """The home domain of row `row_id` of `table`, read by id; None for a remote row or a missing one. `table` goes into
+    the SQL as it is: pass only a literal.
+    """
     if not row_id:
         return None
     row = db.session.execute(text(f'SELECT site_domain_id, ap_id FROM "{table}" WHERE id = :id'), {'id': row_id}).first()
@@ -171,6 +166,9 @@ def here():
 
 
 def user_access(permission: str, user_id: int, on=None, anywhere: bool = False) -> bool:
+    """Whether the user holds `permission`: the check every action asks. Name the object acted on with `on`, or only an
+    instance-wide holder passes. `anywhere` is for menus alone, never to authorise.
+    """
     if not user_id:
         return False
     if user_id == 1:
@@ -201,7 +199,7 @@ def _access(permission: str, user_id: int, scope, version: int) -> bool:
         'SELECT 1 FROM role_grant rg JOIN role r ON r.id = rg.role_id '
         'WHERE rg.user_id = :user_id '
         "AND (rg.expires_at IS NULL OR rg.expires_at > timezone('utc', now())) "
-        # the built-in Admin role holds everything, everywhere (RB2)
+        # the built-in Admin role holds everything, everywhere
         'AND (r.built_in OR EXISTS (SELECT 1 FROM role_permission rp '
         f'                          WHERE rp.role_id = r.id AND rp.permission = :permission AND {scope_clause})) LIMIT 1'),
         {'user_id': user_id, 'permission': permission,
@@ -210,9 +208,10 @@ def _access(permission: str, user_id: int, scope, version: int) -> bool:
 
 
 def domains_for(permission: str, user_id: int) -> frozenset[int] | None:
-    """The domains a list is filtered to for this user (spec, What scoped holders see): None when they hold
-    `permission` instance-wide (or are Admin, or user 1), so nothing is filtered out; otherwise the domains they hold it
-    on through an unexpired grant, which is empty for someone who holds it nowhere."""
+    """The domains a list is filtered to for this user: None when they hold `permission` instance-wide (or are Admin, or
+    user 1), so nothing is filtered out; otherwise the domains they hold it on through an unexpired grant, which is
+    empty for someone who holds it nowhere.
+    """
     if not user_id:
         return frozenset()
     if user_access(permission, user_id):
@@ -224,6 +223,7 @@ def domains_for(permission: str, user_id: int) -> frozenset[int] | None:
 
 @cache.memoize(timeout=50)
 def _domains(permission: str, user_id: int, version: int) -> frozenset[int]:
+    """The domains the user's unexpired grants carry `permission` on. `version` only keys the cache."""
     return frozenset(db.session.execute(text(
         'SELECT DISTINCT d.site_domain_id FROM role_grant rg '
         'JOIN role_permission_domain d ON d.role_id = rg.role_id AND d.permission = :permission '
@@ -247,12 +247,12 @@ def domain_clause(column, domains: frozenset[int] | None):
 
 
 def recipient_ids(permission: str, on=None) -> list[int]:
-    """Who is told of something `permission` deals with (spec 2026-11-03-rbac-design.md, Notifications): the admins
-    (user 1 and the built-in role's holders), every instance-wide holder of `permission`, and, when it is scopable and
-    `on` belongs to a domain, its holders on that domain. Active accounts only, by id."""
+    """Who is told of something `permission` deals with: the admins (user 1 and the built-in role's holders), every
+    instance-wide holder of `permission`, and, when it is scopable and `on` belongs to a domain, its holders on that
+    domain. Active accounts only, by id.
+    """
     domain_id = home_domain_id(on) if on is not None and is_scopable(permission) else None
-    # The admins as Site.admins() has them: the request's `g.admin_ids` when it has one, else user 1 and the built-in
-    # role's holders, read here
+    # The admins as Site.admins() has them: the request's `g.admin_ids` when it has one
     request_admins = getattr(g, 'admin_ids', None) if g else None
     admins_clause = 'FALSE' if request_admins is not None else \
         '(u.id = 1 OR EXISTS (SELECT 1 FROM role_grant ag JOIN role ar ON ar.id = ag.role_id ' \
@@ -270,8 +270,9 @@ def recipient_ids(permission: str, on=None) -> list[int]:
 
 
 def shown_as_admin_ids(domain_id: int | None) -> list[int]:
-    """The active holders of `shown as admin` on this domain, by id (RB12). Admins hold it only implicitly, so they are
-    not among them: which admins a domain names is the caller's to say (O1)."""
+    """The active holders of `shown as admin` on this domain, by id. Admins hold it only implicitly, so they are not
+    among them: which admins a domain names is the caller's to say.
+    """
     return list(db.session.execute(text(
         'SELECT DISTINCT u.id FROM "user" u JOIN role_grant rg ON rg.user_id = u.id '
         "JOIN role_permission rp ON rp.role_id = rg.role_id AND rp.permission = 'shown as admin' "
@@ -307,10 +308,11 @@ def holds_any_grant(user_id: int) -> bool:
 
 
 def may_act_on_user(actor, target, permission: str) -> bool:
-    """RB6. The actor holds `permission` on the target's home domain; and an actor who holds it only through a grant
-    on a domain may not act on anyone who holds any grant at all, nor on user 1 -- only an instance-wide holder may.
-    A remote target belongs to no domain of ours, so only an instance-wide holder may act on one (RB4). Nobody but an
-    Admin acts on an Admin (D1178)."""
+    """Whether `actor` may take an action on the account `target`. The actor holds `permission` on the target's home
+    domain; and an actor who holds it only through a grant on a domain may not act on anyone who holds any grant at all,
+    nor on user 1 -- only an instance-wide holder may. A remote target belongs to no domain of ours, so only an
+    instance-wide holder may act on one. Nobody but an Admin acts on an Admin.
+    """
     if actor is None or target is None or not actor.id:
         return False
     if target.is_admin() and not actor.is_admin():
@@ -324,8 +326,9 @@ def may_act_on_user(actor, target, permission: str) -> bool:
 
 def may_act_on_content(actor, content, permission: str) -> bool:
     """An admin action on a post or comment (hiding it from the site, removing it, marking it): `permission` on its
-    community's home domain, and, for a local author other than the actor, the RB6 hierarchy over that account (a
-    scoped holder never acts on an admin's content). A remote author has no domain of ours to rank by."""
+    community's home domain, and, for a local author other than the actor, `may_act_on_user` over that account (a scoped
+    holder never acts on an admin's content). A remote author has no domain of ours to rank by.
+    """
     if actor is None or content is None or not actor.id or not user_access(permission, actor.id, on=content):
         return False
     author = content.author
@@ -334,14 +337,17 @@ def may_act_on_content(actor, content, permission: str) -> bool:
 
 
 def may_ban(actor, target) -> bool:
-    """An instance ban: `ban users`, or `manage users`, which may purge and so may ban (RB6 through may_act_on_user)."""
+    """Whether `actor` may ban `target` from the instance: with `ban users`, or with `manage users`, which may purge and
+    so may ban.
+    """
     return may_act_on_user(actor, target, 'ban users') or may_act_on_user(actor, target, 'manage users')
 
 
 def ban_refusal(actor, person) -> str | None:
-    """Why the profile's ban page, and every API's ban, refuses `actor` a ban of `person`, or None: 'forbidden'
-    without 'ban users' or 'manage users' on the person, 'cannot_ban_self', 'cannot_ban_admin' for user 1 and an admin
-    (D1178) and 'cannot_ban_role_holder' for anyone holding a role when the actor holds it on a domain only (RB6)."""
+    """Why the profile's ban page, and every API's ban, refuses `actor` a ban of `person`, or None: 'forbidden' without
+    'ban users' or 'manage users' on the person, 'cannot_ban_self', 'cannot_ban_admin' for user 1 and an admin, and
+    'cannot_ban_role_holder' for anyone holding a role when the actor holds it on a domain only.
+    """
     if not (user_access('ban users', actor.id, on=person) or user_access('manage users', actor.id, on=person)):
         return 'forbidden'
     if person.id == actor.id:
@@ -352,8 +358,9 @@ def ban_refusal(actor, person) -> str | None:
 
 
 def unban_refusal(actor, person) -> str | None:
-    """Why the profile's unban, and every API's, refuses `actor`, or None: only someone who may act on the person
-    with 'ban users' unbans (RB6), and never themselves."""
+    """Why the profile's unban, and every API's, refuses `actor`, or None: only someone who may act on the person with
+    'ban users' unbans, and never themselves.
+    """
     if not may_act_on_user(actor, person, 'ban users'):
         return 'forbidden'
     return 'cannot_unban_self' if person.id == actor.id else None

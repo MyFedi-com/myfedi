@@ -1,7 +1,7 @@
-"""/admin/roles: making, changing and deleting roles, and granting them (spec 2026-11-03-rbac-design.md, Admin UI).
+"""/admin/roles: making, changing and deleting roles, and granting them.
 
-Every page is Admin's alone (RB5) and every change is a POST with CSRF. The rules themselves are in app/roles.py;
-these routes turn forms into its calls and its refusals into form errors.
+Every page is Admin's alone and every change is a POST with CSRF. The rules themselves are in app/roles.py; these routes
+turn forms into its calls and its refusals into form errors.
 """
 from datetime import datetime, time
 
@@ -34,6 +34,7 @@ def catalogue_groups():
 
 
 def hosted_domains() -> list[tuple[int, str]]:
+    """Every domain with a row, as (id, name), for the forms that limit a permission to some."""
     return [(row.id, row.domain) for row in domain_rows() if row.id is not None]
 
 
@@ -52,7 +53,7 @@ def role_rows():
 
 
 def tiers_by_role() -> dict[int, list[tuple[str, int]]]:
-    """The subscriptions that give each role (owner 2026-11-17), by name: role id -> [(name, offer id)]."""
+    """The subscriptions that give each role, by name: role id -> [(name, offer id)]."""
     rows = db.session.execute(db.select(offer_role.c.role_id, Offer).join(Offer, Offer.id == offer_role.c.offer_id)).all()
     tiers: dict[int, list[tuple[str, int]]] = {}
     for role_id, offer in rows:
@@ -81,8 +82,9 @@ def grant_rows(grants):
 
 
 def user_grants_panel(user: User) -> dict:
-    """What the Roles panel of /admin/user/<id>/edit needs. Empty for anyone but an admin, whose alone grants are
-    (RB5), and for a remote account, which holds none."""
+    """What the Roles panel of /admin/user/<id>/edit needs. Empty for anyone but an admin, whose alone grants are, and
+    for a remote account, which holds none.
+    """
     if not current_user.is_admin() or not user.is_local():
         return dict(grants=None)
     return dict(grants=grant_rows(RoleGrant.query.filter_by(user_id=user.id).all()),
@@ -95,14 +97,14 @@ def expiry_of(day) -> datetime | None:
 
 
 def role_or_404(role_id: int) -> Role:
+    """The role, or a 404."""
     return db.session.get(Role, role_id) or abort(404)
 
 
 def back_to(default: str) -> str:
+    """The page a form named to return to, if it is one of this site's, else `default`."""
     return safe_redirect_target(request.form.get('next') or request.args.get('next'), default)
 
-
-# --- Roles ---
 
 @bp.route('/permissions', methods=['GET'])
 @login_required
@@ -116,6 +118,7 @@ def admin_permissions():
 @login_required
 @admin_required
 def admin_roles():
+    """The list of roles."""
     return render_template('admin/roles.html', title=_('Roles'), rows=role_rows())
 
 
@@ -123,6 +126,7 @@ def admin_roles():
 @login_required
 @admin_required
 def admin_role(role_id):
+    """One role: its permissions, its holders and the subscriptions that give it."""
     role = role_or_404(role_id)
     scopes = permission_scopes(role)
     names = dict(hosted_domains())
@@ -136,6 +140,9 @@ def admin_role(role_id):
 
 
 def _role_form_page(form, role, scopes, title, confirm=None):
+    """The form for a new or an edited role. `confirm` is how many people hold it, when the change to its permissions
+    must be confirmed first.
+    """
     return render_template('admin/role_form.html', title=title, form=form, role=role, scopes=scopes,
                            groups=catalogue_groups(), scopable=SCOPABLE_PERMISSIONS, domains=hosted_domains(),
                            confirm=confirm)
@@ -145,11 +152,12 @@ def _role_form_page(form, role, scopes, title, confirm=None):
 @login_required
 @admin_required
 def admin_role_new():
+    """Make a role, blank or as a copy of the one `?from=` names."""
     form = RoleForm()
     scopes = submitted_scopes()
     if request.method == 'GET':
         source = db.session.get(Role, request.args.get('from', type=int) or 0)
-        if source is not None:   # Duplicate: Admin's copy holds every permission, as Admin does
+        if source is not None:   # Admin's copy holds every permission, as Admin does
             form.name.data = _('Copy of %(name)s', name=source.name)[:50]
             form.description.data = source.description
             form.listed_publicly.data = source.listed_publicly
@@ -171,6 +179,9 @@ def admin_role_new():
 @login_required
 @admin_required
 def admin_role_edit(role_id):
+    """Change a role. A change to what a role that people hold may do is shown for a second look before it is saved. The
+    built-in Admin role is refused.
+    """
     role = role_or_404(role_id)
     if role.built_in:
         flash(_('The built-in Admin role holds every permission and cannot be edited.'), 'error')
@@ -180,7 +191,6 @@ def admin_role_edit(role_id):
     if form.validate_on_submit():
         holders = len(holder_ids(role))
         if holders and scopes != permission_scopes(role) and not request.form.get('confirmed'):
-            # A second look before access changes for people (spec, Admin UI: Edit)
             return _role_form_page(form, role, scopes, _('Edit role'), confirm=holders)
         try:
             update_role(current_user, role, form.name.data, form.description.data, form.listed_publicly.data, scopes,
@@ -198,6 +208,7 @@ def admin_role_edit(role_id):
 @login_required
 @admin_required
 def admin_role_delete(role_id):
+    """Delete a role, after a page listing who holds it. The built-in Admin role is refused."""
     role = role_or_404(role_id)
     if role.built_in:
         flash(_('The built-in Admin role cannot be deleted.'), 'error')
@@ -216,9 +227,8 @@ def admin_role_delete(role_id):
                            grants=grant_rows(grants), tiers=[name for name, _offer_id in tiers_by_role().get(role.id, [])])
 
 
-# --- Grants ---
-
 def _add_grant(user, role, form, default):
+    """Grant `role` to `user` from a posted GrantForm, and go back to the page it was posted from."""
     try:
         grant_role(current_user, user, role, expires_at=expiry_of(form.expires.data))
     except RoleError as refused:
@@ -232,6 +242,7 @@ def _add_grant(user, role, form, default):
 @login_required
 @admin_required
 def admin_role_grant(role_id):
+    """Grant this role to a local account named by its user name."""
     role = role_or_404(role_id)
     form = GrantForm(prefix='grant')
     default = url_for('admin.admin_role', role_id=role.id)
@@ -250,6 +261,7 @@ def admin_role_grant(role_id):
 @login_required
 @admin_required
 def admin_user_grant(user_id):
+    """Grant a role to this account, from its edit page."""
     user = db.session.get(User, user_id) or abort(404)
     form = GrantForm(prefix='grant')
     default = url_for('admin.admin_user_edit', user_id=user.id)
@@ -261,6 +273,7 @@ def admin_user_grant(user_id):
 
 
 def grant_or_404(grant_id: int) -> RoleGrant:
+    """The grant, or a 404."""
     return db.session.get(RoleGrant, grant_id) or abort(404)
 
 
@@ -268,6 +281,7 @@ def grant_or_404(grant_id: int) -> RoleGrant:
 @login_required
 @admin_required
 def admin_grant_expiry(grant_id):
+    """Change when a grant ends, or let it last."""
     grant = grant_or_404(grant_id)
     form = ExpiryForm(prefix=f'grant{grant.id}')
     default = url_for('admin.admin_role', role_id=grant.role_id)
@@ -287,6 +301,7 @@ def admin_grant_expiry(grant_id):
 @login_required
 @admin_required
 def admin_grant_revoke(grant_id):
+    """End a grant."""
     grant = grant_or_404(grant_id)
     default = url_for('admin.admin_role', role_id=grant.role_id)
     if FlaskForm().validate_on_submit():

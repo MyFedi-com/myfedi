@@ -1,5 +1,5 @@
-"""PeerTube channels from SepiaSearch (interop D24). Public publisher channels. SepiaSearch cannot sort
-by followers, so up to MAX_PAGES pages are read and ranked here."""
+"""PeerTube channels from SepiaSearch. SepiaSearch cannot sort by followers, so up to MAX_PAGES pages are read and
+ranked here."""
 from flask import current_app
 
 from app.discovery import KIND_COMMUNITY, sources
@@ -11,6 +11,7 @@ MAX_PAGES = 5
 
 
 def _largest_avatar(avatars):
+    """The URL of the widest avatar listed, or None."""
     if not isinstance(avatars, list):
         return None
     best_width, best_url = -1, None
@@ -23,14 +24,14 @@ def _largest_avatar(avatars):
 
 
 def channel_to_entry(channel) -> dict | None:
-    """One SepiaSearch channel row as a normalised entry. The channel url is its ActivityPub id, and it
-    must be on the host the row names, so a directory row cannot point us at a third party."""
+    """One SepiaSearch channel row as a normalised entry. The channel url is its ActivityPub id. It must be on the host
+    the row names, so a directory row cannot point us at a third party."""
     if not isinstance(channel, dict):
         return None
     url, host = channel.get('url'), channel.get('host')
     if not isinstance(url, str) or not isinstance(host, str) or not sources.is_hostname(host.lower()):
         return None
-    if not sources.uri_is_on(url, host.lower()):   # which also refuses a backslash, read as a slash by a browser
+    if not sources.uri_is_on(url, host.lower()):
         return None
     name = channel.get('displayName') or channel.get('name')
     return sources.make_entry(kind=KIND_COMMUNITY, platform='peertube', actor_url=url,

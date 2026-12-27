@@ -1,6 +1,6 @@
-"""Discount codes (spec 2026-11-15-paid-membership-design.md PM6, Q2, Q3; plan phase 3, D1-D8): percent or an amount
-off a first payment. A use is reserved at checkout with the price expected, so the payment at that price is no
-mismatch (core._paid) and max_uses holds; a reservation left a day unpaid frees its use."""
+"""Discount codes: percent or an amount off a first payment. A use is reserved at checkout with the price expected, so
+the payment at that price is no mismatch (core._paid) and max_uses holds; a reservation left a day unpaid frees its use.
+"""
 from datetime import timedelta
 
 from sqlalchemy import func, or_
@@ -11,9 +11,9 @@ from app.tables.payments import Offer, PromoCode, PromoCodeUse
 from app.payments.code_text import normalise
 
 DISCOUNT_KINDS = ('percent', 'amount')
-HOLD = timedelta(days=1)   # how long an unpaid checkout keeps its use
-HELD_CODE = 'discount_code'   # the session key of a discount code a member typed, for their next checkout (D1)
-NO_CODES = ('paypal', 'link')   # PayPal has no coupons for subscriptions (Q3); a link-out takes nothing here
+HOLD = timedelta(days=1)
+HELD_CODE = 'discount_code'
+NO_CODES = ('paypal', 'link')   # PayPal has no coupons for subscriptions; a link-out takes no payment here
 
 
 def _uses(code: PromoCode) -> int:
@@ -24,6 +24,8 @@ def _uses(code: PromoCode) -> int:
 
 
 def usable(code: PromoCode) -> bool:
+    """Whether a discount code can be used now: active, not expired and not used up. A gift code or a member's referral
+    code is none."""
     if not code.active or code.kind not in DISCOUNT_KINDS or code.owner_id is not None:
         return False
     if code.expires_at is not None and code.expires_at <= utcnow():
@@ -32,7 +34,7 @@ def usable(code: PromoCode) -> bool:
 
 
 def find_discount_code(text: str | None, lock: bool = False) -> PromoCode | None:
-    """The discount code `text` names, if it can be used now; else None, whatever the reason (D8)."""
+    """The discount code `text` names, if it can be used now; else None, whatever the reason."""
     code = normalise(text)
     if code is None:
         return None
@@ -42,8 +44,8 @@ def find_discount_code(text: str | None, lock: bool = False) -> PromoCode | None
 
 
 def discounted(code: PromoCode, offer: Offer) -> int | None:
-    """The offer's price after `code`, in its minor unit; None where the code does not apply (D2, D6): another offer,
-    PayPal or a link-out, no price, or nothing left to pay (free is what gifts are for). Rounded down: the member's way."""
+    """The offer's price after `code`, in its minor unit; None where the code does not apply: another offer, PayPal or a
+    link-out, no price, or nothing left to pay (free is what gifts are for). Rounded down: the member's way."""
     if code.kind not in DISCOUNT_KINDS or offer.provider_kind in NO_CODES or offer.amount_minor is None:
         return None
     if code.offer_id is not None and code.offer_id != offer.id:
@@ -60,7 +62,7 @@ def discounted(code: PromoCode, offer: Offer) -> int | None:
 
 
 def reserve(user: User, code: PromoCode, offer: Offer) -> PromoCodeUse | None:
-    """Hold `code`'s use for `user`'s checkout of `offer` at its discounted price (D4). The code's row is locked and its
+    """Hold `code`'s use for `user`'s checkout of `offer` at its discounted price. The code's row is locked and its
     limits checked again; one account uses a code once, and reserving again before paying moves the same hold. None if
     it cannot be used, does not apply, or this account has paid with it. Commits."""
     price = discounted(code, offer)
@@ -81,7 +83,7 @@ def reserve(user: User, code: PromoCode, offer: Offer) -> PromoCodeUse | None:
 
 
 def settle(user_id: int | None, offer: Offer | None, amount_minor: int, payment_id: int) -> bool:
-    """Whether a payment of `amount_minor` for `offer` was a reserved discount (D5): if so, its use is marked paid."""
+    """Whether a payment of `amount_minor` for `offer` was a reserved discount: if so, its use is marked paid."""
     if user_id is None or offer is None:
         return False
     use = PromoCodeUse.query.filter_by(user_id=user_id, offer_id=offer.id, expected_minor=amount_minor,

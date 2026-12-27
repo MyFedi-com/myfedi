@@ -1,4 +1,4 @@
-"""Media uploads end to end (spec 2026-10-14 §5.1, §5.2, §5.4, §10 A13): alice, a moderator, uploads a video to a
+"""Media uploads end to end: alice, a moderator, uploads a video to a
 video_channel community and an audio file to a podcast community through the web form; the background worker probes
 each with ffprobe and publishes it; Caddy serves the file to a ranged request as 206 with CORS open. A file whose bytes
 are not media makes no post."""
@@ -79,6 +79,6 @@ def test_an_uploaded_audio_file_is_probed_published_and_served_in_ranges(alice_w
 def test_a_file_that_is_not_media_makes_no_post(alice_web):
     title = f'not media {uuid.uuid4().hex[:8]}'
     r = alice_web.submit_media('vc_media', 'video', title, os.path.join(FIXTURES, 'not_media.mp4'), 'video/mp4')
-    assert r.status_code == 200   # the form again, with the refusal on the file field
+    assert r.status_code == 200  # noqa: S101 - a test
     assert form_errors(r.text) == ['This is not a supported video file.']
     assert _query('SELECT id FROM post WHERE title = %s', title) == []

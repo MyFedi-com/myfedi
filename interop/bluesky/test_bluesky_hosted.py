@@ -1,4 +1,4 @@
-"""ATProto P2, end to end (spec 2026-11-23-atproto-federation-design.md §11, steps 1 to 3): alice creates her Bluesky
+"""Hosted Bluesky accounts, end to end: alice creates her Bluesky
 account on the harness PDS in one click and her handle resolves on her domain; her microblog post lands in her
 repo, as does her profile; tess, on the second domain, waits for a place since the harness has one
 (ATPROTO_MAX_ACCOUNTS=1). Run by `interop/run.sh bluesky` in the bluesky-runner container."""
@@ -31,7 +31,7 @@ def browser():
 
 def signed_in(browser, host, user, password):
     page = browser.new_context(ignore_https_errors=True).new_page()
-    page.on('dialog', lambda dialog: dialog.accept())   # Delete asks first (confirm_first)
+    page.on('dialog', lambda dialog: dialog.accept())   # Delete asks first
     goto(page, f'https://{host}/auth/login')
     page.fill('input[name=user_name]', user)
     page.fill('input[name=password]', password)
@@ -62,18 +62,15 @@ def test_creating_posting_and_waiting(browser, http):
     alice.wait_for_load_state('networkidle')
     assert 'Your Bluesky account @alice.piefed.test is ready.' in alice.inner_text('body'), alice.inner_text('body')
 
-    # step 1: the handle resolves on alice's own domain, and her DID names it and the PDS
     did = http.get('https://alice.piefed.test/.well-known/atproto-did').text.strip()
     assert did.startswith('did:plc:'), did
     document = http.get(f'{PLC}/{did}').json()
     assert document['alsoKnownAs'] == ['at://alice.piefed.test']
     assert document['service'][0]['serviceEndpoint'] == PDS
 
-    # her profile went with it: her name, and a link back
     profile = wait_for(lambda: next(iter(records_of(http, did, 'app.bsky.actor.profile')), None), timeout=60)
     assert profile['value']['description'].endswith('https://piefed.test/u/alice')
 
-    # step 2: a microblog post lands in her repo
     piefed = PieFed('alice', 'interop-alice-pw')
     marker = 'Hello from a Bluesky account made by PieFed'
     post = piefed.post(marker, marker, piefed.microblogs_id())['post']
@@ -83,16 +80,14 @@ def test_creating_posting_and_waiting(browser, http):
                      if record['value']['text'].startswith(marker)), None)
     wait_for(copied, timeout=60)
 
-    # step 3: the one place is taken: tess, on tube.test, waits
     tess = signed_in(browser, 'tube.test', 'tess', 'interop-tess-pw')
     tess.get_by_role('button', name='Create @tess.tube.test').click()
     tess.wait_for_load_state('networkidle')
     body = tess.inner_text('body')
     assert 'you are on the waiting list' in body and 'On the waiting list: number 1' in body, body
     unknown = http.get(f'{PDS}/xrpc/com.atproto.identity.resolveHandle', params={'handle': 'tess.tube.test'})
-    assert unknown.status_code == 400, unknown.text   # no account yet
+    assert unknown.status_code == 400, unknown.text  # noqa: S101 - a test
 
-    # deleting: the post's copy goes, then the account
     piefed.delete(post['id'])
     wait_for(lambda: copied() is None, timeout=60)
     alice.goto('https://piefed.test/user/settings/connections')

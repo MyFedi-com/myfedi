@@ -1,16 +1,17 @@
-"""Organizer reward periods (spec 2026-12-17-organizer-referral-reward-design.md D4, OR3, OR6, OR7, OR9, OR12, OR13): the
-daily run decides, for each member whose held time runs out within REMINDER_DAYS, whether a free period follows.
+"""Organizer reward periods: the daily run decides, for each member whose held time runs out within REMINDER_DAYS,
+whether a free period follows.
 
 A member who qualifies has every renewing subscription in the group that would charge again stopped at its period end
 first, so nothing is charged for time the reward covers; then a reward period of the offer they hold is added, starting
-when what they hold runs out (PM8). A provider that refuses leaves nothing added, and the next run tries again. A member
-who does not qualify gets nothing, and if what runs out is a reward period, or a subscription whose renewal the reward
+when what they hold runs out. A provider that refuses leaves nothing added, and the next run tries again. A member who
+does not qualify gets nothing, and if what runs out is a reward period, or a subscription whose renewal the reward
 stopped (reward_stopped_at), is told once; a banned or deleted member is not told, and gets the ordinary reminders. Each
-member is decided under their row's lock and committed on their own, and each is told on their own, so one failure leaves
-the rest done (code review 2026-12-17).
+member is decided under their row's lock and committed on their own, and each is told on their own, so one failure
+leaves the rest done.
 
-A renewal the reward stopped that the member turns back on at the provider is stopped again while a reward period follows
-(`stop_again`); a refund that ends a period ends the reward periods following it (`withdraw_rewards`)."""
+A renewal the reward stopped that the member turns back on at the provider is stopped again while a reward period
+follows (`stop_again`); a refund that ends a period ends the reward periods following it (`withdraw_rewards`).
+"""
 import uuid
 from datetime import timedelta
 
@@ -30,7 +31,7 @@ from app.payments.reward_notices import (GRANTED, NOT_RENEWED, RESTOPPED, WITHDR
 from app.tier_roles import sync_tier_roles
 
 __all__ = ['GRANTED', 'NOT_RENEWED', 'RESTOPPED', 'WITHDRAWN', 'decide_rewards', 'paying_referrals', 'stop_again',
-           'tell', 'withdraw_rewards']   # paying_referrals: patched in tests; the rest from reward_notices   # paying_referrals: patched in tests
+           'tell', 'withdraw_rewards']
 
 
 def decide_rewards() -> list[tuple[str, int, int]]:
@@ -49,7 +50,7 @@ def decide_rewards() -> list[tuple[str, int, int]]:
     for user_id in user_ids:
         try:
             outcome = _decide(user_id, counts.get(user_id, 0))
-        except Exception as error:   # one member's failure leaves the others decided
+        except Exception as error:
             db.session.rollback()
             current_app.logger.error(f'organizer reward: account {user_id} not decided: {type(error).__name__}')
             continue
@@ -61,7 +62,9 @@ def decide_rewards() -> list[tuple[str, int, int]]:
 
 
 def _decide(user_id: int, count: int) -> tuple[str, int, int] | None:
-    user = User.query.filter_by(id=user_id).with_for_update(of=User).first()   # of: User eager-loads outer joins
+    """Decide one member under their row's lock, and commit. Returns who to tell and what, or None where nothing is
+    told: they hold time enough, are banned or deleted, or a provider would not stop their renewal."""
+    user = User.query.filter_by(id=user_id).with_for_update(of=User).first()   # of: eager outer joins can't be locked
     row = rewarded_subscription(user)
     if row is None:
         db.session.commit()
@@ -71,15 +74,14 @@ def _decide(user_id: int, count: int) -> tuple[str, int, int] | None:
     if held_until(user, offer.offer_group) > now + timedelta(days=REMINDER_DAYS):
         db.session.commit()
         return None
-    if user.banned or user.deleted:   # nothing follows; told nothing of referrals, reminded as anyone is
+    if user.banned or user.deleted:
         db.session.commit()
         return None
     if count < threshold():
         return _not_renewed(row, now)
     if not _stop_renewals(user, offer.offer_group):
         return None
-    # Stopping commits, which let the lock go: another run may have granted since. Lock again and look again before
-    # adding anything (security review 2026-12-17)
+    # Stopping commits, which let the lock go: another run may have granted since
     user = User.query.filter_by(id=user_id).with_for_update(of=User).first()
     if rewarded_subscription(user) is None or \
             held_until(user, offer.offer_group) > utcnow() + timedelta(days=REMINDER_DAYS):
@@ -99,8 +101,8 @@ def _decide(user_id: int, count: int) -> tuple[str, int, int] | None:
 
 
 def _not_renewed(row: MemberSubscription, now) -> tuple[str, int, int] | None:
-    """Nothing follows. A reward period running out is told once (OR10), which is also the day's renewal reminder; so is
-    a subscription whose renewal the reward stopped for a period that was never added (code review 2026-12-17)."""
+    """Nothing follows. A reward period running out is told once, which is also the day's renewal reminder; so is a
+    subscription whose renewal the reward stopped for a period that was never added."""
     if (row.provider_kind != 'reward' and row.reward_stopped_at is None) or row.renewal_noticed_at is not None:
         db.session.commit()
         return None
@@ -126,7 +128,7 @@ def _stop_renewals(user: User, group: str) -> bool:
             subscription.ends_at = adapter.cancel_at_period_end(subscription.provider_reference)
             subscription.reward_stopped_at = utcnow()
         except ProviderError as error:
-            db.session.commit()   # what was stopped before it stays recorded
+            db.session.commit()
             current_app.logger.error(f'organizer reward: account {user.id}: {subscription.provider_kind} would not stop '
                                      f'renewing; tried again tomorrow ({type(error).__name__})')
             return False

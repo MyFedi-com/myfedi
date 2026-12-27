@@ -71,7 +71,7 @@ def user_totp_setup():
 @bp.route('/user/totp/delete/<int:totp_id>', methods=['GET', 'POST'])
 @login_required
 def user_totp_delete(totp_id):
-    """R2: one's own second factor removed only with the current password and a current code (CSRF as every form),
+    """One's own second factor removed only with the current password and a current code (CSRF as every form),
     through the apps' rule (app.shared.account.totp_secret_removed); another's, or none, is not found."""
     secret = UserTotpSecret.query.filter(UserTotpSecret.id == totp_id, UserTotpSecret.user_id == current_user.id).first()
     if secret is None:
@@ -170,12 +170,12 @@ def user_passkey_verification():
     request_json = request.get_json(force=True)
     if not isinstance(request_json, dict):
         abort(400)
-    # the body is whatever the client posts, and Passkey.device is String(50) (D1373)
+    # the body is whatever the client posts, and Passkey.device is String(50)
     registration_device = request_json.get('device') or ''
     if not isinstance(registration_device, str):
         abort(400)
     registration_device = registration_device[:50]
-    # a body that is no credential is a malformed request
+    # a body that is no credential is the caller's error, not the server's
     try:
         registration_credential = parse_registration_credential_json(request_json.get('response'))
     except (InvalidJSONStructure, InvalidRegistrationResponse, ValueError):
@@ -199,7 +199,7 @@ def user_passkey_verification():
     db.session.add(Passkey(passkey_id=credential_id_b64, user_id=current_user.id,
                            public_key=registration_verification.credential_public_key,
                            device=registration_device,
-                           counter=registration_verification.sign_count))  # D887
+                           counter=registration_verification.sign_count))
     db.session.commit()
     flash(f'{registration_device} passkey registered. Next time you log in, click LOG IN WITH PASSKEY.')
     return current_user.user_name

@@ -50,12 +50,12 @@ import app.api.alpha.views as alpha_views
 def join_community(community_id: int, src, auth=None, user_id=None):
     if src == SRC_API:
         user_id = authorise_api_user(auth)
-    # Refused here for every caller, before a membership row is written: the join task checks the ban too, but when
-    # it runs asynchronously its refusal comes after the row (D995; security review 2026-11-09)
+    # Refused here for every caller, before a membership row is written: the join task checks the ban too, but when it
+    # runs asynchronously its refusal comes after the row
     if user_banned_from_community(user_id, community_id):
         raise Exception('You are banned from this community')
     community = db.session.get(Community, community_id)
-    if community is not None and community.is_gone():   # interop C1 item 10: a deleted Group takes no new members
+    if community is not None and community.is_gone():   # a Group deleted on its home server takes no new members
         raise Exception('This community was deleted on its home server')
 
     send_async = not (current_app.debug or src == SRC_WEB)  # False if using a browser
@@ -69,8 +69,8 @@ def join_community(community_id: int, src, auth=None, user_id=None):
             member = CommunityMember(user_id=user_id, community_id=community_id)
             db.session.add(member)
             db.session.commit()
-        # the join task clears these too, but an asynchronous one may run before the row above: a read between the
-        # two cached the list without this community for the memo's lifetime
+        # the join task clears these too, but an asynchronous one may run before the row above, and a read between the
+        # two would cache the list without this community
         cache.delete_memoized(joined_communities, user_id)
 
     if src == SRC_API:
@@ -85,7 +85,7 @@ def join_community(community_id: int, src, auth=None, user_id=None):
 def leave_community(community_id: int, src, auth=None, bulk_leave=False):
     user_id = authorise_api_user(auth) if src == SRC_API else current_user.id
     cm = db.session.query(CommunityMember).filter_by(user_id=user_id, community_id=community_id).first()
-    if cm is None:  # D598: not a member, nothing to leave
+    if cm is None:
         return user_id if src == SRC_API else None
     if not cm.is_owner and not cm.is_moderator:
         task_selector('leave_community', user_id=user_id, community_id=community_id)
@@ -231,7 +231,7 @@ def invite_with_email(community_id: int, to: str, src, auth=None):
     if community.invitations > INVITE_APPLY:
         subscribe = f'accept_invite/{user.lemmy_link()}'
 
-    with primary_storefront():   # the invitee may not use the inviter's storefront (onion spec §3.4)
+    with primary_storefront():   # the invitee may not use the inviter's storefront
         host = storefront_url()
         custom = overridden('community_invite', {
             'inviter': Value(user.display_name()), 'community': Value(community.display_name()),
@@ -248,14 +248,13 @@ def invite_with_email(community_id: int, to: str, src, auth=None):
 
 
 def apply_kind(community, kind, user) -> str | None:
-    """Set `community.kind` under spec §3.2 and §10 A15.2; the error message, or None once applied. The kind changes
-    only while the community has no posts, deleted ones included, and microblogs is never chosen. A community that
-    becomes a video channel needs an owner Person for PeerTube (§6.2): a NULL user_id becomes its first owner member,
-    or else `user`."""
+    """Set `community.kind`; the error message, or None once applied. The kind changes only while the community has no
+    posts, deleted ones included, and microblogs is never chosen. A community that becomes a video channel needs an
+    owner Person for PeerTube: a NULL user_id becomes its first owner member, or else `user`."""
     if kind == community.kind:
         return None
     if not community.is_local():
-        return 'only a local community has a kind'   # remote communities keep 'discussion' (§3.1)
+        return 'only a local community has a kind'   # remote communities keep 'discussion'
     if kind not in COMMUNITY_KINDS_OFFERED:
         return 'kind must be one of ' + ', '.join(COMMUNITY_KINDS_OFFERED)
     if community.kind == COMMUNITY_KIND_MICROBLOGS:
@@ -272,8 +271,7 @@ def apply_kind(community, kind, user) -> str | None:
 
 
 def apply_podcast_category(community, value) -> str | None:
-    """Set `community.podcast_category` (spec §3.3, §10 A17.5); the error message, or None once applied. An empty
-    value clears it."""
+    """Set `community.podcast_category`; the error message, or None once applied. An empty value clears it."""
     if not value:
         community.podcast_category = None
         return None
@@ -305,7 +303,7 @@ def make_community(input, src, auth=None, uploaded_icon_file=None, uploaded_bann
         local_only = input['local_only']
         discussion_languages = input['discussion_languages']
         question_answer = input['question_answer']
-        # the API's callers pass both; .get keeps an older caller's input (without them) valid, at the model defaults
+        # .get keeps an older caller's input (without them) valid, at the model defaults
         ai_generated = input.get('ai_generated', False)
         downvote_accept_mode = input.get('downvote_accept_mode', DOWNVOTE_ACCEPT_ALL)
         # held to the edit form's choices, as an edit's is (_refuse_community_settings_the_form_would_not_offer)
@@ -342,7 +340,7 @@ def make_community(input, src, auth=None, uploaded_icon_file=None, uploaded_bann
 
     if is_reserved_local_name(name):
         raise Exception('That name is reserved')
-    # the community belongs to the domain the request is on, not the creator's (owner 2026-11-19)
+    # the community belongs to the domain the request is on, not the creator's
     home = current_storefront()
     # test user with this name doesn't already exist
     base_url = domain_base_url(home)
@@ -404,8 +402,7 @@ def make_community(input, src, auth=None, uploaded_icon_file=None, uploaded_bann
         return community.name
 
 
-# D641: the settings the web edit form has always set and edit_community did
-# not. An API caller passes only the ones it is changing.
+# An API caller passes only the settings it is changing.
 COMMUNITY_SETTINGS = ('private', 'topic_id', 'theme', 'posting_warning', 'nsfl', 'ai_generated', 'invitations',
                       'new_mods_wanted', 'default_layout', 'default_post_type', 'downvote_accept_mode',
                       'post_url_type')
@@ -426,9 +423,9 @@ def _refuse_community_settings_the_form_would_not_offer(settings, community):
 
 
 def hold_community_text(form, community, user) -> None:
-    """A community's title, description and rules are its own moderators', not an instance role's, Admin included (spec
-    2026-11-03-rbac-design.md, follow-up 2). For anyone else the form shows them read-only and holds the stored values,
-    whatever a POST says. Call it before the form is validated: a disabled field is not submitted."""
+    """A community's title, description and rules are its own moderators', not an instance role's, Admin included. For
+    anyone else the form shows them read-only and holds the stored values, whatever a POST says. Call it before the form
+    is validated: a disabled field is not submitted."""
     if community.is_moderator(user):
         return
     for name, value in (('title', community.title), ('description', community.description), ('rules', community.rules)):
@@ -441,13 +438,13 @@ def hold_community_text(form, community, user) -> None:
 
 def edit_community(input, community, src, auth=None, uploaded_icon_file=None, uploaded_banner_file=None, from_scratch=False):
     settings = {}
-    link_base = object_base(community)   # a local-only host in its texts is stored on its federating base (plan C3)
+    link_base = object_base(community)   # a local-only host in its texts is stored on its federating base
     if src == SRC_API:
         title = input['title']
         description = canonicalise_text(input['description'], link_base)   # stored and federated, as rules are
         rules = input['rules']
         # the client may have read them on any storefront; stored and federated, they are on the community's domain
-        # (canonical for the primary domain's, plan C3)
+        # (canonical for the primary domain's)
         home_base = federating_base(community.home_domain())
         icon_url = link_on(input['icon_url'], home_base)
         banner_url = link_on(input['banner_url'], home_base)
@@ -464,7 +461,6 @@ def edit_community(input, community, src, auth=None, uploaded_icon_file=None, up
         description_html = markdown_to_html(description, link_base=link_base)
 
     elif not from_scratch:
-        # The web edit form (community_edit), D641
         title = input.title.data
         description = piefed_markdown_to_lemmy_markdown(input.description.data, link_base)
         description_html = markdown_to_html(input.description.data, anchors_new_tab=False, link_base=link_base)
@@ -483,12 +479,11 @@ def edit_community(input, community, src, auth=None, uploaded_icon_file=None, up
                     'downvote_accept_mode': input.downvote_accept_mode.data,
                     'post_url_type': input.post_url_type.data,
                     'default_hashtag': input.default_hashtag.data}
-        if 'theme' in input:   # the modern UI's edit form has none: Appearance sets it (custom theme tokens CM1)
+        if 'theme' in input:   # the modern UI's edit form has none: Appearance sets it
             settings['theme'] = input.theme.data
         user = current_user
 
     else:
-        # make_community's create form.
         title = input.community_name.data
         description = piefed_markdown_to_lemmy_markdown(input.description.data, link_base)
         rules = input.rules.data
@@ -528,7 +523,7 @@ def edit_community(input, community, src, auth=None, uploaded_icon_file=None, up
         # The API names its images by url; the web edit form replaces one only
         # when a file is uploaded, below.
         if src == SRC_API:
-            # a stored URL of ours sent back as it was read on another of our hosts is the same file (plan C3)
+            # a stored URL of ours sent back as it was read on another of our hosts is the same file
             if community.icon_id and icon_url not in (community.icon.source_url,
                                                       link_on(community.icon.source_url, home_base)):
                 if icon_url != community.icon.medium_url(base=home_base):
@@ -588,9 +583,9 @@ def edit_community(input, community, src, auth=None, uploaded_icon_file=None, up
         topic_id = settings['topic_id']
         community.topic_id = topic_id if topic_id and topic_id > 0 else None
     if 'posting_warning' in settings:
-        community.posting_warning = sanitise_posting_warning(settings['posting_warning'])  # D1377
+        community.posting_warning = sanitise_posting_warning(settings['posting_warning'])
     if 'nsfl' in settings:
-        community.nsfl = settings['nsfl'] and g.site.enable_nsfl is not False  # R203: the site's switch wins
+        community.nsfl = settings['nsfl'] and g.site.enable_nsfl is not False  # the site's switch wins
     for key in ('theme', 'ai_generated', 'new_mods_wanted', 'default_layout', 'default_post_type',
                 'downvote_accept_mode', 'post_url_type', 'default_hashtag'):
         if key in settings:
@@ -607,8 +602,8 @@ def edit_community(input, community, src, auth=None, uploaded_icon_file=None, up
     db.session.commit()
 
     if src != SRC_API and not from_scratch:
-        # The web edit form: both new images are stored before anything old is touched, and a banner save_banner_file
-        # refuses (its 400) deletes the icon just stored for it. The old files go only once the new ones are committed.
+        # Both new images are stored before anything old is touched: a banner save_banner_file refuses (its 400) deletes
+        # the icon just stored for it, and the old files go only once the new ones are committed.
         new_icon = new_banner = None
         if uploaded_icon_file and uploaded_icon_file.filename != '':
             new_icon = save_icon_file(uploaded_icon_file)
@@ -767,7 +762,7 @@ def delete_community(community_id: int, src, auth=None):
         user = current_user
 
     community = db.session.get(Community, community_id) or abort(404)
-    # D615: the owner and instance admins only, as the web route community_delete requires
+    # the owner and instance admins only, as the web route community_delete requires
     if not (community.is_owner(user) or user_access('administer all communities', user.id, on=community)):
         raise Exception('incorrect_login')
     if not community.is_local():
@@ -797,12 +792,11 @@ def restore_community(community_id: int, src, auth=None):
         user = current_user
 
     community = db.session.get(Community, community_id) or abort(404)
-    if not (community.is_owner(user) or user_access('administer all communities', user.id, on=community)):  # D615
+    if not (community.is_owner(user) or user_access('administer all communities', user.id, on=community)):
         raise Exception('incorrect_login')
     if not community.is_local():
         raise Exception('Only local communities can be restored')
-    if db.session.get(CommunityDeletion, community.id) is not None:   # an admin's deletion waits: only an admin's
-        # restore brings it back (usability D8)
+    if db.session.get(CommunityDeletion, community.id) is not None:   # only an admin restores it
         raise Exception('Deleted by an admin: an admin can restore it from the Communities list')
 
     """
@@ -823,7 +817,7 @@ def add_mod_to_community(community_id: int, person_id: int, src, auth=None):
     else:
         user = current_user
 
-    # a row hidden here is as one nobody holds: the same NoResultFound (follow-up F6)
+    # a row hidden here is as one nobody holds: the same NoResultFound
     community = one_here(db.session.query(Community).filter_by(id=community_id), Community)
     new_moderator = one_here(User.query.filter_by(id=person_id, banned=False), User)
     if not community.is_owner(user) and not user_access('moderate all communities', user.id, on=community):
@@ -894,7 +888,7 @@ def remove_mod_from_community(community_id: int, person_id: int, src, auth=None)
     else:
         user = current_user
 
-    # a row hidden here is as one nobody holds: the same NoResultFound (follow-up F6)
+    # a row hidden here is as one nobody holds: the same NoResultFound
     community = one_here(db.session.query(Community).filter_by(id=community_id), Community)
     old_moderator = one_here(User.query.filter_by(id=person_id), User)
     if not community.is_owner(user) and not user_access('moderate all communities', user.id, on=community):
@@ -1008,8 +1002,8 @@ def show_in_all(community: Community, actor: User, shown: bool) -> None:
 
 def report_community(community: Community, reporter: User, reasons: str, description: str) -> Report:
     """A report of `community` by `reporter`, as the community's report page makes one (and Lemmy 1.0's
-    community/report, spec 2026-11-30-lemmy-v4-design §7), and its notification to the instance's admin."""
-    # D1393: the report's display names are what admin/reports/community_report.html reads
+    community/report), and its notification to the instance's admin."""
+    # the report's display names are what admin/reports/community_report.html reads
     targets_data = {'gen': '0',
                     'suspect_community_id': community.id,
                     'suspect_community_name': community.stored_link(),
@@ -1018,14 +1012,11 @@ def report_community(community: Community, reporter: User, reasons: str, descrip
     report = Report(reasons=reasons, description=description, type=REPORT_TYPE_COMMUNITY, reporter_id=reporter.id,
                     suspect_community_id=community.id, source_instance_id=reporter.instance_id, targets=targets_data)
     db.session.add(report)
-    db.session.commit()  # Need to commit to get an id
+    db.session.commit()
 
-    # Add the report id to the targets data
     targets_data['report_id'] = report.id
     report.targets = targets_data
 
-    # Notify admin
-    # todo: find all instance admin(s). for now just load User.id == 1
     admins = [db.session.get(User, 1) or abort(404)]
     for admin in admins:
         with force_locale(get_recipient_language(admin.id)):

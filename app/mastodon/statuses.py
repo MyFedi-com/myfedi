@@ -1,14 +1,12 @@
-"""Mastodon's Status, built from PieFed's posts and comments (plan W1.2; spec 2026-11-07-mastodon-client-api-design
-§3.3 and rulings M3, M5).
+"""Mastodon's Status, built from PieFed's posts and comments.
 
-A titled community post shows as Mastodon shows a Lemmy post (M3): the title in bold, the body, the link, and the
-community as a mention, so a reply stays in that community. A microblog post, or one whose body already starts with
-its title, is its body. A comment replies to its parent comment or else its post. `favourites_count` is the upvotes
-(M5). Every field an app decodes is present, null rather than left out, as Elk compares them to null.
+A titled community post shows as Mastodon shows a Lemmy post: the title in bold, the body, the link, and the community
+as a mention, so a reply stays in that community. A microblog post, or one whose body already starts with its title, is
+its body. A comment replies to its parent comment or else its post. `favourites_count` is the upvotes. Every field an
+app decodes is present, null rather than left out, as Elk compares them to null.
 
 A `Page` holds what one response's statuses share: the viewer's votes, bookmarks and boosts and each author's counts,
-each loaded once.
-"""
+each loaded once."""
 from functools import cached_property
 
 from flask import has_request_context, request
@@ -36,7 +34,8 @@ VISIBILITY = {VISIBILITY_UNLISTED: 'unlisted', VISIBILITY_FOLLOWERS: 'private', 
 
 
 class Page:
-    """The statuses of one response, as `viewer` (None: nobody signed in) is shown them."""
+    """The statuses of one response, as `viewer` (None: nobody signed in) is shown them. Make one with every row the
+    response shows, so that each property is one query for all of them."""
 
     def __init__(self, viewer: User | None, rows: list):
         self.viewer = viewer
@@ -47,6 +46,7 @@ class Page:
         self.thread_ids = list({row.id if isinstance(row, Post) else row.post_id for row in rows})
 
     def _mine(self, column, user_column, ids, *extra) -> set[int]:
+        """The values of `column`, among `ids`, on the viewer's own rows."""
         if self.viewer_id is None or not ids:
             return set()
         return {value for value, in db.session.query(column).filter(user_column == self.viewer_id, column.in_(ids),
@@ -54,37 +54,43 @@ class Page:
 
     @cached_property
     def upvoted_posts(self) -> set[int]:
+        """The posts the viewer upvoted: `favourited`."""
         return self._mine(PostVote.post_id, PostVote.user_id, self.post_ids, PostVote.effect > 0)
 
     @cached_property
     def upvoted_replies(self) -> set[int]:
+        """The comments the viewer upvoted."""
         return self._mine(PostReplyVote.post_reply_id, PostReplyVote.user_id, self.reply_ids, PostReplyVote.effect > 0)
 
     @cached_property
     def bookmarked_posts(self) -> set[int]:
+        """The posts the viewer bookmarked."""
         return self._mine(PostBookmark.post_id, PostBookmark.user_id, self.post_ids)
 
     @cached_property
     def bookmarked_replies(self) -> set[int]:
+        """The comments the viewer bookmarked."""
         return self._mine(PostReplyBookmark.post_reply_id, PostReplyBookmark.user_id, self.reply_ids)
 
     @cached_property
     def muted_threads(self) -> set[int]:
-        """The posts whose threads the viewer muted (R4): a status's `muted`."""
+        """The posts whose threads the viewer muted: a status's `muted`."""
         return self._mine(ThreadMute.post_id, ThreadMute.user_id, self.thread_ids)
 
     @cached_property
     def pinned_posts(self) -> set[int]:
-        """The posts the viewer pinned to their own profile (modern UI P4): a status's `pinned`, beside a community
-        moderators' pin (sticky)."""
+        """The posts the viewer pinned to their own profile: a status's `pinned`, beside a community moderators' pin
+        (sticky)."""
         return self._mine(ProfilePin.post_id, ProfilePin.user_id, self.post_ids)
 
     @cached_property
     def boosted_posts(self) -> set[int]:
+        """The posts the viewer boosted: `reblogged`."""
         return self._mine(PostBoost.post_id, PostBoost.user_id, self.post_ids)
 
     @cached_property
     def counts(self) -> dict[int, tuple]:
+        """Each author's counts, as the viewer may see them."""
         return listable_counts(list(self.authors.values()), self.viewer_id)
 
     @cached_property
@@ -93,9 +99,11 @@ class Page:
         return active_filters(self.viewer_id) if self.viewer_id is not None else []
 
     def account(self, user: User) -> dict:
+        """Mastodon's Account of an author."""
         return account(user, self.viewer_id, counts=self.counts.get(user.id))
 
     def statuses(self, rows: list) -> list[dict]:
+        """Mastodon's Status of each row."""
         return [status(row, self) for row in rows]
 
 
@@ -107,7 +115,7 @@ def _community_mention(post: Post) -> str:
 
 
 def post_content(post: Post) -> str:
-    """M3: bold title, body, link, community mention; a microblog post or one already starting with its title is its
+    """Bold title, body, link, community mention; a microblog post or one already starting with its title is its
     body."""
     original = post.body_html or ''
     body = link_hashtags(original, domain_base_url(current_storefront()))[0] if original else ''
@@ -126,6 +134,7 @@ def post_content(post: Post) -> str:
 
 
 def attachment(file) -> dict:
+    """Mastodon's MediaAttachment of an uploaded picture."""
     url = absolute(file.view_url())
     entity = {'id': str(file.id), 'type': 'image', 'url': url, 'preview_url': absolute(file.thumbnail_url() or url),
               'remote_url': None, 'preview_remote_url': None, 'text_url': None,
@@ -138,12 +147,14 @@ def attachment(file) -> dict:
 
 
 def _attachments(post: Post) -> list[dict]:
+    """The pictures of an image or gallery post."""
     if post.type not in (POST_TYPE_IMAGE, POST_TYPE_GALLERY):
         return []
     return [attachment(file) for file in post.album_images() if file.view_url()]
 
 
 def _card(post: Post) -> dict | None:
+    """Mastodon's PreviewCard of a post's link, or None."""
     link = web_url(post)
     if not link or post.type not in (POST_TYPE_LINK, POST_TYPE_VIDEO):
         return None
@@ -155,11 +166,13 @@ def _card(post: Post) -> dict | None:
 
 
 def _tags(row) -> list[dict]:
+    """The status's hashtags."""
     base = domain_base_url(current_storefront())
     return [{'name': tag.name, 'url': f'{base}/tag/{tag.name}'} for tag in getattr(row, 'tags', [])]
 
 
 def _parent(reply: PostReply):
+    """What a comment replies to: its parent comment, or else the post."""
     if reply.parent_id is not None:
         parent = db.session.get(PostReply, reply.parent_id)
         if parent is not None:
@@ -185,6 +198,8 @@ def _quote(row: Post | PostReply, page: Page, nested: bool) -> dict | None:
 
 
 def status(row: Post | PostReply, page: Page, nested: bool = False) -> dict:
+    """Mastodon's Status of a post or comment. `page` must hold the row; `nested` is a quoted status, whose own quote is
+    given by id alone."""
     is_reply = isinstance(row, PostReply)
     parent = _parent(row) if is_reply else None
     if is_reply:
@@ -199,7 +214,7 @@ def status(row: Post | PostReply, page: Page, nested: bool = False) -> dict:
         favourited = row.id in page.upvoted_posts
         bookmarked = row.id in page.bookmarked_posts
         reblogged, reblogs = row.id in page.boosted_posts, len(row.post_boosts or [])
-    content = emoji_as_text(content)   # an app draws the emoji itself, from `emojis`
+    content = emoji_as_text(content)  # an app draws the emoji itself, from `emojis`
     entity = {
         'id': status_id(row), 'uri': row.profile_id(), 'url': row.public_url(),
         'created_at': timestamp(row.posted_at or row.created_at),
@@ -236,9 +251,9 @@ def _filter_text(row: Post | PostReply, is_reply: bool) -> str:
 
 
 def pixelfed_fields(row: Post | PostReply, entity: dict) -> dict:
-    """Pixelfed's extended status (`_pe=1`; spec 2026-11-10-pixelfed-app-design §3): its app's profile grid shows only
-    statuses whose `pf_type` is a photo, an album or a video, and picks its player by it. `liked_by` names nobody: who
-    voted is shown to moderators alone on PieFed, and the app takes null."""
+    """Pixelfed's extended status (`_pe=1`): its app's profile grid shows only statuses whose `pf_type` is a photo, an
+    album or a video, and picks its player by it. `liked_by` names nobody: who voted is shown to moderators alone on
+    PieFed, and the app takes null."""
     kinds = [attachment['type'] for attachment in entity['media_attachments']]
     if any(kind in ('video', 'gifv') for kind in kinds):
         pf_type = 'video'

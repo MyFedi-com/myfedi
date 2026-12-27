@@ -62,7 +62,7 @@ def choose_topics():
         topic_tree, selections = topics_for_form()
 
         if request.method == 'POST':
-            # Finished when they act, here and below, not when they look at the page (D1155).
+            # Finished when they act, here and below, not when they look at the page
             mark_onboarding_as_finished()
             # Handle form submission - get selected topics from request
             chosen_topic_ids = [int(chosen) for chosen in request.form.getlist('chosen_topics')
@@ -95,9 +95,9 @@ def mark_onboarding_as_finished():
 def join_topic(topic_id):
     """The number of communities this account was actually put into."""
     joined = 0
-    # A private community is invite-only, so none is joined here (D1154).
+    # A private community is invite-only, so none is joined here
     communities = Community.query.filter_by(topic_id=topic_id, banned=False,
-                                            private=False, ap_deleted_at=None).all()   # interop C1 item 10
+                                            private=False, ap_deleted_at=None).all()
     for community in communities:
         if not user_banned_from_community(current_user.id, community.id) and community_membership(current_user, community) == SUBSCRIPTION_NONMEMBER:
             if not community.is_local():

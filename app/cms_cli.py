@@ -25,12 +25,14 @@ class PagesError(ValueError):
 
 
 def page_json(page: CmsPage) -> dict:
+    """One page as export prints it, and, less `edited_at`, as import reads it."""
     return {'url': page.url, 'title': page.title, 'body': page.body or '',
             **{flag: bool(getattr(page, flag)) for flag in FLAGS},
             'edited_at': page.edited_at.isoformat() if page.edited_at else None}
 
 
 def export_pages() -> dict:
+    """Every CMS page in URL order, so two exports of the same pages are the same text."""
     return {'pages': [page_json(page) for page in db.session.query(CmsPage).order_by(CmsPage.url)]}
 
 
@@ -91,6 +93,7 @@ def import_pages(pages: list[dict], editor: str) -> list[str]:
 
 
 def register_cms_commands(app) -> None:
+    """Adds the `flask cms` command group; the application factory calls it."""
     @app.cli.group('cms')
     def cms():
         """CMS pages as JSON, for keeping them in files."""

@@ -30,11 +30,9 @@ from app.feed_domains import community_shown_here, feed_may_join, feeds_shown_he
 from app.inoculation import inoculation
 from app.models import Feed, FeedMember, FeedItem, Community, NotificationSubscription, \
     CommunityMember, User, FeedJoinRequest, Instance, Topic, CommunityJoinRequest
-# The module, not the names: app.shared.community reaches this file through a blueprint
-# package before they are defined (import cycle: app.shared.community)
+# The module, not the names: app.shared.community reaches this file through a blueprint package before they are defined.
 import app.shared.community as shared_community
-# The module, not the names: app.shared.feed reaches this file through a blueprint
-# package before they are defined (import cycle: app.shared.feed)
+# The module, not the names: app.shared.feed reaches this file through a blueprint package before they are defined.
 import app.shared.feed as shared_feed
 from app.local_names import actor_handle, local_named
 from app.storefront import current_storefront, domain_for_host, path_name, storefront_link, storefront_url
@@ -95,7 +93,6 @@ def feed_new():
     refuse_bad_parent(form)
 
     # Create Feed from a topic
-    # a 404 when the topic was deleted after the link was made (D1395)
     if topic_id := request.args.get('topic_id', type=int):
         topic = db.session.get(Topic, topic_id) or abort(404)
         community_apids = []
@@ -124,7 +121,7 @@ def feed_add_remote():
             try:
                 new_feed = search_for_feed(address, signed_in=current_user.is_authenticated)
             except Exception as e:
-                # D720: a blocked instance and an unreachable one each get their own message, not also 'not found'
+                # a blocked instance and an unreachable one each get their own message, not also 'not found'
                 lookup_failed = True
                 if 'is blocked.' in str(e):
                     flash(_('Sorry, that instance is blocked, check https://gui.fediseer.com/ for reasons.'), 'warning')
@@ -170,7 +167,7 @@ def feed_edit(feed_id: int):
     edit_feed_form = EditFeedForm()
     edit_feed_form.parent_feed_id.choices = select_choices(feeds_for_form(feed_id, feed_to_edit.user_id, feed_to_edit.home_domain()))
     edit_feed_form.feed_id = feed_id
-    edit_feed_form.feed_domain = feed_to_edit.home_domain()   # a rename keeps the feed's home domain, and is checked there
+    edit_feed_form.feed_domain = feed_to_edit.home_domain()
     edit_feed_form.owner_user_name = db.session.get(User, feed_to_edit.user_id).user_name
 
     if not user_access('manage instance feeds', current_user.get_id()):
@@ -181,12 +178,11 @@ def feed_edit(feed_id: int):
 
     if edit_feed_form.validate_on_submit():
         # The slug is edit_feed's alone: renaming here would hide the rename from it, and the feed's ActivityPub urls
-        # would not move (D711).
+        # would not move.
         old_url = feed_to_edit.name
         try:
             shared_feed.edit_feed(edit_feed_form, feed_to_edit, SRC_WEB, None, edit_feed_form.icon_file.data, edit_feed_form.banner_file.data, from_scratch=False)
         except Exception as e:
-            # As feed_new: refused before edit_feed changes anything.
             if not is_refused_upload(e):
                 raise
             flash(_('The icon or banner is not an image of a type this site accepts.'), 'error')
@@ -250,7 +246,7 @@ def feed_copy(feed_id: int):
         return show_ban_message()
     # load the feed
     feed_to_copy = db.session.get(Feed, feed_id) or abort(404)
-    # Copying is a read, so a feed the caller may not read answers as a missing one (D1394).
+    # Copying is a read, so a feed the caller may not read answers as a missing one.
     if not feed_readable_by(feed_to_copy, current_user.id if current_user.is_authenticated else None):
         abort(404)
     copy_feed_form = AddCopyFeedForm()
@@ -265,8 +261,8 @@ def feed_copy(feed_id: int):
                                           separator='_').lower()
         if not copy_feed_form.public.data:
             copy_feed_form.url.data = copy_feed_form.url.data + '/' + current_user.user_name.lower()
-        # The rules feed_new and make_feed enforce (D675, D702), as this builds its Feed itself: only an admin may
-        # publish an instance feed, and the site's NSFW/NSFL switches win over the form.
+        # The rules feed_new and make_feed enforce, as this builds its Feed itself: only an admin may publish an
+        # instance feed, and the site's NSFW/NSFL switches win over the form.
         if not user_access('manage instance feeds', current_user.get_id()):
             copy_feed_form.is_instance_feed.data = False
         if g.site.enable_nsfw is False:
@@ -275,7 +271,7 @@ def feed_copy(feed_id: int):
             copy_feed_form.nsfl.data = False
         # the copy is made on the copier's home domain, as feed_new's feed is
         home = current_user.home_domain()
-        # a feed name is unique on its domain: refuse a taken one here, not as an IntegrityError at commit (D681)
+        # a feed name is unique on its domain: refuse a taken one here, not as an IntegrityError at commit
         if db.session.query(Feed).filter(local_named(Feed, copy_feed_form.url.data, home)).first() is not None:
             flash(_('A Feed with this url already exists.'), 'error')
             return redirect(url_for('feed.feed_copy', feed_id=feed_id))
@@ -303,8 +299,8 @@ def feed_copy(feed_id: int):
                 feed.icon = file
         banner_file = request.files.get('banner_file')
         if banner_file and banner_file.filename != '':
-            # A banner save_banner_file refuses is its 400, and the copy is never made: the icon already stored
-            # for it, every size and locally or in S3, is deleted again, as nothing will ever refer to it.
+            # A banner save_banner_file refuses is its 400, and the copy is never made: the icon already stored for it,
+            # every size and locally or in S3, is deleted again, as nothing will ever refer to it.
             try:
                 file = save_banner_file(banner_file, directory='feeds')
             except Exception:
@@ -318,7 +314,7 @@ def feed_copy(feed_id: int):
 
         # get the FeedItems from the feed being copied and
         # make sure they all come over to the new Feed
-        # (a community hidden from the copier here is not copied: their feed would hold one they cannot see)
+        # A community hidden from the copier here is not copied: their feed would hold one they cannot see.
         old_feed_items = [item for item in FeedItem.query.filter_by(feed_id=feed_to_copy.id)
                           if community_shown_here(db.session.get(Community, item.community_id), True)]
         for item in old_feed_items:
@@ -335,8 +331,8 @@ def feed_copy(feed_id: int):
             community = db.session.get(Community, item.community_id)
             if item.community_id not in member_of_ids and current_user.feed_auto_follow \
                     and feed_may_join(community, current_user):
-                actor = actor_handle(community)   # its own domain: a worker has no storefront
-                if current_app.debug:  # D719: dispatch, as join_feed does
+                actor = actor_handle(community)  # its own domain: a worker has no storefront
+                if current_app.debug:
                     community_subscribe.do_subscribe(actor, current_user.id, joined_via_feed=True)
                 else:
                     community_subscribe.do_subscribe.delay(actor, current_user.id, joined_via_feed=True)
@@ -350,7 +346,7 @@ def feed_copy(feed_id: int):
         db.session.commit()
 
         flash(_('Your new Feed has been created.'))
-        return redirect(url_for('user.user_myfeeds', actor=current_user.link()))  # D721: as feed_new does
+        return redirect(url_for('user.user_myfeeds', actor=current_user.link()))
 
     refuse_bad_parent(copy_feed_form)
 
@@ -374,8 +370,8 @@ def feed_copy(feed_id: int):
     return render_template('feed/feed_copy.html', form=copy_feed_form)
 
 
-@bp.route('/feed/<int:feed_id>/notification', methods=['POST'])  # POST only: CSRF (D709)
-@fragment_or_back(to_feed)   # modern UI: a plain form POST goes back to the page
+@bp.route('/feed/<int:feed_id>/notification', methods=['POST'])  # POST only: CSRF
+@fragment_or_back(to_feed)
 @login_required
 def feed_notification(feed_id: int):
     # Toggle whether the current user is subscribed to notifications about this feed's posts or not
@@ -385,11 +381,11 @@ def feed_notification(feed_id: int):
                                                                   NotificationSubscription.type == NOTIF_FEED).first()
     if existing_notification:
         # Removing one is always allowed, even when the feed has gone private or the user was banned since: its holder
-        # already knows the feed exists, so this tells nothing (task 7, review m3)
+        # already knows the feed exists, so this tells nothing.
         db.session.delete(existing_notification)
         db.session.commit()
     elif not feed_readable_by(feed, current_user.id):
-        abort(404)   # as for a feed nobody holds, and no subscription (task 7, review I3)
+        abort(404)
     else:  # no subscription yet, so make one
         new_notification = NotificationSubscription(name=feed.name, user_id=current_user.id, entity_id=feed.id,
                                                     type=NOTIF_FEED)
@@ -402,18 +398,14 @@ def feed_notification(feed_id: int):
 @bp.route('/feed/add_community', methods=['POST'])
 @login_required
 def feed_add_community():
-    # this expects a user_id, a new_feed_id, a current_feed_id,
-    # and a community_id
-    # it will get those and then add a community to
-    # a feed using the FeedItem model
+    """Adds a community to one of the signed-in user's feeds, or moves it there from another (`current_feed_id`): the
+    "Add to feed" menu's entries (feed_list) post here. The user must own both feeds. Missing or unreadable ids become 0
+    and answer 404, as does a community hidden from this reader."""
     user_id = current_user.id
-    # missing or unreadable ids become 0, which the checks below refuse (D1313)
     feed_id = request.form.get('new_feed_id', 0, type=int)
     current_feed_id = request.form.get('current_feed_id', 0, type=int)
     community_id = request.form.get('community_id', 0, type=int)
 
-    # the signed-in user must own the feed being added to and, when a community is being moved, the feed it comes from
-    # (D1314)
     feed = db.session.get(Feed, feed_id)
     if feed is None or feed.user_id != user_id:
         abort(404)
@@ -421,7 +413,7 @@ def feed_add_community():
         current_feed = db.session.get(Feed, current_feed_id)
         if current_feed is None or current_feed.user_id != user_id:
             abort(404)
-    if found_here(Community, community_id) is None:   # hidden here or nobody's: one answer (follow-up F6)
+    if found_here(Community, community_id) is None:
         abort(404)
 
     shared_feed._feed_add_community(community_id, current_feed_id, feed_id, user_id)
@@ -433,28 +425,22 @@ def feed_add_community():
 @bp.route('/feed/list', methods=['GET'])
 @login_required
 def feed_list():
-    # this takes a user id, community id, and current_feed id,
-    # and returns a set of html entries of the users feeds
+    """The "Add to feed" menu's entries, as HTML: the signed-in user's feeds, except `current_feed_id`. The user comes
+    from the session, never the query string, as private feeds' titles are listed too. Each entry is a POST form
+    carrying the CSRF token, not a link, as adding changes state."""
 
-    # The acting user comes from the session, never the query string: private feeds' titles are listed too.
     user_id = current_user.id
     community_id = request.args.get('community_id', 0, type=int)
     current_feed_id = request.args.get('current_feed_id', 0, type=int)
-    # get the user's feeds
-    user_feeds = Feed.query.filter_by(user_id=user_id).filter(feeds_shown_here_clause()).all()   # task 7
+    user_feeds = Feed.query.filter_by(user_id=user_id).filter(feeds_shown_here_clause()).all()
 
-    # setup html base to send back
     options_html = ""
 
-    # for loop to add the rest of the options to the html. Adding changes state, so
-    # each option is a POST form carrying the CSRF token rather than a link (D664).
     csrf_token = generate_csrf()
     for feed in user_feeds:
-        # skip the current_feed if it has one
         if feed.id == current_feed_id:
             continue
-        # escape(): this is hand-built HTML and the title is user-supplied, so
-        # the one interpolated value that is not an integer is escaped here.
+        # escape(): this is hand-built HTML and the title is user-supplied
         options_html = options_html + (f'<li><form method="post" action="/feed/add_community">'
                                        f'<input type="hidden" name="csrf_token" value="{csrf_token}">'
                                        f'<input type="hidden" name="new_feed_id" value="{feed.id}">'
@@ -471,9 +457,8 @@ def feed_list():
 def show_feed(feed):
     block_honey_pot()
     # if the feed is private abort, unless the logged in user is the owner of the feed
-    #
-    # `feed_readable_by` is the one rule for every reader of a feed id (D1394). A feed this reader may not read
-    # answers as one nobody holds.
+    # `feed_readable_by` is the one rule for every reader of a feed id. A feed this reader may not read answers as one
+    # nobody holds.
     if not feed_readable_by(feed, current_user.id if current_user.is_authenticated else None):
         abort(404)
     
@@ -535,7 +520,7 @@ def show_feed(feed):
             feed_items = FeedItem.query.filter_by(feed_id=fid).\
                 join(Community, Community.id == FeedItem.community_id).\
                 filter(or_(Community.private == False, Community.id.in_(community_membership_private(current_user.get_id()))))
-            for item in shown_feed_communities(feed_items):   # a community hidden here takes its posts with it
+            for item in shown_feed_communities(feed_items):  # a community hidden here takes its posts with it
                 feed_community_ids.append(item.community_id)
 
         post_ids = get_deduped_post_ids(result_id, feed_community_ids, sort, tag)
@@ -628,14 +613,13 @@ def feed_create_post(feed_name):
 
     sub_communities = shown_feed_communities(Community.query.filter_by(banned=False).filter(
         Community.id.in_(sub_feed_community_ids))).order_by(Community.title).all()
-    # an id that does not parse names no community (D1389)
     posted_community_id = request.form.get('community_id', '')
     if posted_community_id != '':
         if not posted_community_id.strip().isdigit():
             abort(404)
-        # one hidden here is as one nobody holds, and its name never reaches the Location (follow-up F6)
+        # one hidden here is as one nobody holds, and its name never reaches the Location
         community = found_here(Community, posted_community_id) or abort(404)
-        # 307 keeps the POST and its CSRF token: join_then_add is POST-only (D994)
+        # 307 keeps the POST and its CSRF token: join_then_add is POST-only
         return redirect(url_for('community.join_then_add', actor=community.link()), code=307)
     return render_template('feed/feed_create_post.html', communities=communities, sub_communities=sub_communities,
                            feed=feed,
@@ -647,7 +631,6 @@ def feed_create_post(feed_name):
 @validation_required
 @approval_required
 def subscribe(actor):
-    # POST only, so login_required checks the CSRF token; it changed state on a GET
     shared_feed.join_feed(actor, current_user.id)
     # send them back where they came from
     return back('/f/' + actor)
@@ -656,7 +639,6 @@ def subscribe(actor):
 @bp.route('/feed/<actor>/unsubscribe', methods=['POST'])
 @login_required
 def feed_unsubscribe(actor):
-    # POST only, so login_required checks the CSRF token; it changed state on a GET
     feed = feed_to_leave(actor)
 
     if feed is not None:
@@ -668,7 +650,7 @@ def feed_unsubscribe(actor):
                 if not feed.is_local():  # this is a remote feed, so activitypub is needed
                     if not feed.instance.gone_forever:
                         follow_id = activity_id('follow', current_user)
-                        # D89 (owner ruling): the original Follow's id, for every peer rather than only ovo.st
+                        # the original Follow's id, for every peer rather than only ovo.st
                         join_request = FeedJoinRequest.query.filter_by(user_id=current_user.id,
                                                                        feed_id=feed.id).first()
                         if join_request:
@@ -694,7 +676,7 @@ def feed_unsubscribe(actor):
                 if proceed:
                     db.session.query(FeedMember).filter_by(user_id=current_user.id, feed_id=feed.id).delete()
                     db.session.query(FeedJoinRequest).filter_by(user_id=current_user.id, feed_id=feed.id).delete()
-                    if feed.subscriptions_count:  # D710: floor and NULL guard
+                    if feed.subscriptions_count:
                         feed.subscriptions_count -= 1
                     db.session.commit()
 
@@ -704,7 +686,7 @@ def feed_unsubscribe(actor):
                             membership = CommunityMember.query.filter_by(user_id=current_user.id,
                                                                          community_id=feed_item.community_id).first()
                             if membership and membership.joined_via_feed:
-                                # leave_community also sends the Undo Follow and updates the counters (D673)
+                                # leave_community also sends the Undo Follow and updates the counters
                                 shared_community.leave_community(community_id=feed_item.community_id, src=SRC_WEB,
                                                 bulk_leave=True)
                             db.session.query(CommunityJoinRequest).filter_by(user_id=current_user.id,
@@ -730,7 +712,7 @@ def feed_unsubscribe(actor):
 @bp.route('/feed/lookup/<feedname>/<domain>')
 def lookup(feedname, domain):
     hosted = domain_for_host(domain)
-    if hosted is not None:   # one of ours: that domain's feed, named as this storefront names it
+    if hosted is not None:
         return redirect('/f/' + path_name(feedname, hosted.id))
 
     feedname = feedname.lower()
@@ -748,7 +730,7 @@ def lookup(feedname, domain):
             try:
                 new_feed = search_for_feed(address, signed_in=current_user.is_authenticated)
             except Exception as e:
-                # D720: a blocked instance and an unreachable one each get their own message, not also 'not found'
+                # a blocked instance and an unreachable one each get their own message, not also 'not found'
                 lookup_failed = True
                 if 'is blocked.' in str(e):
                     flash(_('Sorry, that instance is blocked, check https://gui.fediseer.com/ for reasons.'), 'warning')
@@ -784,10 +766,9 @@ def show_feed_rss(feed_path):
     reader_id = current_user.id if current_user.is_authenticated else None
     candidates = ('/'.join(feed_url_parts[-2:]), feed_url_parts[-1]) if len(feed_url_parts) > 1 else (feed_url_parts[-1],)
     feed = next((found for candidate in candidates
-                 if (found := actor_to_feed(candidate, local_only_visible_rss()))   # the token's reader (review M7)
+                 if (found := actor_to_feed(candidate, local_only_visible_rss()))  # the token's reader
                  and feed_readable_by(found, reader_id)), None)
 
-    # only a feed the reader may read is chosen above, as in `show_feed` (D1394)
 
     if feed:
         # Get the feed_ids
@@ -808,7 +789,7 @@ def show_feed_rss(feed_path):
         post_ids = paginate_post_ids(post_ids, 0, page_length=50)
         posts = post_ids_to_models(post_ids, 'new').all()
 
-        server_url = storefront_url()   # the visitor's storefront
+        server_url = storefront_url()
         rss_feed = RSSFeed(title=f'{feed.title} on {domain_site_name(current_storefront(), g.site)}',
                            link=f"{server_url}/f/{feed.link()}",
                            description=' ',

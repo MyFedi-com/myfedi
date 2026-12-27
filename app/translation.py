@@ -3,8 +3,8 @@
 from typing import Any, Dict
 import httpx
 
-# R162: not the shared, pinned client. The endpoint is the admin's own LibreTranslate, which is commonly
-# on a private network the SSRF guard refuses; no peer chooses this URL.
+# Not the shared, pinned client: the endpoint is the admin's own LibreTranslate, commonly on a private network the SSRF
+# guard refuses. No peer chooses this URL.
 httpx_client = httpx.Client(http2=True)
 
 

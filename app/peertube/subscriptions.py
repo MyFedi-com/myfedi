@@ -1,6 +1,6 @@
-"""A person's subscriptions in PeerTube's API (spec 2026-11-09-peertube-login-design §3, ruling V2): a channel is a
-community, so subscribing is joining it and unsubscribing leaving it, through app.shared.community with its checks
-and federation. The subscriptions' videos are the joined communities' videos, as the person sees them."""
+"""A person's subscriptions in PeerTube's API: a channel is a community, so subscribing is joining it and unsubscribing
+leaving it, through app.shared.community with its checks and federation. The subscriptions' videos are the joined
+communities' videos, as the person sees them."""
 from flask import g, jsonify, request
 from sqlalchemy import desc, func
 
@@ -20,6 +20,7 @@ MAX_URIS = 100
 
 
 def _joined_query(user):
+    """The communities the user has joined and is not banned from."""
     return db.session.query(Community).join(CommunityMember, CommunityMember.community_id == Community.id).filter(
         CommunityMember.user_id == user.id, CommunityMember.is_banned == False)
 
@@ -36,12 +37,14 @@ def _named(uri: str) -> Community | None:
 
 
 def _is_member(user, community: Community) -> bool:
+    """Whether the user has joined the community and is not banned from it."""
     return _joined_query(user).filter(Community.id == community.id).first() is not None
 
 
 @bp.route('/api/v1/users/me/subscriptions')
 @signed_in()
 def list_subscriptions():
+    """The channels the person is subscribed to, by title."""
     start, count = entities.window()
     found = listable_communities(_joined_query(g.oauth_user).order_by(Community.title, Community.id).limit(5000))
     return jsonify({'total': len(found), 'data': [entities.channel(c) for c in found[start:start + count]]})
@@ -50,6 +53,7 @@ def list_subscriptions():
 @bp.route('/api/v1/users/me/subscriptions', methods=['POST'])
 @signed_in('write')
 def subscribe():
+    """Join the community named, through the shared join. Joining again does nothing."""
     fields = request.get_json(silent=True)
     community = _named(fields.get('uri') if isinstance(fields, dict) else request.form.get('uri'))
     if community is None:
@@ -57,7 +61,7 @@ def subscribe():
     if not _is_member(g.oauth_user, community):
         try:
             shared_community.join_community(community.id, SRC_API, Authorised(g.oauth_user))
-        except Exception as error:   # a ban from it, or another refusal of the shared join
+        except Exception as error:
             return failure(error)
     return '', 204
 
@@ -65,12 +69,13 @@ def subscribe():
 @bp.route('/api/v1/users/me/subscriptions/<path:handle>', methods=['DELETE'])
 @signed_in('write')
 def unsubscribe(handle):
+    """Leave the community, through the shared leave; a moderator must step down first."""
     community = _named(handle)
     if community is None:
         return problem(404, 'not_found', 'Channel not found')
     try:
         shared_community.leave_community(community.id, SRC_API, Authorised(g.oauth_user))
-    except Exception as error:   # a moderator must step down first
+    except Exception as error:
         return failure(error)
     return '', 204
 
@@ -92,6 +97,7 @@ def subscriptions_exist():
 @bp.route('/api/v1/users/me/subscriptions/videos')
 @signed_in()
 def subscription_videos():
+    """The joined communities' videos, as the person sees them."""
     user = g.oauth_user
     posts = post_listing(user, Restrictions(user.id), Listing(type='Subscribed', sort='', ignore_sticky=True),
                          KEYSET_PAGES).posts.filter(entities.playable_clause())

@@ -17,8 +17,8 @@ RUN echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/99-sandbox-root \
 ENV PATH="/venv/bin:$PATH"
 
 # COPY, not RUN --mount=source: podman (which builds the production image, .woodpecker.yaml) leaves a mounted file
-# out of the layer's cache key, so an edited requirements file reused the old install. A COPY keys the install on
-# the file's contents. The same holds for requirements-test.txt in `test` below.
+# out of the layer's cache key, so an edited requirements file would reuse the old install. A COPY keys the install on
+# the file's contents. The same holds for the requirements files in `test` below.
 #
 # The install is from requirements.lock, not requirements.txt: every package pinned and hash-checked
 # (--require-hashes), so a package whose published file changed fails the build instead of installing, and --no-deps
@@ -28,20 +28,13 @@ COPY requirements.lock /tmp/requirements.lock
 RUN --mount=type=cache,target=/root/.cache/pip,id=pip-py314-slim \
     pip install --require-hashes --no-deps -r /tmp/requirements.lock
 
-# Test dependencies go here and NOWHERE ELSE. This stage is what
-# compose.test.yaml builds; `runtime` below copies /venv from `builder`, which
-# never sees requirements-test.txt, so nothing INSTALLED BY THIS STAGE reaches a
-# production image. (That is narrower than "no test package in production":
-# c2pa-python declares pytest as a runtime dependency, so pytest is in the
-# production venv either way. Pre-existing, pure Python, no ARM64 risk.)
+# Test dependencies go here and NOWHERE ELSE. This stage is what compose.test.yaml builds; `runtime` below copies /venv
+# from `builder`, so nothing installed by this stage reaches a production image. atheris (the fuzzing engine) publishes
+# no aarch64 wheel: in requirements.txt it would be built from source, which needs clang with libFuzzer, and fail on
+# any ARM64 host.
 #
-# That separation is the point: atheris (the fuzzing engine) publishes no
-# aarch64 wheel, so an entry for it in requirements.txt makes
-# `pip install -r requirements.txt` build it from source -- needing clang with
-# libFuzzer -- and fail outright on any ARM64 host.
-#
-# This stage must stay ABOVE `runtime`: a Dockerfile with no --target builds the
-# LAST stage, and that has to remain the production image.
+# This stage must stay ABOVE `runtime`: a build with no --target builds the LAST stage, and that has to remain the
+# production image.
 FROM builder AS test
 
 # git: FediTest installs from a git commit, and some tests ask git which files are tracked.
@@ -63,7 +56,7 @@ ARG SUPERCRONIC_VERSION=v0.2.51
 
 # apt as root, as in builder above, and the python user made without copying skeleton files into a home it already
 # owns (that copy, too, needs CAP_DAC_OVERRIDE): same uid/gid 1000, same /home/python, mode 700.
-# apt-get upgrade: the base image's Debian packages as patched since it was built (a zlib fix was waiting in one).
+# apt-get upgrade: the base image's Debian packages, as patched since it was built.
 RUN adduser --disabled-password --gecos "" --no-create-home python && \
     install -d -m 700 -o python -g python /home/python && \
     echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/99-sandbox-root \

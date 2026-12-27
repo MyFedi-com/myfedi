@@ -1,6 +1,5 @@
 """Read the serde types a Rust ActivityPub server deserializes incoming documents into, from its own source, into a JSON
-contract (tests/fixtures/ap_contracts/<server>.json). tests/ap_peer_contract.py checks our documents against it (spec
-2026-12-11-federation-interop-contracts-design.md).
+contract (tests/fixtures/ap_contracts/<server>.json). tests/ap_peer_contract.py checks our documents against it.
 
     python3 -m interop.rust_models <server> <name>=<version>=<source dir>... > tests/fixtures/ap_contracts/<server>.json
 
@@ -129,10 +128,12 @@ def _serde(attributes: str) -> dict:
 
 
 def _derives_deserialize(attributes: str) -> bool:
+    """Whether a type is one serde reads. The rest never see an incoming document and are left out."""
     return any(re.search(r'\bDeserialize\b', a) for a in ATTRIBUTE.findall(attributes) if a.startswith('derive'))
 
 
 def _renamed(name: str, rule: str | None) -> str:
+    """A name under serde's `rename_all` rule. A rule no server here uses is refused rather than guessed."""
     if rule is None:
         return name
     if rule == 'camelCase':
@@ -146,10 +147,13 @@ def _renamed(name: str, rule: str | None) -> str:
 
 
 def _type(text: str) -> str:
+    """A type expression without whitespace and `crate::`, so that the same type always compares equal."""
     return re.sub(r'\s+', '', text).replace('crate::', '')
 
 
 def _field(part: str, rule: str | None, where: str, defaulted: bool = False) -> dict:
+    """One struct field as a contract field; {} for one serde skips. Unsupported for a `deserialize_with` helper
+    HELPERS does not know, since it may change the shapes accepted."""
     match = re.fullmatch(r'((?:#\[.*?\]\s*)*)(?:pub(?:\([a-z]+\))?\s+)?(?:r#)?(\w+)\s*:\s*(.+)', part, re.DOTALL)
     if not match:
         raise Unsupported(f'{where}: field {part!r}')
@@ -168,6 +172,8 @@ def _field(part: str, rule: str | None, where: str, defaulted: bool = False) -> 
 
 
 def _variant(part: str, rule: str | None, untagged: bool, where: str) -> dict:
+    """One enum variant: the string a unit variant reads, or the type an untagged one holds. Unsupported for a variant
+    with data in a tagged enum."""
     match = re.fullmatch(r'((?:#\[.*?\]\s*)*)(\w+)\s*(\(.*\)|\{.*\})?', part, re.DOTALL)
     if not match:
         raise Unsupported(f'{where}: variant {part!r}')
@@ -193,7 +199,7 @@ def parse_source(source: str, where: str) -> tuple[dict, dict]:
             {'name': match.group(2), 'value': match.group(2)}], 'source': where}
     while match := ITEM.search(masked, position):
         item, name, generics, opener = match.group(2, 3, 4, 5)
-        attributes = source[match.start(1):match.end(1)]   # with the attribute strings the mask blanked
+        attributes = source[match.start(1):match.end(1)]   # not masked: the attributes' strings count
         end = match.end() if opener == ';' else _closing(masked, match.end() - 1)
         position = end
         if not _derives_deserialize(attributes):
@@ -224,6 +230,8 @@ def parse_source(source: str, where: str) -> tuple[dict, dict]:
 
 
 def read(directory: str) -> tuple[dict, dict]:
+    """parse_source over every .rs file under `directory`. A type name defined twice is refused, since the contract
+    knows types by name alone."""
     types, objects = {}, {}
     for root, directories, files in sorted(os.walk(directory)):
         directories.sort()
@@ -246,6 +254,7 @@ def named(kind: str) -> list[str]:
 
 
 def _mentions(model: dict) -> list[str]:
+    """The type names a parsed type refers to, which merged follows into the later sources."""
     if model['kind'] == 'newtype':
         return named(model['type'])
     if model['kind'] == 'struct':
@@ -281,6 +290,7 @@ def merged(server: str, sources: list[tuple[str, str, dict, dict]], roots: tuple
 
 
 def _labelled(sources: list, name: str, where: str) -> str:
+    """A type's source line with the name and version of the source it came from."""
     for source_name, version, types, _objects in sources:
         if name in types and types[name]['source'] == where:
             return f'{source_name} {version} {where}'

@@ -1,5 +1,4 @@
-"""The server's watched words and the automatic tags they make: PeerTube's semantics, in PieFed's terms (spec
-2026-11-30-peertube-pixelfed-completion §14.2).
+"""The server's watched words and the automatic tags they make: PeerTube's semantics, in PieFed's terms.
 
 An admin holding 'manage blocklists' keeps lists of words. A post or comment that uses a word of a list is tagged with
 the list's name, and one that holds a link with the core tag `external-link`, for a moderator's review: the comments
@@ -10,7 +9,8 @@ Every word, every list name and every text compared is first put in its one norm
 `normalised_text`): Unicode NFKC, case folded, runs of whitespace as one space, trimmed. A word matches as a whole word
 or phrase of the text. Values that cannot be normalised (not a string, empty, too long) are refused, never stored.
 
-The admin page (app.admin.routes) and PeerTube's API (app.peertube.admin) both write through here."""
+The admin page (app.admin.routes) and PeerTube's API (app.peertube.admin) both write through here.
+"""
 import re
 import unicodedata
 
@@ -49,6 +49,7 @@ def normalised_word(raw) -> str | None:
 
 
 def _list_name(raw) -> str:
+    """A list's name with its spaces tidied, or WordsRefused: none, too long, or a core tag's."""
     name = _SPACE.sub(' ', unicodedata.normalize('NFKC', raw)).strip() if isinstance(raw, str) else ''
     if not name or len(name) > MAX_LENGTH:
         raise WordsRefused('A list needs a name of 1 to 100 characters')
@@ -58,6 +59,7 @@ def _list_name(raw) -> str:
 
 
 def _words(raw) -> list[str]:
+    """A list's words in their normal form, each once and sorted, or WordsRefused."""
     if not isinstance(raw, list) or not raw or len(raw) > MAX_WORDS:
         raise WordsRefused('A list needs 1 to 500 words')
     words = [normalised_word(word) for word in raw]
@@ -67,6 +69,7 @@ def _words(raw) -> list[str]:
 
 
 def _taken(name: str, but: int | None = None) -> bool:
+    """Whether a list other than `but` has this name."""
     query = WatchedWordList.query.filter(WatchedWordList.list_name == name)
     if but is not None:
         query = query.filter(WatchedWordList.id != but)
@@ -74,6 +77,8 @@ def _taken(name: str, but: int | None = None) -> bool:
 
 
 def create_list(actor: User, name, words) -> WatchedWordList:
+    """Make a list of words. WordsRefused for a name or words that cannot be kept, a name taken, or MAX_LISTS reached.
+    """
     name, words = _list_name(name), _words(words)
     if WatchedWordList.query.count() >= MAX_LISTS:
         raise WordsRefused('There are 100 lists already')
@@ -96,11 +101,13 @@ def update_list(row: WatchedWordList, name, words) -> None:
 
 
 def delete_list(row: WatchedWordList) -> None:
+    """Delete a list; its name stops being a tag at once, as tags are worked out when content is read."""
     db.session.delete(row)
     db.session.commit()
 
 
 def find_list(list_id) -> WatchedWordList | None:
+    """The list `list_id` names, or None for an id nobody holds or that is no id."""
     try:
         list_id = int(list_id)
     except (TypeError, ValueError):
@@ -109,6 +116,7 @@ def find_list(list_id) -> WatchedWordList | None:
 
 
 def lists():
+    """Every list by name, as a query."""
     return WatchedWordList.query.order_by(WatchedWordList.list_name)
 
 

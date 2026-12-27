@@ -1,5 +1,5 @@
-"""What an admin does, for the web's admin pages and every API that maps an admin endpoint onto them (owner instruction
-2026-11-30: one write, one permission check, whichever way it is asked).
+"""What an admin does, for the web's admin pages and every API that maps an admin endpoint onto them (one write, one
+permission check, whichever way it is asked).
 
 Each function takes the acting person (`actor`) instead of reading the session. Each list is what the web's admin page
 lists the person: the RBAC permission the page asks (app/permissions.py), narrowed to the domains they hold it on, with
@@ -27,16 +27,12 @@ from app.storefront_links import canonicalise_text
 from app.utils import add_to_modlog, download_defeds, finalize_user_setup, markdown_to_html
 
 
-
 def scope_of(permission: str, actor: User) -> Scope | None:
     """`actor`'s reach for `permission`, as the admin pages filter their lists by it (app.admin.scope); None when they
     hold it nowhere, which the page refuses."""
     scope = Scope(domains_for(permission, actor.id), [], None)
     return scope if scope.held else None
 
-
-# Registration applications (the approve registrations page; 'approve registrations' on the applicant's home): the
-# decisions themselves are app.shared.registration's
 
 def applications(actor: User):
     """The applications `actor` approves, of accounts homed on the domains they approve for, none hidden here; None
@@ -49,10 +45,9 @@ def applications(actor: User):
 
 
 def may_decide_application(actor: User, applicant: User) -> bool:
+    """Whether `actor` approves registrations on the applicant's home domain."""
     return user_access('approve registrations', actor.id, on=applicant)
 
-
-# Accounts (the admin users page; 'administer all users', 'ban users')
 
 def accounts(actor: User):
     """The accounts the admin users page lists `actor` (not deleted, homed where they administer users, none hidden
@@ -66,7 +61,7 @@ def accounts(actor: User):
 
 def may_administer(actor: User, person: User) -> bool:
     """Whether `actor` administers `person` as the users page lets them: 'administer all users' on the person's home
-    domain, and only an admin acts on an admin (RB6)."""
+    domain, and only an admin acts on an admin."""
     return may_act_on_user(actor, person, 'administer all users')
 
 
@@ -89,8 +84,6 @@ def may_delete_account(actor: User, person: User) -> bool:
     """The users page's delete: never the first account, and only by someone who administers this one."""
     return person.id != 1 and may_administer(actor, person)
 
-
-# Reports (the admin reports queue; 'administer all users')
 
 def reports(actor: User, status: str = 'open'):
     """The reports the admin queue lists `actor` in `status` (REPORT_STATUS_FILTERS, 'closed': resolved or ignored,
@@ -118,9 +111,9 @@ def report_of(actor: User, report_id: int, status: str | None = None) -> Report 
 
 
 def account_named(raw) -> User | None:
-    """The account an admin list's id filter names (a reporter, a report's target, ...), or None: an id that is no
-    id, names nobody, or names an account hidden here, alike, so a filter by a hidden account's id answers as one by
-    an id nobody holds (security review 2026-11-30). A list filtered by None is empty."""
+    """The account an admin list's id filter names (a reporter, a report's target, ...), or None: an id that is no id,
+    names nobody, or names an account hidden here, alike, so a filter by a hidden account's id answers as one by an id
+    nobody holds. A list filtered by None is empty."""
     raw = str(raw if raw is not None else '')
     if not raw.isdigit() or int(raw) > 2 ** 31 - 1:
         return None
@@ -144,9 +137,8 @@ def shown_reporter(report: Report) -> User | None:
     return db.session.get(User, report.reporter_id)
 
 
-# The federation page's lists ('change instance settings'): the blocklist and the allowlist
-
 def may_change_federation(actor: User) -> bool:
+    """Whether `actor` may change the instance's blocklist and allowlist."""
     return user_access('change instance settings', actor.id)
 
 
@@ -156,10 +148,12 @@ def instance_blocks():
 
 
 def instance_allows():
+    """The allowlist the federation page shows, as a query."""
     return AllowedInstances.query
 
 
 def _as_text(listed: dict) -> str:
+    """A list of domains and reasons as the federation page's text box holds it, which the sync functions read back."""
     return '\n'.join(f'{domain}  # {reason}' if reason else domain for domain, reason in listed.items())
 
 
@@ -179,34 +173,36 @@ def block_instance(actor: User, domain: str, reason: str = '') -> None:
 
 
 def unblock_instance(actor: User, domain: str) -> None:
+    """`domain` off the blocklist, as the federation page's save takes it off."""
     listed = parse_list(blocklist_text())
     listed.pop(domain, None)
     sync_blocklist(_as_text(listed), actor)
 
 
 def allow_instance(actor: User, domain: str) -> None:
+    """`domain` on the allowlist, as the federation page's save puts it there."""
     listed = parse_list(allowlist_text())
     listed[domain] = ''
     sync_allowlist(_as_text(listed), actor)
 
 
 def disallow_instance(actor: User, domain: str) -> None:
+    """`domain` off the allowlist, as the federation page's save takes it off."""
     listed = parse_list(allowlist_text())
     listed.pop(domain, None)
     sync_allowlist(_as_text(listed), actor)
 
 
-# Adding an account (the admin's add user page; 'administer all users' on the domain, app.admin.scope)
-
 def fill_new_account(user: User, form) -> None:
     """The add user form's (AddUserForm, validated) name, password, address, bio and flags on a new `user`, before the
-    page adds its pictures. Every way an admin adds an account comes through here and `save_new_account`."""
+    page adds its pictures. Links in the bio are made on the new account's own domain. Every way an admin adds an
+    account comes through here and `save_new_account`."""
     user.user_name = form.user_name.data
     user.title = form.user_name.data
     user.set_password(form.password.data)
     user.verification_token = random_token(16)
     link_base = federating_base(domain_by_id(form.site_domain.data) if form.site_domain.data else primary_domain())
-    user.about = canonicalise_text(form.about.data, link_base)   # on the new account's federating base (C3)
+    user.about = canonicalise_text(form.about.data, link_base)
     user.email = form.email.data
     user.about_html = markdown_to_html(form.about.data, link_base=link_base)
     user.matrix_user_id = form.matrix_user_id.data
@@ -220,8 +216,6 @@ def save_new_account(user: User, form) -> User:
     user.ignore_bots = form.ignore_bots.data
     user.hide_nsfw = form.hide_nsfw.data
     user.hide_nsfl = form.hide_nsfl.data
-    # AddUserForm has declared both of these since it was written and the page set neither, so an admin who ticked
-    # "Banned" got an active account and an admin who ticked "Email address is verified" got an unverified one.
     user.banned = form.banned.data
     user.verified = form.verified.data
     home = domain_by_id(form.site_domain.data) if form.site_domain.data else primary_domain()
@@ -232,9 +226,6 @@ def save_new_account(user: User, form) -> User:
     finalize_user_setup(user)
     return user
 
-
-# Defederation subscriptions: another server's list of the servers it blocks, whose bans this site takes on (the
-# federation page's field; PeerTube's server blocklist subscriptions) -------------------------------------------------
 
 def subscription_domain(raw) -> str | None:
     """The server a subscription names, from its domain or an http(s) URL on it, in the federation page's one normal
@@ -252,10 +243,12 @@ def subscription_domain(raw) -> str | None:
 
 
 def defederation_subscriptions():
+    """The servers whose blocklists this site takes on, in the order they were added, as a query."""
     return DefederationSubscription.query.order_by(DefederationSubscription.id)
 
 
 def _drop_subscription(row: DefederationSubscription) -> None:
+    """Delete a subscription and every ban it brought, uncommitted."""
     BannedInstances.query.filter(BannedInstances.subscription_id == row.id).delete()
     db.session.delete(row)
 
@@ -314,8 +307,6 @@ def sync_defederation_subscriptions(text: str) -> list[str]:
     return refused
 
 
-# An instance silenced, and an address marked checked: the instance and user edit pages' writes ----------------------
-
 def set_instance_silenced(instance: Instance, silenced: bool, trusted: bool | None = None) -> None:
     """The instance edit page's silencing, uncommitted: silenced, its communities leave All and Popular (and their
     topic); lifted, they come back to All, and to Popular when the instance is trusted (`trusted`, by default its
@@ -343,7 +334,7 @@ APPLICATION_WAITING = 'Its registration application is still waiting for a decis
 
 
 class VerifyRefused(Exception):
-    pass
+    """An account's address may not be marked checked: its registration application still waits."""
 
 
 def set_verified(person: User, verified: bool) -> None:
@@ -356,8 +347,6 @@ def set_verified(person: User, verified: bool) -> None:
         finalize_user_setup(person)
     person.verified = verified
 
-
-# Posts: what the content page reads ('administer communities pages', on the posts' communities' domains) ----------
 
 def content_posts(actor: User):
     """The posts the content page could list `actor`: published, not deleted, open to anyone (followers-only and

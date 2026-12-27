@@ -1,5 +1,5 @@
-{#- A page an admin wrote (main.cms_page). Its HTML may use Bootstrap's commonest classes, which `m-written` draws in
-    the modern UI's look. -#}
+{#- A page an admin wrote, shown at its own address by the 404 handler (app/errors/handlers.py) and by main.privacy. Its
+    HTML may use Bootstrap's commonest classes, which `m-written` draws in the modern UI's look. -#}
 {% extends 'ui/modern/base.html' %}
 {% block app_content %}
 <div class="m-page{{ ' m-page-with-side' if page.show_sidebar }}">

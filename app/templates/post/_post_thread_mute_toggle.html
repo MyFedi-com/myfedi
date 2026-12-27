@@ -1,3 +1,5 @@
+{# Mutes or unmutes a post's thread for the viewer, beside the replies bell. post.post_thread_mute sends it back for
+   htmx to swap in place; without htmx its form posts and returns to the post. -#}
 {% set thread_muted = post.thread_muted_by(current_user.id) -%}
 <form method="post" action="{{ url_for('post.post_thread_mute', post_id=post.id) }}" class="d-inline thread_mute_toggle"
 hx-post="{{ url_for('post.post_thread_mute', post_id=post.id) }}" hx-trigger="submit throttle:1s" hx-swap="outerHTML"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" aria-live="assertive"

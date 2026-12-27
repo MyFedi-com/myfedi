@@ -1,5 +1,6 @@
-{#- Who holds a role, or which roles a person holds. Takes `grants`, `revoke_form`, `next` (where each change returns to)
-    and `show`, 'user' or 'role': the other column. -#}
+{#- Who holds a role, or which roles a person holds. Included by role.html and edit_user.html, which extend _page.html
+    and so have its macros. Takes `grants`, `next` (where each change returns to) and `show`, 'user' or 'role': the
+    other column. A grant that came with a subscription cannot be changed here. -#}
 {% if grants -%}
 {% call table(_('Grants'), [_('User') if show == 'user' else _('Role'), _('Granted by'), _('Granted'), _('Expires'), _('Actions')], id='grants') %}
 {% for row in grants -%}

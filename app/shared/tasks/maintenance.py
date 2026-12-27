@@ -37,7 +37,7 @@ from app.community.util import search_for_community
 from app.discovery.podcast import unban_podcast_twins_of_expired_bans
 
 
-IP_RETENTION_DAYS = 365   # the privacy policy's promise (2026-11-16)
+IP_RETENTION_DAYS = 365   # the privacy policy's promise
 
 
 @celery.task
@@ -52,7 +52,7 @@ def clear_old_ip_addresses() -> int:
             User.ip_address.isnot(None), User.ip_address != ONION_ACCOUNT_IP, User.banned.isnot(True)) \
             .update({User.ip_address: None, User.ip_address_country: None, User.ip_address_at: None},
                     synchronize_session=False)
-        # The onion accounts' sentinel is no address and keeps no date (onion unlinkability)
+        # The onion accounts' sentinel is no address and keeps no date, which would link them to a time
         session.query(User).filter(User.ip_address == ONION_ACCOUNT_IP, User.ip_address_at.isnot(None)) \
             .update({User.ip_address_at: None}, synchronize_session=False)
         session.commit()
@@ -323,11 +323,11 @@ def update_hashtag_counts():
         session.close()
 
 
-POST_BATCH = 100   # soft-deleted posts hard-deleted per commit, as recalculate_user_attitudes batches its users
+POST_BATCH = 100   # soft-deleted posts hard-deleted per commit
 
 
-# What a soft-deleted reply that stays (it has replies) can still hold that `PostReply.delete_dependencies` removes:
-# an image, a report, a reminder, a mod-log link. Once none is left there is nothing more to do for it (SQL over `pr`).
+# What a soft-deleted reply that stays (it has replies) can still hold that `PostReply.delete_dependencies` removes.
+# Once none is left there is nothing more to do for it (SQL over `pr`).
 KEPT_REPLY_WORK = ('pr.image_id IS NOT NULL '
                    'OR EXISTS (SELECT 1 FROM report r WHERE r.suspect_post_reply_id = pr.id) '
                    'OR EXISTS (SELECT 1 FROM reminder m WHERE m.reminder_type = 2 AND m.reminder_destination = pr.id) '
@@ -384,7 +384,7 @@ def delete_old_soft_deleted_content():
 
                 # A commit per POST_BATCH posts, each post in a savepoint of its own because its files leave the disk
                 # before the commit: one that fails rolls back alone, is logged, and the rest of the batch still goes.
-                # The step then fails, after the replies have had their turn. The CDN is asked once a batch (D1350).
+                # The step then fails, after the replies have had their turn. The CDN is asked once a batch.
                 failed_posts = []
                 for start in range(0, len(post_ids), POST_BATCH):
                     cache_urls = []
@@ -402,10 +402,10 @@ def delete_old_soft_deleted_content():
                     if cache_urls:
                         flush_cdn_cache(cache_urls)
 
-                # Delete old post replies. A reply that still has replies under it stays, as the thread's placeholder:
-                # its dependencies are removed once, and the select takes only replies with something left to do
-                # (KEPT_REPLY_WORK). A round that removed any is followed by another, which finds their parents, so a
-                # deleted thread goes in one night.
+                # A reply that still has replies under it stays, as the thread's placeholder: its dependencies are
+                # removed once, and the select takes only replies with something left to do (KEPT_REPLY_WORK). A round
+                # that removed any is followed by another, which finds their parents, so a deleted thread goes in one
+                # night.
                 removed_any = True
                 while removed_any:
                     removed_any = False
@@ -427,7 +427,7 @@ def delete_old_soft_deleted_content():
                             else:
                                 session.delete(post_reply)
                                 removed_any = True
-                            session.commit()   # a kept reply's cleanup too: it used to wait on the next delete's commit
+                            session.commit()   # a kept reply's cleanup too, not only a delete
 
                 if failed_posts:
                     raise RuntimeError(f'{len(failed_posts)} soft-deleted post(s) not deleted, first: {failed_posts[:10]}')
@@ -443,9 +443,9 @@ def delete_old_soft_deleted_content():
 def update_community_stats():
     """Ensure accurate community statistics"""
     session = get_task_session()
-    # D342: a commit per community, so one failing community does not starve the rest and at most one
-    # community row is locked at a time; nothing is expired by it, so no row is re-read. Taken in id
-    # order, as calculate_community_activity_stats takes them.
+    # A commit per community, so one failing community does not starve the rest and at most one community row is locked
+    # at a time; nothing is expired by it, so no row is re-read. Taken in id order, as
+    # calculate_community_activity_stats takes them.
     session.expire_on_commit = False
     try:
         communities = session.query(Community).filter(
@@ -489,7 +489,7 @@ def update_community_stats():
                 'SELECT COUNT(*) as c FROM post WHERE deleted is false and community_id = :community_id'
             ), {'community_id': community.id}).scalar()
 
-            # bot replies are not counted, as at creation (D552)
+            # bot replies are not counted, as at creation
             community.post_reply_count = session.execute(text(
                 'SELECT COUNT(*) as c FROM post_reply pr JOIN "user" u ON u.id = pr.user_id '
                 'WHERE pr.deleted is false and pr.community_id = :community_id and u.bot is not true'
@@ -575,7 +575,7 @@ def unban_expired_users():
     session = get_task_session()
     try:
         cutoff = utcnow()
-        unban_podcast_twins_of_expired_bans(session, cutoff)  # D24 R3
+        unban_podcast_twins_of_expired_bans(session, cutoff)
         session.execute(text(
             'UPDATE "user" SET banned = false WHERE banned is true AND banned_until < :cutoff AND banned_until is not null'
         ), {'cutoff': cutoff})
@@ -588,7 +588,7 @@ def unban_expired_users():
 
 
 @celery.task
-@acting_as_primary()   # instance-level: the primary domain's, whoever queued it (plan C3)
+@acting_as_primary()   # instance-level: the primary domain's, whoever queued it
 def sync_defederation_subscriptions():
     """Update and sync defederation subscriptions"""
     session = get_task_session()
@@ -605,7 +605,7 @@ def sync_defederation_subscriptions():
 
 
 @celery.task
-@acting_as_primary()   # instance-level: the primary domain's, whoever queued it (plan C3)
+@acting_as_primary()   # instance-level: the primary domain's, whoever queued it
 def check_instance_health():
     """Check for dormant or dead instances"""
     session = get_task_session()
@@ -711,7 +711,7 @@ def _version_at_least(version: str, minimum: str) -> bool:
 
 
 @celery.task
-@acting_as_primary()   # instance-level: the primary domain's, whoever queued it (plan C3)
+@acting_as_primary()   # instance-level: the primary domain's, whoever queued it
 def monitor_healthy_instances():
     """Check healthy instances to see if still healthy"""
     session = get_task_session()
@@ -722,7 +722,7 @@ def monitor_healthy_instances():
             Instance.gone_forever == False,
             Instance.dormant == False,
             Instance.id.not_in(hosted_instance_ids()),
-            or_(Instance.software.is_(None), Instance.software != 'atproto')   # no nodeinfo: ATProto, spec 2026-11-23
+            or_(Instance.software.is_(None), Instance.software != 'atproto')   # ATProto servers have no nodeinfo
         ).all()
 
         for instance in instances:
@@ -886,7 +886,7 @@ def monitor_healthy_instances():
 
                         forget_emoji()
                 except Exception:
-                    # An identity-endpoint failure is counted but deliberately not escalated to dormant (D391)
+                    # An identity-endpoint failure is counted but deliberately not escalated to dormant
                     session.rollback()
                     instance.failures += 1
                 finally:
@@ -935,7 +935,7 @@ def monitor_healthy_instances():
                             ).delete()
                 except Exception:
                     session.rollback()
-                    instance.failures += 1  # not escalated to dormant, as for Lemmy/PieFed above (D391)
+                    instance.failures += 1  # not escalated to dormant, as for Lemmy/PieFed above
                 finally:
                     if response is not None:
                         response.close()
@@ -1098,7 +1098,7 @@ def calculate_community_activity_stats():
             })
             updated_count += 1
 
-        # D343: a community the counting above leaves out (banned, or inactive half a year) reads zero
+        # a community the counting above leaves out (banned, or inactive half a year) reads zero
         session.execute(text('''
             UPDATE "community"
             SET active_daily = 0, active_weekly = 0, active_monthly = 0, active_6monthly = 0
@@ -1214,7 +1214,6 @@ def archive_old_users():
 
 def archive_user(user_id, session):
     user = session.get(User, user_id)
-    # One CDN flush for the avatar and the cover (D1350)
     cache_urls = []
     if user.avatar_id:
         avatar_file = user.avatar
@@ -1233,7 +1232,7 @@ def archive_user(user_id, session):
 
 
 @celery.task
-@acting_as_primary()   # instance-level: the primary domain's, whoever queued it (plan C3)
+@acting_as_primary()   # instance-level: the primary domain's, whoever queued it
 def refresh_instance_chooser():
     main_list = get_setting('main_instance_list', 'piefed.social')
 
@@ -1252,8 +1251,8 @@ def refresh_instance_chooser():
                 build_instance_list.delay()
             return
             
-        # An answer that is not a list of nodes keeps the rows the last good run left, as an unreachable list
-        # does: neither says anything about the instances, and neither may stop the rest of the maintenance
+        # An answer that is not a list of nodes keeps the rows the last good run left, as an unreachable list does:
+        # neither says anything about the instances, and neither may stop the rest of the maintenance
         try:
             response_data = response.json()
         except ValueError:
@@ -1271,8 +1270,8 @@ def refresh_instance_chooser():
         for node in response_data:
             domain = node.get('domain') if isinstance(node, dict) else None
             if not isinstance(domain, str) or not domain:
-                continue   # a node with no usable domain is skipped, not a KeyError that ends the run
-            # One of our own domains: never asked over HTTP (plan C4), and its row is pruned below
+                continue
+            # One of our own domains: never asked over HTTP, and its row is pruned below
             if is_local_host(domain):
                 continue
             if domain not in observer_domains:
@@ -1280,8 +1279,7 @@ def refresh_instance_chooser():
                 nodes.append((node, domain))
 
         # The peers are asked INSTANCE_CHOOSER_FETCHES at a time, as a slow or dead one takes up to 30 s. Only the
-        # requests run in the pool, each in a copy of this context (app, acting domain); the session is used only here,
-        # the answers taken in the shuffled order.
+        # requests run in the pool, each in a copy of this context (app, acting domain); the session is used only here.
         def ask(domain):
             try:
                 return get_request(f'https://{domain}/api/alpha/site/instance_chooser', retry=True), None
@@ -1319,11 +1317,10 @@ def refresh_chooser_rows(session, nodes, futures):
     for (node, domain), future in zip(nodes, futures):
         fetched, failure = future.result()
         try:
-            # A SAVEPOINT per domain, so a database failure drops only this domain and the
-            # rest of the run, including the prune below, still happens (D364)
+            # A SAVEPOINT per domain, so a database failure drops only this domain and the rest of the run, including
+            # the prune, still happens
             with session.begin_nested():
                 try:
-                    # The instance_chooser API endpoint's answer, asked for above
                     if failure is not None:
                         current_app.logger.warning(f"Failed to connect to {domain}: {str(failure)}")
                         # Remove existing record if API call failed
@@ -1460,7 +1457,7 @@ def build_instance_list():
 
 
 @celery.task
-@acting_as_primary()   # instance-level: the primary domain's, whoever queued it (plan C3)
+@acting_as_primary()   # instance-level: the primary domain's, whoever queued it
 def add_remote_communities():
     try:
         response = get_request('https://lemmy.world/api/v3/post/list', params={
@@ -1506,7 +1503,7 @@ def add_remote_community_from_post(post_data):
         for cl in set(community_lookup):
             if f"@{current_app.config['SERVER_NAME']}" not in cl:
                 try:
-                    search_for_community(cl, retry=True)   # a Celery task: it may wait (D738)
+                    search_for_community(cl, retry=True)   # a Celery task: it may wait
                 except Exception:
                     pass
 

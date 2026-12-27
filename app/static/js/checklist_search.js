@@ -1,37 +1,48 @@
-// A search box for a long list of checkboxes (a MultiCheckboxField with `data-checklist-search`), such as the
-// content languages in the settings: what is ticked is shown above the box as buttons that untick it, and typing
-// shows only the options whose name holds every word typed, ignoring case and accents. Enter ticks the first
-// unticked match and empties the box; Down moves to the first match; Escape empties the box. "Show all" opens the
-// whole list. The checkboxes stay the form's own, so what is sent is unchanged, and without scripts the plain list
-// is shown as before. The words come from the list's data attributes, translated on the server.
+/**
+ * A search box for a long list of checkboxes (a MultiCheckboxField with `data-checklist-search`), such as the content
+ * languages in the settings. The checkboxes stay the form's own, so what is sent is unchanged, and without scripts
+ * the plain list is shown. The words come from the list's data attributes, translated on the server.
+ */
+
+/** `text` in lower case without its accents, for matching. */
 export function fold(text) {
     return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 }
 
+/** The words of a query, folded. */
 export function wordsOf(query) {
     return fold(query).split(/\s+/).filter(Boolean);
 }
 
+/** Whether an option's name holds every one of `words` (already folded). */
 export function optionMatches(name, words) {
     const folded = fold(name);
     return words.every(word => folded.includes(word));
 }
 
+/** The list's options: each item with its checkbox and its name. */
 export function optionsOf(list) {
     return [...list.querySelectorAll('li')].map(item => ({
         item, box: item.querySelector('input'), name: item.textContent.trim(),
     })).filter(option => option.box);
 }
 
+/** `template` with each {key} replaced by its value, the first time it occurs. */
 export function fill(template, values) {
     return Object.entries(values).reduce((text, [key, value]) => text.replace(`{${key}}`, String(value)), template);
 }
 
+/**
+ * Puts the search box before `list` and returns it, or null for a list with no options. What is ticked is shown above
+ * the box as buttons that untick it; typing shows only the options whose name holds every word typed. Enter ticks the
+ * first unticked match and empties the box; Down moves to the first match; Escape empties the box. "Show all" opens
+ * the whole list.
+ */
 export function setupChecklistSearch(document, list) {
     const words = list.dataset;
     const options = optionsOf(list);
     if (!options.length) {
-        return null;   // nothing to find: the empty list is left as it is
+        return null;
     }
     const make = (tag, attrs = {}, text = '') => {
         const el = document.createElement(tag);
@@ -141,6 +152,7 @@ export function setupChecklistSearch(document, list) {
     return picker;
 }
 
+/** Sets up every such list on the page and returns their search boxes. */
 export function setupAll(document) {
     return [...document.querySelectorAll('ul[data-checklist-search]')].map(list => setupChecklistSearch(document, list))
         .filter(Boolean);

@@ -1,7 +1,8 @@
-{#- Whose votes a person receives, and whom they vote on (user.voting_patterns). Classic draws each as a chart with a
-    script; here the bar is in the table's own row, beside the numbers it shows, so it needs none. -#}
+{#- Whose votes a person receives, and whom they vote on (user.user_voting_patterns), for staff. The bar is in the
+    table's own row, beside the numbers it shows, so it needs no script. -#}
 {% extends 'ui/modern/user/_person_page.html' %}
 {% from 'ui/modern/_components/settings.html' import section with context %}
+{# One table of people by votes, its bars scaled to the largest row. -#}
 {% macro breakdown(id, heading, rows, who) -%}
 {% call section(id, heading) %}
 {% if rows -%}

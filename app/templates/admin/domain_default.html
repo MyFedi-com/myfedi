@@ -1,3 +1,5 @@
+{# Asks before another domain becomes the default one (admin.admin_domains_default): what each domain keeps and what
+   would change, or why it is refused. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

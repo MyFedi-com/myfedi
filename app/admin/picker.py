@@ -1,12 +1,11 @@
-"""The domain picker every /admin page with the admin tabs shows (spec 2026-11-20-multitenant-domain-config-design.md,
-MT4; RB8).
+"""The domain picker every /admin page with the admin tabs shows.
 
 One choice, kept in the session, says which domain the admin is working on, and every page follows it:
 
 - a settings page (its route asked `app.admin.tenant.tenant_for`) edits the picked domain;
 - a list (its route asked `app.admin.scope.scope_for`) shows the picked domain's rows, or every domain's for "All";
-- any other page holds instance-wide settings, which apply to every domain: it says so and keeps the pick for the
-  pages that follow it.
+- any other page holds instance-wide settings, which apply to every domain: it says so and keeps the pick for the pages
+  that follow it.
 """
 from __future__ import annotations
 
@@ -25,11 +24,13 @@ SETTINGS, LIST, INSTANCE = 'settings', 'list', 'instance'
 
 
 class Picker(NamedTuple):
-    kind: str                          # SETTINGS, LIST or INSTANCE
-    choices: list[tuple[int, str]]     # the domains offered: (picker value, domain)
-    selected: int                      # the picked domain's value; 0 for "All"
-    default_id: int                      # the default domain's value, labelled as the default domain
-    all_label: str | None              # the "All" option's label; None where a page is for one domain
+    """What admin/_domain_picker.html draws for one page. `kind` is SETTINGS, LIST or INSTANCE."""
+
+    kind: str
+    choices: list[tuple[int, str]]
+    selected: int                      # 0 for "All"
+    default_id: int
+    all_label: str | None              # None where a page is for one domain
     only: str | None = None            # with one domain to offer: the domain the page says it is for, if it says
 
     @property
@@ -56,11 +57,11 @@ def admin_picker() -> Picker | None:
     default_id = default_domain().id or 0
     tenant = g.get('admin_tenant')
     if tenant is not None:
-        only = tenant.domain.domain if not tenant.is_default else None   # a sister's page says whose it is
+        only = tenant.domain.domain if not tenant.is_default else None
         return Picker(SETTINGS, tenant.choices, tenant.id, default_id, None, only)
     scope = g.get('admin_scope')
     if scope is not None:
-        only = scope.choices[0][1] if len(scope.choices) == 1 and not scope.unfiltered else None   # a holder's one domain
+        only = scope.choices[0][1] if len(scope.choices) == 1 and not scope.unfiltered else None
         return Picker(LIST, scope.choices, scope.picked or 0, default_id, _('All') if scope.unfiltered else _('All of mine'),
                       only)
     if not user_access('change instance settings', current_user.get_id()):

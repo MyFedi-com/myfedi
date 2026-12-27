@@ -1,3 +1,5 @@
+{# Asks a signed-in member whether an app may use their account (oauth_server's authorize): who the app says it is,
+   and each scope, with those the member may not give marked as withheld. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

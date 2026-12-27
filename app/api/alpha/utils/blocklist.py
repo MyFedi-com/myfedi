@@ -30,6 +30,7 @@ def _blocklist_here(blocklist_id, signed_in: bool) -> Blocklist | None:
 
 
 def _owner_hidden(blocklist: Blocklist, signed_in: bool) -> bool:
+    """Whether this storefront hides the blocklist's owner from the reader. A blocklist with no owner is not hidden."""
     owner = db.session.get(User, blocklist.user_id) if blocklist.user_id else None
     return owner is not None and hidden_here(owner, signed_in)
 
@@ -143,8 +144,7 @@ def put_blocklist(auth, data):
     blocklist_id = data['blocklist_id']
     user = authorise_api_user(auth, return_type='model')
     blocklist = _blocklist_here(blocklist_id, True)
-    # someone else's list is answered as one nobody holds, as post_blocklist_delete answers it (edit_blocklist checks
-    # ownership again, for the web)
+    # someone else's list is answered as one nobody holds, as post_blocklist_delete answers it
     if not blocklist or not blocklist.is_local() or (blocklist.user_id != user.id and not user.is_admin()):
         raise Exception('blocklist_not_found')
 

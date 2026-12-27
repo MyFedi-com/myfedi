@@ -1,8 +1,10 @@
-"""Custom themes per domain (docs/superpowers/specs/2026-11-18-custom-themes-design.md).
+"""Custom themes per domain (docs/superpowers/specs/2026-11-18-custom-themes-design.md): which theme a stored identifier
+names, and making, copying and removing themes and their files.
 
 A theme column (`User.theme`, `Community.theme`, `Site.default_theme`, `DomainConfig.default_theme`) holds a shipped
 theme's directory name, `piefed`, or `custom:<id>` for a `CustomTheme`. A custom theme counts only on the domain that
-owns it (CT3); a shipped theme or `piefed` counts everywhere."""
+owns it; a shipped theme or `piefed` counts everywhere.
+"""
 from __future__ import annotations
 
 import io
@@ -27,7 +29,7 @@ from app.tables import themes
 from app import storefront_links
 
 CUSTOM_PREFIX = 'custom:'
-THEME_PREVIEW = 'theme_preview'   # the session key of a theme holder's preview: {'domain_id', 'theme'}
+THEME_PREVIEW = 'theme_preview'   # a session key, holding {'domain_id', 'theme'}
 THEMES_DIR = 'app/templates/themes'
 _CUSTOM = re.compile(r'custom:([1-9][0-9]{0,11})')       # at most 19 characters: a theme column is String(20)
 _SHIPPED_NAME = re.compile(r'[A-Za-z0-9_-]+')
@@ -52,12 +54,12 @@ def is_shipped(name: str | None) -> bool:
 
 def theme_counts(identifier: str | None, domain) -> bool:
     """Whether `identifier` is a theme a page on `domain` (a `DomainInfo`) can render in: `piefed`, a shipped theme,
-    or a custom theme `domain` owns, retired or not (CT3, CT9)."""
+    or a custom theme `domain` owns, retired or not."""
     return identifier == 'piefed' or is_shipped(identifier) or custom_theme_here(identifier, domain) is not None
 
 
 def manages_themes(user_id, domain) -> bool:
-    """Whether user `user_id` manages domain `domain`'s custom themes (CT4): `edit domain branding` on it, or for the
+    """Whether user `user_id` manages domain `domain`'s custom themes: `edit domain branding` on it, or for the
     default domain, whose branding is the site settings, `change instance settings`. `domain` is a `DomainInfo` or a
     `SiteDomain` row."""
     if domain.is_default:
@@ -91,12 +93,11 @@ def owned_theme(identifier: str | None, domain_id: int):
     return theme if theme is not None and theme.site_domain_id == domain_id else None
 
 
-# Theme values a peer's Group may carry that mean "no theme of its own": PieFed's own, and the community picker's off
 _PLAIN_THEMES = ('piefed', 'disabled')
 
 
 def federated_theme(identifier: str | None) -> str | None:
-    """What a local community's `theme` federates as (spec §3.9): a custom theme as its base theme, or nothing when
+    """What a local community's `theme` federates as: a custom theme as its base theme, or nothing when
     that is `piefed` or no longer ships; any other value as stored. Never `custom:<id>`."""
     theme_id = custom_theme_id(identifier)
     if theme_id is None:
@@ -107,17 +108,14 @@ def federated_theme(identifier: str | None) -> str | None:
 
 def received_theme(value) -> str | None:
     """A remote Group's `theme`, if it is one to store: a shipped theme's name, `piefed` or `disabled`. Anything else
-    (a custom theme's identifier, an unknown name, a non-string) is None and is not stored (spec §3.9)."""
+    (a custom theme's identifier, an unknown name, a non-string) is None and is not stored."""
     if isinstance(value, str) and (value in _PLAIN_THEMES or is_shipped(value)):
         return value
     return None
 
 
-# --- Managing a domain's themes (spec §3.2) ---
-
 NAME_MAX = 100
 _SCHEME = re.compile(r'[A-Za-z][A-Za-z0-9+.-]*:')
-# Characters that would end or break a URL written back into CSS, bare or quoted: percent-encoded instead
 _URL_SAFE = "/:?#[]@!$&*+,;=%-._~"
 
 
@@ -207,9 +205,10 @@ def unique_copy_name(name: str, domain_id: int) -> str:
 
 def copy_theme(source: str, domain_id: int, user_id: int | None):
     """A new custom theme of domain `domain_id`, copied from `source`: a shipped theme or piefed (its styles.css with
-    relative URLs made absolute), or a custom theme of the same domain (its CSS, a copy of each of its files, and its
-    template overrides and script: theme code spec §3.7). The copy is not retired.
-    `source` names nothing the domain may copy: ValueError."""
+    relative URLs made absolute), or a custom theme of the same domain (its CSS, its own copy of each of its files, and
+    its template overrides and script, whoever makes the copy). The copy is not retired. `source` names nothing the
+    domain may copy: ValueError.
+    """
     custom = owned_theme(source, domain_id)
     if custom is not None:
         name, base, css = custom.name, custom.base_theme, custom.css
@@ -222,7 +221,7 @@ def copy_theme(source: str, domain_id: int, user_id: int | None):
                                css=css, retired=False, created_at=now, updated_at=now, updated_by=user_id)
     db.session.add(theme)
     db.session.flush()
-    for file in custom.files if custom is not None else ():   # the copy's own stored files, not shared ones
+    for file in custom.files if custom is not None else ():
         try:
             data = read_stored(file.path)
         except OSError:
@@ -230,7 +229,7 @@ def copy_theme(source: str, domain_id: int, user_id: int | None):
             continue
         db.session.add(themes.CustomThemeFile(custom_theme_id=theme.id, filename=file.filename, path=_store(data),
                                               mime_type=file.mime_type, size=file.size))
-    if custom is not None:   # theme code goes with a copy, whoever makes it (spec §3.6)
+    if custom is not None:
         theme.script = custom.script
         db.session.add_all([themes.CustomThemeTemplate(custom_theme_id=theme.id, name=template.name,
                                                        source=template.source, updated_at=now)
@@ -241,7 +240,7 @@ def copy_theme(source: str, domain_id: int, user_id: int | None):
 
 def uses(theme) -> dict:
     """Where `theme` is chosen: as its domain's default (the site default for the default domain), and by how many
-    users and communities. A theme with any use cannot be deleted (CT7)."""
+    users and communities. A theme with any use cannot be deleted."""
     identifier = custom_identifier(theme.id)
     site = db.session.get(models.Site, 1)
     branding = domain_config.own_config(theme.site_domain_id)
@@ -254,20 +253,18 @@ def uses(theme) -> dict:
 
 
 def in_use(theme) -> bool:
+    """Whether `theme` is chosen anywhere, and so may not be deleted."""
     found = uses(theme)
     return found['domain_default'] or found['users'] > 0 or found['communities'] > 0
 
 
-# --- A custom theme's files (spec §3.7) ---
-
-# Stored with the other local media, each as a random name with `.bin`: fetched straight from /static it is
-# application/octet-stream and renders as nothing. Only `/theme/<id>/files/<name>` serves it, with its checked type.
+# Each file has a random name with `.bin`, so fetched straight from /static it is application/octet-stream and renders
+# as nothing. Only `/theme/<id>/files/<name>` serves it, with its checked type.
 THEME_MEDIA = 'app/static/media/themes'
 _STORED = re.compile(r'/static/media/themes/[0-9a-f]{32}\.bin')
 _FILENAME_UNSAFE = re.compile(r'[^A-Za-z0-9._-]+')
 SVG = 'image/svg+xml'
 _SVG_ROOTS = ('svg', '{http://www.w3.org/2000/svg}svg')
-# (MIME type, extension) by leading bytes; WebP and AVIF are checked further below
 _MAGIC = [(b'\x89PNG\r\n\x1a\n', ('image/png', 'png')), (b'\xff\xd8\xff', ('image/jpeg', 'jpg')),
           (b'GIF87a', ('image/gif', 'gif')), (b'GIF89a', ('image/gif', 'gif')),
           (b'wOF2', ('font/woff2', 'woff2')), (b'wOFF', ('font/woff', 'woff')),
@@ -332,6 +329,7 @@ def _store(data: bytes) -> str:
 
 
 def read_stored(path: str) -> bytes:
+    """The content of a stored theme file. `path` is a row's stored value, never form input."""
     with open(f'app{path}', 'rb') as file:
         return file.read()
 

@@ -1,14 +1,12 @@
-{#- Emoji reactions (classic's reaction list and picker). Import `with context`.
-
-    reactions(item, kind, community, can_up_here=none, disable_voting=false, communities_banned_from_list=none)
-      item   a Post (kind 'post') or a PostReply (kind 'comment')
-      The reactions so far and, for a member who may upvote here, a picker. Each reaction and each emoji in the picker
-      is a submit button of a real form posting to the route classic's htmx posts to, so it works with scripts off
-      (`back=1`, app/ui_actions.py); htmx swaps this whole block for the route's answer, this same macro. Reacting is an
-      upvote with an emoji, as in classic. The member's favourite emoji load into the picker when it is first opened, above the popular set; the search
-      box finds any custom emoji the site knows (spec 2026-12-10-favourite-emoji). -#}
+{#- Emoji reactions, the list so far and the picker. Import `with context`. -#}
 {% set POPULAR = ['👍', '🎉', '❤️', '🚀', '💯', '🙏', '👀', '😆', '🤣', '🥰', '🤩', '🤔', '😎', '🥳', '🤯', '😢', '😠', '💀', '🤡', '👏', '🍿', '🎯', '‼️', '🚩'] %}
 
+{# `item` is a Post (`kind` 'post') or a PostReply ('comment'). The reactions so far and, for a member who may upvote
+    here, a picker. Each reaction and each emoji in the picker is a submit button of a real form posting to the route
+    classic's htmx posts to, so it works with scripts off (`back=1`, app/ui_actions.py); htmx swaps this whole block for
+    the route's answer, this same macro. Reacting is an upvote with an emoji, as in classic. The member's favourite
+    emoji load into the picker when it is first opened, above the popular set; the search box finds any custom emoji the
+    site knows. -#}
 {% macro reactions(item, kind, community, can_up_here=none, disable_voting=false, communities_banned_from_list=none) -%}
 {% set url = ('/post/' if kind == 'post' else '/comment/') ~ item.id ~ '/emoji_set' -%}
 {% set block = 'm-reactions-' ~ kind ~ '-' ~ item.id -%}

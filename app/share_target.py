@@ -1,6 +1,6 @@
-"""Share to join (calm reading spec §6): what a link shared to the installed app names, when it names a community,
-feed or person this site already knows. A database lookup only: a GET that anything can follow never makes this
-server fetch another."""
+"""Share to join: what a link shared to the installed app names, when it names a community, feed or person this site
+already knows. A database lookup only: a GET that anything can follow never makes this server fetch another.
+"""
 from __future__ import annotations
 
 import re
@@ -13,7 +13,7 @@ from app.models import Community, Feed, User
 from app.storefront import is_hosted_uri
 
 # A Lemmy or PieFed community's address (/c/<name>), or a kbin or Mbin magazine's (/m/<name>)
-COMMUNITY_PATH = re.compile(r'/[cm]/[^/@\s]+/?')   # the whole path (fullmatch)
+COMMUNITY_PATH = re.compile(r'/[cm]/[^/@\s]+/?')
 
 
 def shared_actor(url: str | None) -> tuple[str, object] | None:

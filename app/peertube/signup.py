@@ -1,6 +1,5 @@
-"""Signing up, the emailed check and a password reset from PeerTube's app (spec
-2026-11-30-peertube-pixelfed-completion §3.1, owner decision O1). Each is what the web's pages run, with their rules
-and rate, and is open on a private domain, as those pages are (app.login_gate).
+"""Signing up, the emailed check and a password reset from PeerTube's app. Each is what the web's pages run, with their
+rules and rate, and is open on a private domain, as those pages are (app.login_gate).
 
 PeerTube's register issues no token; the answer is only the account's state. The resend and reset answer 204 whatever
 the address, so they tell nobody which addresses have accounts.
@@ -21,9 +20,9 @@ from app.referral import referral_mode_on
 from app.storefront import current_storefront, signup_open_to
 from app.utils import captcha_enabled, get_setting
 
-REGISTER_LIMIT = '300 per day;10 per 5 minutes'   # the web form's (app.auth.routes.register)
-RESEND_LIMIT = '300 per day;10 per 5 minutes'   # the web's resend page
-RESET_LIMIT = '300 per day;10 per 5 minutes'   # the web's reset request
+REGISTER_LIMIT = '300 per day;10 per 5 minutes'   # the web form's
+RESEND_LIMIT = '300 per day;10 per 5 minutes'   # the web's resend page's
+RESET_LIMIT = '300 per day;10 per 5 minutes'   # the web's reset request's
 VERIFY_LIMIT = '100 per day;10 per 5 minutes'   # a guess at an emailed check is a guess at a secret
 CLOSED = ('registration_closed', 'registration_declined')
 PENDING, ACCEPTED = {'id': 1, 'label': 'Pending'}, {'id': 3, 'label': 'Accepted'}
@@ -48,16 +47,20 @@ def signup_config() -> dict:
 
 
 def _fields() -> dict:
+    """The request's JSON object, or its form when it sent none."""
     fields = request.get_json(silent=True)
     return fields if isinstance(fields, dict) else request.form.to_dict()
 
 
 def _text(fields: dict, name: str) -> str:
+    """A field's text cut to MAX_FIELD, or '' when it is not text."""
     value = fields.get(name)
     return value[:MAX_FIELD] if isinstance(value, str) else ''
 
 
 def _register(reason: str | None):
+    """Sign up through the web form's code and rate limit, with `reason` as the application's answer. Answers whether
+    the account waits for approval."""
     fields = _fields()
     data = {'username': _text(fields, 'username'), 'email': _text(fields, 'email'),
             'password': _text(fields, 'password'), 'password_verify': _text(fields, 'password'),
@@ -65,7 +68,7 @@ def _register(reason: str | None):
     with limiter.limit(REGISTER_LIMIT, scope='peertube-register', exempt_when=is_trusted_request):
         try:
             user, _answer, _usable = register_user_from_api(data)
-        except Exception as refused:   # the web form's refusals, each a bare Exception carrying its reason
+        except Exception as refused:   # each of the web form's refusals is a bare Exception carrying its reason
             db.session.rollback()
             if str(refused) in CLOSED:
                 return problem(403, 'forbidden', 'User registration is not enabled')
@@ -96,6 +99,7 @@ def request_registration():
 @bp.route('/api/v1/users/ask-send-verify-email', methods=['POST'])
 @bp.route('/api/v1/users/registrations/ask-send-verify-email', methods=['POST'])
 def ask_send_verify_email():
+    """Send the emailed check again, to an account or an applicant."""
     email = _text(_fields(), 'email').strip()
     if not email:
         return problem(400, 'invalid_request', 'email is required')
@@ -110,7 +114,7 @@ def ask_send_verify_email():
 
 def _check(user: User | None):
     """The emailed check's token for `user`, compared in constant time: one nobody holds, a banned account's and an
-    unpaid sign-up's (sent no link, plan S13) are refused alike."""
+    unpaid sign-up's (sent no link) are refused alike."""
     token = _text(_fields(), 'verificationString')
     with limiter.limit(VERIFY_LIMIT, scope='peertube-verify', exempt_when=is_trusted_request):
         if user is None or user.ap_id is not None or user.deleted or user.banned or not token or hidden_here(user, True) \
@@ -124,17 +128,20 @@ def _check(user: User | None):
 
 @bp.route('/api/v1/users/<int:user_id>/verify-email', methods=['POST'])
 def verify_user_email(user_id):
+    """Confirm an account's address."""
     return _check(db.session.get(User, user_id))
 
 
 @bp.route('/api/v1/users/registrations/<int:registration_id>/verify-email', methods=['POST'])
 def verify_registration_email(registration_id):
+    """Confirm an applicant's address."""
     application = db.session.get(UserRegistration, registration_id)
     return _check(db.session.get(User, application.user_id) if application is not None else None)
 
 
 @bp.route('/api/v1/users/ask-reset-password', methods=['POST'])
 def ask_reset_password():
+    """Send a password reset link."""
     email = _text(_fields(), 'email').strip()
     if not email:
         return problem(400, 'invalid_request', 'email is required')

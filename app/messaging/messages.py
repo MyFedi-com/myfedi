@@ -1,5 +1,4 @@
-"""Messages admins write to members: who they reach, and sending them, now or at a set time (spec
-2026-11-24-admin-messaging D10-D18)."""
+"""Messages admins write to members: who they reach, and sending them, now or at a set time."""
 from datetime import timedelta
 
 from flask import current_app, url_for
@@ -20,8 +19,8 @@ from app.utils import get_task_session, patch_db_session
 
 AUDIENCES = ('all', 'filtered', 'picked')
 SUBSCRIPTION_FILTERS = ('any', 'none', 'offers')
-STALE_AFTER = timedelta(minutes=15)   # a sending task silent this long has died (D17)
-HEARTBEAT_EVERY = 25   # recipients between heartbeats
+STALE_AFTER = timedelta(minutes=15)   # a sending task silent this long has died
+HEARTBEAT_EVERY = 25   # recipients
 
 
 def _domain_clause(domain_ids: list):
@@ -35,15 +34,16 @@ def _domain_clause(domain_ids: list):
 
 
 def _active_subscription(*extra):
+    """An EXISTS clause: the member has an active subscription that also meets `extra`."""
     return exists().where(MemberSubscription.user_id == User.id, MemberSubscription.status == 'active', *extra)
 
 
 def audience_query(message: AdminMessage):
-    """Everyone `message` would go to, as of now (D12-D14)."""
+    """Everyone `message` would go to, as of now."""
     query = User.query.filter(User.ap_id.is_(None), User.verified.is_(True), User.banned.is_(False),
                               User.deleted.is_(False), User.email.is_not(None), User.email != '')
     if not message.service_notice:
-        query = query.filter(User.newsletter.is_(True))   # MS4
+        query = query.filter(User.newsletter.is_(True))
     if message.audience == 'picked':
         return query.filter(User.id.in_(select(AdminMessagePick.user_id)
                                         .where(AdminMessagePick.message_id == message.id)))
@@ -64,12 +64,13 @@ def audience_query(message: AdminMessage):
 
 
 def recipient_count(message: AdminMessage) -> int:
+    """How many members `message` would go to now, for the admin to see before sending."""
     return audience_query(message).count()
 
 
 def render_for(message: AdminMessage, user: User) -> tuple[Mail, str | None]:
-    """The message as `user` gets it, and its List-Unsubscribe link: none on a service notice (MS4), none without a
-    token (as newsletter.html has always done). Call it under the storefront it is sent from (`sent_from`)."""
+    """The message as `user` gets it, and its List-Unsubscribe link: none on a service notice, none without a token (as
+    newsletter.html has always done). Call it under the storefront it is sent from (`sent_from`)."""
     unsubscribe = None
     if not message.service_notice and user.verification_token:
         unsubscribe = url_for('user.user_newsletter_unsubscribe', user_id=user.id, token=user.verification_token,
@@ -82,12 +83,14 @@ def render_for(message: AdminMessage, user: User) -> tuple[Mail, str | None]:
 
 
 def sent_from(message: AdminMessage, user: User) -> DomainInfo:
-    """The domain `user`'s copy goes out as: the one the admin picked (MS6, D24), else the reader's home domain, whose
-    links they log in on (spec §3.2)."""
+    """The domain `user`'s copy goes out as: the one the admin picked, else the reader's home domain, whose links they
+    log in on."""
     return domain_by_id(message.from_domain_id) if message.from_domain_id is not None else user.home_domain()
 
 
 def mail_one(message: AdminMessage, user: User, to: str | None = None) -> None:
+    """Mail `user`'s copy of `message`, as the domain it is sent from. `to` sends it to another address instead (a test
+    copy)."""
     domain = sent_from(message, user)
     with domain_storefront(domain):
         mail, unsubscribe = render_for(message, user)
@@ -97,6 +100,7 @@ def mail_one(message: AdminMessage, user: User, to: str | None = None) -> None:
 
 
 def schedule(message: AdminMessage, when) -> None:
+    """Mark `message` to be sent at `when` (UTC). The caller commits; send-queue picks it up once due."""
     message.status, message.scheduled_for = 'scheduled', when
 
 
@@ -111,8 +115,8 @@ def unschedule(message: AdminMessage) -> bool:
 
 
 def claim_due(now=None) -> list:
-    """The ids of messages now due, each claimed by moving it to `sending` in one statement, so two runs never both
-    take one (D15); and those whose sending task has gone quiet (D17)."""
+    """The ids of messages now due, each claimed by moving it to `sending` in one statement, so two runs never both take
+    one; and those whose sending task has gone quiet."""
     now = now or utcnow()
     due = db.session.execute(update(AdminMessage)
                              .where(or_(and_(AdminMessage.status == 'scheduled', AdminMessage.scheduled_for <= now),
@@ -141,7 +145,7 @@ def send_now(message: AdminMessage) -> None:
 
 
 def _claim(message_id: int, user_id: int) -> bool:
-    """This recipient, for this message, by this task alone (D16)."""
+    """This recipient, for this message, by this task alone."""
     row = db.session.execute(insert(AdminMessageDelivery)
                              .values(message_id=message_id, user_id=user_id, claimed_at=utcnow())
                              .on_conflict_do_nothing()
@@ -151,8 +155,8 @@ def _claim(message_id: int, user_id: int) -> bool:
 
 
 def deliver(message_id: int) -> int:
-    """Send a message being sent to everyone it reaches and has not yet been claimed for; then it is sent. The number
-    mailed by this run."""
+    """Send a message being sent to everyone it reaches and has not yet been claimed for; then it is sent. Returns the
+    number mailed by this run. One recipient's failure is recorded on their delivery and does not stop the rest."""
     message = db.session.get(AdminMessage, message_id)
     if message is None or message.status != 'sending':
         return 0
@@ -162,7 +166,7 @@ def deliver(message_id: int) -> int:
             continue
         user = db.session.get(User, user_id)
         delivery = db.session.get(AdminMessageDelivery, (message.id, user_id))
-        # Counted in SQL, not read and written back: a run that took over from a quiet one may overlap it (D17)
+        # Counted in SQL, not read and written back: a run that took over from a quiet one may overlap it
         try:
             mail_one(message, user)
         except Exception as error:
@@ -185,6 +189,7 @@ def deliver(message_id: int) -> int:
 
 @celery.task
 def send_admin_message(message_id: int) -> int:
+    """Celery task: `deliver` in a session of its own."""
     session = get_task_session()
     try:
         with patch_db_session(session):

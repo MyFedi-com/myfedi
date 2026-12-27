@@ -1,3 +1,5 @@
+{# Writes, schedules, sends and previews one admin message (_edit_message in app/admin/messaging_routes.py). A message
+   that can no longer be changed is shown read-only. The preview is a sandboxed frame, so nothing in it runs. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

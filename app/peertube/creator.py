@@ -1,7 +1,7 @@
-"""What PeerTube's app shows a person about their own account and videos, and about the instance (spec
-2026-11-30-peertube-pixelfed-completion §3.1): the avatar (the profile page's upload and removal), the comments on
-their own videos, a video's statistics (none: PieFed counts no views, W2.1), the file token the app asks before casting
-an Internal video (none needed here), a download, and the instance's counts."""
+"""What PeerTube's app shows a person about their own account and videos, and about the instance: the avatar (the
+profile page's upload and removal), the comments on their own videos, a video's statistics (all empty: PieFed keeps a
+view count and nothing more), the file token the app asks before casting an Internal video (none needed here), a
+download, and the instance's counts."""
 from datetime import timedelta
 from urllib.parse import urlsplit
 
@@ -25,14 +25,13 @@ from app.user.profile_images import remove_avatar_of, replace_avatar
 from app.utils import has_unsafe_url_scheme, utcnow
 
 TOKEN_LIFETIME = timedelta(hours=1)
-METRICS = ('viewers', 'aggregateWatchTime')   # PeerTube's timeseries, besides the per-resolution ones it adds
+METRICS = ('viewers', 'aggregateWatchTime')   # PeerTube's timeseries
 
-
-# the avatar
 
 @bp.route('/api/v1/users/me/avatar/pick', methods=['POST'])
 @signed_in('write')
 def pick_avatar():
+    """Replace the person's avatar, as the profile page does."""
     upload = request.files.get('avatarfile')
     if upload is None or not upload.filename:
         return problem(400, 'invalid_request', 'avatarfile is required')
@@ -46,13 +45,13 @@ def pick_avatar():
 @bp.route('/api/v1/users/me/avatar', methods=['DELETE'])
 @signed_in('write')
 def delete_avatar():
+    """Remove the person's avatar."""
     remove_avatar_of(g.oauth_user)
     return '', 204
 
 
-# comments on the person's own videos
-
 def owner_comment(reply: PostReply) -> dict:
+    """A comment as PeerTube's creator and moderator screens show it. The caller fills in `automaticTags`."""
     post = reply.post
     return {'id': reply.id, 'url': reply.public_url(), 'text': reply.body_html or '', 'heldForReview': False,
             'threadId': reply.root_id or reply.id, 'inReplyToCommentId': reply.parent_id,
@@ -85,8 +84,6 @@ def my_video_comments():
                           lambda reply: {**owner_comment(reply), 'automaticTags': tags(reply.body, reply.body_html)})
 
 
-# a video's statistics, its file token, its download
-
 def _stats_of(video_id: str):
     """A video's statistics are its owner's alone, as PeerTube's: anyone else is answered as for no such video."""
     post = find_video(video_id)
@@ -100,6 +97,7 @@ def _stats_of(video_id: str):
 @bp.route('/api/v1/videos/<video_id>/stats/overall')
 @signed_in()
 def video_stats_overall(video_id):
+    """No watch time or viewers are recorded, so every figure is 0."""
     _post, refusal = _stats_of(video_id)
     return refusal or jsonify({'averageWatchTime': 0, 'totalWatchTime': 0, 'totalViewers': 0, 'viewersPeak': 0,
                                'viewersPeakDate': None, 'countries': [], 'subdivisions': []})
@@ -108,6 +106,7 @@ def video_stats_overall(video_id):
 @bp.route('/api/v1/videos/<video_id>/stats/retention')
 @signed_in()
 def video_stats_retention(video_id):
+    """Always empty: not recorded."""
     _post, refusal = _stats_of(video_id)
     return refusal or jsonify({'data': []})
 
@@ -115,6 +114,7 @@ def video_stats_retention(video_id):
 @bp.route('/api/v1/videos/<video_id>/stats/user-agent')
 @signed_in()
 def video_stats_user_agent(video_id):
+    """Always empty: not recorded."""
     _post, refusal = _stats_of(video_id)
     return refusal or jsonify({'clients': [], 'devices': [], 'operatingSystems': []})
 
@@ -122,6 +122,7 @@ def video_stats_user_agent(video_id):
 @bp.route('/api/v1/videos/<video_id>/stats/timeseries/<metric>')
 @signed_in()
 def video_stats_timeseries(video_id, metric):
+    """Always empty for the metrics PeerTube names; 400 for any other."""
     _post, refusal = _stats_of(video_id)
     if refusal is not None:
         return refusal
@@ -152,7 +153,7 @@ def stored_here(url) -> bool:
 def download_video(video_id):
     """PeerTube makes downloads of its own files alone; PieFed's are whole already, so this goes to the largest stored
     here. A remote file's video is 404, as is any file not on this site (a peer's, a `javascript:` URL): this is never a
-    redirect off the site (security review 2026-11-30)."""
+    redirect off the site."""
     post = find_video(video_id)
     found = entities.files(post) if post is not None else []
     target = found[0]['fileDownloadUrl'] if found else None
@@ -161,9 +162,8 @@ def download_video(video_id):
     return redirect(target, 302)
 
 
-# the instance
-
 def _video_posts(local: bool):
+    """The videos a signed-out reader is listed here; `local`, those of accounts on this site."""
     posts = post_listing(None, Restrictions(None), Listing(sort='', ignore_sticky=True), KEYSET_PAGES).posts.filter(
         entities.playable_clause())
     return posts.filter(Post.instance_id.in_(hosted_instance_ids())) if local else posts

@@ -1,5 +1,5 @@
-{# Settings -> Subscription (app/payments/routes.py subscription; plan 2026-11-16-donations-and-membership-pages.md DM3):
-the member's membership, what they can do about it, and their payments. Its forms come back to this page. -#}
+{# The member's membership, what they can do about it, and their payments. Included by user/subscription.html; its
+   forms come back to that page. `member` is false on the onion, where cancelling and the card are not offered. -#}
 {% from 'bootstrap5/form.html' import render_field -%}
 <div class="membership">
     {% if not subscriptions -%}

@@ -1,12 +1,11 @@
-"""Mastodon's admin dashboard: `measures`, `dimensions`, `retention` and the admin `trends` (owner instruction
-2026-11-30), computed from PieFed's own rows.
+"""Mastodon's admin dashboard: `measures`, `dimensions`, `retention` and the admin `trends`, computed from PieFed's own
+rows.
 
-Who sees what is the admin pages' rule (spec 2026-11-30-peertube-pixelfed-completion §11.1): accounts as the admin
-users page lists them to the person, reports as the reports queue does, and instances' and the site's figures only for
-whoever may change instance settings. A key the person may not see, or one PieFed keeps nothing for, is left out, as
-Mastodon leaves out a key it does not know.
+Who sees what is the admin pages' rule: accounts as the admin users page lists them to the person, reports as the
+reports queue does, and instances' and the site's figures only for whoever may change instance settings. A key the
+person may not see, or one PieFed keeps nothing for, is left out, as Mastodon leaves out a key it does not know.
 
-What PieFed keeps decides each number (spec 2026-11-07 §8.4):
+What PieFed keeps decides each number:
 - `active_users` counts each account on the day it was last seen, so earlier days undercount;
 - `interactions` are others' upvotes, comments and boosts of posts by the accounts counted;
 - `resolved_reports` count by the day a report was last changed (`Report.updated`, set at resolution);
@@ -52,6 +51,7 @@ def _fields() -> dict:
 
 
 def _day(raw) -> date | None:
+    """An ISO date or time's day, or None."""
     try:
         return date.fromisoformat(str(raw)[:10])
     except ValueError:
@@ -69,6 +69,7 @@ def _range(fields: dict):
 
 
 def _midnight(day: date) -> datetime:
+    """The start of a day."""
     return datetime(day.year, day.month, day.day)
 
 
@@ -91,9 +92,8 @@ def _measure(key: str, series, start: date, end: date, unit=None) -> dict:
             'previous_total': str(sum(previous.values())), 'data': data}
 
 
-# What each key counts ----------------------------------------------------------------------------------------------
-
 def _local_accounts():
+    """The local accounts the admin users page lists the person, or None when they administer none."""
     people = shared_admin.accounts(g.oauth_user)
     return people.filter(User.ap_id.is_(None)) if people is not None else None
 
@@ -109,12 +109,14 @@ def _instance(fields: dict, key: str) -> Instance | None:
 
 
 def _tag(fields: dict, key: str) -> Tag | None:
+    """The hashtag `key[id]` names, or None for none or a banned one."""
     raw = (fields.get(key) or {}).get('id') if isinstance(fields.get(key), dict) else None
     tag = db.session.get(Tag, int(raw)) if str(raw or '').isdigit() and int(raw) < 2 ** 31 else None
     return tag if tag is not None and not tag.banned else None
 
 
 def _summed(*serieses):
+    """One day -> count function adding up several."""
     def series(start, end):
         total = {}
         for each in serieses:
@@ -194,6 +196,7 @@ def _series_of(key: str, fields: dict):
 @bp.route('/api/v1/admin/measures', methods=['POST'])
 @require_oauth('admin:read')
 def admin_measures():
+    """Mastodon's Admin::Measure for each key asked (at most 20) that the person may see."""
     if not (_may('administer all users', False) or _may('change instance settings', False)):
         return _forbidden()
     fields = _fields()
@@ -209,28 +212,32 @@ def admin_measures():
     return jsonify(answer)
 
 
-# Dimensions ---------------------------------------------------------------------------------------------------------
-
 def _limit(fields: dict) -> int:
+    """How many entries a dimension lists."""
     raw = str(fields.get('limit', ''))
     return min(max(int(raw), 1), DIMENSION_MAX) if raw.isdigit() else DIMENSION_LIMIT
 
 
 def _entries(rows, human=None) -> list[dict]:
+    """Mastodon's dimension entries from (key, count) rows; `human` names a key for people."""
     return [{'key': str(key), 'human_key': str(human(key) if human else key), 'value': str(value)}
             for key, value in rows]
 
 
 def _language_name(code) -> str:
+    """A language's name, or its code when it is not known here."""
     language = Language.query.filter_by(code=code).first()
     return language.name if language is not None else str(code)
 
 
 def _in(column, start: date, end: date):
+    """The clauses keeping `column` within the days, both included."""
     return [column >= _midnight(start), column < _midnight(end + timedelta(days=1))]
 
 
 def _dimension(key: str, fields: dict, start: date, end: date, limit: int) -> list[dict] | None:
+    """The largest groups of what `key` divides by, or None when the person may not see it or PieFed keeps nothing for
+    it."""
     users_page = _may('administer all users', False)
     settings = _may('change instance settings', False) and shared_admin.may_change_federation(g.oauth_user)
     if key == 'languages' and users_page:
@@ -289,6 +296,7 @@ def _dimension(key: str, fields: dict, start: date, end: date, limit: int) -> li
 @bp.route('/api/v1/admin/dimensions', methods=['POST'])
 @require_oauth('admin:read')
 def admin_dimensions():
+    """Mastodon's Admin::Dimension for each key asked (at most 20) that the person may see."""
     if not (_may('administer all users', False) or _may('change instance settings', False)):
         return _forbidden()
     fields = _fields()
@@ -305,9 +313,8 @@ def admin_dimensions():
     return jsonify(answer)
 
 
-# Retention ----------------------------------------------------------------------------------------------------------
-
 def _periods(start: date, end: date, monthly: bool) -> list[date]:
+    """The first day of each day or month from `start` to `end`."""
     periods, day = [], start.replace(day=1) if monthly else start
     while day <= end:
         periods.append(day)
@@ -346,8 +353,6 @@ def admin_retention():
     return jsonify(answer)
 
 
-# Trends -------------------------------------------------------------------------------------------------------------
-
 @bp.route('/api/v1/admin/trends/<any(tags, statuses, links):kind>')
 @require_oauth('admin:read')
 def admin_trends(kind):
@@ -367,6 +372,7 @@ def admin_trends(kind):
           defaults={'kind': 'publishers'})
 @require_oauth('admin:write')
 def admin_trend_review(kind, _ref, _change):
+    """Always refused: PieFed reviews no trends."""
     if not _may('administer all users', True):
         return _forbidden()
     return _refused('Validation failed: PieFed reviews no trends: ban a hashtag to keep it off them')
@@ -375,6 +381,6 @@ def admin_trend_review(kind, _ref, _change):
 @bp.route('/api/v1/admin/trends/links/publishers')
 @require_oauth('admin:read')
 def admin_trend_publishers():
-    """No publisher is reviewed: none listed."""
+    """Always empty: PieFed reviews no publishers."""
     return _forbidden() if not _may('administer all users', False) else jsonify([])
 

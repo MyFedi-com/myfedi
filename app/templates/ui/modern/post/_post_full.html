@@ -1,6 +1,7 @@
-{#- The post itself on its page (plan P1 task 8; mockup Thread): breadcrumb, byline, title, body in the editorial
-    serif, media by type, poll, tags and flair, reactions, and the action bar. Classic's rules for a deleted post
-    (D1085) are kept: moderators and admins see its original, anyone else a placeholder where its author deleted it. -#}
+{#- The post itself on its page, included by post/post.html and post/continue_discussion.html: breadcrumb, byline,
+    title, body in the editorial serif, media by type, poll, tags and flair, reactions, and the action bar. A deleted
+    post keeps classic's rules: moderators and admins see its original, anyone else a placeholder where its author
+    deleted it. -#}
 {% from 'ui/modern/_components/people.html' import avatar, username with context -%}
 {% from 'ui/modern/_components/vote.html' import vote with context -%}
 {% from 'ui/modern/_components/quote.html' import quote with context -%}
@@ -10,7 +11,7 @@
 {% set sees_deleted_original = not post.deleted or staff -%}
 {% set deleted_by_author_placeholder = post.deleted and post.deleted_by == post.user_id and not sees_deleted_original -%}
 {% set blur_images = post.blur_images(current_user) -%}
-{% set title = '' if deleted_by_author_placeholder else (v.title if v.title != '(content in post body)' else '') -%}   {#- D1085: in no label either #}
+{% set title = '' if deleted_by_author_placeholder else (v.title if v.title != '(content in post body)' else '') -%}   {#- The placeholder's title is not in any label either. #}
 {% set reply_count = post.reply_count_cross_posted if post.reply_count_cross_posted else post.reply_count -%}
 <article data-token-role="surface text" class="m-thread-post{{ ' m-post-mine' if current_user.get_id() == post.user_id }}" id="post_{{ post.id }}" aria-labelledby="post_heading" lang="{{ v.code }}">
   {% set community_href = post_community_link(post) -%}

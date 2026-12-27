@@ -1,8 +1,8 @@
-"""A validated token set as CSS (modern UI spec §5.1, plan P0 task 6).
+"""A validated token set as CSS.
 
-Everything written out is made here from numbers and names app.tokens.validate checked: a hex built from 8-bit
-integers, numbers formatted by this module, and font stacks from schema.FONTS. No string from the set's author reaches
-the stylesheet, so no value can close a rule, open a url() or end a <style>.
+Everything written out is made here from numbers and names app.tokens.validate checked: a hex built from 8-bit integers,
+numbers formatted by this module, and font stacks from schema.FONTS. No string from the set's author reaches the
+stylesheet, so no value can close a rule, open a url() or end a <style>.
 """
 from __future__ import annotations
 
@@ -15,15 +15,18 @@ LAYERS = ('default', 'domain', 'context', 'user')
 
 
 def _hex(rgb: tuple) -> str:
+    """A colour of 8-bit numbers as #rrggbb."""
     return '#' + ''.join(f'{int(c):02x}' for c in rgb)
 
 
 def _num(value: float) -> str:
+    """A number as CSS: at most four decimals, no trailing zeros."""
     text = f'{float(value):.4f}'.rstrip('0').rstrip('.')
     return text or '0'
 
 
 def _scheme(tokens: ParsedTokens, scheme: str) -> list[str]:
+    """The colour declarations of one scheme, for the roles the set gives."""
     return [f'--m-color-{role}: {_hex(tokens.colors[role][scheme])};' for role in ROLES if role in tokens.colors]
 
 
@@ -31,7 +34,7 @@ _URL = re.compile(r'/tokens/(preview/[A-Za-z0-9_.-]+/)?assets/[0-9]+\.woff2\?v=[
 
 
 def _family(name: str, urls: dict) -> str | None:
-    """A family's stack: a shipped font's, or an uploaded one's under its own name (P8), with a fallback."""
+    """A family's stack: a shipped font's, or an uploaded one's under its own name, with a fallback."""
     if name in FONTS:
         return FONTS[name]
     asset = int(name[6:])
@@ -69,8 +72,8 @@ def declarations(tokens: ParsedTokens, urls: dict | None = None) -> list[str]:
 
 def compile_css(tokens: ParsedTokens, layer: str, urls: dict | None = None) -> str:
     """`tokens` as a stylesheet in cascade layer `tokens.<layer>`. Light colours on :root; dark ones when the browser
-    prefers dark and the page has not been set to light, and whenever it has been set to dark (`data-scheme`).
-    `urls` are the owner's uploaded fonts' addresses (id to URL, P8)."""
+    prefers dark and the page has not been set to light, and whenever it has been set to dark (`data-scheme`). `urls`
+    are the owner's uploaded fonts' addresses (id to URL)."""
     if layer not in LAYERS:
         raise ValueError(layer)
     light = declarations(tokens, urls) + _scheme(tokens, 'light')

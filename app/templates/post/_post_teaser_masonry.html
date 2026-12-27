@@ -15,7 +15,7 @@
     <div class="item{{ ' reported' if post.has_been_reported() }}{{ ' blocked' if content_blocked }}{{ ' blur' if blur_content }}"
         {% if content_blocked %} title="{{ _('Filtered: ') }}{{ content_blocked }}"{% endif %} id="post_{{ post.id }}">
         {% if post.image_id and not post.image.preview_available() %}
-            {#- our resizer could not copy it (usability L1): a tile that says so, not the full-size original #}
+            {#- our resizer could not copy it: a tile that says so, not the full-size original #}
             <div class="masonry_thumb masonry_no_preview p-3 small text-body-secondary">
                 <p class="mb-1">{{ _("We couldn't make a preview of this image.") }}</p>
                 {% if post.image.source_url or post.url -%}

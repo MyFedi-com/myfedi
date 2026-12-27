@@ -1,16 +1,18 @@
-// Unsent posts and comments survive a mis-tap, a crash or a closed tab, and leaving a page with unsent text asks first.
-//
-// - Drafts: the post composer's title and body (#title, #body), the comment box (#body) and each inline reply box
-//   (#textarea_in_reply_to_<id>) are saved to localStorage as they are typed, per page and per field, and put back
-//   into an empty field when the page is opened again. A draft is dropped when its form is sent (an inline reply: when
-//   htmx swaps its box away, on Comment or Cancel), after 14 days, and when the member logs out, so it does not
-//   outlive the session on a shared computer.
-// - Switching post type or community in the composer opens another page. The title, body, tags and community are
-//   carried over in sessionStorage. They used to go in cookies, which browsers drop over about 4 KB, so a long body
-//   was silently lost, and which went to the server with every request until they expired.
-// - Leaving a page while a tracked field holds unsent text asks the browser's "leave this page?" question.
-//
-// Everything degrades to doing nothing when storage is unavailable (private windows, blocked site data).
+/**
+ * Unsent posts and comments survive a mis-tap, a crash or a closed tab, and leaving a page with unsent text asks
+ * first.
+ *
+ * - Drafts: the post composer's title and body (#title, #body), the comment box (#body) and each inline reply box
+ *   (#textarea_in_reply_to_<id>) are saved to localStorage as they are typed, per page and per field, and put back
+ *   into an empty field when the page is opened again. A draft is dropped when its form is sent (an inline reply: when
+ *   htmx swaps its box away, on Comment or Cancel), after MAX_AGE_MS, and when the member logs out, so it does not
+ *   outlive the session on a shared computer.
+ * - Switching post type or community in the composer opens another page. The title, body, tags and community are
+ *   carried over in sessionStorage, not cookies: browsers drop a cookie over about 4 KB, which would lose a long body.
+ * - Leaving a page while a tracked field holds unsent text asks the browser's "leave this page?" question.
+ *
+ * Everything degrades to doing nothing when storage is unavailable (private windows, blocked site data).
+ */
 
 export const PREFIX = 'piefed-draft:';
 export const CARRY_PREFIX = 'piefed-carry:';
@@ -19,7 +21,7 @@ export const CARRIED_FIELDS = ['title', 'body', 'tags', 'communities'];
 const CARRY_LINKS = '#type_of_post a, form #community_picker a';
 const REPLY_BOX = 'textarea[id^="textarea_in_reply_to_"]';
 
-// The named storage, or null when the browser refuses it (reading window.localStorage itself can throw).
+/** The named storage, or null when the browser refuses it (reading window.localStorage itself can throw). */
 export function storageOf(win, name) {
     try {
         const storage = win[name];
@@ -32,11 +34,12 @@ export function storageOf(win, name) {
     }
 }
 
+/** The storage key for a field's draft on the page at `pathname`. */
 export function keyFor(pathname, field) {
     return PREFIX + pathname + '#' + field.id;
 }
 
-// The fields of `form` whose text is kept: a body, the title beside it, an inline reply box.
+/** The fields of `form` whose text is kept: a body, the title beside it, an inline reply box. */
 export function draftFields(form) {
     const fields = [];
     const body = form.querySelector('textarea#body');
@@ -54,6 +57,7 @@ export function draftFields(form) {
     return fields;
 }
 
+/** Keeps `value` under `key` with the time, or drops the draft when it is blank. Never throws. */
 export function save(storage, key, value, now) {
     try {
         if (value.trim()) {
@@ -66,7 +70,7 @@ export function save(storage, key, value, now) {
     }
 }
 
-// The saved text under `key`, or null when there is none, it is too old or it is not ours.
+/** The saved text under `key`, or null when there is none; one too old or not ours is removed. */
 export function load(storage, key, now) {
     const raw = storage.getItem(key);
     if (raw === null) {
@@ -84,6 +88,7 @@ export function load(storage, key, now) {
     return null;
 }
 
+/** The storage's keys that start with `prefix`, collected first, since removing one shifts the others. */
 function keysWith(storage, prefix) {
     const keys = [];
     for (let i = 0; i < storage.length; i++) {
@@ -95,17 +100,20 @@ function keysWith(storage, prefix) {
     return keys;
 }
 
-// Drops every draft older than MAX_AGE_MS, or unreadable.
+/** Drops every draft older than MAX_AGE_MS, or unreadable. */
 export function sweep(storage, now) {
     keysWith(storage, PREFIX).forEach(key => load(storage, key, now));
 }
 
+/** Drops every draft. */
 export function clearAll(storage) {
     keysWith(storage, PREFIX).forEach(key => storage.removeItem(key));
 }
 
-// Switching post type or community: keep the four composer fields for the page the link opens. `carried` is told
-// when they all were, so leaving for that page does not ask about text that is not being lost.
+/**
+ * Switching post type or community: keeps the four composer fields for the page the link opens. `carried` is told
+ * when they all were, so leaving for that page does not ask about text that is not being lost.
+ */
 export function setupCarry(doc, session, carried = () => {}) {
     doc.querySelectorAll(CARRY_LINKS).forEach(link => {
         link.addEventListener('click', () => {
@@ -124,7 +132,7 @@ export function setupCarry(doc, session, carried = () => {}) {
     });
 }
 
-// On the composer, put carried fields back, once. Returns whether any was.
+/** On the composer, puts carried fields back, once. Returns whether any was. */
 export function restoreCarried(doc, session) {
     if (!doc.getElementById('type_of_post')) {
         return false;
@@ -142,11 +150,15 @@ export function restoreCarried(doc, session) {
     return restored;
 }
 
-// Whether `field` holds text the member typed and has not sent.
+/** Whether `field` holds text the member typed and has not sent. */
 export function unsent(field) {
     return field.isConnected !== false && field.value.trim() !== '' && field.value !== field.defaultValue;
 }
 
+/**
+ * Starts all of it on a page. The returned `scan` tracks forms added since, and `prune` forgets fields that have left
+ * the page; both also run on htmx's events.
+ */
 export function setupDrafts(doc, win, now = () => Date.now()) {
     const storage = storageOf(win, 'localStorage');
     const session = storageOf(win, 'sessionStorage');

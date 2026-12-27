@@ -57,21 +57,21 @@ def search_for_feed(address: str, allow_fetch: bool = True, retry: bool = False,
     feed, else, with `allow_fetch`, the one WebFinger finds. None for one this storefront hides from its reader
     (`feed_shown_here`), who is signed in when `signed_in` says so (a worker passes True)."""
     if address.startswith('~'):
-        # exactly two parts: feed_add_remote accepts any '~...@...' string
         parts = address[1:].split('@')
         if len(parts) != 2:
             return None
         name, server = parts
 
-        # One of ours is never banned (plan C4), by is_hosted_server, the rule the allowlist and ban gates share
+        # One of ours is never banned, by is_hosted_server, the rule the allowlist and ban gates share
         banned = None if is_hosted_server(server) else BannedInstances.query.filter_by(domain=server).first()
         if banned:
             reason = f" Reason: {banned.reason}" if banned.reason is not None else ''
             raise Exception(f"{server} is blocked.{reason}")  # todo: create custom exception class hierarchy
 
         hosted = domain_for_host(server)
-        if hosted:   # one of ours: that domain's own feed, or none. Never fetched (it would be a self-request)
-            # nor one hidden here: an onion feed is found on the onion only (task 7)
+        # one of ours: that domain's own feed, or none; fetching it would be a request to ourselves
+        if hosted:
+            # nor one hidden here: an onion feed is found on the onion only
             return Feed.query.filter(local_named(Feed, name, hosted), feeds_shown_here_clause(signed_in)).first()
 
         already_exists = Feed.query.filter_by(ap_id=address[1:]).first()
@@ -98,7 +98,6 @@ def search_for_feed(address: str, allow_fetch: bool = True, retry: bool = False,
 
         if webfinger_data.status_code == 200:
             webfinger_json = webfinger_data.json()
-            # a remote host's document, so the types are checked (D1397)
             if not isinstance(webfinger_json, dict) or not isinstance(webfinger_json.get('links'), list):
                 return None
             for links in webfinger_json['links']:
@@ -115,10 +114,10 @@ def search_for_feed(address: str, allow_fetch: bool = True, retry: bool = False,
                         feed_json = feed_data.json()
                         feed_data.close()
                         if feed_json['type'] == 'Feed':
-                            handle = canonical_handle(feed_json, name, server, prefix='~')   # interop C1 item 9
+                            handle = canonical_handle(feed_json, name, server, prefix='~')
                             if handle is None:
                                 return None
-                            name, server, feed_json = handle   # the origin's document, never an alias's copy
+                            name, server, feed_json = handle  # the origin's document, never an alias's copy
                             feed = actor_json_to_model(feed_json, name, server)
                             if feed:
                                 initialise_new_communities(feed)
@@ -142,9 +141,9 @@ def feed_to_leave(actor, signed_in: bool | None = None) -> Feed | None:
 
 def feed_communities_for_edit(feed_id: int) -> str:
     return_value = []
-    shown = shown_feed_communities(Community.query.filter(Community.banned == False), True)   # not one hidden here
+    shown = shown_feed_communities(Community.query.filter(Community.banned == False), True)
     for community in shown.join(FeedItem, FeedItem.community_id == Community.id).filter(FeedItem.feed_id == feed_id).all():
-        return_value.append(community.lemmy_link().lstrip('!'))   # named by its own home domain, whichever storefront this is
+        return_value.append(community.lemmy_link().lstrip('!'))
     return "\n".join(sorted(return_value))
 
 

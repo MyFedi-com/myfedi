@@ -1,3 +1,5 @@
+/* The modern UI's reset, the first of its own layers: every margin, size and font a browser sets by itself is
+   levelled here, so a page's text must get its spacing back from components.css or classic-compat.css. */
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { margin: 0; }

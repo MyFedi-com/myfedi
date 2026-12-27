@@ -49,12 +49,11 @@ def run_search():
     search_for = request.args.get('search_for', 'posts')
     nsfw = request.args.get('nsfw', '')
     minimum_upvote = request.args.get('minimum_upvote', '')
-    # the template re-renders the raw string, so the parsed value is its own
-    # name; a value that is not a number filters nothing rather than crashing
     minimum_upvote_value = request.args.get('minimum_upvote', type=int)
-    media = request.args.get('media', '') == '1'          # D24: videos and podcasts only
+    media = request.args.get('media', '') == '1'
     external_allowed = get_setting('discovery_external_search', True)
-    external = external_allowed and request.args.get('external', '') == '1'   # D24: off unless ticked
+    # off unless ticked: the query leaves this server
+    external = external_allowed and request.args.get('external', '') == '1'
 
     community_id = request.args.get('community_id', 0, int)
     if community_id == 0 and community:
@@ -66,16 +65,14 @@ def run_search():
             if not "@" in community:
                 community = community + "@" + current_app.config['SERVER_NAME']
             community_obj = search_for_community(community, allow_fetch=False)
-            if community_obj and not hidden_here(community_obj):   # one hidden from this reader names none (F6, m7)
+            if community_obj and not hidden_here(community_obj):  # one hidden from this reader names none
                 community_id = community_obj.id
     elif community_id and ((row := found_here(Community, community_id)) is None or hidden_here(row)):
-        community_id = 0   # an id hidden from this reader, or nobody's, names no community to search in (F6, m7)
+        community_id = 0  # hidden from this reader, or nobody's
 
     if q != '' or type != 0 or language_id != 0 or community_id != 0 or nsfw != '' or minimum_upvote != '' or media:
         posts = None
         wider_videos = []
-        # set beside posts and replies, or a search_for naming neither branch
-        # reaches the render with both names unbound
         next_url = prev_url = None
         db.session.execute(text("SET work_mem = '100MB';"))
         if search_for == 'posts':
@@ -116,14 +113,14 @@ def run_search():
             else:
                 posts = posts.filter(Post.from_bot == False)
                 posts = posts.filter(Post.nsfl == False)
-                posts = posts.filter(Post.nsfw == False)  # D798: logged-out readers never see NSFW
+                posts = posts.filter(Post.nsfw == False)
 
             if minimum_upvote_value is not None:
                 posts = posts.filter(Post.up_votes - Post.down_votes >= minimum_upvote_value)
             posts = posts.filter(Post.indexable == True)
             if user_id != 0:
                 posts = posts.filter(Post.user_id == user_id)
-            if q:   # never None (read as a stripped string above); an empty query searches nothing out
+            if q:
                 posts = posts.search(q, sort=True if sort_by == '' else False)
             if type != 0:
                 posts = posts.filter(Post.type == type)
@@ -183,7 +180,7 @@ def run_search():
             replies = replies.filter(PostReply.indexable == True)
             if user_id != 0:
                 replies = replies.filter(PostReply.user_id == user_id)
-            if q:   # never None (read as a stripped string above); an empty query searches nothing out
+            if q:
                 replies = replies.search(q, sort=True if sort_by == '' else False)
             if type != 0:
                 replies = replies.filter(Post.type == type)
@@ -266,7 +263,7 @@ def retrieve_remote_post():
     new_post = None
     if form.validate_on_submit():
         address = form.address.data.strip()
-        if is_hosted_uri(address):   # one of our own domains: the local post here, never fetched (follow-up F2)
+        if is_hosted_uri(address):  # one of our own domains: the local post, never fetched
             new_post = hosted_post_for_viewer(address)
             if new_post is not None:
                 return redirect(url_for('activitypub.post_ap', post_id=new_post.id))

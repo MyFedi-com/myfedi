@@ -1,7 +1,7 @@
-"""Pixelfed both ways (spec 2026-10-28 §3.6): PieFed alice's image posts and albums show natively in Pixelfed erin's
+"""Pixelfed both ways: PieFed alice's image posts and albums show natively in Pixelfed erin's
 home feed, and erin's albums come into PieFed whole. Replies, likes, boosts, edits and deletes cross in both
 directions. Pixelfed fans a post out to home feeds from its own queues, which can take over 45 s, so those waits are
-150 s; every wait is bounded (spec §8.1)."""
+150 s; every wait is bounded."""
 import io
 import uuid
 
@@ -68,11 +68,9 @@ def pixelfed_media(status):
     return [(media['url'], media['description']) for media in status['media_attachments']]
 
 
-# --- PieFed to Pixelfed ---
-
 def test_an_album_shows_in_the_pixelfed_home_feed_whole(piefed, pixelfed, erin_follows_alice):
-    """Every picture, in order, with its alt text; the WebP as the JPEG Pixelfed takes (R3, R5). Since the gallery
-    ruling (spec 2026-11-01 G-5) `gallery` is every picture of the post and `url` is not used."""
+    """Every picture, in order, with its alt text; the WebP as the JPEG Pixelfed takes. `gallery` is
+    every picture of the post and `url` is not used."""
     marker = uuid.uuid4().hex[:6]
     urls = [upload(piefed, (200, 0, 0)), upload(piefed, (0, 200, 0), 'WEBP'), upload(piefed, (0, 0, 200), 'PNG')]
     post = piefed.post(f'Album {marker}', f'Album {marker}', piefed.microblogs_id(),
@@ -88,7 +86,7 @@ def test_an_album_shows_in_the_pixelfed_home_feed_whole(piefed, pixelfed, erin_f
 
 
 def test_an_edit_and_a_delete_reach_pixelfed(piefed, pixelfed, erin_follows_alice):
-    """The delivery reaches Pixelfed's shared inbox (P1) and the Delete names a Tombstone (P2)."""
+    """The delivery reaches Pixelfed's shared inbox and the Delete names a Tombstone."""
     marker = uuid.uuid4().hex[:6]
     post = piefed.post(f'Edit {marker}', f'Before {marker}', piefed.microblogs_id(), url=upload(piefed, (9, 99, 9)),
                        alt_text=f'alt {marker}')
@@ -117,8 +115,6 @@ def test_a_reply_a_like_and_a_boost_come_back(piefed, pixelfed, erin_follows_ali
              timeout=90, interval=2)
 
 
-# --- Pixelfed to PieFed ---
-
 def stored(db, uri):
     def find():
         rows = query(db, 'select id from post where ap_id = %s', uri)
@@ -135,8 +131,8 @@ def test_a_pixelfed_album_arrives_whole(pixelfed, alice_follows_erin, db):
 
     post_id = stored(db, status['uri'])
 
-    # every picture is a gallery row, weights 0.. (spec 2026-11-01 G-1); post.image is the thumbnail, a copy of the first
-    # picture and never a gallery row (G-3)
+    # every picture is a gallery row, weights 0..; post.image is the thumbnail, a copy of the first picture and never
+    # a gallery row
     alts = query(db, 'select f.alt_text from post_file pf join file f on f.id = pf.file_id '
                      'where pf.post_id = %s and pf.weight >= 0 order by pf.weight', post_id)
     assert [alt for (alt,) in alts] == [f'alt0 {marker}', f'alt1 {marker}', f'alt2 {marker}']
@@ -145,7 +141,7 @@ def test_a_pixelfed_album_arrives_whole(pixelfed, alice_follows_erin, db):
 
 
 def test_a_sensitive_pixelfed_post_arrives_behind_its_warning(pixelfed, alice_follows_erin, db):
-    """R4: the warning is the title, the caption is collapsed behind it, the image blurred (nsfw)."""
+    """The warning is the title, the caption is collapsed behind it, the image blurred (nsfw)."""
     marker = uuid.uuid4().hex[:6]
     status = pixelfed.post(f'Caption {marker}', [pixelfed.upload(picture((5, 5, 5)), 's.jpg')],
                            sensitive=True, spoiler_text=f'cw {marker}')

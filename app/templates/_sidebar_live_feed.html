@@ -1,5 +1,5 @@
-{#- The sidebar's live feed box (spec 2026-11-22-sidebar-live-feed): signed-in readers only, because its posts come
-    from a login-only fragment. Filled and kept current by static/js/live_feed.js. -#}
+{# The sidebar's live feed box: signed-in readers only, because its posts come from a login-only fragment. Filled and
+   kept current by static/js/live_feed.js. -#}
 {% if current_user.is_authenticated -%}
 <div class="card" id="live_feed_card">
     <div class="card-header d-flex align-items-center justify-content-between">

@@ -1,3 +1,5 @@
+{# One role (admin.admin_role): its permissions, the subscriptions that give it, and its grants with a form to add
+   one. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

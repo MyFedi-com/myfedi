@@ -182,18 +182,10 @@ deploy/
 # Local git worktrees created for isolated feature work
 .worktrees/
 
-# libFuzzer working corpus. tests/fuzz/run_campaign.py writes every
-# coverage-increasing unit it finds here, so a later campaign resumes from it;
-# the reviewable corpus is tests/fuzz/corpus/, which only ever holds
-# hand-written seeds and reproducers for real findings.
+# libFuzzer's working corpus, which a later campaign resumes from; the reviewed corpus is tests/fuzz/corpus/.
 tests/fuzz/.work/
 
-# User scratch files (ad-hoc coverage/debug output). Untracked scratch_*
-# files kept showing up in `git status` as apparent debris and getting
-# deleted by agents that assumed they were disposable -- they are the
-# user's own working files. Note: scratch_cov.json is already tracked;
-# .gitignore has no effect on a file git already tracks, so this does not
-# change its tracked status.
+# The user's own working files, not debris: leave them in place.
 scratch_*
 
 # Interop harness secrets and tokens

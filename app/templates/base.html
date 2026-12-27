@@ -286,7 +286,7 @@
                                                 <a class="dropdown-item{% if active_child == 'read_posts' %} active{% endif %}" href="/read-posts">{{ _('Read Posts') }}</a>
                                             </li>
                                         {% endif -%}
-                                        {% if modern_offered() -%}{# modern UI P0 task 7: only where it is offered #}
+                                        {% if modern_offered() -%}
                                         <li>
                                             <form method="post" action="{{ url_for('ui.switch') }}"><input type="hidden" name="csrf_token" value="{{ cs }}"><input type="hidden" name="ui" value="modern"><button type="submit" class="dropdown-item">{{ _('Try the modern interface') }}</button></form>
                                         </li>
@@ -302,7 +302,7 @@
                                     <a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="/admin/" aria-haspopup="true" aria-expanded="false">{{ _('Admin') }}</a>
                                     <ul class="dropdown-menu text-end text-lg-start">
                                       <li><a class="dropdown-item{{ ' active' if request.endpoint == 'admin.admin_home' }}" href="{{ url_for('admin.admin_home') }}">{{ _('Home') }}</a></li>
-                                      {% for section in admin_navigation(active_child if active_child is defined else None) -%}{# the admin sections (D1) #}
+                                      {% for section in admin_navigation(active_child if active_child is defined else None) -%}
                                       <li><a class="dropdown-item{{ ' active' if section.current }}" href="{{ section.url }}">{{ section.label }}</a></li>
                                       {% endfor -%}
                                     </ul>
@@ -376,7 +376,7 @@
             <a class="nav-link py-2 small" href="/explore"><span class="fe fe-explore"></span><br>{{ _('Explore') }}</a>
             {% endif -%}
             <a class="nav-link py-2 small" href="/communities"><span class="fe fe-communities"></span><br>{{ _('Communities') }}</a>
-            {# Creating a post used to be only an unlabelled "+" inside the collapsed menu on a phone #}
+            {# Labelled, and outside the collapsed menu, so a phone shows how to create a post. #}
             {% if current_user.is_authenticated and not view_actor -%}
                 <a class="nav-link py-2 small" href="{% if community %}{{ url_for('community.add_post', actor=community.link()) }}{% else %}{{ url_for('main.add_post') }}{% endif %}" id="mobile-create-link"><span class="fe fe-plus" aria-hidden="true"></span><br>{{ _('Create') }}</a>
             {% endif -%}
@@ -430,10 +430,10 @@
         only on a page that counts as a visit (usage_stats.usage_beacon) -#}
     <script type="module" src="{{ url_for('static', filename='js/usage_beacon.js', changed=getmtime('js/usage_beacon.js')) }}" nonce="{{ nonce }}" id="usage-beacon" data-url="{{ url_for('main.usage_script') }}"></script>
     {% endif -%}
-    {# a form back with errors: its first invalid field takes focus (form_errors.js, usability A9) #}
+    {# a form back with errors: its first invalid field takes focus #}
     <script type="module" src="{{ url_for('static', filename='js/form_errors.js', changed=getmtime('js/form_errors.js')) }}" nonce="{{ nonce }}"></script>
     {% if current_user.is_authenticated -%}
-        {# drafts of unsent posts and comments, and the post-type switch's carry-over (compose_drafts.js) #}
+        {# also carries what was typed across a post-type switch #}
         <script type="module" src="{{ url_for('static', filename='js/compose_drafts.js', changed=getmtime('js/compose_drafts.js')) }}" nonce="{{ nonce }}"></script>
         <script type="module" src="{{ url_for('static', filename='js/vote_feedback.js', changed=getmtime('js/vote_feedback.js')) }}" nonce="{{ nonce }}"></script>
         <script type="module" src="{{ url_for('static', filename='js/alt_text.js', changed=getmtime('js/alt_text.js')) }}" nonce="{{ nonce }}"></script>

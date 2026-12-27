@@ -13,14 +13,15 @@ TIMEOUT_SECONDS = 20
 
 
 def btcpay_config() -> dict | None:
-    """The address and store, which aren't secret, with the key and signing secret, which are sealed."""
+    """The address and store, which aren't secret, with the key and signing secret, which are sealed. None while BTCPay
+    is off, which it also is without a valid key to unseal them: the site carries on."""
     row = PaymentProvider.query.filter_by(kind=KIND).first()
     if row is None or not row.enabled or not row.credentials:
         return None
     try:
         return {**(row.settings or {}), **unseal(row.credentials)}
     except CredentialsUnavailable:
-        return None   # C4: no valid key means this is off, and the site carries on
+        return None
 
 
 def btcpay_request(method: str, config: dict, path: str, **kwargs) -> dict | list:
@@ -41,8 +42,8 @@ def btcpay_request(method: str, config: dict, path: str, **kwargs) -> dict | lis
 
 
 def read_rate(config: dict, currency: str) -> Decimal:
-    """What one bitcoin costs in `currency` now, from the store's own rate source (plan 2026-11-15 B1). Needs the key
-    permission btcpay.store.canviewstoresettings."""
+    """What one bitcoin costs in `currency` now, from the store's own rate source. Needs the key permission
+    btcpay.store.canviewstoresettings."""
     pair = f'BTC_{currency.upper()}'
     answer = btcpay_request('GET', config, '/rates', params={'currencyPair': pair})
     found = next((entry for entry in answer if isinstance(entry, dict) and entry.get('currencyPair') == pair), None) \

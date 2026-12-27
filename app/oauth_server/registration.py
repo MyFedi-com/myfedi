@@ -7,7 +7,7 @@ REFUSED_SCHEMES = frozenset(('javascript', 'data', 'vbscript', 'file', 'blob'))
 
 
 class Invalid(ValueError):
-    pass
+    """A registration refused. Its text goes to the app's developer, or to the log for a metadata document."""
 
 
 def redirect_uri(uri) -> str:
@@ -51,6 +51,8 @@ def website(value) -> str | None:
 
 
 def redirect_uris(value) -> list[str]:
+    """The redirect URIs an app registers, from a list or a whitespace-separated string, each checked. An empty
+    one is refused."""
     if isinstance(value, str):
         value = value.split()
     if not isinstance(value, list) or not value:

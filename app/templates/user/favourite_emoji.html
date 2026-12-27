@@ -1,15 +1,17 @@
+{# The member's favourite emoji (user.user_favourite_emoji): their list, then the emoji search. Every change is a POST
+   answered with a redirect back, so the page works with scripts off; with them, the search updates as you type (htmx
+   takes this page's #emoji_search_results). -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}
     {% extends "base.html" -%}
 {% endif -%}
 {% set active_child = 'settings' %}
-{#- Favourite emoji (spec 2026-12-10-favourite-emoji): the member's list, then the emoji search. Every change is a
-    POST answered with a redirect back, so the page works with scripts off; with them, the search updates as you type
-    (htmx takes this page's #emoji_search_results). -#}
+{# One emoji as an image. No referrer goes to the server that hosts it. -#}
 {% macro glyph(emoji) -%}
 <img class="custom-emoji favourite-emoji-img" src="{{ emoji.url }}" alt="{{ emoji.token }}" loading="lazy" referrerpolicy="no-referrer">
 {%- endmacro %}
+{# The server an emoji comes from, or that it is this site's. -#}
 {% macro source(emoji) -%}
 <span class="text-muted small">{{ sources.get(emoji.instance_id) or _('this site') }}</span>
 {%- endmacro %}

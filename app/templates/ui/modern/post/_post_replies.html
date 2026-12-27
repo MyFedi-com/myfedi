@@ -1,6 +1,6 @@
-{#- A post's comments (plan P1 task 8; mockup Thread): sort pills, the tree, and comments from the other communities
-    a post was crossposted to. Reads replies, more_replies and sort as classic post/_post_replies.html does; the
-    lazy-load fragment (post/post_reply_lazy.html) renders this too. -#}
+{#- A post's comments, included by post/post.html and post/post_reply_lazy.html: sort pills, the tree, and comments from
+    the other communities a post was crossposted to. Reads replies, more_replies and sort as classic
+    post/_post_replies.html does. -#}
 {% from 'ui/modern/_components/layout.html' import sorts with context -%}
 {% if replies or more_replies -%}
 {% set reply_count = post.reply_count_cross_posted if post.reply_count_cross_posted else post.reply_count -%}

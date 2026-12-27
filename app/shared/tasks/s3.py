@@ -1,4 +1,5 @@
-"""The task that deletes files from the S3 bucket. On its own, as the models queue it and the other tasks import them."""
+"""The task that deletes files from the S3 bucket. On its own, as the models queue it and the other tasks import them.
+"""
 import boto3
 from flask import current_app
 
@@ -8,9 +9,11 @@ from app.extensions import celery
 # The name it always had: a task queued before an update is run after it.
 @celery.task(name='app.shared.tasks.maintenance.delete_from_s3')
 def delete_from_s3(s3_files_to_delete):
+    """Celery task: delete the objects with these keys from the bucket, in one request. Keys it could not delete are not
+    reported."""
     delete_payload = {
         'Objects': [{'Key': key} for key in s3_files_to_delete],
-        'Quiet': True  # Optional: if True, successful deletions are not returned
+        'Quiet': True
     }
     boto3_session = boto3.session.Session()
     s3 = boto3_session.client(

@@ -1,6 +1,6 @@
-"""Mastodon people (interop D24): the top MAX_SERVERS servers from joinmastodon.org, then one page of
-each server's local profile directory. The directory lists only accounts that opted in (`discoverable`);
-a row that says otherwise, or a bot, is dropped here as well."""
+"""Mastodon people: the top MAX_SERVERS servers from joinmastodon.org, then one page of each server's local profile
+directory. The directory lists only accounts that opted in (`discoverable`); a row that says otherwise, or a bot, is
+dropped here as well."""
 from flask import current_app
 
 from app.discovery import KIND_PERSON, sources
@@ -27,6 +27,8 @@ def top_mastodon_servers(servers) -> list[str]:
 
 
 def account_to_entry(account, domain: str) -> dict | None:
+    """One directory account as a normalised entry, or None for a bot, an account that did not opt in, or a bad
+    username."""
     if not isinstance(account, dict) or account.get('discoverable') is not True or account.get('bot') is True:
         return None
     username = account.get('username')

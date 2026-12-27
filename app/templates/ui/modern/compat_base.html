@@ -1,9 +1,8 @@
-{#- The compatibility shell (modern UI spec §3.2, MU20; plan P0 task 3): a classic page that has no modern template
-    renders inside modern chrome. Its `extends "base.html"` resolves here (app.ui.modern_name). The page's own blocks
-    (app_content, extra_css, schema_org, scripts, end_scripts; content or navbar where a page replaces them) land in
-    modern base.html's blocks of the same names. Bootstrap's CSS loads into the bottom cascade layer, so every modern
-    rule beats it; its JS and the classic scripts load in `compat_scripts`, a block no classic page defines, so a page's own
-    end_scripts still follow them. -#}
+{#- The compatibility shell: a classic page that has no modern template renders inside modern chrome. Its `extends
+    "base.html"` resolves here (app.ui.modern_name). The page's own blocks (app_content, extra_css, schema_org, scripts,
+    end_scripts; content or navbar where a page replaces them) land in modern base.html's blocks of the same names.
+    Bootstrap's CSS loads into the bottom cascade layer, so every modern rule beats it; its JS and the classic scripts
+    load in `compat_scripts`, a block no classic page defines, so a page's own end_scripts still follow them. -#}
 {% extends 'ui/modern/base.html' %}
 {#- Not a modern page: its htmx fragments are classic ones (app.ui.page_is_modern). -#}
 {% block page_header %}{% endblock %}

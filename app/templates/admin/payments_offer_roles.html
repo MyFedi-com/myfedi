@@ -1,3 +1,5 @@
+{# The roles an offer's members hold while they have it, or those of complimentary membership
+   (admin.admin_payments_offer_roles). A role the viewer could not grant is shown but disabled. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

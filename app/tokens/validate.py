@@ -1,12 +1,12 @@
-"""Validating a token set (modern UI spec §5.2): types and bounds for every token, then WCAG contrast for every pair.
+"""Validating a token set: types and bounds for every token, then WCAG contrast for every pair.
 
 `parse(data)` never raises, whatever JSON it is given: it returns the set in a normalised form and a list of named
-failures. Nothing from the input survives except numbers this module checked and names it looked up, so the
-compiler (app.tokens.compile) never sees a string an author wrote.
+failures. Nothing from the input survives except numbers this module checked and names it looked up, so the compiler
+(app.tokens.compile) never sees a string an author wrote.
 
 Contrast is the WCAG 2.x relative-luminance ratio, computed by coloraide (`wcag21`) on the colour as it is served: each
-component rounded to 8 bits, as the compiled stylesheet's hex has it. A pair passes when its unrounded ratio is at
-least the threshold; failures report the ratio rounded down to two decimals, so a reported 4.49 never passed.
+component rounded to 8 bits, as the compiled stylesheet's hex has it. A pair passes when its unrounded ratio is at least
+the threshold; failures report the ratio rounded down to two decimals, so a reported 4.49 never passed.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from coloraide import Color
 
 from app.tokens.schema import DIMENSIONS, FAMILIES, FLAGS, FONTS, NUMBERS, PAIRS, ROLES, SCHEMES
 
-MAX_BYTES = 64 * 1024   # a set is a few kilobytes; anything near this is not a token set
+MAX_BYTES = 64 * 1024   # a real set is a few kilobytes
 
 
 @dataclass
@@ -28,7 +28,7 @@ class ParsedTokens:
     numbers: dict = field(default_factory=dict)     # path -> float
     dimensions: dict = field(default_factory=dict)  # path -> float (px)
     flags: dict = field(default_factory=dict)       # path -> bool
-    banner: dict | None = None                      # {'asset', 'alt', 'decorative', 'focus'} (P8)
+    banner: dict | None = None                      # {'asset', 'alt', 'decorative', 'focus'}
 
 
 def _number(value) -> float | None:
@@ -51,6 +51,7 @@ def _token(node, path: str, kind: str, failures: list):
 
 
 def _colour(node, path: str, failures: list):
+    """A colour token as 8-bit (r, g, b), or None with its failure named."""
     value = _token(node, path, 'color', failures)
     if value is None:
         return None
@@ -86,6 +87,7 @@ def _group(data, path: tuple, failures: list):
 
 
 def _unknown(data: dict, failures: list) -> None:
+    """Names every group and token the format does not have."""
     allowed = {'color': set(ROLES), 'type': {'body', 'heading', 'scale', 'line-height'},
                'shape': {'radius', 'border'}, 'density': None, 'motion': {'reduce'}, 'imagery': {'banner'},
                '$schema': None,
@@ -101,6 +103,7 @@ ALT_MAX = 500
 
 
 def _asset_id(value) -> int | None:
+    """The upload id in `asset:<id>`, or None for anything else."""
     if isinstance(value, str) and value.startswith('asset:') and value[6:].isascii() and value[6:].isdigit() and \
             len(value) < 20:
         return int(value[6:])
@@ -134,9 +137,9 @@ def _banner(node, assets: dict, failures: list) -> dict | None:
 
 
 def parse(data, contrast: bool = True, assets: dict | None = None) -> tuple[ParsedTokens | None, list[str]]:
-    """`data` (parsed JSON) as a ParsedTokens, with every failure named; None when anything failed. A draft is
-    parsed with `contrast` False: types and bounds only (spec §5.2: saving a draft does not need contrast). `assets`
-    is the owner's uploads (id to 'font' or 'image', P8), which a set may name; without it, none may be named."""
+    """`data` (parsed JSON) as a ParsedTokens, with every failure named; None when anything failed. A draft is parsed
+    with `contrast` False: types and bounds only (saving a draft does not need contrast). `assets` is the owner's
+    uploads (id to 'font' or 'image'), which a set may name; without it, none may be named."""
     assets = assets or {}
     failures: list[str] = []
     if not isinstance(data, dict):
@@ -163,7 +166,7 @@ def parse(data, contrast: bool = True, assets: dict | None = None) -> tuple[Pars
                 if isinstance(value, str) and value in FONTS:
                     tokens.families[path] = value
                 elif assets.get(_asset_id(value)) == 'font':
-                    tokens.families[path] = value   # an uploaded font of this owner's (P8)
+                    tokens.families[path] = value
                 else:
                     failures.append(f'{".".join(path)}: must be one of {", ".join(sorted(FONTS))}, or a font '
                                     'uploaded for this theme')

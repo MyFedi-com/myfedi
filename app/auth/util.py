@@ -76,7 +76,7 @@ def ip2location(ip: str):
             return {}
         url = 'http://ipinfo.io/' + ip + '?token=' + current_app.config['IPINFO_TOKEN']
         # `get_country` runs on every registration and login, so an ipinfo.io outage must not raise: the country is
-        # unknown (D1159).
+        # unknown
         try:
             response = get_request(url)
             data = response.json() if response.status_code == 200 else None
@@ -86,7 +86,7 @@ def ip2location(ip: str):
             return {}
         cache.set('ip_' + ip, data, timeout=86400)
 
-    # ipinfo answers a private or reserved address with no city, region or country (D1160).
+    # ipinfo answers a private or reserved address with no city, region or country
     if 'country' not in data:
         return {}
     return {'city': data.get('city', ''), 'region': data.get('region', ''),
@@ -98,8 +98,8 @@ def get_country(ip: str, fallback: Any = '', user=None) -> str:
     # An onion account has no country, so its address is not sent to ipinfo.
     if user is not None and is_onion_account(user):
         return fallback
-    # An onion request is not geolocated: its address is the tor container's, and a country header on it was written
-    # by the client, not by a CDN.
+    # An onion request is not geolocated: its address is the tor container's, and a country header on it was written by
+    # the client, not by a CDN
     if is_onion_request():
         return fallback
     country_header = current_app.config['COUNTRY_SOURCE_HEADER']
@@ -114,9 +114,8 @@ def get_country(ip: str, fallback: Any = '', user=None) -> str:
 
 def no_admins_logged_in_recently():
     """Whether nobody who may approve registrations has been seen for a week. One who has never signed in counts as
-    absent (D1161)."""
+    absent."""
     a_week_ago = utcnow() - timedelta(days=7)
-    # the admins, and whoever else may approve registrations: those who would notice an abandoned open instance
     for user in recipients_for('approve registrations'):
         if user.last_seen is not None and user.last_seen > a_week_ago:
             return False
@@ -133,8 +132,6 @@ def notify_admins_of_registration(application):
 
     targets_data = {'gen': '0', 'application_id': application.id, 'user_id': application.user_id}
 
-    # The admins, and the holders of `approve registrations` instance-wide or on the applicant's domain (RB13): each
-    # account once, however many of those it is (D1162).
     recipients = recipients_for('approve registrations', on=db.session.get(User, application.user_id))
 
     for admin in recipients:
@@ -163,7 +160,7 @@ def create_registration_application(user, answer):
     return application
 
 def invalid_login_message():
-    """One answer for every way a login can fail, so it never tells which accounts exist (D1131).
+    """One answer for every way a login can fail, so it never tells which accounts exist.
 
     The reset link is shown for every failure, so it distinguishes nothing.
     """
@@ -175,7 +172,6 @@ def invalid_login_message():
 def handle_abandoned_open_instance():
     if g.site.registration_mode == "Open" and no_admins_logged_in_recently():
         # `g.site` is a transient copy built from get_site_as_dict(), so the row itself is written and the memo cleared
-        # (D1137).
         g.site.registration_mode = "Closed"
         site = db.session.get(Site, 1)
         if site is not None and site.registration_mode == "Open":
@@ -185,16 +181,15 @@ def handle_abandoned_open_instance():
 
 
 def register_on_paid_domain(form):
-    """/register where it costs a first fee (M10), for any of the domain's tiers (paid membership plan M3). Only the
-    site's Closed mode closes it: payment is the gate, so no application question applies, and money isn't taken for an
-    application an admin may refuse (plan S10). It does not reach OAuth, LDAP or a directory's password (C10, S11). An
-    admin's gift code admits for free on any domain that sells its tier, a discount code takes money off, and with
-    referral codes on, a referral code admits with what it gives there (M4, RC10); an empty one means paying."""
+    """/register where it costs a first fee, for any of the domain's tiers. Only the site's Closed mode closes it:
+    payment is the gate, so no application question applies, and money isn't taken for an application an admin may
+    refuse. It does not reach OAuth, LDAP or a directory's password. An admin's gift code admits for free on any
+    domain that sells its tier, a discount code takes money off, and with referral codes on, a referral code admits
+    with what it gives there; an empty one means paying.
+    """
     offer = registration_offer()
     tiers = registration_tiers()
     tier_groups = False
-    # An admin's gift or discount code, on any paid domain that sells its tier; a referral code, with referral codes on,
-    # on any that takes them (owner 2026-11-20)
     here = current_storefront()
     referral = referral_mode_on(g.site) and takes_referral_codes(here)
     if g.site.registration_mode != 'Closed' and offer is not None:
@@ -213,7 +208,6 @@ def register_on_paid_domain(form):
         tier_groups = ask_in_groups(form, tiers, offer)
         if request.method == 'GET':
             form.tier.data = form.tier.data or offer.id
-            # a referral link (RC9) or a gift or discount code's link fills the code in
             form.question.data = normalise(request.args.get('ref') or request.args.get('code'))
         if request.method == 'POST' and not onion_proof_refused(form, 'register') and form.validate_on_submit():
             if (form.question.data or '').strip():
@@ -225,15 +219,15 @@ def register_on_paid_domain(form):
                 if gift is not None:
                     form.question.errors = list(form.question.errors) + [_('That code cannot be used on this site.')]
                     return render_registration_form(form, paid_offer=offer, tiers=tiers, tier_groups=tier_groups)
-                if discount is not None:   # taken off the first payment of the tier chosen (plan phase 3 D1)
+                if discount is not None:
                     chosen = registration_offer(form.tier.data) if form.tier.data else offer
                     if chosen.id == (form.tier.data or offer.id) and discounted(discount, chosen) is not None:
                         return process_registration_form(form, paid=True, tier=chosen, discount=discount)
                     form.question.errors = list(form.question.errors) + [_('That code cannot be used for this tier.')]
                     return render_registration_form(form, paid_offer=offer, tiers=tiers, tier_groups=tier_groups)
                 if referral:
-                    # A referral code that gives a discount admits a paying account with it held (plan 2026-11-16 R4,
-                    # R5); any other goes the referral path: free, with its gift, or refused if the code is wrong
+                    # A referral code that gives a discount admits a paying account with it held; any other goes the
+                    # referral path: free, with its gift, or refused if the code is wrong
                     referrer = referrer_for(form.question.data, here)
                     discount = referral_discount(referrer, here) if referrer is not None else None
                     if discount is not None:
@@ -243,7 +237,7 @@ def register_on_paid_domain(form):
                                 and discounted(discount, chosen) is not None:
                             return process_registration_form(form, paid=True, tier=chosen, discount=discount,
                                                              referrer=referrer)
-                        db.session.rollback()   # referrer_for's row lock
+                        db.session.rollback()   # ends referrer_for's row lock
                         form.question.errors = list(form.question.errors) + [_('That code cannot be used for this tier.')]
                         return render_registration_form(form, paid_offer=offer, tiers=tiers, tier_groups=tier_groups)
                     return process_registration_form(form)
@@ -261,11 +255,10 @@ def register_on_paid_domain(form):
 
 
 def process_registration_form(form, paid=False, tier=None, gift=None, discount=None, referrer=None):
-    # One reserved-name list, shared with the OAuth signup path -- see
-    # app/utils.py's RESERVED_USER_NAMES and D1139.
+    # One reserved-name list, shared with the OAuth signup path
     disallowed_usernames = RESERVED_USER_NAMES
     ip = ip_address()
-    # Whoever registers on an onion domain is an onion account, which has no country and is never looked up
+    # An onion account has no country and is never looked up
     country = '' if current_storefront().is_onion else get_country(ip)
 
     if is_invalid_email_or_username(form, disallowed_usernames):
@@ -288,13 +281,13 @@ def process_registration_form(form, paid=False, tier=None, gift=None, discount=N
                                    message=_("Sorry, we are not accepting registrations from you."))
         return register_new_user(form, ip, country, referrer=referrer, paid=True, tier=tier, discount=discount)
 
-    if gift is not None:   # a gift code admits on its own, its free period started with the account (G4)
+    if gift is not None:
         return register_new_user(form, ip, country, gift=gift)
 
     referrer = None
     if referral_mode_on(g.site):
-        # Spec 2026-10-31 RC3: without a code that works here and now, no account at all. One message for every
-        # failure (unknown, revoked, capped, another domain's), so it tells nobody which codes exist.
+        # Without a code that works here and now, no account at all. One message for every failure (unknown, revoked,
+        # capped, another domain's), so it tells nobody which codes exist.
         referrer = referrer_for(form.question.data, current_storefront())
         if referrer is None:
             form.question.errors = list(form.question.errors) + [_("Invalid referral code")]
@@ -315,7 +308,7 @@ def is_invalid_email_or_username(form, disallowed_usernames):
 def email_or_username_refusal(form, disallowed_usernames):
     """Why `form`'s name or address may not register, or None. Shared by the web form and the API.
 
-    A filled honeypot (`hp_field`) is refused, and never skips the other checks (D1133, D1134).
+    A filled honeypot (`hp_field`) is refused, and never skips the other checks.
     """
     if form.hp_field.data:
         return _("Sorry, we could not register you.")
@@ -323,7 +316,7 @@ def email_or_username_refusal(form, disallowed_usernames):
         return str(ADDRESS_REFUSED)
     if form.user_name.data in disallowed_usernames:
         return _("Sorry, you cannot use that user name")
-    if email_blocked(form.real_email.data):   # an admin refuses the address or its domain (sign_up_blocks)
+    if email_blocked(form.real_email.data):
         return str(ADDRESS_REFUSED)
     return None
 
@@ -365,8 +358,8 @@ def register_new_user(form, ip, country, referrer=None, paid=False, tier=None, g
         return redirect(url_for('auth.register'))
 
     if paid:
-        user.pending_offer_id = tier.id if tier else None   # what logging in again goes back to paying for (M3)
-        user.pending_promo_code_id = discount.id if discount else None   # taken off its first payment (D1)
+        user.pending_offer_id = tier.id if tier else None
+        user.pending_promo_code_id = discount.id if discount else None
         db.session.commit()
         return registration_checkout(user)
 
@@ -438,7 +431,7 @@ def create_new_user(form, ip, country, verification_token, referrer=None, pendin
             db.session.rollback()
             raise
         session.pop('referral_code', None)
-    if gift is not None:   # one commit with the account too, under the code's lock (security review 2026-11-15)
+    if gift is not None:   # one commit with the account too, under the code's lock
         db.session.flush()
         if start_gift(user, gift, commit=False) is None:
             db.session.rollback()
@@ -473,7 +466,7 @@ def create_new_user_from_ldap(user_name, email, password, ip):
     db.session.commit()
     finalize_user_setup(user)
     if users_total() == 0:
-        user.roles.append(Role.admin())   # the first account is the instance's admin
+        user.roles.append(Role.admin())
         db.session.commit()
         permissions_changed(user.id)   # an is_admin() answer cached during signup is not read again
     return user
@@ -537,21 +530,21 @@ def register_from_api(data: dict) -> dict:
 
 
 def register_user_from_api(data: dict, address_checked: bool = False, captcha_checked: bool = False) -> tuple:
-    """POST /api/alpha/user/register (spec 2026-10-31 referral codes, API registration section).
+    """Register an account from an app's JSON body.
 
-    The web form's rules, applied to a JSON body: the same `RegistrationForm` validates the name, address and password,
-    then the same gates run in the same order as `process_registration_form`. Differences, by ruling: registering is
-    agreeing to the terms (apps show them, as Lemmy's do); the captcha comes as captcha_uuid and captcha_answer from
-    GET /user/get_captcha; the onion refuses, because its proof-of-work and wait step are the web form's; and the
-    account is never logged in: a jwt is returned instead, when the account is usable.
+    The web form's rules, applied to that body: the same `RegistrationForm` validates the name, address and password,
+    then the same gates run in the same order as `process_registration_form`. The differences: registering is agreeing
+    to the terms (apps show them, as Lemmy's do); the captcha comes as captcha_uuid and captcha_answer from GET
+    /user/get_captcha; the onion refuses, because its proof-of-work and wait step are the web form's; and the account is
+    never logged in: a jwt is returned instead, when the account is usable.
 
     Answers the new account, Lemmy's {jwt, registration_created, verify_email_sent}, and whether the account may act
     (its address checked, no application waiting, not banned), which is when a token is handed out. A refusal is a bare
-    `Exception`, which the API's error handler answers as a 400 with that message (app/api/alpha/__init__.py, D895); a
+    `Exception`, which the API's error handler answers as a 400 with that message (app/api/alpha/__init__.py); a
     subclass would be a 500.
 
-    `address_checked`: the caller had a code mailed to the address come back (Pixelfed's in-app sign-up, R5), so the
-    account starts verified; `captcha_checked`: the caller's own web step asked the captcha.
+    `address_checked`: the caller had a code mailed to the address come back (Pixelfed's in-app sign-up), so the account
+    starts verified; `captcha_checked`: the caller's own web step asked the captcha.
     """
     storefront = current_storefront()
     if storefront.is_onion or is_onion_request():
@@ -569,7 +562,7 @@ def register_user_from_api(data: dict, address_checked: bool = False, captcha_ch
         'question': data.get('answer') or '', 'hp_field': data.get('honeypot') or '', 'timezone': 'UTC',
     }), meta={'csrf': False})
     del form.terms
-    if 'captcha' in form:   # RegistrationForm drops it when captcha is off; hasattr would still see the class attribute
+    if 'captcha' in form:   # hasattr would still see the class attribute
         del form.captcha   # checked below from the JSON body: CaptchaField reads request.form
     if mode == 'Open':
         del form.question
@@ -600,15 +593,15 @@ def register_user_from_api(data: dict, address_checked: bool = False, captcha_ch
 
     try:
         user = create_new_user(form, ip, country, random_token(16), referrer)
-    except GiftUnavailable:   # the code has nothing it can give a free signup here (rolled back already)
+    except GiftUnavailable:   # rolled back already
         raise Exception('invalid_referral_code')
-    if address_checked and not user.verified:   # a code mailed to the address came back (R5): the link's own proof
+    if address_checked and not user.verified:   # a code mailed to the address came back: the link's own proof
         user.verified = True
         db.session.commit()
     verify_email_sent = bool(requires_email_verification(user))
     if verify_email_sent:
         mail_new_account(user, form.real_email.data)
-    if not verify_email_sent:   # as on the web
+    if not verify_email_sent:
         sync_user_with_ldap(user, form.password.data)
     application = None
     if requires_approval(user):
@@ -662,7 +655,7 @@ def render_registration_form(form, paid_offer=None, tiers=(), tier_groups=False)
 
 def redirect_next_page():
     # `?next=` is attacker-supplied, so it gets the same origin check as every other redirect target; an empty urlsplit
-    # netloc is not enough, as browsers also leave the site for `///evil.example` and `/\evil.example`.
+    # netloc is not enough, as browsers also leave the site for `///evil.example` and `/\evil.example`
     return redirect(safe_redirect_target(request.args.get("next"), url_for("main.index")))
 
 
@@ -671,13 +664,12 @@ def process_login(form: LoginForm):
     username = form.user_name.data.strip()
     password = form.password.data.strip()
 
-    # Onion only (spec 3.7): failed logins slow down what was typed and the account it names (OnionLoginGate)
     gate = onion_login_gate(username, find_user(username) if is_onion_request() else None)
     if gate.wait:
         flash(onion_wait_message(gate.wait), 'error')
         return redirect(url_for("auth.login"))
     # The account is in hidden backoff: the whole normal flow runs (lookups, directory bind, hash check, the same
-    # messages), told to refuse at the points where it would accept, so it answers and costs as a wrong password.
+    # messages), told to refuse at the points where it would accept, so it answers and costs as a wrong password
     refuse = gate.hidden
 
     # attempt authentication with LDAP first (if enabled), then fall back to local
@@ -688,7 +680,7 @@ def process_login(form: LoginForm):
         user = validate_user_ldap_login(username, password, ip, refuse=refuse)
         if user is False:
             # The directory authenticated them but the account is refused: banned, deleted, or a name that cannot be a
-            # local account (D1148, D1149, D1150). A local password does not overrule that.
+            # local account. A local password does not overrule that.
             return redirect(url_for("auth.login"))
         if user is not None:  # LDAP authentication succeeded
             ldap_sync = False  # setting it to false avoids writing to LDAP later on
@@ -700,7 +692,7 @@ def process_login(form: LoginForm):
             # A wrong password's hash work, or the time taken tells which names have accounts
             verify_password_hash(dummy_password_hash(), password)
             log_login_failure()
-            flash(invalid_login_message(), "error")  # D1131
+            flash(invalid_login_message(), "error")
             return redirect(url_for("auth.login"))
 
         if not validate_user_login(user, password, ip, refuse=refuse):
@@ -708,7 +700,7 @@ def process_login(form: LoginForm):
 
     onion_login_succeeded(username, user)
 
-    if user.registration_pending_since is not None:   # not logging in: back to the fee, to finish joining (plan S14)
+    if user.registration_pending_since is not None:   # not logging in: back to the fee, to finish joining
         return registration_checkout(user)
 
     if requires_email_verification(user):
@@ -773,31 +765,31 @@ def find_user(user_name, storefront: DomainInfo | None = None):
 def validate_user_login(user, password, ip, refuse=False):
     if user.deleted:
         log_login_failure()
-        flash(invalid_login_message(), "error")  # D1131
+        flash(invalid_login_message(), "error")
         return False
 
     if not user.check_password(password, refuse=refuse):
         log_login_failure()
-        # One message whether or not the account has a password, or exists at all (D1131).
+        # One message whether or not the account has a password, or exists at all
         flash(invalid_login_message(), "error")
         return False
 
-    # The ban is tested after the password, or the ban message would tell a caller which accounts exist and are banned.
+    # The ban is tested after the password, or the ban message would tell a caller which accounts exist and are banned
     return refuse_if_banned(user, ip)
 
 
 def refuse_if_banned(user, ip):
     """Whether `user` may log in by everything but the password: bans, a disabled login and a blocked address. Flashes
-    the reason and returns False when not. The password and LDAP logins both ask it (D1148)."""
+    the reason and returns False when not. The password and LDAP logins both ask it."""
     if not user.is_ban_exempt() and (user.banned or user_ip_banned() or user_cookie_banned()):
         handle_banned_user(user, ip)
         return False
 
-    if user.login_disabled:   # an admin disabled it (app.shared.account_state)
+    if user.login_disabled:
         flash(_('Your login has been disabled.'), 'error')
         return False
 
-    if user_email_blocked(user):   # an admin refuses its address (app.shared.sign_up_blocks)
+    if user_email_blocked(user):
         flash(invalid_login_message(), 'error')
         return False
 
@@ -823,19 +815,19 @@ def validate_user_ldap_login(user_name: str, password: str, ip: str, refuse: boo
 
     user = find_user(user_name, domain)
     if user is None:
-        if not can_be_a_local_user_name(user_name):  # D1149, D1150
+        if not can_be_a_local_user_name(user_name):
             flash(_('Login failed'))
             return False
         user = create_new_user_from_ldap(user_name, result, password, ip)
 
-    if not refuse_if_banned(user, ip):  # D1148
+    if not refuse_if_banned(user, ip):
         return False
 
     return user
 
 
 def can_be_a_local_user_name(user_name):
-    """Whether a directory name may be written into a local account (D1149, D1150): the charset an actor URL and a feed
+    """Whether a directory name may be written into a local account: the charset an actor URL and a feed
     regex need, not a reserved name, and not one any account holds, a deleted one included.
 
     A name that fails is refused rather than altered, or the next login would not find the account this one created.
@@ -909,7 +901,7 @@ def update_user_session(user, ip, country, timezone=None):
 
 
 def sync_user_with_ldap(user, password):
-    if paid_registration(user.home_domain()):   # the directory is no way round a domain's fee (plan S11)
+    if paid_registration(user.home_domain()):   # the directory is no way round a domain's fee
         return
     try:
         sync_user_to_ldap(user.user_name, user.email, password.strip())
@@ -918,7 +910,6 @@ def sync_user_with_ldap(user, password):
 
 
 def determine_next_page():
-    # See redirect_next_page for what the old netloc test let through.
     next_page = request.args.get("next")
     if not is_safe_redirect_target(next_page):
         next_page = url_for(
@@ -933,8 +924,7 @@ def configure_bandwidth_cookies(response, low_bandwidth_mode):
 
 
 def render_login_form(form):
-    # A bare name means this storefront's own account, so off the primary domain say how one from elsewhere logs in.
-    # Only this domain is named: one storefront's login page does not say which other domains belong with it.
+    # Only this domain is named: one storefront's login page does not say which other domains belong with it
     login_hint = None if current_storefront().is_primary else \
         _('A bare user name logs in to an account on %(domain)s. Account from another of our sites? Log in as '
           'name@its-domain.', domain=current_storefront().domain)
@@ -967,13 +957,12 @@ def confirm_email(user: User) -> None:
     verify_email."""
     user.verified = True
     user.verification_token = random_token(16)
-    # Update any pending application status from -1 to 0 when email is verified
     application = UserRegistration.query.filter_by(user_id=user.id, status=-1).first()
     if application:
         application.status = 0
-        notify_admins_of_registration(application)   # it is ready for review now
+        notify_admins_of_registration(application)
     db.session.commit()
-    # only a brand new account is set up: one whose address changed keeps its keys
+    # Only a brand new account is set up: one whose address changed keeps its keys
     if not user.waiting_for_approval() and user.private_key is None:
         finalize_user_setup(user)
 
@@ -1037,4 +1026,4 @@ def verification_resent(email: str) -> None:
     user = User.query.filter(func.lower(User.email) == func.lower(email.strip())).filter_by(
         ap_id=None, deleted=False, registration_pending_since=None).first()
     if user is not None:
-        resend_verification(user)   # with a verification token made first if it has none
+        resend_verification(user)

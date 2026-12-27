@@ -1,6 +1,5 @@
-"""A local community's appearance beyond its token set (modern UI spec §7, MU8; plan P5 task 4): the header style,
-the banner's description and focal point, the order of the community page's sidebar boxes, and the page's default
-sort, layout and mode.
+"""A local community's appearance beyond its token set: the header style, the banner's description and focal point, the
+order of the community page's sidebar boxes, and the page's default sort, layout and mode.
 
 `Community.appearance` is JSON a moderator wrote through `with_look`, which checks every value; it is read through
 `look_of`, which trusts nothing in it (a value no longer allowed reads as the default). Default sort and mode are
@@ -11,8 +10,8 @@ from __future__ import annotations
 import app.sidebar as sidebar
 
 HEADER_STYLES = ('banner', 'plain', 'compact')
-# The modern community page's sidebar boxes a community may order and hide. The actions box (search, membership,
-# moderation links) always leads: hiding it would hide the way back here.
+# The actions box (search, membership, moderation links) is not listed: it always leads, as hiding it would hide the way
+# back here.
 SIDEBAR_BOXES = ('about_community', 'upcoming_events', 'related_communities', 'community_feeds', 'microblog_servers')
 LIVE_BOX = 'live_feed'   # a reader's own optional box, never a community's to order
 SORTS = ('hot', 'new', 'active', 'old', 'top_12h', 'top', 'top_1w', 'top_1m', 'top_1y', 'top_all')
@@ -24,6 +23,7 @@ DEFAULT_LOOK = {'header': 'banner', 'banner_alt': '', 'banner_decorative': False
 
 
 def _focus(value) -> list[int] | None:
+    """A focal point as [x, y] percentages, or None when `value` is not one."""
     if isinstance(value, (list, tuple)) and len(value) == 2 and \
             all(isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= 100 for n in value):
         return [value[0], value[1]]
@@ -91,7 +91,7 @@ def sidebar_changed(community, op: str, name: str) -> str | None:
 
 def shown_boxes(community, viewer=None) -> list[str]:
     """The boxes the community page shows, in order: the community's, or, for a viewer with their own arrangement of
-    the community sidebar (/user/settings/sidebar), theirs (P8). A box hidden by either stays hidden."""
+    the community sidebar (/user/settings/sidebar), theirs. A box hidden by either stays hidden."""
     ours = sidebar_of(community)
     hidden = {name for name, shown in ours if not shown}
     own = sidebar.own_value(viewer, sidebar.COMMUNITY) if viewer is not None else None
@@ -106,8 +106,10 @@ def shown_boxes(community, viewer=None) -> list[str]:
 
 
 def default_sort(community) -> str | None:
+    """The sort the community page opens in, or None for the reader's own; a stored value no longer offered is None."""
     return community.default_sort if community.default_sort in SORTS else None
 
 
 def default_mode(community) -> str | None:
+    """The mode the community page opens in, or None for the reader's own; a stored value no longer offered is None."""
     return community.default_mode if community.default_mode in MODES else None

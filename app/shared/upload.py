@@ -20,8 +20,7 @@ from app.utils import gibberish, ensure_directory_exists, is_video_url, store_fi
 
 def open_uploaded_image(path, allowed_extensions):
     """Image.open(path), decoded, or Exception('filetype not allowed') -- with the upload removed -- for an image
-    Pillow reads as a format allowed_extensions does not name, or cannot decode. Pillow reports a .heic file as 'HEIF'
-    (D579).
+    Pillow reads as a format allowed_extensions does not name, or cannot decode. Pillow reports a .heic file as 'HEIF'.
 
     The upload is already on disk under the media root, so a refusal must remove it. Decoded inside the try, because
     Pillow raises many types for a broken file, some naming its path on this server.
@@ -59,8 +58,9 @@ def is_refused_upload(exc: Exception) -> bool:
 def refuse_non_http_images(icon_url, banner_url) -> None:
     """Raise an Exception naming the first of an API caller's two image URLs that is given and is not http(s).
 
-    marshmallow does not validate the schema's "format": "url", and these URLs are fetched and shown in a bare href
-    (D1408). Refused, not dropped: the caller can fix the value."""
+    marshmallow does not validate the schema's "format": "url", and these URLs are fetched and shown in a bare href.
+    Refused, not dropped: the caller can fix the value.
+    """
     for field, value in (('icon_url', icon_url), ('banner_url', banner_url)):
         if value and _as_url(value) is None:
             raise Exception(f'{field} must be an http:// or https:// url')
@@ -68,14 +68,14 @@ def refuse_non_http_images(icon_url, banner_url) -> None:
 
 def process_upload(image_file, destination='posts', user: User | None = None, owner=None):
     """Store an uploaded image and return its URL, on the domain of `owner` (an account, a community or a domain, as
-    `owner_base` takes) or else of the uploading `user`, or else of the domain acting (plan C3). A `user` given is the
-    one the upload is counted against, in their media library and their storage quota. Raises an Exception for a
-    refusal (is_refused_upload)."""
+    `owner_base` takes) or else of the uploading `user`, or else of the domain acting. A `user` given is the one the
+    upload is counted against, in their media library and their storage quota. Raises an Exception for a refusal
+    (is_refused_upload)."""
     # should have errored earlier if no upload, but just to be paranoid
     if not image_file or image_file.filename == '':
         raise Exception('file not uploaded')
 
-    # Images only: video and audio are uploaded with a post, by moderators of media communities (spec A13.6)
+    # Images only: video and audio are uploaded with a post, by moderators of media communities
     allowed_extensions = list(UPLOAD_IMAGE_EXTENSIONS)
     file_ext = os.path.splitext(image_file.filename)[1]
     if file_ext.lower() not in allowed_extensions:
@@ -96,8 +96,8 @@ def process_upload(image_file, destination='posts', user: User | None = None, ow
 
     final_ext = file_ext.lower()  # track file extension for conversion
 
-    # Sanitize SVG files to remove potentially dangerous elements. The '.svg' branch below skips the Pillow re-encode,
-    # so one that cannot be sanitized is refused (sanitize_svg has already deleted it).
+    # The '.svg' branch below skips the Pillow re-encode, so one that cannot be sanitized is refused (sanitize_svg has
+    # already deleted it).
     if final_ext == '.svg':
         if not sanitize_svg(final_place):
             raise Exception(SVG_REFUSED)
@@ -126,7 +126,7 @@ def process_upload(image_file, destination='posts', user: User | None = None, ow
 
         save_image_without_metadata(img, final_place, optimize=True, **kwargs)
     file_size = os.path.getsize(final_place)
-    url = f"{owner_base(owner or user or acting_domain())}{served_path(final_place)}"  # D1363
+    url = f"{owner_base(owner or user or acting_domain())}{served_path(final_place)}"
 
     # Move uploaded file to S3
     if store_files_in_s3():
@@ -151,9 +151,8 @@ def process_upload(image_file, destination='posts', user: User | None = None, ow
         s3.close()
         os.unlink(final_place)
 
-    # associate file with uploader: it is listed in their media library and counts towards their storage quota. The
-    # API's community and account images are counted too (the Owner, 2026-12-24); a community or account using one
-    # keeps its own sized copies, so deleting it there leaves them showing
+    # A community or account using one of these as its picture keeps its own sized copies, so deleting it there leaves
+    # them showing
     if user:
         file = File(source_url=url, file_name=os.path.basename(final_place))   # our own upload (wrote_its_source)
         db.session.add(file)
@@ -170,7 +169,7 @@ def process_upload(image_file, destination='posts', user: User | None = None, ow
 
 def over_storage_quota(user_id: int) -> bool:
     """Whether the uploads `user_id` holds already pass FILE_UPLOAD_QUOTA: then no upload of theirs is taken, from the
-    website's media library (D1060) or through the APIs (a security review, 2026-12-23: the APIs had no quota)."""
+    website's media library or through the APIs."""
     used = db.session.execute(text('SELECT COALESCE(SUM(size), 0) FROM "user_file" WHERE user_id = :user_id'),
                               {'user_id': user_id}).scalar()
     return used > current_app.config['FILE_UPLOAD_QUOTA']
@@ -180,7 +179,7 @@ def process_file_delete(url: str, user_id: int, purge: bool = False) -> bool:
     """The upload `url` of the person `user_id` deleted, purged from disk for an admin's purge: whether there was one."""
     if user_id:
         # the media library sends back the storefront form it was shown; source_url is on the uploader's domain, or
-        # canonical for a file stored before plan C3
+        # canonical in an older row
         uploader = db.session.get(User, user_id)   # a gone account's link names the canonical spelling only
         stored = {canonical_link(url)} | ({link_on(url, object_base(uploader))} if uploader is not None else set())
         file = db.session.query(File).join(user_file).filter(user_file.c.file_id == File.id, user_file.c.user_id == user_id)\

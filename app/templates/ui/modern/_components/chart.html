@@ -1,13 +1,8 @@
-{#- A bar chart of counts by hour of the day (classic draws these with Chart.js on the profile, for admins). Import
-    `with context`.
-
-    hour_chart(title, id, labels, values, unit)
-      labels, values   the hours (0-23) and their counts, as the profile route computes them
-      unit             what is counted, for the table's column ("Posts")
-
-    No script: the bars are CSS, sized by a custom property, and hidden from assistive technology; the same numbers
-    are a table behind a disclosure, which is what a screen reader, or anyone, can read. -#}
+{#- A bar chart of counts by hour of the day, on the profile for staff. Import `with context`. -#}
 {% from 'ui/modern/_components/layout.html' import side_card with context %}
+{# `labels` and `values` are the hours (0-23) and their counts, as the profile route computes them; `unit` is what is
+    counted, for the table's column. No script: the bars are CSS and hidden from assistive technology; the same numbers
+    are a table behind a disclosure, which anyone can read. -#}
 {% macro hour_chart(title, id, labels, values, unit) -%}
 {% set peak = (values | max) if values else 0 -%}
 {% call side_card(title, id) %}

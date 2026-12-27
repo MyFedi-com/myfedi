@@ -1,7 +1,7 @@
-"""An admin's part of Lemmy's API (spec 2026-11-10-lemmy-v3-design §7, W3b): registration applications, admins,
-purging, every upload and the custom emoji. Each needs what its web page needs (RBAC, app/permissions.py), and writes
-through the code that page runs: alpha's registration handlers, the roles module, the admin pages' deletions, the post
-page's purges and the emoji page's save."""
+"""An admin's part of Lemmy's API: registration applications, admins, purging, every upload and the custom emoji. Each
+needs what its web page needs (RBAC, app/permissions.py), and writes through the code that page runs: alpha's
+registration handlers, the roles module, the admin pages' deletions, the post page's purges and the emoji page's save.
+Lemmy 1.0's admin routes (app.lemmy.v4.admin) call the same functions."""
 from flask import jsonify
 from marshmallow import EXCLUDE
 from sqlalchemy import desc, or_
@@ -27,11 +27,12 @@ from app.federation_urls import federating_storefront
 from app.storefront import domain_base_url
 from app.utils import authorise_api_user, user_access
 
-MEDIA_LISTED = 100   # an admin's media page's length
-EMOJI_LENGTHS = {'token': 20, 'url': 1024, 'aliases': 100, 'category': 20}   # the emoji page's (EmojiForm)
+MEDIA_LISTED = 100
+EMOJI_LENGTHS = {'token': 20, 'url': 1024, 'aliases': 100, 'category': 20}  # the emoji page's (EmojiForm)
 
 
 def _integer(fields: dict, name: str) -> int:
+    """A required integer field; raises invalid_request for one missing or of another type, true and false included."""
     value = fields.get(name)
     if not isinstance(value, int) or isinstance(value, bool):
         raise Exception('invalid_request')
@@ -70,10 +71,12 @@ def application_parts(alpha: dict, registration) -> tuple:
 
 
 def _application_view(alpha: dict, registration) -> dict:
+    """RegistrationApplicationView of one of alpha's applications."""
     return shapes.registration_application_view(*application_parts(alpha, registration))
 
 
 def latest_application(user_id: int):
+    """The account's newest registration application, or None."""
     return UserRegistration.query.filter_by(user_id=user_id).order_by(desc(UserRegistration.id)).first()
 
 
@@ -88,6 +91,7 @@ def applications(query: dict) -> list:
 
 @bp.route('/api/v3/admin/registration_application/list')
 def registration_applications():
+    """The applications the admin may decide, by page."""
     return jsonify(registration_applications=[_application_view(*row) for row in
                                               applications(arguments.query(('unread_only', 'page', 'limit')))])
 
@@ -108,6 +112,7 @@ def application_of_person():
 
 @bp.route('/api/v3/admin/registration_application')
 def registration_application():
+    """One person's latest application."""
     registration = application_of_person()
     return jsonify(registration_application=_application_view(registration_view(registration), registration))
 
@@ -116,7 +121,7 @@ def application_decided() -> tuple:
     """Alpha's approval or denial of the application `id` names: its view's parts, taken before a denial (which
     deletes the account, alpha's), and the reason given for a denial."""
     fields = arguments.fields()
-    registration = db.session.get(UserRegistration, _integer(fields, 'id'))   # its applicant alpha finds here
+    registration = db.session.get(UserRegistration, _integer(fields, 'id'))
     if registration is None:
         raise Exception('couldnt_find_registration_application')
     data = RegistrationApproveRequest().load({'user_id': registration.user_id, 'approve': fields.get('approve')},
@@ -132,6 +137,7 @@ def application_decided() -> tuple:
 
 @bp.route('/api/v3/admin/registration_application/approve', methods=['PUT'])
 def approve_registration_application():
+    """Approves or denies an application. PieFed stores no reason for a denial, so the one given is only echoed."""
     parts, deny_reason = application_decided()
     view = shapes.registration_application_view(*parts)
     if deny_reason is not None:
@@ -148,12 +154,13 @@ def admins_now(viewer_id: int) -> list:
 
 
 def _admins(viewer_id: int) -> list:
+    """Every admin as Lemmy's PersonView, the answer to a change of admins."""
     return [shapes.person_view(view) for view in admins_now(viewer_id)]
 
 
 def admin_changed():
-    """The Admin role granted or revoked, as the admin roles page does (only an admin may; nobody revokes their own,
-    RB2): the admin who changed it."""
+    """The Admin role granted or revoked, as the admin roles page does (only an admin may; nobody revokes their own).
+    Returns the admin who changed it."""
     user = authorise_api_user(arguments.auth(), return_type='model')
     fields = arguments.fields()
     person = a_person(_integer(fields, 'person_id'))
@@ -177,12 +184,13 @@ def admin_changed():
 
 @bp.route('/api/v3/admin/add', methods=['POST'])
 def add_admin():
+    """Makes a person an admin, or takes the role away."""
     return jsonify(admins=_admins(admin_changed().id))
 
 
 def person_purged() -> None:
-    """The account deleted as the admin users page deletes one (only by someone who may act on it there; never the
-    first account)."""
+    """Deletes the account as the admin users page does (only by someone who may act on it there; never the first
+    account)."""
     user = authorise_api_user(arguments.auth(), return_type='model')
     person = a_person(_integer(arguments.fields(), 'person_id'))
     if person.id == 1 or not may_act_on_user(user, person, 'administer all users'):
@@ -192,12 +200,13 @@ def person_purged() -> None:
 
 @bp.route('/api/v3/admin/purge/person', methods=['POST'])
 def purge_person():
+    """Lemmy's purge of a person: their account is deleted."""
     person_purged()
     return jsonify(success=True)
 
 
 def community_purged() -> None:
-    """The admin page's deletion: hidden now and deleted for good after the grace period."""
+    """Deletes the community as its admin page does: hidden now and deleted for good after the grace period."""
     user = authorise_api_user(arguments.auth(), return_type='model')
     fields = arguments.fields()
     community = a_community(_integer(fields, 'community_id'))
@@ -208,12 +217,13 @@ def community_purged() -> None:
 
 @bp.route('/api/v3/admin/purge/community', methods=['POST'])
 def purge_community():
+    """Lemmy's purge of a community."""
     community_purged()
     return jsonify(success=True)
 
 
 def post_purged() -> None:
-    """The post page's purge: a post already deleted, by someone who may."""
+    """Purges a post as its page does: only one already deleted, and only by someone who may."""
     user = authorise_api_user(arguments.auth(), return_type='model')
     post = a_post(_integer(arguments.fields(), 'post_id'))
     if not post.deleted:
@@ -225,12 +235,14 @@ def post_purged() -> None:
 
 @bp.route('/api/v3/admin/purge/post', methods=['POST'])
 def purge_a_post():
+    """Lemmy's purge of a post."""
     post_purged()
     return jsonify(success=True)
 
 
 def comment_purged() -> None:
-    """The post page's purge of a comment: one already deleted and with no replies, by someone who may."""
+    """Purges a comment as the post page does: only one already deleted and without replies, and only by someone who
+    may."""
     user = authorise_api_user(arguments.auth(), return_type='model')
     reply = a_reply(_integer(arguments.fields(), 'comment_id'))
     if not reply.deleted or reply.has_replies():
@@ -242,6 +254,7 @@ def comment_purged() -> None:
 
 @bp.route('/api/v3/admin/purge/comment', methods=['POST'])
 def purge_a_comment():
+    """Lemmy's purge of a comment."""
     comment_purged()
     return jsonify(success=True)
 
@@ -262,12 +275,15 @@ def all_media(page: int, per_page: int) -> tuple[list, bool]:
 
 @bp.route('/api/v3/admin/list_all_media')
 def list_all_media():
+    """Every member's uploads, MEDIA_LISTED a page."""
     page = arguments.query(('page',)).get('page', '1')
     page = int(page) if page.isdigit() and int(page) > 0 else 1
     return jsonify(images=[media_view(*row) for row in all_media(page, MEDIA_LISTED)[0]])
 
 
 def may_change_emoji():
+    """Raises not_an_admin unless the person may change the instance's settings, which the emoji page needs too. Call it
+    before any write of an emoji."""
     user = authorise_api_user(arguments.auth(), return_type='model')
     if not user_access('change instance settings', user.id):
         raise Exception('not_an_admin')
@@ -293,24 +309,27 @@ def emoji_values(fields: dict, emoji=None) -> tuple:
 def emoji_view(emoji) -> dict:
     """Lemmy 0.19's CustomEmojiView, as the site document shows the emoji (on the storefront it is read from)."""
     site = db.session.get(Site, 1)
-    published = shapes.timestamp(site.created_at if site is not None else None)   # RFC 3339 in UTC, as Lemmy's
+    published = shapes.timestamp(site.created_at if site is not None else None)
     return custom_emoji_view(emoji, domain_base_url(federating_storefront()), published)
 
 
 @bp.route('/api/v3/custom_emoji', methods=['POST'])
 def create_custom_emoji():
+    """Adds a custom emoji."""
     may_change_emoji()
     return jsonify(custom_emoji=emoji_view(save_emoji(None, *emoji_values(arguments.fields()))))
 
 
 def an_emoji(fields: dict):
-    emoji = db.session.get(Emoji, _integer(fields, 'id'))   # by its id, as the emoji page finds one
+    """The emoji the request's `id` names; raises not_found for none."""
+    emoji = db.session.get(Emoji, _integer(fields, 'id'))
     if emoji is None:
         raise Exception('not_found')
     return emoji
 
 
 def emoji_edited():
+    """Saves the emoji edit a request carries, after its permission check: the emoji."""
     may_change_emoji()
     fields = arguments.fields()
     emoji = an_emoji(fields)
@@ -319,15 +338,18 @@ def emoji_edited():
 
 @bp.route('/api/v3/custom_emoji', methods=['PUT'])
 def edit_custom_emoji():
+    """Changes a custom emoji."""
     return jsonify(custom_emoji=emoji_view(emoji_edited()))
 
 
 def emoji_deleted() -> None:
+    """Deletes the emoji a request names, after its permission check, for v3 and v4."""
     may_change_emoji()
     delete_emoji(an_emoji(arguments.fields()))
 
 
 @bp.route('/api/v3/custom_emoji/delete', methods=['POST'])
 def delete_custom_emoji():
+    """Deletes a custom emoji."""
     emoji_deleted()
     return jsonify(success=True)

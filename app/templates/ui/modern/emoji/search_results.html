@@ -1,5 +1,5 @@
-{#- The modern reaction picker's search results (user.emoji_search; spec 2026-12-10-favourite-emoji): submit buttons
-    of the picker's form, which htmx put them in. -#}
+{#- The reaction picker's search results (user.emoji_search): submit buttons of the picker's form, which htmx put them
+    in. -#}
 {%- if results %}
 <div class="m-emoji-grid" role="group" aria-label="{{ _('Emoji matching %(query)s', query=query) }}">
   {%- for emoji in results %}<button type="submit" name="emoji" value="{{ emoji.token }}" title="{{ emoji.token }}"><img src="{{ emoji.url }}" width="24" height="24" alt="{{ emoji.token }}" loading="lazy" referrerpolicy="no-referrer"></button>{% endfor -%}

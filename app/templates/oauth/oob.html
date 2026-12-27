@@ -1,3 +1,5 @@
+{# The authorisation code to copy into an app that has no redirect address, or that access was denied (oauth_server's
+   authorize). -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

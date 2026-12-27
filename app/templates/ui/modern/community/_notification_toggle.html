@@ -1,5 +1,6 @@
-{#- New-post notifications and favourite for a community (plan P1 task 7): two toggle buttons, each a form; htmx swaps
-    this group for the route's answer, and without scripts the route sends the browser back. -#}
+{#- New-post notifications and favourite for a community: two toggle buttons, each a form; htmx swaps this group for the
+    route's answer, and without scripts the route sends the browser back. Included by community/community.html and
+    user/alerts.html, and rendered again by app/shared/community.py. Takes `community` and `favorite_communities`. -#}
 {% set notify = community.notify_new_posts(current_user.id) -%}
 {% set is_fave = community.id in favorite_communities(current_user.get_id()) -%}
 <span class="m-toggles" id="community-{{ community.id }}-notification-toggle">

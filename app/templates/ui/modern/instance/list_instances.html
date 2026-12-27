@@ -2,6 +2,7 @@
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/layout.html' import pager with context %}
 {% from 'ui/modern/_components/directory.html' import find with context %}
+{# Filter links that add `key` to the filters in use; `shown` leaves one out. -#}
 {% macro pick(label, items) -%}
 <nav class="m-sorts" aria-label="{{ label }}">
   {%- for key, text, shown in items if shown and (key in ('allowed', 'blocked') or not allowed_or_blocked) %}<a class="m-sort" href="{{ url_for('instance.list_instances', filters=filters + [key], search=search, page=page) }}"{% if key in filters %} aria-current="true"{% endif %} rel="nofollow noindex">{{ text }}</a>{% endfor -%}

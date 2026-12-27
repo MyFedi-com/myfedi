@@ -1,5 +1,4 @@
-"""The customizer's preview (modern UI spec §8, plan P6 task 3): a real page rendered with a draft token set applied,
-for the customizer to frame.
+"""The customizer's preview: a real page rendered with a draft token set applied, for the customizer to frame.
 
 - **Signed** for one owner's one draft on one domain, and short-lived (LIFETIME): the set's id, the owner, the draft's
   timestamp and the domain's instance are in the signature; a newer draft, another domain or an expired link is a
@@ -43,16 +42,18 @@ _INT_MAX = 2 ** 31 - 1
 
 
 def _serializer() -> URLSafeTimedSerializer:
+    """Signs preview links, under a salt of its own."""
     return URLSafeTimedSerializer(current_app.config['SECRET_KEY'], salt=_SALT)
 
 
 def _stamp(row) -> str:
+    """The draft's time as signed; it changes with every save."""
     return row.draft_updated_at.isoformat() if row.draft_updated_at is not None else ''
 
 
 def sign(row, signer=None) -> str:
     """A preview link's signature for `row`'s current draft on this domain, made for `signer` (who may edit it)."""
-    # 'n': a nonce, so a use is remembered by what was signed, never by how the link happens to be spelt
+    # 'n': a nonce, so a use is remembered by what was signed, never by how the link is spelt
     return _serializer().dumps({'s': row.id, 'k': row.owner_kind, 'o': row.owner_id, 'd': _stamp(row),
                                 'h': storefront.current_storefront().instance_id, 'n': secrets.token_hex(16),
                                 'u': signer.id if signer is not None else None})
@@ -72,7 +73,7 @@ def _grant(signed: str, same_draft: bool = True):
         return None, None
     try:
         claims = _serializer().loads(signed, max_age=LIFETIME)
-    except BadSignature:   # expired signatures are a kind of bad one
+    except BadSignature:   # an expired signature is one too
         return None, None
     if not isinstance(claims, dict) or claims.get('h') != storefront.current_storefront().instance_id or \
             not isinstance(claims.get('n'), str):
@@ -82,11 +83,13 @@ def _grant(signed: str, same_draft: bool = True):
             (same_draft and _stamp(row) != claims.get('d')):
         return None, None
     if not same_draft and _stamp(row) != claims.get('d') and not _signer_may_edit(claims.get('u'), row):
-        return None, None   # a newer draft only while the person who asked for the link may still edit it (review)
+        return None, None
     return row, claims['n']
 
 
 def _signer_may_edit(user_id, row) -> bool:
+    """Whether the person who asked for the link may still edit the set, needed to show a draft newer than the one
+    signed."""
     signer = db.session.get(models.User, user_id) if isinstance(user_id, int) and not isinstance(user_id, bool) \
         else None
     return signer is not None and not signer.access_has_lapsed() and \
@@ -94,10 +97,12 @@ def _signer_may_edit(user_id, row) -> bool:
 
 
 def preview_url(row, signer=None) -> str:
+    """The full address of a signed preview of `row`'s draft, for the customizer to frame."""
     return url_for('tokens.preview', signed=sign(row, signer), _external=True)
 
 
 def _layer(kind: str) -> str:
+    """The layer the draft compiles into, as the published set would."""
     return tokens_pkg._layer(kind)
 
 
@@ -121,16 +126,15 @@ def _target(row) -> str | None:
 
 
 def stylesheet_for(context, domain: list[str]) -> list[str] | None:
-    """In a preview's nested request, the token stylesheets with the draft in its owner's layer (token_stylesheets
-    asks first); None outside a preview. `domain` is the domain's published layer, kept unless it is the one shown.
-    Nobody is signed in here, so there is no viewer's own layer but a previewed one."""
+    """In a preview's nested request, the token stylesheets with the draft in its owner's layer (token_stylesheets asks
+    first); None outside a preview. `domain` is the domain's published layer, kept unless it is the one shown, and
+    linked by the signature so that a private instance's gate lets it load. Nobody is signed in here, so there is no
+    viewer's own layer but a previewed one."""
     grant = request.environ.get(ENVIRON) if has_request_context() else None
     if grant is None:
         return None
     row, signed = grant
     draft = url_for('tokens.preview_css', signed=signed) + '#m-token-preview'
-    # the domain's published layer by the signature too, so a private instance's gate lets the framed page load it
-    # a custom theme's counterpart previews as the look of a site that chose it (custom theme tokens spec §3.1)
     hrefs = [draft] if row.owner_kind in ('domain', 'theme') else \
         [url_for('tokens.preview_domain_css', signed=signed)] if domain else []
     if row.owner_kind in tokens_pkg.CONTEXT_KINDS and isinstance(context, (tuple, list)) and \
@@ -142,16 +146,16 @@ def stylesheet_for(context, domain: list[str]) -> list[str] | None:
 
 
 def framed_policy(existing: str | None, nonce: str, origin: str) -> str:
-    """The preview's policy: the page's own kept whole (an onion's backstop above all), framing by the customizer
-    added; a script policy when the page had none (security review)."""
+    """The preview's policy: the page's own kept whole (an onion's backstop above all), framing by the customizer added;
+    a script policy when the page had none."""
     policy = existing or f"script-src 'self' 'nonce-{nonce}' 'strict-dynamic'; object-src 'none'; base-uri 'none'"
     return f"{policy.rstrip('; ')}; frame-ancestors {origin}"
 
 
 def _first_use(nonce: str) -> bool:
-    """On a site that requires login to read, a preview's page renders once: the link is a credential for what the
-    page shows, so one copied out of the customizer (a log, a history) reads nothing (security review). The customizer
-    asks for a new link to show it again. Without Redis to remember a use, it is refused."""
+    """On a site that requires login to read, a preview's page renders once: the link is a credential for what the page
+    shows, so one copied out of the customizer (a log, a history) reads nothing. The customizer asks for a new link to
+    show it again. Without Redis to remember a use, it is refused."""
     redis_client = app_pkg.redis_client   # read when called: create_app rebinds it
     if redis_client is None:
         return False
@@ -160,6 +164,8 @@ def _first_use(nonce: str) -> bool:
 
 
 def render(signed: str):
+    """The owner's page as a visitor sees it with the draft applied, framable by the customizer alone. 404 for a dead
+    link, for one already used on a site that requires login, and for a page that a visitor could not open."""
     row, nonce = _grant(signed)
     if row is None or (login_required_here() and not _first_use(nonce)):
         abort(404)
@@ -173,7 +179,7 @@ def render(signed: str):
     with app.request_context(environ):
         inner = app.full_dispatch_request()
     if inner.status_code != 200 or not inner.mimetype.startswith('text/html'):
-        abort(404)   # a page that would not show to nobody (a private community) previews as nothing
+        abort(404)
     origin = customizer_origin()
     nonce = g.get('nonce') or ''
     inner.headers.pop('Set-Cookie', None)
@@ -187,6 +193,7 @@ def render(signed: str):
 
 
 def draft_css(signed: str) -> str:
+    """The draft compiled for the preview's page, contrast unchecked; an empty layer when it does not validate."""
     row = grant_for(signed, same_draft=False)
     if row is None:
         abort(404)
@@ -197,7 +204,7 @@ def draft_css(signed: str) -> str:
 
 
 def domain_css(signed: str) -> str:
-    """The domain's published layer, for a preview of another owner's set (P8: a private instance's gate)."""
+    """The domain's published layer, for a preview of another owner's set (a private instance's gate)."""
     row = grant_for(signed, same_draft=False)
     if row is None or row.owner_kind in ('domain', 'theme'):
         abort(404)

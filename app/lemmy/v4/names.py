@@ -1,24 +1,20 @@
-"""Lemmy 1.0's enums, in snake case, as alpha names them and back (spec 2026-11-30-lemmy-v4-design §2). A Lemmy value
-PieFed has no match for takes its nearest, as v3's do (v3 spec §3); one that is no Lemmy value is refused."""
+"""Lemmy 1.0's enums, in snake case, as alpha names them and back. A Lemmy value PieFed has no match for takes its
+nearest, as v3's do; one that is no Lemmy value is refused."""
 from flask import request
 
-# PostSortType. `top` is narrowed by `time_range_seconds` to alpha's nearest span (TOP_SPANS)
 POST_SORTS = {'active': 'Active', 'hot': 'Hot', 'new': 'New', 'old': 'Old', 'top': 'Top', 'scaled': 'Scaled',
               'most_comments': 'Active', 'new_comments': 'Active', 'controversial': 'Hot'}
 TOP_SPANS = ((3600, 'TopHour'), (6 * 3600, 'TopSixHour'), (12 * 3600, 'TopTwelveHour'), (86400, 'TopDay'),
              (7 * 86400, 'TopWeek'), (31 * 86400, 'TopMonth'), (92 * 86400, 'TopThreeMonths'),
              (183 * 86400, 'TopSixMonths'), (275 * 86400, 'TopNineMonths'), (366 * 86400, 'TopYear'))
 COMMENT_SORTS = {'hot': 'Hot', 'top': 'Top', 'new': 'New', 'old': 'Old', 'controversial': 'Controversial'}
-# ListingType: `suggested` (an instance's suggested multi-community) is PieFed's Popular
 LISTINGS = {'all': 'All', 'local': 'Local', 'subscribed': 'Subscribed', 'moderator_view': 'ModeratorView',
             'suggested': 'Popular'}
-# CommunitySortType
 COMMUNITY_SORTS = {'active_six_months': 'Active', 'active_monthly': 'Active', 'active_weekly': 'Active',
                    'active_daily': 'Active', 'hot': 'Hot', 'new': 'New', 'old': 'Old', 'name_asc': 'Hot',
                    'name_desc': 'Hot', 'comments': 'TopPosts', 'posts': 'TopPosts', 'subscribers': 'TopSubscribers',
                    'subscribers_local': 'TopSubscribers'}
 
-# PieFed's stored defaults, as Lemmy 1.0 names them
 STORED_SORTS = {'hot': 'hot', 'top': 'top', 'new': 'new', 'active': 'active', 'old': 'old', 'scaled': 'scaled'}
 STORED_LISTINGS = {'subscribed': 'subscribed', 'local': 'local', 'popular': 'all', 'all': 'all',
                    'moderating': 'moderator_view'}
@@ -35,7 +31,8 @@ def chosen(table: dict, given: str | None) -> str | None:
 
 
 def post_sort(given: str | None = None, seconds: str | None = None) -> str | None:
-    """A PostSortType (the query's `sort`, unless given) as alpha's sort, `top` narrowed by the time range."""
+    """A PostSortType (the query's `sort`, unless given) as alpha's sort, `top` narrowed to the shortest of TOP_SPANS
+    that covers the time range."""
     given = request.args.get('sort') if given is None else given
     sort = chosen(POST_SORTS, given)
     seconds = request.args.get('time_range_seconds') if seconds is None else seconds

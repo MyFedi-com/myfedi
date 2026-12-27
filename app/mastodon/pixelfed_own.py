@@ -1,15 +1,14 @@
-"""Pixelfed's archive and its app and web settings, mapped onto what PieFed has (spec
-2026-11-30-peertube-pixelfed-completion §14.10, §14.13).
+"""Pixelfed's archive and its app and web settings, mapped onto what PieFed has.
 
 - The archive (ApiV1Dot1Controller::archive, unarchive, archivedPosts) is PieFed's own delete and restore
   (`app.shared.post.delete_post`, `restore_post`), federated as a Delete and its undoing: it lists the posts the
   person deleted themselves. A comment is not archived, as Pixelfed archives top-level posts alone; a post its
-  moderators removed is neither listed nor restored (D421), nor is one hidden from the whole site (§14.1).
+  moderators removed is neither listed nor restored, nor is one hidden from the whole site.
 - The app's settings (UserAppSettingsController) are Pixelfed's defaults, but for `media.always_show_cw`, which is the
   NSFW filter's Show (`user.hide_nsfw` 0); turned off, a shown filter becomes Blur. A change to any other is taken and
-  ignored (§14.13), as the app sends every setting on each save.
+  ignored, as the app sends every setting on each save.
 - The web's settings (getWebSettings, setWebSettings): `enable_reblogs` is false, as the home timeline shows no
-  boosts; a change to it or to `hide_reblog_banner` is taken and ignored (§14.13).
+  boosts; a change to it or to `hide_reblog_banner` is taken and ignored.
 """
 from flask import g, jsonify, request
 from sqlalchemy import desc
@@ -25,9 +24,9 @@ from app.shared import post as shared_post
 from app.storefront import current_storefront, domain_base_url
 from app.utils import Authorised, user_in_restricted_country
 
-ARCHIVE_PAGE = 10   # Pixelfed's cursorPaginate(10)
-ARCHIVE_SCAN = 200   # rows looked through for a page, past any a reader may no longer see
-NSFW_SHOW, NSFW_BLUR = 0, 2   # user.hide_nsfw: 0 show, 1 hide, 2 blur, 3 semi-transparent
+ARCHIVE_PAGE = 10  # Pixelfed's cursorPaginate(10)
+ARCHIVE_SCAN = 200  # rows looked through for one page, as some may no longer be readable
+NSFW_SHOW, NSFW_BLUR = 0, 2  # user.hide_nsfw: 0 show, 1 hide, 2 blur, 3 semi-transparent
 
 # AccountAppSettingsService::default(), v0.15.2
 APP_DEFAULTS = {'timelines': {'show_public': False, 'show_network': False, 'hide_likes_shares': False},
@@ -60,11 +59,10 @@ def _boolean(value):
 
 
 def _fields() -> dict:
+    """The request's fields: a JSON object, else the form."""
     fields = request.get_json(silent=True)
     return fields if isinstance(fields, dict) else request.form.to_dict()
 
-
-# the archive
 
 def _own_post(raw: str, archived: bool):
     """The person's own post `raw` names, as archived (deleted by them) or not, or None."""
@@ -75,6 +73,7 @@ def _own_post(raw: str, archived: bool):
 
 
 def _archive_refused(error: Exception):
+    """The shared delete's or restore's refusal, after a rollback."""
     db.session.rollback()
     return jsonify({'error': str(error) or 'This action is not allowed'}), 422
 
@@ -142,9 +141,8 @@ def archived_posts():
                     'meta': {'path': path, 'per_page': ARCHIVE_PAGE, 'next_cursor': following, 'prev_cursor': None}})
 
 
-# the app's settings
-
 def _app_settings(user) -> dict:
+    """Pixelfed's app settings of the person: its defaults, with always_show_cw from the NSFW filter."""
     common = {section: dict(values) for section, values in APP_DEFAULTS.items()}
     common['media']['always_show_cw'] = user.hide_nsfw == NSFW_SHOW
     return {'id': str(user.id), 'username': user.user_name, 'updated_at': None, 'common': common}
@@ -153,6 +151,7 @@ def _app_settings(user) -> dict:
 @bp.route('/api/pixelfed/v1/app/settings')
 @require_oauth('read')
 def app_settings():
+    """The person's app settings."""
     return jsonify(_app_settings(g.oauth_user))
 
 
@@ -201,11 +200,10 @@ def store_app_settings():
     return jsonify(_app_settings(user))
 
 
-# the web's settings
-
 @bp.route('/api/pixelfed/v1/web/settings')
 @require_oauth('read')
 def web_settings():
+    """The person's web settings."""
     return jsonify({'enable_reblogs': False})
 
 

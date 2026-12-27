@@ -56,7 +56,7 @@ def get_community_list(auth, data):
     show_nsfw = data['show_nsfw'] if 'show_nsfw' in data else False
     # Not `= show_nsfw`: `hide_nsfl` is a separate account setting.
     show_nsfl = data['show_nsfl'] if 'show_nsfl' in data else False
-    # False, so that the account's own `hide_gen_ai` decides; no request schema carries show_genai.
+    # False, so that the account's own `hide_gen_ai` decides; no request schema carries show_genai
     show_genai = data['show_genai'] if 'show_genai' in data else False
 
     user = authorise_api_user(auth, return_type='model') if auth else None
@@ -70,7 +70,7 @@ def get_community_list(auth, data):
         search_for_community(query)
         query = query[1:]
 
-    # Refused as reply.py does, not answered with every community.
+    # refused, not answered with every community
     if user_id is None and type_ in ('Subscribed', 'Moderating', 'ModeratorView'):
         raise Exception('incorrect login')
 
@@ -101,7 +101,7 @@ def get_community_list(auth, data):
     else:
         # for anonymous users, only show non-private communities
         communities = communities.filter(Community.private == False)
-    communities = without_local_only_actors(communities, Community, visible=user_id is not None)   # spec §3.4
+    communities = without_local_only_actors(communities, Community, visible=user_id is not None)
 
     if user_id:
         banned_from = communities_banned_from(user_id)
@@ -113,8 +113,8 @@ def get_community_list(auth, data):
         blocked_community_ids = blocked_communities(user_id)
         if blocked_community_ids:
             communities = communities.filter(Community.id.not_in(blocked_community_ids))
-        # `== 1`, not truthiness: 0 is Show, 1 Hide completely, 2 Blur and 3 Semi-transparent (app/auth/forms.py,
-        # hide_type_choices), and the last two still show the community.
+        # `== 1`, not truthiness: 0 is Show, 1 Hide completely, 2 Blur and 3 Semi-transparent, and the last two still
+        # show the community
         if user.hide_nsfw == 1 and not show_nsfw:
             communities = communities.filter(Community.nsfw == False)
         if user.hide_nsfl == 1 and not show_nsfl:
@@ -128,7 +128,7 @@ def get_community_list(auth, data):
             communities = communities.filter_by(nsfl=False)
 
     if query:
-        # the name too: a local community has no ap_id, and a member may know it only by its /c/ name
+        # a local community has no ap_id, and a member may know it only by its /c/ name
         communities = communities.filter(or_(Community.title.ilike(f"%{query}%"), Community.ap_id.ilike(f"%{query}%"),
                                              Community.name.ilike(f"%{query}%")))
 
@@ -168,14 +168,11 @@ def get_community(auth, data):
         try:
             community = int(data['id'])
         except (TypeError, ValueError):
-            # `int('abc')` reached the caller as
-            # "invalid literal for int() with base 10: 'abc'".
             raise Exception('id must be a number')
     else:
         community = data['name']
         if community.lower() == MICROBLOGS_COMMUNITY_NAME:
-            # The caller's domain's microblogs community, made on first use; the onion's is the primary's (spec
-            # 2026-12-09-per-domain-microblogs-design.md)
+            # The caller's domain's microblogs community, made on first use; the onion's is the primary's
             microblogs = find_microblogging_community(acting_domain())
             community = f"{microblogs.name}@{domain_authority(domain_by_id(microblogs.site_domain_id))}"
         elif '@' not in community:
@@ -202,12 +199,12 @@ def post_community_follow(auth, data):
 
     community = a_community(community_id)
     if not follow:
-        # Checked first, because `leave_community` reads the membership with `.one()`.
+        # Checked first, because `leave_community` reads the membership with `.one()`
         user = authorise_api_user(auth, return_type='model')
         if not CommunityMember.query.filter_by(user_id=user.id,
                                                community_id=community.id).first():
             raise Exception('You are not a member of this community')
-    # A ban from the community, or a Group deleted on its home server, is refused by the shared join itself (D995)
+    # a ban from the community, or a Group deleted on its home server, is refused by the shared join itself
     user_id = shared_community.join_community(community_id, SRC_API, auth) if follow else shared_community.leave_community(community_id, SRC_API, auth)
     community_json = community_view(community=community_id, variant=4, stub=False, user_id=user_id)
     return community_json
@@ -322,8 +319,6 @@ def put_community(auth, data):
              'icon_url': icon_url, 'banner_url': banner_url,
              'nsfw': nsfw, 'restricted_to_mods': restricted_to_mods, 'local_only': local_only,
              'discussion_languages': discussion_languages, 'question_answer': question_answer}
-    # D641: the web form's settings are passed only when sent, so an edit that
-    # omits one leaves it as it is.
     input.update({key: data[key] for key in shared_community.COMMUNITY_SETTINGS if key in data})
     if 'kind' in data:
         input['kind'] = data['kind']
@@ -380,7 +375,7 @@ def get_community_moderate_bans(auth, data):
         raise Exception('Community not local to this instance.')
 
     # get the list of all banned users and their stats
-    community_bans = without_local_only_actors(   # none hidden here (follow-up F6)
+    community_bans = without_local_only_actors(
         CommunityBan.query.filter_by(community_id=community_id).join(User, User.id == CommunityBan.user_id),
         User, True).paginate(page=page, per_page=limit, error_out=False)
 
@@ -456,7 +451,7 @@ def put_community_moderate_unban(auth, data):
     db.session.commit()
 
     # federate the unban
-    # `expiry` is the datetime, not the formatted res['expired_at']: the task calls .isoformat() on it.
+    # the datetime, not the formatted res['expired_at']: the task calls .isoformat() on it
     task_selector('unban_from_community', user_id=user_id, mod_id=user.id, community_id=community.id,
                   expiry=expired_at, reason=res['reason'])
 
@@ -590,7 +585,7 @@ def post_community_moderate_post_nsfw(auth, data):
     # get the post from the data
     post_id = int(data['post_id'])
     post = a_post(post_id)
-    # D19: moderators get no exemption from followers-only visibility
+    # moderators get no exemption from followers-only visibility
     if not can_view(post, mod_user.id):
         raise Exception('post not found')
 
@@ -625,7 +620,7 @@ def post_community_mod(auth, data):
     else:
         shared_community.remove_mod_from_community(community_id, person_id, SRC_API, auth)
     cache.delete_memoized(cached_modlist_for_community)
-    community_json = {   # without the moderators hidden here (follow-up F6)
+    community_json = {
         'moderators': shown_community_modlist(community_id, authorise_api_user(auth))
     }
     return community_json
@@ -656,7 +651,7 @@ def post_community_flair_create(auth, data):
         data['blur_images'] = False
     
     try:
-        # Matched on the community and the title alone: the same title in another colour is still a duplicate.
+        # Matched on the community and the title alone: the same title in another colour is still a duplicate
         CommunityFlair.query.filter_by(community_id=community.id, flair=data['flair_title']).one()
         raise Exception("Flair already exists")
     except NoResultFound:
@@ -681,7 +676,7 @@ def post_community_flair_create(auth, data):
 
 def put_community_flair_edit(auth, data):
     user = authorise_api_user(auth, return_type='model')
-    flair = found_here(CommunityFlair, data['flair_id'])   # hidden here or nobody's: one answer (follow-up F6, m8)
+    flair = found_here(CommunityFlair, data['flair_id'])   # hidden here or nobody's: one answer
 
     if not flair:
         raise Exception(f"No matching flair with id={data['flair_id']} found.")
@@ -721,7 +716,7 @@ def put_community_flair_edit(auth, data):
 
 def post_community_flair_delete(auth, data):
     user = authorise_api_user(auth, return_type='model')
-    flair = found_here(CommunityFlair, data['flair_id'])   # hidden here or nobody's: one answer (follow-up F6, m8)
+    flair = found_here(CommunityFlair, data['flair_id'])   # hidden here or nobody's: one answer
 
     if not flair:
         raise Exception(f"No matching flair with id={data['flair_id']} found.")

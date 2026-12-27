@@ -19,20 +19,17 @@ from app.models import Filter
 from app.oauth_server.protect import require_oauth
 from app.utils import filtered_out_communities, user_filters_home, user_filters_posts, user_filters_replies
 
-KEYWORD_SLOTS = 1000   # a keyword's id: its filter's id * KEYWORD_SLOTS + its line
-MAX_KEYWORDS = 500     # PieFed's filter keeps its keywords in 500 characters (KeywordFilterEditForm)
+KEYWORD_SLOTS = 1000
+MAX_KEYWORDS = 500  # the web form's limit on all of a filter's keywords together (KeywordFilterEditForm)
 TITLE_LENGTH = (3, 50)
 CONTEXTS = {'home': 'filter_home', 'public': 'filter_posts', 'thread': 'filter_replies'}
-UNKEPT_CONTEXTS = ('notifications', 'account')   # Mastodon's, with no PieFed counterpart
+UNKEPT_CONTEXTS = ('notifications', 'account')
 ACTIONS = {'warn': 0, 'blur': 0, 'hide': 1}
 _PG_BIGINT_MAX = 2 ** 63 - 1
 
 
 class Refused(Exception):
-    pass
-
-
-# ---------------------------------------------------------------------------------------------- reading a request
+    """A filter refused; its text is the reason `_answer` gives the app."""
 
 
 def _fields() -> dict:
@@ -59,6 +56,7 @@ def _fields() -> dict:
 
 
 def _title(value) -> str:
+    """A filter's title, refused outside TITLE_LENGTH."""
     title = str(value or '').strip()
     if not TITLE_LENGTH[0] <= len(title) <= TITLE_LENGTH[1]:
         raise Refused(f'Validation failed: a title is {TITLE_LENGTH[0]} to {TITLE_LENGTH[1]} characters')
@@ -91,6 +89,7 @@ def _expiry(value):
 
 
 def _keyword(value) -> str:
+    """One keyword, refused when blank or of more than one line, as a filter keeps one on each line."""
     keyword = str(value or '').strip()
     if not keyword or '\n' in keyword:
         raise Refused('Validation failed: a keyword is one line of text')
@@ -98,6 +97,7 @@ def _keyword(value) -> str:
 
 
 def _keep(row: Filter, keywords: list[str]):
+    """Sets the filter's keywords, refused beyond MAX_KEYWORDS characters in all."""
     text = '\n'.join(keywords)
     if len(text) > MAX_KEYWORDS:
         raise Refused(f'Validation failed: a filter holds {MAX_KEYWORDS} characters of keywords')
@@ -113,30 +113,33 @@ def _saved():
     cache.delete_memoized(filtered_out_communities, user)
 
 
-# ------------------------------------------------------------------------------------------------- the entities
-
-
 def _keywords(row: Filter) -> list[str]:
+    """The filter's keywords, in order. A keyword's place here, from 1, is its line."""
     return [line for line in (row.keywords or '').splitlines() if line.strip()]
 
 
 def _keyword_id(row: Filter, line: int) -> str:
+    """The id of the filter's keyword on `line`."""
     return str(row.id * KEYWORD_SLOTS + line)
 
 
 def _context(row: Filter) -> list[str]:
+    """The filter's contexts, by Mastodon's names."""
     return [name for name, column in CONTEXTS.items() if getattr(row, column)]
 
 
 def _expires_at(row: Filter):
+    """When the filter ends, as an ISO time, or None."""
     return f'{row.expire_after.isoformat()}T00:00:00.000Z' if row.expire_after else None
 
 
 def _keyword_entity(row: Filter, line: int, keyword: str) -> dict:
+    """Mastodon's FilterKeyword."""
     return {'id': _keyword_id(row, line), 'keyword': keyword, 'whole_word': False}
 
 
 def _v2(row: Filter) -> dict:
+    """Mastodon's Filter (v2)."""
     return {'id': str(row.id), 'title': row.title or '', 'context': _context(row), 'expires_at': _expires_at(row),
             'filter_action': 'hide' if row.hide_type == 1 else 'warn',
             'keywords': [_keyword_entity(row, line, keyword) for line, keyword in enumerate(_keywords(row), 1)],
@@ -144,6 +147,7 @@ def _v2(row: Filter) -> dict:
 
 
 def _v1(row: Filter, line: int, keyword: str) -> dict:
+    """Mastodon's V1::Filter of one keyword."""
     return {'id': _keyword_id(row, line), 'phrase': keyword, 'context': _context(row),
             'expires_at': _expires_at(row), 'irreversible': row.hide_type == 1, 'whole_word': False}
 
@@ -168,14 +172,13 @@ def filter_results(filters: list[Filter], text: str) -> list[dict]:
     return results
 
 
-# ------------------------------------------------------------------------------------------------ finding them
-
-
 def _mine():
+    """The person's filters, expired ones included."""
     return Filter.query.filter_by(user_id=g.oauth_user.id).order_by(Filter.id)
 
 
 def _filter(raw) -> Filter | None:
+    """The person's filter an id names, or None."""
     raw = str(raw)
     if not raw.isdigit() or int(raw) > _PG_BIGINT_MAX // KEYWORD_SLOTS:
         return None
@@ -195,6 +198,7 @@ def _keyword_of(raw) -> tuple[Filter, int] | None:
 
 
 def _not_found():
+    """Mastodon's 404 answer."""
     return jsonify({'error': 'Record not found'}), 404
 
 
@@ -207,10 +211,9 @@ def _answer(build):
         return jsonify({'error': str(refusal)}), 422
 
 
-# ------------------------------------------------------------------------------------------------------------ v2
-
-
 def _apply(row: Filter, fields: dict, creating: bool):
+    """Sets the filter's fields from a v2 request, everything when creating and only what is given when not. Raises
+    Refused; the caller rolls back and commits."""
     if creating or 'title' in fields:
         row.title = _title(fields.get('title'))
     if creating or 'context' in fields:
@@ -246,12 +249,14 @@ def _apply(row: Filter, fields: dict, creating: bool):
 @bp.route('/api/v2/filters')
 @require_oauth('read:filters')
 def filters_v2():
+    """The person's filters."""
     return jsonify([_v2(row) for row in _mine()])
 
 
 @bp.route('/api/v2/filters/<filter_id>')
 @require_oauth('read:filters')
 def filter_v2(filter_id):
+    """One filter."""
     row = _filter(filter_id)
     return jsonify(_v2(row)) if row else _not_found()
 
@@ -259,6 +264,7 @@ def filter_v2(filter_id):
 @bp.route('/api/v2/filters', methods=['POST'])
 @require_oauth('write:filters')
 def create_filter_v2():
+    """A new filter with its keywords."""
     def build():
         row = Filter(user_id=g.oauth_user.id, keywords='')
         _apply(row, _fields(), creating=True)
@@ -271,6 +277,7 @@ def create_filter_v2():
 @bp.route('/api/v2/filters/<filter_id>', methods=['PUT'])
 @require_oauth('write:filters')
 def update_filter_v2(filter_id):
+    """Changes a filter, and adds, changes or removes keywords of it."""
     row = _filter(filter_id)
     if row is None:
         return _not_found()
@@ -285,6 +292,7 @@ def update_filter_v2(filter_id):
 @bp.route('/api/v2/filters/<filter_id>', methods=['DELETE'])
 @require_oauth('write:filters')
 def delete_filter_v2(filter_id):
+    """Deletes a filter."""
     row = _filter(filter_id)
     if row is None:
         return _not_found()
@@ -296,6 +304,7 @@ def delete_filter_v2(filter_id):
 @bp.route('/api/v2/filters/<filter_id>/keywords')
 @require_oauth('read:filters')
 def filter_keywords(filter_id):
+    """A filter's keywords."""
     row = _filter(filter_id)
     if row is None:
         return _not_found()
@@ -305,6 +314,7 @@ def filter_keywords(filter_id):
 @bp.route('/api/v2/filters/<filter_id>/keywords', methods=['POST'])
 @require_oauth('write:filters')
 def add_filter_keyword(filter_id):
+    """Adds a keyword to a filter."""
     row = _filter(filter_id)
     if row is None:
         return _not_found()
@@ -320,6 +330,7 @@ def add_filter_keyword(filter_id):
 @bp.route('/api/v2/filters/keywords/<keyword_id>')
 @require_oauth('read:filters')
 def filter_keyword(keyword_id):
+    """One keyword."""
     found = _keyword_of(keyword_id)
     if found is None:
         return _not_found()
@@ -330,6 +341,7 @@ def filter_keyword(keyword_id):
 @bp.route('/api/v2/filters/keywords/<keyword_id>', methods=['PUT'])
 @require_oauth('write:filters')
 def update_filter_keyword(keyword_id):
+    """Changes a keyword."""
     found = _keyword_of(keyword_id)
     if found is None:
         return _not_found()
@@ -347,6 +359,7 @@ def update_filter_keyword(keyword_id):
 @bp.route('/api/v2/filters/keywords/<keyword_id>', methods=['DELETE'])
 @require_oauth('write:filters')
 def delete_filter_keyword(keyword_id):
+    """Removes a keyword. Those after it move up a line, so their ids change."""
     found = _keyword_of(keyword_id)
     if found is None:
         return _not_found()
@@ -358,10 +371,9 @@ def delete_filter_keyword(keyword_id):
     return jsonify({})
 
 
-# ------------------------------------------------------------------------------------------------------------ v1
-
-
 def _v1_apply(row: Filter, fields: dict, creating: bool, line: int | None = None):
+    """Sets the filter's fields from a v1 request. When not creating, `line` is the keyword the request changes; the
+    context, expiry and action are the whole filter's."""
     if creating or 'context' in fields:
         for column, on in _contexts(fields.get('context')).items():
             setattr(row, column, on)
@@ -383,12 +395,14 @@ def _v1_apply(row: Filter, fields: dict, creating: bool, line: int | None = None
 @bp.route('/api/v1/filters')
 @require_oauth('read:filters')
 def filters_v1():
+    """Every keyword of the person's filters, as a v1 filter each."""
     return jsonify([_v1(row, line, keyword) for row in _mine() for line, keyword in enumerate(_keywords(row), 1)])
 
 
 @bp.route('/api/v1/filters/<keyword_id>')
 @require_oauth('read:filters')
 def filter_v1(keyword_id):
+    """One of them."""
     found = _keyword_of(keyword_id)
     if found is None:
         return _not_found()
@@ -399,6 +413,7 @@ def filter_v1(keyword_id):
 @bp.route('/api/v1/filters', methods=['POST'])
 @require_oauth('write:filters')
 def create_filter_v1():
+    """A new filter of one keyword."""
     def build():
         row = Filter(user_id=g.oauth_user.id, keywords='')
         _v1_apply(row, _fields(), creating=True)
@@ -411,6 +426,7 @@ def create_filter_v1():
 @bp.route('/api/v1/filters/<keyword_id>', methods=['PUT'])
 @require_oauth('write:filters')
 def update_filter_v1(keyword_id):
+    """Changes one keyword and its filter."""
     found = _keyword_of(keyword_id)
     if found is None:
         return _not_found()

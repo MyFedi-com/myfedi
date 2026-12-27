@@ -1,7 +1,8 @@
-"""ATProto: the protocol layer Bluesky's two account kinds share (spec 2026-11-23-atproto-federation-design.md §4).
+"""ATProto: the protocol layer Bluesky's two account kinds share
+(docs/superpowers/specs/2026-11-23-atproto-federation-design.md).
 
-A member reaches the network through a Session: their own account, connected by OAuth (app.connections.bluesky), or
-one PieFed hosts for them on its own PDS. Everything built on a session works the same for both.
+A member reaches the network through a Session: their own account, connected by OAuth (app.connections.bluesky), or one
+PieFed hosts for them on its own PDS. Everything built on a session works the same for both.
 """
 
 
@@ -13,4 +14,6 @@ class Session:
     pds: str = ''
 
     def xrpc(self, method: str, nsid: str, **kwargs):
+        """Send one call to the account's PDS and answer its checked response; each kind of account authorizes it its
+        own way."""
         raise NotImplementedError

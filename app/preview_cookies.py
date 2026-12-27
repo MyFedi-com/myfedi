@@ -1,6 +1,6 @@
-"""What a theme customizer's preview needs before the app exists (modern UI P6; app.tokens.preview): its path, the
-environ key of its nested request, and the WSGI middleware that drops cookies on its paths. No imports from the app,
-so create_app's module can import it at the top.
+"""What a theme customizer's preview (app.tokens.preview) needs before the app exists: its path, the environ key of its
+nested request, and the WSGI middleware that drops cookies on its paths. No imports from the app, so create_app's module
+can import it at the top.
 """
 PREFIX = '/tokens/preview/'
 ENVIRON = 'pyfedi.token_preview'   # the grant, in a preview's nested request

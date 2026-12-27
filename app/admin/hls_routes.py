@@ -1,8 +1,9 @@
-"""/admin/video_hls: whether videos are offered as HLS too (owner rulings H4, HL1-HL3), and the two jobs for the
-videos uploaded before or after a change: making their HLS copies, and deleting every HLS copy.
+"""/admin/video_hls: whether videos are offered as HLS too, and the two jobs for the videos uploaded before or after a
+change: making their HLS copies, and deleting every HLS copy.
 
 Off by default. Turning it on makes HLS copies for videos uploaded from then on; the backfill button makes them for the
-rest. Turning it off stops offering them at once and keeps the files; the delete button removes them all."""
+rest. Turning it off stops offering them at once and keeps the files; the delete button removes them all.
+"""
 from flask import flash, redirect, request, url_for
 from flask_babel import _
 from sqlalchemy import text
@@ -29,7 +30,8 @@ def hls_usage() -> tuple[int, int]:
 @login_required
 @permission_required('change instance settings')
 def admin_video_hls():
-    if request.method == 'POST':   # login_required has checked its CSRF token
+    """The page, and the POSTs of its switch and its two background jobs."""
+    if request.method == 'POST':
         action = request.form.get('action', '')
         if action not in ACTIONS:
             return _('Unknown action'), 400

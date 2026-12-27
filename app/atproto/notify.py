@@ -1,10 +1,9 @@
-"""Notifications in (ATProto spec 2026-11-23 §7): what answers members on Bluesky from accounts nobody here follows,
-which Jetstream does not carry.
+"""Notifications in: what answers members on Bluesky from accounts nobody here follows, which Jetstream does not carry.
 
-Each Bluesky connection that may read its notifications (a hosted account, or an OAuth one granted the `rpc:` scope)
-is asked for them every INTERVAL through its PDS. A notification is only a pointer: an OAuth member's PDS is any
-server they chose and could claim a record by anyone, so the record is read from its author's own PDS. It then goes
-through app.atproto.ingest, like a Jetstream event.
+Each Bluesky connection that may read its notifications (a hosted account, or an OAuth one granted the `rpc:` scope) is
+asked for them every INTERVAL through its PDS. A notification is only a pointer: an OAuth member's PDS is any server
+they chose and could claim a record by anyone, so the record is read from its author's own PDS. It then goes through
+app.atproto.ingest, like a Jetstream event.
 
 The newest `indexedAt` read is kept per connection in Redis, and a poll reads back to it, at most MAX_PAGES. A
 connection's first poll reads one page.
@@ -62,10 +61,10 @@ def take(item) -> bool:
     did, collection, rkey = parts
     try:
         found = authored(did, collection, rkey)
-        if found is None:   # its author has no such record: a notification that was wrong, or a deletion since
+        if found is None:   # a false notification, or a deletion since
             return False
         TAKES[collection](did, rkey, *found)
-    except ServiceError as failure:   # one record that cannot be read does not hold the others up
+    except ServiceError as failure:   # one record that cannot be read must not hold the others up
         current_app.logger.info(f'atproto: notification {item["uri"]} not taken: {failure.message}')
     return True
 
@@ -97,6 +96,7 @@ def poll(connection_id: int) -> int:
 
 @celery.task
 def poll_task(connection_id: int) -> None:
+    """`poll` in a worker; a failure is logged, and the next poll reads the same span again."""
     session = get_task_session()
     try:
         with patch_db_session(session):

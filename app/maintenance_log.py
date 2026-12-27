@@ -28,15 +28,17 @@ from typing import NamedTuple
 from flask import current_app
 
 WINDOW_SECONDS = 24 * 60 * 60
-MAINTENANCE_STATUSES = (502, 503, 504)   # what the proxy serves the page with
+MAINTENANCE_STATUSES = (502, 503, 504)
 METHOD = re.compile(r'[A-Z]{1,16}')
 KIND = re.compile(r'[a-z][a-z0-9_-]{0,31}')
 
 
 class MaintenanceUsage(NamedTuple):
+    """What the admin home shows: `total` pages, `by_status` as (HTTP status, pages) in status order, and `by_request`
+    as (method, kind, pages), most pages first, counting only the lines that carry both.
+    """
     total: int
-    by_status: list[tuple[int, int]]   # (HTTP status, pages), by status
-    # (method, kind, pages), most pages first; only the lines that carry both
+    by_status: list[tuple[int, int]]
     by_request: list[tuple[str, str, int]] = []   # never changed in place
 
 

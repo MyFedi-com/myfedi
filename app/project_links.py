@@ -1,5 +1,5 @@
 """Where this server's source code, bug tracker and get-involved page are: the footer's links, nodeinfo's repository
-and the Mastodon API's source_url. Under the AGPL (§13) users of a modified server must be offered its source, so an
+and the Mastodon API's source_url. Under the AGPL users of a modified server must be offered its source, so an
 admin running one sets the source URL to where that source is. Each is set on the site profile; a blank one is
 upstream PieFed's.
 """
@@ -13,13 +13,13 @@ from flask import g
 UPSTREAM_SOURCE = 'https://codeberg.org/rimu/pyfedi'
 UPSTREAM_BUG_REPORT = 'https://codeberg.org/rimu/pyfedi/issues'
 UPSTREAM_GET_INVOLVED = 'https://join.piefed.social/get-involved/'
-# The Site column each is stored in, and its default
 FIELDS = {'source_url': UPSTREAM_SOURCE, 'bug_report_url': UPSTREAM_BUG_REPORT,
           'get_involved_url': UPSTREAM_GET_INVOLVED}
 MAX_LENGTH = 256
 
 
 class ProjectLinks(NamedTuple):
+    """The three links as pages use them, never blank."""
     source_url: str
     bug_report_url: str
     get_involved_url: str

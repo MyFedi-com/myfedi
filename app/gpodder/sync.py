@@ -1,12 +1,12 @@
-"""gpodder sync's devices and subscriptions (spec §4, ruling G2). A device is made by its first call. The subscriptions
-are the person's, one list every device of theirs reads and writes, as a gpodder.net sync group holding all of them,
-of at most MAX_SUBSCRIPTIONS, with as many removals kept for since to report. A
-URL that is a community's own feed here (/community/<actor>/feed on a host this site answers) joins it, through the
-shared join with its checks and federation, and its removal leaves it; a refusal of either is logged and the URL kept,
-so syncing never fails for it.
+"""gpodder sync's devices and subscriptions. A device is made by its first call. The subscriptions are the person's, one
+list every device of theirs reads and writes, as a gpodder.net sync group holding all of them, of at most
+MAX_SUBSCRIPTIONS, with as many removals kept for since to report. A URL that is a community's own feed here
+(/community/<actor>/feed on a host this site answers) joins it, through the shared join with its checks and federation,
+and its removal leaves it; a refusal of either is logged and the URL kept, so syncing never fails for it.
 
-Times are whole seconds. A pull answers what changed at or after `since`, and the time it began: a repeat is harmless,
-a change missed is not."""
+Times are whole seconds. A pull answers what changed at or after `since`, and the time it began: a repeat is harmless, a
+change missed is not.
+"""
 import calendar
 import re
 from datetime import datetime, timezone
@@ -36,10 +36,12 @@ FEED_PATH = re.compile(r'/community/([^/]+)/feed/?')
 
 
 def bad_request(message: str):
+    """A 400 answer with its reason."""
     return jsonify({'error': message}), 400
 
 
 def server_time() -> int:
+    """Now in whole seconds. Read it before the query it is answered with, so that no change is missed."""
     return calendar.timegm(utcnow().timetuple())
 
 
@@ -59,6 +61,7 @@ def json_body(default):
 
 
 def device(user: User, device_id: str) -> GpodderDevice:
+    """The person's device, made at its first call; that commits."""
     found = GpodderDevice.query.filter_by(user_id=user.id, device_id=device_id).first()
     if found is None:
         found = GpodderDevice(user_id=user.id, device_id=device_id)
@@ -68,12 +71,14 @@ def device(user: User, device_id: str) -> GpodderDevice:
 
 
 def valid_device_id(device_id: str) -> bool:
+    """Whether the id is one gpodder allows; check it before calling device."""
     return DEVICE_ID.fullmatch(device_id) is not None
 
 
 @bp.route('/api/2/devices/<username>.json')
 @signed_in
 def list_devices(username):
+    """The person's devices. All share one subscription list, so each shows the same count."""
     user = g.gpodder_user
     count = GpodderSubscription.query.filter_by(user_id=user.id, subscribed=True).count()
     devices = GpodderDevice.query.filter_by(user_id=user.id).order_by(GpodderDevice.id)
@@ -84,6 +89,7 @@ def list_devices(username):
 @bp.route('/api/2/devices/<username>/<device_id>.json', methods=['POST'])
 @signed_in
 def configure_device(username, device_id):
+    """Set a device's caption or type, making it when it is new. A field left out keeps its value."""
     body = json_body({})
     if not valid_device_id(device_id) or not isinstance(body, dict):
         return bad_request('A device id is 1 to 64 letters, digits, dots, dashes or underscores, its body an object')
@@ -120,11 +126,13 @@ def own_community(url: str) -> Community | None:
 
 
 def _is_member(user: User, community: Community) -> bool:
+    """Whether the person already belongs to the community."""
     return CommunityMember.query.filter_by(user_id=user.id, community_id=community.id).first() is not None
 
 
 def _follow(user: User, url: str, join: bool) -> None:
-    """Ruling G2: join or leave the community `url` is the feed of, if it is one; a refusal is logged, not answered."""
+    """Join or leave the community `url` is the feed of, if it is one; a refusal (a ban, or a moderator who must step
+    down first) is logged, not answered, and the list keeps the URL."""
     community = own_community(url)
     if community is None or _is_member(user, community) == join:
         return
@@ -133,7 +141,7 @@ def _follow(user: User, url: str, join: bool) -> None:
             shared_community.join_community(community.id, SRC_API, Authorised(user))
         else:
             shared_community.leave_community(community.id, SRC_API, Authorised(user))
-    except Exception as refusal:   # a ban from it, or a moderator who must step down first: the list keeps the URL
+    except Exception as refusal:
         current_app.logger.info('gpodder: %s of community %s refused for user %s: %s',
                                 'join' if join else 'leave', community.id, user.id, refusal)
 
@@ -148,6 +156,7 @@ def _prune_removals(user: User) -> None:
 
 
 def _urls(body: dict, key: str) -> list | None:
+    """The body's list of URLs under `key`, empty when absent, or None when it is not valid."""
     value = body.get(key, [])
     if not isinstance(value, list) or len(value) > MAX_SUBSCRIPTIONS \
             or not all(isinstance(url, str) and len(url) <= MAX_URL for url in value):
@@ -158,6 +167,8 @@ def _urls(body: dict, key: str) -> list | None:
 @bp.route('/api/2/subscriptions/<username>/<device_id>.json', methods=['POST'])
 @signed_in
 def upload_subscriptions(username, device_id):
+    """Apply an app's added and removed subscriptions, then join or leave the communities among them. The list is
+    committed first, so a refused join cannot undo it."""
     body = json_body(None)
     added = _urls(body, 'add') if isinstance(body, dict) else None
     removed = _urls(body, 'remove') if isinstance(body, dict) else None
@@ -203,6 +214,7 @@ def upload_subscriptions(username, device_id):
 @bp.route('/api/2/subscriptions/<username>/<device_id>.json')
 @signed_in
 def pull_subscriptions(username, device_id):
+    """The subscriptions added and removed since `since`, and the time to pull from next."""
     since = since_time(request.args.get('since', '0'))
     if not valid_device_id(device_id) or since is None:
         return bad_request('since is a time in whole seconds')

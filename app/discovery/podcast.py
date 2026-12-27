@@ -1,8 +1,8 @@
-"""Castopod's Podcast actor as a community (interop D24, spec D4 and decision 5).
+"""Castopod's Podcast actor as a community.
 
-A podcast actor is both an author (G1: a User row, so Post.user_id works) and what a reader subscribes to (a Community
-row). Both rows carry the same ap_profile_id, which is unique per table. Imports nothing from
-app.activitypub, so app/activitypub/* can import this at module top without a cycle.
+A podcast actor is both an author (a User row, so Post.user_id works) and what a reader subscribes to (a Community row).
+Both rows carry the same ap_profile_id, which is unique per table. Imports nothing from app.activitypub, so
+app/activitypub/* can import this at module top without a cycle.
 """
 from urllib.parse import urlsplit
 
@@ -18,14 +18,15 @@ from app.models import Community, CommunityJoinRequest, Instance, User, markdown
 from app.ap_values import _as_text, actor_name_from_ap
 from app.utils import allowlist_html, html_to_text, markdown_to_html
 
-RSS_URL_LIMIT = 2048   # Community.rss_url is String(2048)
-AP_URL_LIMIT = 255     # Community.ap_outbox_url is String(255)
+RSS_URL_LIMIT = 2048   # the length of Community.rss_url
+AP_URL_LIMIT = 255   # the length of Community.ap_outbox_url
 
-# podcast_route_for's answer for a Note to drop: a sentinel, not False, so no caller can mistake it for None.
+# podcast_route_for's answer for a Note to drop: a sentinel, not False, so that no caller mistakes it for None
 PODCAST_DROP = object()
 
 
 def _refused(user) -> bool:
+    """Whether the user can have no podcast Community: missing, local, without an actor id, banned or deleted."""
     return user is None or user.is_local() or not user.ap_profile_id or user.banned or user.deleted
 
 
@@ -39,9 +40,9 @@ def podcast_community_for(user) -> Community | None:
 
 
 def podcast_twin_user(community) -> User | None:
-    """The podcast User sharing this Community's ap_profile_id, when the Community is a podcast twin; else None.
-    A remote Group community carries no user_id, so it pays no query. A local community stores its creator in
-    user_id (A15.1), so it pays one; the ap_profile_id match then tells a twin from a creator."""
+    """The podcast User sharing this Community's ap_profile_id, when the Community is a podcast twin; else None. A
+    remote Group community carries no user_id, so it pays no query. A local community stores its creator in user_id, so
+    it pays one; the ap_profile_id match then tells a twin from a creator."""
     if community is None or not community.user_id or not community.ap_profile_id:
         return None
     owner = db.session.get(User, community.user_id)
@@ -49,7 +50,7 @@ def podcast_twin_user(community) -> User | None:
 
 
 def podcast_person_follow_target(community, requestor) -> User | None:
-    """R2: an Accept/Reject from a podcast that answers a follow of the podcast as a PERSON. The twin User, when
+    """For an Accept/Reject from a podcast that answers a follow of the podcast as a person: the twin User, when
     `community` is a podcast twin and `requestor` has no join request for it; else None (the community path)."""
     twin = podcast_twin_user(community)
     if twin is None or requestor is None:
@@ -60,11 +61,10 @@ def podcast_person_follow_target(community, requestor) -> User | None:
 
 
 def podcast_twin_named_by_other(community, author) -> bool:
-    """R2: True when `community` is a podcast twin and the activity's verified `author` (the User the inbox resolved,
-    or the actor id of an object fetched from its own host) is not the podcast itself, or is None: a third party
-    mentioning the podcast as a person keeps the microblogs routing. An activity's own actor fields prove nothing, as
-    anyone can write the podcast's id there.
-    """
+    """True when `community` is a podcast twin and the activity's verified `author` (the User the inbox resolved, or the
+    actor id of an object fetched from its own host) is not the podcast itself, or is None: a third party mentioning the
+    podcast as a person keeps the microblogs routing. An activity's own actor fields prove nothing, as anyone can write
+    the podcast's id there."""
     twin = podcast_twin_user(community)
     if twin is None:
         return False
@@ -166,7 +166,7 @@ def ensure_podcast_community(user: User, actor_json: dict) -> Community | None:
     if 'ap_id' not in fields:   # with no ap_id the Community would read as a local one
         return None
     if fields['nsfw']:
-        if not any_domain('enable_nsfw'):   # stored when any domain shows NSFW (the storage rule)
+        if not any_domain('enable_nsfw'):   # stored when any domain shows NSFW
             return None
     instance = db.session.get(Instance, user.instance_id) if user.instance_id else None
     community = Community(name=user.user_name, title=fields['title'],
@@ -192,9 +192,10 @@ def ensure_podcast_community(user: User, actor_json: dict) -> Community | None:
 
 
 def sync_podcast_twin_ban(user, banned=None, deleted=None) -> None:
-    """R3: mirror a remote podcast User's ban or deletion onto its Community twin (banned = banned or deleted), so
-    every community read path hides it without a check of its own. An unban mirrors back. `banned`/`deleted` are
-    the values being assigned when called from the attribute events below, which fire before the assignment."""
+    """Mirror a remote podcast User's ban or deletion onto its Community twin (banned = banned or deleted), so every
+    community read path hides it without a check of its own. An unban mirrors back. `banned`/`deleted` are the values
+    being assigned when called from the attribute events below, which fire before the assignment. Those miss raw SQL:
+    see unban_podcast_twins_of_expired_bans."""
     session = object_session(user)
     if session is None or user.ap_id is None or not user.ap_profile_id or user.id is None:
         return
@@ -207,24 +208,25 @@ def sync_podcast_twin_ban(user, banned=None, deleted=None) -> None:
         twin.banned = bool(banned or deleted)
 
 
-# Attribute events, as a remote User is banned or deleted from many ORM sites. active_history loads the old value, so
-# an assignment that changes nothing leaves the twin alone. Raw-SQL writes bypass the ORM: the ban-expiry task calls
-# unban_podcast_twins_of_expired_bans below.
+# Attribute events, as many places ban or delete a remote User. active_history loads the old value, so that an
+# assignment that changes nothing leaves the twin alone.
 @event.listens_for(User.banned, 'set', active_history=True)
 def _user_banned_set(target, value, oldvalue, initiator):
+    """Mirrors a ban or unban onto the podcast's Community."""
     if bool(value) != bool(oldvalue):
         sync_podcast_twin_ban(target, banned=value)
 
 
 @event.listens_for(User.deleted, 'set', active_history=True)
 def _user_deleted_set(target, value, oldvalue, initiator):
+    """Mirrors a deletion onto the podcast's Community."""
     if bool(value) != bool(oldvalue):
         sync_podcast_twin_ban(target, deleted=value)
 
 
 def unban_podcast_twins_of_expired_bans(session, cutoff) -> None:
-    """R3 for the raw-SQL ban-expiry task: unban the twins of podcast Users whose temporary ban ends now. Run it
-    before the User update, which it mirrors (same predicate)."""
+    """For the ban-expiry task, whose raw SQL fires no attribute event: unban the twins of podcast Users whose temporary
+    ban ends now. Run it before the User update, which it mirrors (same predicate)."""
     session.execute(text(
         'UPDATE community SET banned = false FROM "user" u '
         'WHERE community.user_id = u.id AND community.ap_profile_id = u.ap_profile_id AND u.ap_id IS NOT NULL '

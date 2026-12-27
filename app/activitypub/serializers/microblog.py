@@ -1,4 +1,5 @@
-"""A post in the local microblogs community as a Mastodon-native Note (spec 2026-10-14 §4.2, amended §10 A2)."""
+"""A post in the local microblogs community as a Mastodon-native Note, and the hashtag, mention and picture markup that
+other builders share with it."""
 import re
 from urllib.parse import urlsplit
 
@@ -28,7 +29,7 @@ def web_url(post):
         return None
     try:
         scheme = urlsplit(post.url).scheme.lower()
-    except ValueError:      # `http://[x`: the API only checks the prefix
+    except ValueError:      # e.g. `http://[x`: the API only checks the prefix
         return None
     return post.url if scheme in ('http', 'https') else None
 
@@ -42,9 +43,9 @@ def starts_with_title(text: str, title: str) -> bool:
 
 
 def link_hashtags(body_html: str, base: str) -> tuple:
-    """(html, names): the body with each `#word` in its text linked the way Mastodon marks up a hashtag, to the tag
-    page on `base` (the post's domain, plan C3), and the lowercased names in order of first use. Text inside <a>,
-    <code> and <pre> is left alone.
+    """(html, names): the body with each `#word` in its text linked the way Mastodon marks up a hashtag, to the tag page
+    on `base` (the post's domain), and the lowercased names in order of first use. Text inside <a>, <code> and <pre>
+    is left alone.
     """
     html, spellings = _link_hashtags(body_html, base)
     return html, list(spellings)
@@ -52,10 +53,12 @@ def link_hashtags(body_html: str, base: str) -> tuple:
 
 def body_hashtags(body_html: str) -> dict:
     """The hashtags link_hashtags finds in `body_html`: lowercased name -> the spelling first used, in order."""
-    return _link_hashtags(body_html, '')[1]   # the names only: the links made on the way are dropped
+    return _link_hashtags(body_html, '')[1]
 
 
 def _link_hashtags(body_html: str, base: str) -> tuple:
+    """link_hashtags' work: (html, {lowercased name: the spelling first used}); the html is `body_html` itself when it
+    holds no hashtag."""
     soup = BeautifulSoup(body_html, 'html.parser')
     spellings = {}
     for text in soup.find_all(string=True):
@@ -124,7 +127,7 @@ def note_content(post) -> str:
     original = post.body_html or ''
     body = link_hashtags(original, object_base(post))[0]
     title = (post.title or '').strip()
-    # a microblog post's title was taken from its text, not written (shared.post.edit_post), so it is not sent
+    # a microblog post's title was taken from its text, not written, so it is not sent
     if not title or post.microblog or starts_with_title(html_to_text(original).strip(), title):
         return body
     if post.type in (POST_TYPE_LINK, POST_TYPE_VIDEO) and web_url(post):
@@ -133,7 +136,8 @@ def note_content(post) -> str:
 
 
 def note_addressing(post, mentions: list) -> dict:
-    """Public: to Public, cc the author's followers collection and each Mention. Followers-only: Amendment B."""
+    """A Note's `to` and `cc`. Public: to Public, cc the author's followers collection and each Mention. Followers-only:
+    the followers collection takes Public's place."""
     if not is_open(post):
         return followers_only_addressing(post.author, mentions)
     return {'to': [PUBLIC],
@@ -142,13 +146,13 @@ def note_addressing(post, mentions: list) -> dict:
 
 
 def _image_document(file, post) -> dict:
-    """One picture of an image post as a Document: our WebP, AVIF or HEIC as its JPEG, which Pixelfed takes (R3)."""
+    """One picture of an image post as a Document: our WebP, AVIF or HEIC as its JPEG, which Pixelfed takes."""
     return image_document(file, object_base(post))
 
 
 def image_document(file, base: str) -> dict:
     """A picture as an ActivityPub Document, its JPEG named under `base` (the federating base of what carries it: a
-    post, or a direct message, W1.4b2) when ours is WebP, AVIF or HEIC."""
+    post, or a direct message) when ours is WebP, AVIF or HEIC."""
     attachment = {'type': 'Document', 'mediaType': guess_mime_type(file.source_url), 'url': file.source_url,
                   'name': file.alt_text or ''}
     if needs_jpeg(file):   # Pixelfed drops a post with a WebP, AVIF or HEIC attachment
@@ -160,11 +164,13 @@ def image_document(file, base: str) -> dict:
 
 
 def gallery_documents(post) -> list:
-    """A gallery post's pictures, in order, one Document each (spec 2026-11-01 G-4, Pixelfed interop R5)."""
+    """A gallery post's pictures, in order, one Document each."""
     return [_image_document(file, post) for file in post.album_images() if file.source_url]
 
 
 def note_attachments(post) -> list:
+    """The attachments of a post's Note: a gallery's pictures, an image post's one, or the Link of a link or video post.
+    """
     if post.type == POST_TYPE_GALLERY:
         return gallery_documents(post)
     if post.type == POST_TYPE_IMAGE and post.image is not None and post.image.source_url:
@@ -177,11 +183,11 @@ def note_attachments(post) -> list:
 def microblog_note(post, mentions: list) -> dict:
     """The Note, without @context. `mentions` are the users the body Mentions: the push finds them with fetching
     allowed, a fetch with it refused (stored_mentioned_users(post)), as for followers-only addressing."""
-    server_url = object_base(post)   # the author's domain (plan C3)
+    server_url = object_base(post)
     mentions = federated_mentions(mentions)   # a local-only account is Mentioned as plain text only, pushed or fetched
     addressing = note_addressing(post, mentions)
-    content = link_mentions(note_content(post), mentions)   # the handles its Mention tags name, linked as a peer shows them
-    tag = post.tags_for_activitypub()    # body hashtags are stored in post.tags on create and edit (§10 A12)
+    content = link_mentions(note_content(post), mentions)
+    tag = post.tags_for_activitypub()
     for mention in mentions:
         tag.append({'href': mention.public_url(), 'name': mention.mention_tag(), 'type': 'Mention'})
     note = {

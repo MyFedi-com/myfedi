@@ -1,5 +1,4 @@
-"""A member's favourite custom emoji and the emoji search the reaction picker and the settings page share (spec
-2026-12-10-favourite-emoji-design.md)."""
+"""A member's favourite custom emoji and the emoji search the reaction picker and the settings page share."""
 import re
 
 from sqlalchemy import and_, func, or_
@@ -11,7 +10,7 @@ from app.utils import unfiltered_emoji
 
 FAVOURITE_EMOJI_MAX = 20
 EMOJI_SEARCH_LIMIT = 48
-EMOJI_SEARCH_CANDIDATES = 500           # rows ranked in Python, at most
+EMOJI_SEARCH_CANDIDATES = 500
 QUERY_MAX = 48
 _TERM_SPLIT_RE = re.compile(r'[\s_\-]+')
 _WORD_SPLIT_RE = re.compile(r'[_\-+]')
@@ -24,6 +23,7 @@ def search_terms(query: str | None) -> list[str]:
 
 
 def _like(term: str) -> str:
+    """`term` as an SQL LIKE pattern matching it anywhere, its own wildcards escaped by a backslash."""
     return '%' + term.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
 
 
@@ -82,11 +82,13 @@ def favourite_emoji(user_id: int) -> list[Emoji]:
 
 
 def _rows(user_id: int) -> list[UserFavouriteEmoji]:
+    """`user_id`'s favourite rows in their order, those `favourite_emoji` leaves out included."""
     return db.session.query(UserFavouriteEmoji).filter_by(user_id=user_id) \
         .order_by(UserFavouriteEmoji.position, UserFavouriteEmoji.id).all()
 
 
 def _renumber(rows: list[UserFavouriteEmoji]) -> None:
+    """Give `rows` positions 0, 1, 2 ... in the order given. The caller commits."""
     for position, row in enumerate(rows):
         row.position = position
 

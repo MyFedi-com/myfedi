@@ -19,6 +19,8 @@ worker_class = 'gthread'
 
 
 def access_log_enabled(value):
+    """Whether ACCESS_LOG asks for gunicorn's access log. It is off unless the value is a plain yes (1, true, yes, on),
+    so a typo never starts logging visitors."""
     return (value or '').strip().lower() in ('1', 'true', 'yes', 'on')
 
 

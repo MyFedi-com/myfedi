@@ -1,4 +1,4 @@
-{#- Notification type 6 (plan P1 task 12; classic user/notifs/6.html). -#}
+{#- A notification of type 6 (NOTIF_MENTION): a mention in a post or comment, or a request to move a community. -#}
 {% extends 'ui/modern/user/notifs/_row.html' %}
 {% from 'ui/modern/user/notifs/_preview.html' import preview with context %}
 {% block heading %}{{ _('You have been mentioned by') }} {{ target_link(notification.targets, 'author_user_name') }}{% endblock %}

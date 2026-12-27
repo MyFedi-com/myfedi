@@ -1,4 +1,4 @@
-"""Seeding Pixelfed content into microblogs (spec 2026-10-29 §4): with one Pixelfed person per server set on the admin
+"""Seeding Pixelfed content into microblogs: with one Pixelfed person per server set on the admin
 page, Sync now has the instance actor follow erin; Pixelfed accepts, a post erin made before the Follow is fetched
 from her Atom feed, and her next post is pushed into microblogs. No local user follows her."""
 import io
@@ -69,7 +69,7 @@ def test_the_instance_actor_seeds_erins_posts_into_microblogs(piefed, pixelfed, 
               "last_seen) values ('person', 'pixelfed', %s, 'erin', 'pixelfed.test', 1, false, 'interop', now(), now()) "
               "on conflict (actor_url) do nothing", ERIN)
 
-    web = PieFedWeb('admin', 'interop-admin-pw')   # the site's admin (seed_piefed.py)
+    web = PieFedWeb('admin', 'interop-admin-pw')
     page = '/admin/federation/discovery'
     form = web._defaults(page)
     form.update(sync_per_host='0', sync_people_per_host='1', sync_save='Save')
@@ -81,7 +81,7 @@ def test_the_instance_actor_seeds_erins_posts_into_microblogs(piefed, pixelfed, 
     assert stored(db, before['uri']) == 'microblogs'   # from the Atom feed: Pixelfed sends nothing made before a Follow
 
     after = pixelfed.post(f'After {marker}', [pixelfed.upload(picture((10, 120, 10)), 'a.jpg', f'a {marker}')])
-    assert stored(db, after['uri']) == 'microblogs'    # pushed to the instance actor
-    assert erins_followers(pixelfed) == {'piefed.test@piefed.test'}   # the instance actor alone
+    assert stored(db, after['uri']) == 'microblogs'  # noqa: S101 - a test
+    assert erins_followers(pixelfed) == {'piefed.test@piefed.test'}  # noqa: S101 - a test
     assert query(db, 'select count(*) from user_follower uf join "user" u on u.id = uf.remote_user_id '
                      'where u.ap_profile_id = %s and uf.is_inward = false', ERIN) == [(0,)]

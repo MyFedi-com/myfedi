@@ -1,10 +1,10 @@
-/* Components, from the mockups (MU22). Every class is m- prefixed, so nothing meets Bootstrap's inside the shell. */
+/* The modern UI's components, in modern.css's `components` layer. Every class is m- prefixed, so nothing meets
+   Bootstrap's inside the compatibility shell. Target sizes follow WCAG 2.5.8 and 2.5.5. */
 
-/* Layout: a rail beside the page on wide screens; a header and a bottom bar on narrow ones, from the same markup. */
 .m-app { display: grid; grid-template-columns: var(--m-rail) minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "header header" "rail main"; min-height: 100vh; }   /* rows fixed: a short page's spare height goes to main, not the header */
 .m-header { grid-area: header; display: flex; flex-wrap: wrap; align-items: center; gap: var(--m-space); padding: calc(var(--m-space) * 0.75) var(--m-space); background: var(--m-color-surface-raised); border-bottom: var(--m-border, 1px) solid var(--m-color-border); }
 .m-rail { grid-area: rail; display: flex; flex-direction: column; gap: 0.25rem; padding: var(--m-space); position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto; }
-.m-main { grid-area: main; min-width: 0; padding: calc(var(--m-space) * 1.5) var(--m-space); container: m-main / inline-size; }   /* the wide layouts below ask how much room the page has, rail collapsed or not */
+.m-main { grid-area: main; min-width: 0; padding: calc(var(--m-space) * 1.5) var(--m-space); container: m-main / inline-size; }
 .m-main:focus { outline: none; }
 
 @media (max-width: 52rem) {
@@ -14,7 +14,8 @@
   .m-rail .m-nav { flex-direction: column; gap: 0.125rem; font-size: 0.75rem; min-width: 4.5rem; justify-content: center; text-align: center; }
   .m-rail .m-badge { margin-inline: auto; }
   .m-switch { align-self: center; }
-  /* The mockup's five: Home, Search, Write, Alerts, Profile. The rest stay a tap away in the site menu and settings. */
+  /* Five stay on a phone's bar: Home, Search, Write, Alerts, Profile. The rest are a tap away in the site menu and
+     settings. */
   .m-rail .m-nav-more { display: none; }
   .m-rail { justify-content: space-around; }
   .m-nav-search { order: 1; }
@@ -22,11 +23,10 @@
   .m-nav-alerts { order: 3; }
   .m-nav-profile { order: 4; }
   .m-search { order: 3; flex-basis: 100%; }
-  .m-modes { margin-inline-start: auto; }   /* the search has a line of its own: the pill and tools go to the end */
+  .m-modes { margin-inline-start: auto; }
 }
-/* The search at the far end, beside the mode pill: the tagline, if any, takes the room between, else the margin does.
-   Where the header has room for a tagline, the search keeps to a width that leaves it some; where it has none, the
-   tagline is not shown; on a phone the search has a line of its own, from its start. */
+/* Where the header has room for a tagline, the search keeps to a width that leaves it some; where it has none, the
+   tagline is not shown; on a phone the search has a line of its own. */
 .m-search { flex: 1 1 14rem; max-width: 28rem; margin-inline-start: auto; }
 @media (min-width: 72rem) { .m-search { flex: 0 1 clamp(12rem, 100vw - 58rem, 20rem); } }
 @media (max-width: 71.99rem) { .m-tagline { display: none; } }
@@ -37,18 +37,14 @@
 
 .m-brand { display: inline-flex; align-items: center; gap: 0.625rem; min-height: var(--m-target); color: var(--m-color-text); text-decoration: none; font-weight: 700; font-size: 1.125rem; }
 .m-brand img { width: 2rem; height: 2rem; border-radius: var(--m-radius-small); }
-/* One of the domain's taglines, as a fortune program picks one: it fills the room the header has after the brand and
-   is cut short, never wrapped, when that room runs out. Its title holds it whole. */
 .m-tagline { flex: 1 1 0; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--m-color-text-muted); font-style: italic; font-size: 0.9375rem; }
 
-/* The mode pill (MU24) */
 .m-modes { display: inline-flex; gap: 0.25rem; padding: 0.25rem; border-radius: 999px; background: var(--m-color-surface); }
 .m-mode { display: inline-flex; align-items: center; gap: 0.375rem; min-height: 2.5rem; padding: 0 1rem; border-radius: 999px; color: var(--m-color-text-muted); text-decoration: none; font-weight: 500; font-size: 0.9375rem; }
 .m-mode[aria-current="page"] { background: var(--m-color-surface-raised); color: var(--m-color-text); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
 a.m-mode:hover { color: var(--m-color-text); }
 .m-soon { font-size: 0.75rem; font-weight: 500; }
 
-/* Header tools: the colour scheme button and the site menu, after the mode pill */
 .m-tools { display: inline-flex; align-items: center; gap: 0.25rem; }
 .m-tool { display: inline-flex; align-items: center; justify-content: center; width: var(--m-target); height: var(--m-target); border: 0; border-radius: 999px; background: none; color: var(--m-color-text-muted); cursor: pointer; list-style: none; }
 .m-tool:hover, .m-site-menu[open] > .m-tool { background: var(--m-color-surface); color: var(--m-color-text); }
@@ -56,7 +52,7 @@ a.m-mode:hover { color: var(--m-color-text); }
 .m-scheme .m-icon { display: none; }
 .m-scheme[data-choice="auto"] .m-scheme-auto, .m-scheme[data-choice="light"] .m-scheme-light, .m-scheme[data-choice="dark"] .m-scheme-dark { display: block; }
 .m-join { min-height: 2.5rem; padding: 0 1.125rem; }
-/* The site menu: its own names, apart from the post and comment action menus' .m-menu */
+/* Its own names: the post and comment action menus' .m-menu rules must not reach it, nor its rules them. */
 .m-site-menu { position: relative; }
 .m-site-menu-panel { position: absolute; inset-inline-end: 0; top: calc(100% + 0.5rem); z-index: 20; width: max-content; min-width: 14rem; max-width: min(20rem, calc(100vw - 2rem)); display: flex; flex-direction: column; gap: 0.5rem; padding: 0.5rem; background: var(--m-color-surface-raised); color: var(--m-color-text); border: var(--m-border, 1px) solid var(--m-color-border); border-radius: var(--m-radius-small); box-shadow: 0 8px 24px rgb(0 0 0 / 0.16); font-size: 0.9375rem; }
 .m-site-menu-list { list-style: none; margin: 0; padding: 0; }
@@ -77,7 +73,6 @@ a.m-mode:hover { color: var(--m-color-text); }
   .m-site-menu-panel { inset-inline: var(--m-space); top: calc(100% + 0.25rem); width: auto; max-width: none; }
 }
 
-/* Rail navigation */
 .m-nav { display: flex; align-items: center; gap: 0.875rem; min-height: 3rem; padding: 0 0.875rem; border-radius: var(--m-radius-small); color: var(--m-color-text); text-decoration: none; font-weight: 500; }
 .m-nav:hover { background: var(--m-color-surface-raised); }
 .m-nav[aria-current="page"] { font-weight: 700; background: var(--m-color-surface-raised); }
@@ -85,19 +80,17 @@ a.m-mode:hover { color: var(--m-color-text); }
 .m-nav-primary:hover { background: var(--m-color-accent); text-decoration: underline; }
 .m-icon { width: 1.375rem; height: 1.375rem; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .m-badge { flex: none; margin-inline-start: auto; padding: 0.0625rem 0.375rem; border-radius: 999px; background: var(--m-color-accent); color: var(--m-color-accent-text); font-size: 0.8125rem; font-weight: 700; white-space: nowrap; }
-/* New posts from the member's bells, with nothing aimed at them: a quiet dot, its words for screen readers (calm reading §5) */
 .m-badge-dot { width: 0.625rem; height: 0.625rem; padding: 0; background: var(--m-color-text-muted); }
-/* Words only for the installed app, where the share target exists (calm reading §6) */
+/* The share target exists only in the installed app. */
 .m-app-only { display: none; }
 @media (display-mode: standalone) { .m-app-only { display: block; } }
 .m-switch { margin-top: auto; padding-top: var(--m-space); }
 .m-rail-toggle { border: 0; background: none; font: inherit; color: var(--m-color-text-muted); cursor: pointer; text-align: start; }
 
-/* The rail collapsed to its icons (modern_chrome.js, kept by modern_prefs.js): wide screens only, since a phone has
-   the bottom bar. Each name stays as visually hidden text, so the links keep their accessible names. */
+/* Wide screens only, since a phone has the bottom bar (modern_chrome.js, kept by modern_prefs.js). Each name stays as
+   visually hidden text, so the links keep their accessible names. */
 @media (width > 52rem) {
   .m-nav > span:not(.m-badge) { min-width: 0; overflow-wrap: anywhere; }   /* a long word wraps before it pushes the badge out */
-  /* room for three digits beside the word: a closer gap, and into the link's padding */
   .m-nav-alerts > span:not(.m-badge) { margin-inline-end: -0.375rem; }
   .m-nav > .m-badge { margin-inline-end: -0.5rem; }
   html[data-rail="collapsed"] { --m-rail: 4.75rem; }
@@ -108,15 +101,13 @@ a.m-mode:hover { color: var(--m-color-text); }
   html[data-rail="collapsed"] .m-rail .m-nav-primary { border-radius: 999px; }
   html[data-rail="collapsed"] .m-rail-toggle .m-icon { transform: scaleX(-1); }
   html[data-rail="collapsed"] .m-switch { display: none; }
-  html[data-rail="collapsed"] .m-rail .m-nav-tag { display: none; }   /* a column of bare # icons names nothing: Hashtags stays */   /* the site menu carries it */
+  html[data-rail="collapsed"] .m-rail .m-nav-tag { display: none; }   /* a column of bare # icons names nothing: Hashtags stays */
 }
 
-/* Skip link and screen-reader-only text */
 .m-skip { position: absolute; inset-inline-start: 0.5rem; top: -10rem; z-index: 10; padding: 0.75rem 1rem; background: var(--m-color-surface-raised); color: var(--m-color-text); border-radius: var(--m-radius-small); }
 .m-skip:focus { top: 0.5rem; }
 .m-visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
 
-/* Cards, buttons, chips, avatars, actions, tabs, fields, notices */
 .m-card { background: var(--m-color-surface-raised); border: var(--m-border, 1px) solid var(--m-color-border); border-radius: var(--m-radius); padding: var(--m-space); }
 .m-stack { display: flex; flex-direction: column; gap: var(--m-space); }
 .m-row { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--m-space) * 0.5); }
@@ -153,13 +144,12 @@ a.m-mode:hover { color: var(--m-color-text); }
 .m-swatch { display: flex; align-items: center; gap: 0.75rem; }
 .m-swatch span:first-child { width: 2.25rem; height: 2.25rem; border-radius: var(--m-radius-small); border: 1px solid var(--m-color-control-border); flex: none; }
 
-/* Page layouts (P1 tasks 5-13): one column of the mockups' width, and a side column beside it on wide screens */
 .m-page { display: flex; flex-direction: column; gap: var(--m-space); }
 .m-page-with-side { display: grid; grid-template-columns: minmax(0, var(--m-column)) minmax(14rem, 20rem); gap: calc(var(--m-space) * 2); align-items: start; }
 @media (max-width: 72rem) { .m-page-with-side { grid-template-columns: minmax(0, 1fr); } }
-/* Wide windows, Community and Microblog modes: the feeds and the timeline use the room the page has. First a wider
-   column and side, centred; then the posts in as many columns of cards as fit, three at most, in reading order across. A post's own
-   page keeps its reading width. Container queries, so collapsing the rail gives the page its room at once. */
+/* Wide windows: a wider column and side, then the posts in as many columns as fit, three at most, in reading order
+   across. A post's own page keeps its reading width. Container queries, so collapsing the rail gives the page its
+   room at once. */
 @container m-main (min-width: 70rem) {
   :is(.m-app[data-mode="community"], .m-app[data-mode="microblog"]) :is(.m-page-feed, .m-page-timeline) {
     --m-column: 52rem; grid-template-columns: minmax(0, var(--m-column)) minmax(16rem, 24rem); justify-content: center;
@@ -183,7 +173,6 @@ a.m-mode:hover { color: var(--m-color-text); }
 .m-side-card { display: flex; flex-direction: column; gap: 0.5rem; }
 .m-side-card > :last-child { margin-bottom: 0; }
 .m-side-title { margin: 0; font-size: 1rem; font-family: var(--m-font-body); font-weight: 700; }
-/* A card whose heading opens and closes it (calm reading §8): the whole heading row is the target */
 .m-side-fold { display: flex; flex-direction: column; gap: 0.5rem; }
 .m-side-summary { display: flex; align-items: center; gap: 0.5rem; min-height: var(--m-target); cursor: pointer; }
 .m-side-summary > .m-side-title { flex: 1; }
@@ -200,7 +189,6 @@ a.m-mode:hover { color: var(--m-color-text); }
 .m-live-bar { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
 .m-live-pill { position: fixed; inset-block-end: 5.5rem; inset-inline-start: 50%; transform: translateX(-50%); z-index: 6; box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 0.25); }
 
-/* A community's front door (P1 task 7; mockup Community): banner, identity, facts, the merged-view line */
 .m-front { display: flex; flex-direction: column; gap: 0.75rem; }
 .m-front-dead { border-inline-start: 4px solid var(--m-color-danger); padding-inline-start: var(--m-space); }
 .m-front-banner { width: 100%; max-height: 14rem; object-fit: cover; border-radius: var(--m-radius); }
@@ -222,15 +210,14 @@ a.m-mode:hover { color: var(--m-color-text); }
 .m-feed-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
 .m-comment-list { gap: var(--m-space); }
 .m-comment-list > .m-comment-item { background: var(--m-color-surface-raised); border: var(--m-border, 1px) solid var(--m-color-border); border-radius: var(--m-radius); padding: 0.5rem var(--m-space); }
-/* Calm reading §7: comments since the last visit, the line that counts them, and the way back to where you were */
 .m-comment-item.m-comment-new > .m-comment { border-inline-start: 3px solid var(--m-color-accent); padding-inline-start: 0.5rem; }
 .m-comment-new-mark { margin-inline-end: 0.375rem; }
 .m-new-comments { margin-block: 0 var(--m-space); color: var(--m-color-text-muted); }
 .m-resume { position: fixed; inset-block-end: var(--m-space); inset-inline-end: var(--m-space); z-index: 20; box-shadow: 0 2px 8px rgb(0 0 0 / 0.2); }
 .m-prose { overflow-wrap: anywhere; }
 .m-prose > :first-child { margin-top: 0; }
-/* Post, comment and note text (calm reading §1): reset.css zeroes paragraph and blockquote margins, so the text's own
-   flow is set here, for whatever markup the author's Markdown or a remote server made. */
+/* reset.css zeroes paragraph and blockquote margins, so the text's own flow is set here, for whatever markup the
+   author's Markdown or a remote server made. */
 :is(.m-prose, .m-comment-body, .m-note-body) :is(p, ul, ol, blockquote, pre, details, hr, .m-table-scroll, table, figure) { margin-block: 0 0.75em; }
 :is(.m-prose, .m-comment-body, .m-note-body) > :last-child { margin-block-end: 0; }
 :is(.m-prose, .m-comment-body, .m-note-body) :is(ul, ol) { padding-inline-start: 1.5em; }
@@ -260,8 +247,8 @@ a.m-mode:hover { color: var(--m-color-text); }
 .m-stats dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .m-side-card .m-row a { display: inline-flex; align-items: center; min-height: 1.5rem; }
 
-/* Profiles (P1 task 9): in-page tabs over sections, one shown at a time by :target, so no script is needed. With no
-   target, the section the page opened on (a pager's) is shown. */
+/* In-page tabs over sections, one shown at a time by :target, so no script is needed. With no target, the section the
+   page opened on (a pager's) is shown. */
 .m-panels > .m-panel { display: none; }
 .m-panels > .m-panel-first, .m-panels > .m-panel:target { display: block; }
 @supports selector(:has(a)) {   /* where :has is missing, the first stays shown beside the target: nothing is lost */
@@ -277,7 +264,6 @@ a.m-mode:hover { color: var(--m-color-text); }
 .m-front-id .m-menu { position: relative; }
 @media (forced-colors: active) { .m-panels > .m-panel:target { outline: 1px solid CanvasText; } }
 
-/* Sort pills (P1 task 4): links, with the Top periods in a disclosure */
 .m-sorts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; }
 .m-sort { display: inline-flex; align-items: center; min-height: 2.25rem; padding: 0 0.875rem; border: 1px solid var(--m-color-control-border); border-radius: 999px; background: var(--m-color-surface-raised); color: var(--m-color-text); font-size: 0.875rem; font-weight: 500; text-decoration: none; cursor: pointer; }
 .m-sort[aria-current] { background: var(--m-color-text); color: var(--m-color-surface-raised); border-color: var(--m-color-text); font-weight: 600; }
@@ -285,7 +271,7 @@ a.m-mode:hover { color: var(--m-color-text); }
 .m-sort-more > summary::-webkit-details-marker { display: none; }
 .m-sort-more .m-menu-panel { inset-inline-end: auto; inset-inline-start: 0; min-width: 10rem; }
 
-/* People: avatars, names and their marks (P1 task 4). A mark is always words, never only a colour or an icon. */
+/* A mark is always words, never only a colour or an icon. */
 .m-avatar-small { width: 1.75rem; height: 1.75rem; font-size: 0.75rem; }
 .m-name { display: inline; }
 .m-name-link { color: var(--m-color-text); font-weight: 600; text-decoration: none; }
@@ -301,7 +287,6 @@ a.m-mode:hover { color: var(--m-color-text); }
 .m-community-link { color: var(--m-color-text); font-weight: 600; text-decoration: none; }
 .m-community-link:hover { text-decoration: underline; }
 
-/* The vote control (P1 task 4, MU23). Each button is a form, so it works without scripts. */
 .m-vote { display: inline-flex; align-items: center; gap: 0.125rem; border-radius: 999px; background: var(--m-color-surface); }
 .m-vote form { display: contents; }
 .m-vote-button { display: inline-grid; place-items: center; width: var(--m-target); height: var(--m-target); border: 0; border-radius: 999px; background: none; color: var(--m-color-text-muted); cursor: pointer; }
@@ -312,13 +297,12 @@ a.m-mode:hover { color: var(--m-color-text); }
 .m-score { min-width: 1.5rem; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
 .m-inline-form { display: contents; }
 
-/* Post cards (P1 task 4; mockups Community and Main) */
 .m-post { background: var(--m-color-surface-raised); border: var(--m-border, 1px) solid var(--m-color-border); border-radius: var(--m-radius); padding: var(--m-space) var(--m-space) calc(var(--m-space) * 0.25); display: flex; flex-direction: column; gap: 0.5rem; }
 .m-post-list { border-radius: 0; border-inline: 0; border-top: 0; background: transparent; }
 .m-post-head { color: var(--m-color-text-muted); font-size: 0.875rem; }
 .m-post-title { margin: 0; font-family: var(--m-font-heading); font-size: 1.3125rem; line-height: 1.3; }
 .m-post-title a { color: var(--m-color-text); text-decoration: none; }
-/* A post the reader has opened, dimmed but kept (calm reading §2): the browser's visited state, so nothing is stored here; screen readers say "visited" */
+/* The browser's own visited state, so what was read is stored nowhere; screen readers say "visited". */
 .m-post-title a:visited, .m-tube-title a:visited { color: var(--m-color-text-muted); }
 .m-post-title a:hover { color: var(--m-color-link); text-decoration: underline; }
 .m-post-marks:empty { display: none; }
@@ -357,7 +341,6 @@ button.m-reaction:hover { border-color: var(--m-color-border); }
 .m-filtered > summary, .m-blur > summary { cursor: pointer; min-height: var(--m-target); display: flex; align-items: center; color: var(--m-color-text-muted); font-weight: 600; }
 .m-blur[open] > summary { min-height: 0; font-size: 0.875rem; }
 
-/* Comments (P1 task 4; mockup Thread): nested lists, each comment a disclosure, with a thread line to fold along */
 .m-comments { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
 .m-comments .m-comments { margin-inline-start: 0.875rem; padding-inline-start: 0.875rem; border-inline-start: 2px solid var(--m-color-border); }
 .m-comment-item { min-width: 0; }
@@ -379,7 +362,6 @@ button.m-reaction:hover { border-color: var(--m-color-border); }
 .m-cw > summary { cursor: pointer; font-weight: 600; min-height: var(--m-target); display: flex; align-items: center; }
 .m-continue { margin: 0.25rem 0 0.5rem 1.75rem; }
 
-/* The More menu: a disclosure, filled by htmx on first open, a link without scripts */
 .m-menu { position: relative; }
 .m-menu > summary { list-style: none; cursor: pointer; }
 .m-menu > summary::-webkit-details-marker { display: none; }
@@ -391,9 +373,6 @@ button.m-reaction:hover { border-color: var(--m-color-border); }
 .m-menu-list a, .m-menu-list button, .m-confirm > summary { display: flex; align-items: center; width: 100%; min-height: var(--m-target); padding: 0.375rem 0.75rem; line-height: 1.3; border: 0; border-radius: calc(var(--m-radius-small) / 2); background: none; color: var(--m-color-text); text-align: start; text-decoration: none; font: inherit; cursor: pointer; }
 .m-menu-list a:hover, .m-menu-list button:hover, .m-confirm > summary:hover { background: var(--m-color-surface); }
 .m-confirm > summary { list-style: none; color: var(--m-color-danger); }
-/* Grouped menus (post/post_options.html, post/post_reply_options.html): each group a short list of its own, a rule
-   between groups and a small heading, and the items that delete last, in the danger colour. A wrapped item keeps
-   room between its lines and the next item (the padding above), so two long items no longer read as one. */
 .m-menu-sublist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .m-menu-group + .m-menu-group { border-top: 1px solid var(--m-color-border); margin-top: 0.25rem; padding-top: 0.25rem; }
 .m-menu-heading { display: block; padding: 0.375rem 0.75rem 0.125rem; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--m-color-text-muted); }
@@ -407,7 +386,6 @@ button.m-reaction:hover { border-color: var(--m-color-border); }
 .m-settings .m-input { max-width: 36rem; }
 .m-menu-list .m-button-danger, .m-button-danger { background: var(--m-color-danger); color: var(--m-color-surface-raised); border-radius: 999px; justify-content: center; width: auto; margin-inline: 0.75rem; font-weight: 600; }
 
-/* A post on its page (P1 task 8; mockup Thread): the editorial serif for title and body */
 .m-thread-post { display: flex; flex-direction: column; gap: 0.75rem; }
 .m-thread-head { display: flex; align-items: center; gap: 0.75rem; }
 .m-thread-byline { margin: 0; color: var(--m-color-text-muted); font-size: 0.9375rem; }
@@ -431,7 +409,6 @@ button.m-reaction:hover { border-color: var(--m-color-border); }
 .m-section-title { font-size: 1.125rem; font-family: var(--m-font-body); margin: var(--m-space) 0 0.5rem; }
 .m-thread-comments { margin-top: 0.75rem; }
 
-/* Polls: a ballot, and the results as bars with the numbers in text */
 .m-poll { display: flex; flex-direction: column; gap: 0.75rem; padding: var(--m-space); background: var(--m-color-surface-raised); border: 1px solid var(--m-color-border); border-radius: var(--m-radius); }
 .m-poll fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
 .m-poll legend { font-weight: 700; margin-bottom: 0.25rem; }
@@ -442,7 +419,6 @@ button.m-reaction:hover { border-color: var(--m-color-border); }
 .m-poll-bar > span { display: block; height: 100%; background: var(--m-color-accent); }
 .m-poll-peek > summary { cursor: pointer; }
 
-/* Forms (P1 task 4) */
 .m-label { font-weight: 600; }
 .m-required { color: var(--m-color-danger); }
 .m-textarea { min-height: 8rem; resize: vertical; font: inherit; line-height: 1.5; }
@@ -453,10 +429,8 @@ button.m-reaction:hover { border-color: var(--m-color-border); }
 .m-error-summary ul { margin: 0; padding-inline-start: 1.25rem; }
 .m-more-options > summary { cursor: pointer; min-height: var(--m-target); display: flex; align-items: center; font-weight: 600; }
 .m-more-options[open] { display: flex; flex-direction: column; gap: 0.75rem; }
-/* A toggle that names what a click does: one label for each state (timeline.html's composer box) */
 details:not([open]) > summary .m-when-open, details[open] > summary .m-when-closed { display: none; }
 
-/* Compose (P1 task 10) */
 .m-compose .m-input { width: 100%; }
 .m-field-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--m-space); }
 .m-fieldset { border: 1px solid var(--m-color-border); border-radius: var(--m-radius-small); padding: var(--m-space); margin: 0; display: flex; flex-direction: column; gap: 0.75rem; }
@@ -464,14 +438,12 @@ details:not([open]) > summary .m-when-open, details[open] > summary .m-when-clos
 .m-thumb { max-height: 9rem; width: auto; }
 .m-quote { margin: 0; padding: 0.75rem 1rem; border-inline-start: 4px solid var(--m-color-border); background: var(--m-color-surface-raised); border-radius: var(--m-radius-small); }
 
-/* Search (P1 task 11) */
 .m-segmented { flex-direction: row; flex-wrap: wrap; gap: 0.25rem 1rem; }
 .m-segmented > legend { width: 100%; }
 .m-examples { display: grid; gap: 0.5rem; margin: 0; }
 .m-examples > div { display: grid; grid-template-columns: minmax(8rem, max-content) 1fr; gap: 1rem; }
 .m-examples dd { margin: 0; }
 
-/* Notifications (P1 task 12; mockup Notifications) */
 .m-notifs { list-style: none; margin: 0; padding: 0; background: var(--m-color-surface-raised); border: 1px solid var(--m-color-border); border-radius: var(--m-radius); }
 .m-notif { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 1rem; padding: 0.875rem var(--m-space); border-top: 1px solid var(--m-color-border); }
 .m-notif:first-child { border-top: 0; }
@@ -484,7 +456,6 @@ details:not([open]) > summary .m-when-open, details[open] > summary .m-when-clos
 .m-notif p { margin: 0; }
 @media (forced-colors: active) { .m-notif-unread { border-inline-start: 4px solid CanvasText; } }
 
-/* The reply box: the community's guidelines first (mockup Thread) */
 .m-reply-box { display: flex; flex-direction: column; gap: 0.75rem; padding: var(--m-space); background: var(--m-color-surface-raised); border: 1px solid var(--m-color-border); border-radius: var(--m-radius); }
 .m-guidelines { padding: 0.75rem 1rem; border-inline-start: 4px solid var(--m-color-accent); background: var(--m-color-surface); border-radius: var(--m-radius-small); }
 .m-guidelines p { margin: 0; }
@@ -492,12 +463,11 @@ details:not([open]) > summary .m-when-open, details[open] > summary .m-when-clos
 .m-preview:empty { display: none; }
 .m-preview { padding: var(--m-space); border: 1px dashed var(--m-color-border); border-radius: var(--m-radius-small); }
 
-/* The compatibility shell: a classic page's content inside modern chrome */
 .m-compat-content { max-width: 72rem; }
 .m-source pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.875rem; }
 .m-check-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; column-gap: 1rem; }
-/* Person hover cards (people.html username, user/user_preview.html). Shown only where the device can hover; Escape
-   dismisses them (hovercard.js). Each sits inside its name, so the pointer can move onto it. */
+/* Shown only where the device can hover; Escape dismisses them (hovercard.js). Each sits inside its name, so the
+   pointer can move onto it. */
 .m-name { position: relative; }
 .m-hovercard { display: none; }
 @media (hover: hover) {
@@ -510,7 +480,6 @@ details:not([open]) > summary .m-when-open, details[open] > summary .m-when-clos
 .m-hovercard-name { font-weight: 700; }
 .m-hovercard-stats { gap: 0.125rem; font-size: 0.875rem; color: var(--m-color-text-muted); }
 .m-hovercard-bio { max-height: 8rem; overflow: hidden; font-size: 0.875rem; }
-/* Hour-of-day charts (_components/chart.html): CSS bars over the numbers' table */
 .m-chart { display: grid; grid-template-columns: repeat(24, 1fr); align-items: end; gap: 2px; height: 6rem; padding-block-start: 0.25rem; border-block-end: 1px solid var(--m-color-border); }
 .m-chart-bar { display: block; height: var(--m-bar); min-height: 1px; background: var(--m-color-accent); border-radius: 2px 2px 0 0; }
 .m-chart-axis { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--m-color-text-muted); }
@@ -518,7 +487,6 @@ details:not([open]) > summary .m-when-open, details[open] > summary .m-when-clos
 .m-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 .m-table th, .m-table td { padding: 0.25rem 0.5rem; border-block-end: 1px solid var(--m-color-border); text-align: start; }
 .m-table td { text-align: end; }
-/* The media library's dialog (_media_dialog.html, media_picker.js) */
 .m-dialog { width: min(36rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); padding: 1rem; border: 1px solid var(--m-color-border); border-radius: var(--m-radius-small); background: var(--m-color-surface-raised); color: var(--m-color-text); }
 .m-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
 .m-dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
@@ -528,9 +496,8 @@ details:not([open]) > summary .m-when-open, details[open] > summary .m-when-clos
 .m-media-pick { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.25rem; border: 2px solid transparent; border-radius: var(--m-radius-small); background: var(--m-color-surface); color: inherit; font: inherit; font-size: 0.75rem; cursor: pointer; overflow-wrap: anywhere; }
 .m-media-pick:hover, .m-media-pick:focus-visible { border-color: var(--m-color-accent); }
 .m-media-pick img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; }
-/* A place htmx fills later (flair chooser, AI verdicts): no room, and no gap, while it is empty */
 .m-slot:empty { display: none; }
-/* The markdown editor (classic's DownArea, downarea.css) on a modern page: its Bootstrap variables, from the tokens */
+/* The classic markdown editor (downarea.css) reads Bootstrap's variables: here they come from the tokens. */
 .downarea {
   --bs-body-bg: var(--m-color-surface-raised); --bs-border-color: var(--m-color-control-border);
   --bs-emphasis-color: var(--m-color-text); --bs-light-bg-subtle: var(--m-color-surface); --bs-primary: var(--m-color-accent);
@@ -539,7 +506,6 @@ details:not([open]) > summary .m-when-open, details[open] > summary .m-when-clos
   border-radius: var(--m-radius-small); color: var(--m-color-text);
 }
 .downarea textarea { color: inherit; background: transparent; }
-/* Microblog mode (P2): the timeline, notes, the composer */
 .m-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.75rem; }
 .m-timeline-entry { background: var(--m-color-surface-raised); border: var(--m-border, 1px) solid var(--m-color-border); border-radius: var(--m-radius); padding: 0.75rem var(--m-space) 0.25rem; display: flex; flex-direction: column; gap: 0.5rem; }
 .m-note { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.75rem; }
@@ -573,19 +539,18 @@ details:not([open]) > summary .m-when-open, details[open] > summary .m-when-clos
 .m-count-left { margin: 0; text-align: end; }
 .m-count-over { color: var(--m-color-danger); font-weight: 600; }
 .m-radios { display: flex; flex-direction: column; gap: 0; border: 0; padding: 0; margin: 0; }
-.m-radios-inline { flex-flow: row wrap; column-gap: 1.25rem; }   /* a few short choices, side by side */
+.m-radios-inline { flex-flow: row wrap; column-gap: 1.25rem; }
 .m-radios legend { font-weight: 600; font-size: 0.875rem; padding: 0; }
 .m-quiet { display: flex; flex-direction: column; gap: 0.5rem; }
 .m-quiet li { display: flex; gap: 0.5rem; align-items: flex-start; }
-.m-discover > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }   /* a hashtag or server and its button (spec 2026-12-12) */
+.m-discover > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .m-discover > li > a { overflow-wrap: anywhere; min-width: 0; }
 .m-tag-table td:first-child { text-align: start; }
 .m-tag-search { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-block-end: var(--m-space); }
 .m-tag-header h1 { overflow-wrap: anywhere; }
-.m-nav-tag { font-size: 0.875rem; padding-inline-start: 2.5rem; overflow-wrap: anywhere; }   /* under Hashtags, as its children */
+.m-nav-tag { font-size: 0.875rem; padding-inline-start: 2.5rem; overflow-wrap: anywhere; }
 @media (forced-colors: active) { .m-like-button[aria-pressed="true"], .m-boost-button[aria-pressed="true"] { color: Highlight; } }
-.m-conversation .m-comments .m-comments .m-comments { padding-inline-start: 0; border-inline-start: 0; }   /* a conversation: no deeper than two levels of indent */
-/* Tube mode (P3): the grid and cards */
+.m-conversation .m-comments .m-comments .m-comments { padding-inline-start: 0; border-inline-start: 0; }
 .m-tube-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 1.25rem 1rem; }
 .m-tube-card { display: flex; flex-direction: column; gap: 0.375rem; }
 .m-tube-thumb { position: relative; display: block; text-decoration: none; aspect-ratio: 16 / 9; border-radius: var(--m-radius-small); overflow: hidden; background: #111; }
@@ -599,7 +564,7 @@ details:not([open]) > summary .m-when-open, details[open] > summary .m-when-clos
 .m-tube-title a:hover, .m-tube-title a:focus-visible { text-decoration: underline; }
 .m-tube-meta { margin: 0; font-size: 0.875rem; color: var(--m-color-text-muted); }
 .m-tube-meta a { display: inline-block; min-height: 1.5rem; padding-block: 0.125rem; }
-/* The watch page (P3): the player keeps a dark surface whatever the scheme (MU22's dark-first, kept to the player) */
+/* The player keeps a dark surface whatever the scheme. */
 .m-watch { display: flex; flex-direction: column; gap: 0.75rem; }
 .m-player { background: #0b0c0e; border-radius: var(--m-radius); overflow: hidden; }
 .m-player video { display: block; width: 100%; max-height: 70vh; aspect-ratio: 16 / 9; background: #000; }
@@ -625,7 +590,6 @@ details:not([open]) > summary .m-when-open, details[open] > summary .m-when-clos
 .m-episode { display: flex; flex-direction: column; gap: 0.375rem; }
 .m-episode-title { margin: 0; font-size: 1.0625rem; }
 .m-episode audio { width: 100%; }
-/* Profile customization (P4) */
 .m-profile-avatar { display: inline-flex; }
 .m-profile-avatar .m-avatar, .m-profile-avatar .m-avatar img { object-position: var(--m-focus, 50% 50%); }
 .m-profile-avatar .m-avatar img { width: 100%; height: 100%; object-fit: cover; }
@@ -641,26 +605,23 @@ details:not([open]) > summary .m-when-open, details[open] > summary .m-when-clos
 .m-pinned { display: flex; flex-direction: column; gap: 0.5rem; }
 .m-ordered li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 
-/* The plain-form token editor (P5): a colour per role and scheme */
 .m-colour-table td { text-align: start; }
 .m-colour-input { inline-size: 3rem; block-size: var(--m-target); padding: 0.125rem; border: var(--m-border, 1px) solid var(--m-color-control-border); border-radius: 0.5rem; background: var(--m-color-surface-raised); }
 
-/* A community's header style (P5): a narrow strip of the banner. The header carries m-front-header-<style>, never a
-   bare m-front-<style>, which for "banner" would be the image's own class and cap the whole header at its height */
+/* The header carries m-front-header-<style>, never a bare m-front-<style>, which for "banner" would be the image's
+   own class and cap the whole header at its height. */
 .m-front-header-compact .m-front-banner { max-height: 5rem; }
 
-/* The flair palette (P5): a flair whose own colours are missing or too faint takes a slot of the community's
-   palette, whose contrast with text is checked when its token set is published */
+/* A flair whose own colours are missing or too faint takes a slot of the community's palette, whose contrast with
+   text is checked when its token set is published. */
 .m-flair-1 { background: var(--m-color-flair-1); } .m-flair-2 { background: var(--m-color-flair-2); }
 .m-flair-3 { background: var(--m-color-flair-3); } .m-flair-4 { background: var(--m-color-flair-4); }
 .m-flair-5 { background: var(--m-color-flair-5); } .m-flair-6 { background: var(--m-color-flair-6); }
 .m-flair-7 { background: var(--m-color-flair-7); } .m-flair-8 { background: var(--m-color-flair-8); }
 
-/* The customizer's preview (P6): the bridge outlines the element under the pointer and the one selected */
 .m-token-hover { outline: 2px dashed var(--m-color-focus); outline-offset: 2px; cursor: crosshair; }
 .m-token-selected { outline: 3px solid var(--m-color-focus); outline-offset: 2px; }
 
-/* The theme choice (custom theme tokens spec §3.3): radio cards, each with a swatch in the scheme the page shows */
 .m-theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 0.5rem; }
 .m-theme-card { display: flex; align-items: center; gap: 0.625rem; min-height: var(--m-target); padding: 0.5rem 0.75rem;
   border: var(--m-border) solid var(--m-color-control-border); border-radius: calc(var(--m-radius) / 2); cursor: pointer;
@@ -678,10 +639,8 @@ details:not([open]) > summary .m-when-open, details[open] > summary .m-when-clos
 :root[data-scheme="dark"] .m-theme-swatch-light { display: none; }
 :root[data-scheme="dark"] .m-theme-swatch-dark { display: block; }
 
-/* a custom emoji in text, a name or a reaction (spec 2026-12-10-mastodon-custom-emoji) */
 img.custom-emoji { height: 1.5em; width: auto; max-width: 3em; vertical-align: middle; object-fit: contain; }
 
-/* The search box over a long checkbox list (checklist_search.js): what is ticked, as buttons that untick it */
 .checklist_chosen { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; margin: 0 0 0.5rem; padding: 0; }
 .checklist_chip {
   min-height: 1.75rem; padding: 0.25rem 0.75rem; border: 1px solid currentColor; border-radius: 999px;
@@ -692,9 +651,8 @@ img.custom-emoji { height: 1.5em; width: auto; max-width: 3em; vertical-align: m
 .checklist_empty, .checklist_status { margin: 0.25rem 0; font-size: 0.875rem; }
 ul[data-checklist-search] { list-style: none; }
 
-/* Every settings page uses the whole frame, so moving between them never changes the width: a page's sections flow into
-   as many columns as fit, never more columns than sections, each kept whole, in the order they are read and tabbed
-   through (down the first column, then the next). One column on a phone. */
+/* Every settings page uses the whole frame, so moving between them never changes the width. Columns, not a grid, keep
+   the sections in the order they are read and tabbed through. */
 .m-column-full { --m-column: none; }   /* utilities.css reads it: a later layer, so a max-width here would lose */
 .m-settings-sections { columns: 26rem; column-gap: var(--m-space); }
 .m-settings-sections:has(> section:only-of-type) { columns: auto; }
@@ -705,7 +663,6 @@ ul[data-checklist-search] { list-style: none; }
 .m-discover > li > .m-confirm > summary { width: auto; min-height: var(--m-target); }
 .m-discover > li > .m-confirm[open] { flex: 1 1 100%; }
 .m-table-text td { text-align: start; }
-/* Finding things: directories of communities, topics, feeds, servers and people */
 .m-directory-form { padding-block-end: var(--m-space); border-block-end: 1px solid var(--m-color-border); }
 .m-directory-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0.75rem; align-items: end; }
 .m-directory-name { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0; }
@@ -731,7 +688,6 @@ ul[data-checklist-search] { list-style: none; }
 .m-tag-size-3 { font-size: 1.25rem; }
 .m-tag-size-4 { font-size: 1.5rem; }
 .m-tag-size-5 { font-size: 1.875rem; }
-/* Personal pages: votes, files, private messages */
 .m-votes-cell { width: 40%; min-width: 8rem; }
 .m-votes { display: flex; height: 0.75rem; }
 .m-votes > span { width: var(--m-bar); }
@@ -752,7 +708,6 @@ ul[data-checklist-search] { list-style: none; }
 .m-message-picture { display: block; max-width: 100%; max-height: 15rem; border-radius: var(--m-radius-small); }
 .m-list a.m-chat-person { display: flex; align-items: center; gap: 0.5rem; }
 .m-chat-person[aria-current] { font-weight: 600; }
-/* Getting in: signing in and registering; pages an admin wrote */
 .m-entry { width: 100%; max-width: 32rem; margin: 0 auto; display: flex; flex-direction: column; gap: var(--m-space); }
 .m-entry > :is(h1, p) { margin: 0; }
 .m-password { display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; }
@@ -774,7 +729,6 @@ ul[data-checklist-search] { list-style: none; }
 .m-written .d-inline { display: inline; }
 .m-written img { max-width: 100%; }
 
-/* The admin area */
 .m-admin .m-field, .m-admin form.m-stack { max-width: 46rem; }
 .m-table-text .m-community-link { display: inline-block; min-height: 1.5rem; }
 .m-admin form.m-stack > .m-button { justify-self: start; align-self: start; }

@@ -14,6 +14,8 @@ from app.visibility import can_view, post_title_for
 
 
 def notify_about_post(post: Post):
+    """Tell everyone subscribed to the post's author, community, topic or feeds. Call it once the post is committed: a
+    task reads it back (in debug mode it runs at once)."""
     if current_app.debug:
         notify_about_post_task(post.id)
     else:
@@ -23,27 +25,24 @@ def notify_about_post(post: Post):
 # The name it always had: a task queued before an update is run after it.
 @celery.task(name='app.activitypub.util.notify_about_post_task')
 def notify_about_post_task(post_id):
+    """Celery task behind notify_about_post. Each person is told once, by the first subscription that reaches them, and
+    only when they may see the post and block neither its author, its community nor its instance."""
     session = get_task_session()
     try:
         with patch_db_session(session):
-            # get the post by id
             post = session.get(Post, post_id)
 
-            # get the author
             author = session.get(User, post.user_id)
 
-            # get the community
             community = session.get(Community, post.community_id)
 
-            # Send notifications based on subscriptions. A retried task skips anyone an earlier
-            # attempt already notified about this post, as the fan-out commits per recipient (D278)
+            # A retried task skips anyone an earlier attempt already notified, as the fan-out commits per recipient
             notifications_sent_to = {row.user_id for row in session.query(Notification.user_id).filter(
                 Notification.url == f"/post/{post.id}")}
 
-            # NOTIF_USER 
             user_send_notifs_to = notification_subscribers(post.user_id, NOTIF_USER)
             for notify_id in user_send_notifs_to:
-                blocked_senders = blocked_users(notify_id)  # D276
+                blocked_senders = blocked_users(notify_id)
                 blocked_comms = blocked_communities(notify_id)
                 blocked_ints = blocked_or_banned_instances(notify_id)
                 if notify_id != post.user_id and notify_id not in notifications_sent_to and \
@@ -63,18 +62,17 @@ def notify_about_post_task(post_id):
                                                     notif_type=NOTIF_USER,
                                                     subtype='new_post_from_followed_user',
                                                     targets=targets_data)
-                    with app_pkg.redis_client.lock(f"lock:user:{notify_id}", timeout=10, blocking_timeout=6):  # D279
+                    with app_pkg.redis_client.lock(f"lock:user:{notify_id}", timeout=10, blocking_timeout=6):
                         session.add(new_notification)
                         user = session.get(User, notify_id)
                         user.unread_notifications += 1
                         session.commit()
                     notifications_sent_to.add(notify_id)
 
-            # NOTIF_COMMUNITY
             community_send_notifs_to = notification_subscribers(post.community_id, NOTIF_COMMUNITY)
             for notify_id in community_send_notifs_to:
                 blocked_senders = blocked_users(notify_id)
-                blocked_comms = blocked_communities(notify_id)  # D277
+                blocked_comms = blocked_communities(notify_id)
                 blocked_ints = blocked_or_banned_instances(notify_id)
                 if notify_id != post.user_id and notify_id not in notifications_sent_to and \
                         post.user_id not in blocked_senders and post.community_id not in blocked_comms and \
@@ -90,14 +88,13 @@ def notify_about_post_task(post_id):
                                                     notif_type=NOTIF_COMMUNITY,
                                                     subtype='new_post_in_followed_community',
                                                     targets=targets_data)
-                    with app_pkg.redis_client.lock(f"lock:user:{notify_id}", timeout=10, blocking_timeout=6):  # D279
+                    with app_pkg.redis_client.lock(f"lock:user:{notify_id}", timeout=10, blocking_timeout=6):
                         session.add(new_notification)
                         user = session.get(User, notify_id)
                         user.unread_notifications += 1
                         session.commit()
                     notifications_sent_to.add(notify_id)
 
-            # NOTIF_TOPIC    
             topic_send_notifs_to = notification_subscribers(post.community.topic_id, NOTIF_TOPIC)
             if post.community.topic_id:
                 topic = session.get(Topic, post.community.topic_id)
@@ -124,15 +121,13 @@ def notify_about_post_task(post_id):
                                                     notif_type=NOTIF_TOPIC,
                                                     subtype='new_post_in_followed_topic',
                                                     targets=targets_data)
-                    with app_pkg.redis_client.lock(f"lock:user:{notify_id}", timeout=10, blocking_timeout=6):  # D279
+                    with app_pkg.redis_client.lock(f"lock:user:{notify_id}", timeout=10, blocking_timeout=6):
                         session.add(new_notification)
                         user = session.get(User, notify_id)
                         user.unread_notifications += 1
                         session.commit()
                     notifications_sent_to.add(notify_id)
 
-            # NOTIF_FEED
-            # Get all the feeds that the post's community is in
             community_feeds = session.query(Feed).join(FeedItem, FeedItem.feed_id == Feed.id).filter(
                 FeedItem.community_id == post.community_id).all()
 
@@ -148,7 +143,7 @@ def notify_about_post_task(post_id):
                             post.community_id not in blocked_comms and \
                             post.instance_id not in blocked_ints and \
                             can_view(post, notify_id) and \
-                            feed_open_to(feed, notify_id):   # not one who may no longer read it (task 7, review I3)
+                            feed_open_to(feed, notify_id):   # not one who may no longer read it
                         targets_data = {'gen': '0',
                                         'post_id': post.id,
                                         'post_title': post.title,
@@ -163,7 +158,7 @@ def notify_about_post_task(post_id):
                                                         notif_type=NOTIF_FEED,
                                                         subtype='new_post_in_followed_feed',
                                                         targets=targets_data)
-                        with app_pkg.redis_client.lock(f"lock:user:{notify_id}", timeout=10, blocking_timeout=6):  # D279
+                        with app_pkg.redis_client.lock(f"lock:user:{notify_id}", timeout=10, blocking_timeout=6):
                             session.add(new_notification)
                             user = session.get(User, notify_id)
                             user.unread_notifications += 1
@@ -177,7 +172,7 @@ def notify_about_post_task(post_id):
 
 
 def _thread_unmuted(user_ids, post_id: int) -> set:
-    """`user_ids` but those who muted the thread of `post_id` (R4)."""
+    """`user_ids` but those who muted the thread of `post_id`."""
     wanted = set(user_ids)
     if not wanted:
         return wanted
@@ -187,7 +182,10 @@ def _thread_unmuted(user_ids, post_id: int) -> set:
 
 
 def notify_about_post_reply(parent_reply: Union[PostReply, None], new_reply: PostReply):
-    if parent_reply is None:  # This happens when a new_reply is a top-level comment, not a comment on a comment
+    """Tell everyone subscribed to what `new_reply` answers: the post when `parent_reply` is None, else that comment.
+    People who muted the thread or may not see the reply are not told. Answering a comment also marks the replier's own
+    notifications about it as read."""
+    if parent_reply is None:
         send_notifs_to = _thread_unmuted(notification_subscribers(new_reply.post.id, NOTIF_POST), new_reply.post_id)
         post = db.session.get(Post, new_reply.post.id)
         community = db.session.get(Community, post.community_id)
@@ -217,7 +215,6 @@ def notify_about_post_reply(parent_reply: Union[PostReply, None], new_reply: Pos
                     user.unread_notifications += 1
                     db.session.commit()
     else:
-        # Set notifications about parent_reply to read
         db.session.execute(
             update(Notification)
             .where(Notification.user_id == new_reply.user_id)
@@ -231,7 +228,6 @@ def notify_about_post_reply(parent_reply: Union[PostReply, None], new_reply: Pos
             user.unread_notifications = Notification.query.filter_by(user_id=user.id, read=False).count()
             db.session.commit()
 
-        # Send notifications based on subscriptions
         send_notifs_to = _thread_unmuted(notification_subscribers(parent_reply.id, NOTIF_REPLY), new_reply.post_id)
         for notify_id in send_notifs_to:
             if new_reply.user_id != notify_id and can_view(new_reply, notify_id):

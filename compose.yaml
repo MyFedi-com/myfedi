@@ -82,7 +82,7 @@ services:
       start_period: 20s
 
   celery_background:
-    # backfills, discovery sync and maintenance, kept off the worker that serves the inbox
+    # Backfills, discovery sync and maintenance, on a worker of their own so they never hold the slots the inbox needs.
     build:
       context: .
       target: runtime
@@ -111,8 +111,8 @@ services:
       start_period: 20s
 
   celery_video_copies:
-    # copies of other servers' videos for the C2S API (VIDEO_COPY_DIR): a fetch and a transcode each, up to about an
-    # hour, kept off the background worker so they never hold its slots; as many slots as VIDEO_COPY_AT_ONCE's default
+    # Copies of other servers' videos (VIDEO_COPY_DIR), on a worker of their own: a fetch and a transcode can hold a
+    # slot for about an hour. As many slots as VIDEO_COPY_AT_ONCE's default.
     build:
       context: .
       target: runtime
@@ -190,8 +190,8 @@ services:
       start_period: 20s
 
   streaming:
-    # Mastodon's streaming API (spec 2026-11-07-mastodon-client-api-design §9): apps' live updates. Off until
-    # STREAMING_URL is set; the reverse proxy sends /api/v1/streaming here (Caddyfile).
+    # Mastodon's streaming API: apps' live updates. Off until STREAMING_URL is set; the reverse proxy must send
+    # /api/v1/streaming here (Caddyfile).
     build:
       context: .
       target: runtime
@@ -210,7 +210,7 @@ services:
       STREAMING_HOST: 0.0.0.0
       STREAMING_TRUSTED_PROXIES: "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
     ports:
-      - "127.0.0.1:8050:4000"   # host:container
+      - "127.0.0.1:8050:4000"
     networks:
       - pf_network
     healthcheck:

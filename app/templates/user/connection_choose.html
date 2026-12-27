@@ -1,3 +1,5 @@
+{# Picks which account to connect when one sign-in gave access to several (user.user_connection_choose). The form
+   sends the account's place in the list; the accounts stay in the session. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

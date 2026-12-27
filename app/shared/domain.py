@@ -16,10 +16,9 @@ def block_domain(domain, src, auth=None):
     else:
         user_id = current_user.id
 
-    # canonical_host: Domain names hold an IPv6 literal in one spelling, and every spelling is one address
+    # Domain names hold an IPv6 literal in one spelling, and every spelling is one address
     domain_to_block = db.session.query(Domain).filter(Domain.name == canonical_host(domain)).first()
 
-    # D581: an unknown domain is an error, not a silent success, and nobody blocks this instance's own domain
     if domain_to_block is None:
         if src == SRC_API:
             raise Exception('domain_not_found')
@@ -52,7 +51,7 @@ def unblock_domain(domain, src, auth=None):
 
     domain_to_unblock = db.session.query(Domain).filter(Domain.name == canonical_host(domain)).first()
 
-    if domain_to_unblock is None:  # D581
+    if domain_to_unblock is None:
         if src == SRC_API:
             raise Exception('domain_not_found')
         abort(404)

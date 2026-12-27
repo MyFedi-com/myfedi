@@ -1,5 +1,9 @@
-// A button that copies a text box (`data-copy`, the box's id) and says so in the status beside it. Where the browser
-// refuses, the box is selected so that it can be copied by hand.
+/** Buttons that copy a text box (`data-copy`, the box's id). */
+
+/**
+ * Makes each button copy its box and say so in the status beside it. Where the browser refuses, the box is selected
+ * so that it can be copied by hand. Returns the number of buttons.
+ */
 export function setupCopy(document, clipboard) {
     const buttons = document.querySelectorAll('[data-copy]');
     buttons.forEach((button) => {

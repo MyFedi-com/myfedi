@@ -1,4 +1,4 @@
-"""Step 6 (spec §10 A16, A17): an audio episode uploaded to pod_media plays on Mastodon, a Mastodon reply comes back,
+"""Podcast communities: an audio episode uploaded to pod_media plays on Mastodon, a Mastodon reply comes back,
 and the community's feed is a podcast feed."""
 import re
 import ssl
@@ -11,7 +11,7 @@ import pytest
 from interop.clients import CA, PieFedWeb, wait_for
 from interop.test_media_pipeline import _upload
 
-PODCAST_GUID_NAMESPACE = uuid.UUID('ead4c236-bf58-58c6-a2c6-a6b28d128cb6')   # the Podcast Namespace's, for <podcast:guid>
+PODCAST_GUID_NAMESPACE = uuid.UUID('ead4c236-bf58-58c6-a2c6-a6b28d128cb6')   # the Podcast Namespace's own
 
 pytestmark = pytest.mark.interop
 NS = {'itunes': 'http://www.itunes.com/dtds/podcast-1.0.dtd', 'podcast': 'https://podcastindex.org/namespace/1.0'}
@@ -43,7 +43,7 @@ def test_an_episode_plays_on_mastodon_and_a_reply_comes_back(alice_web, bob_foll
 
 def test_the_feed_is_a_podcast_feed(alice_web):
     url, post_id, media = _upload(alice_web, 'pod_media', 'audio', 'audio.mp3', 'audio/mpeg')
-    # the harness instance is private (R219): a member's reader gets in with the token in the community page's feed link
+    # the harness instance is private: a member's reader gets in with the token in the community page's feed link
     link = re.search(r'/community/pod_media/feed\?token=([\w-]+)', alice_web.http.get('/c/pod_media').text)
     assert link, 'the community page has no feed link carrying the member token'
     with httpx.Client(verify=ssl.create_default_context(cafile=CA), timeout=10) as http:

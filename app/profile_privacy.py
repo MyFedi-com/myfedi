@@ -1,8 +1,8 @@
-"""Which parts of a local user's profile other people see (spec 2026-11-26-profile-privacy).
+"""Which parts of a local user's profile other people see.
 
 - Microblog posts (in the local microblogs community) are always shown.
-- Community posts (`profile_community_posts`) and comments (`profile_comments`, every comment and reply) only when
-  the person opts in.
+- Community posts (`profile_community_posts`) and comments (`profile_comments`, every comment and reply) only when the
+  person opts in.
 - Followers (`profile_followers`): `list` (the default), `count` or `none`.
 
 The person themselves and their staff (`view user details` or `administer all users` on them) see everything; so does
@@ -12,7 +12,8 @@ a profile lists: the visibility, local-only and private-community rules still ap
 On a domain that requires login to browse, a signed-out reader sees a profile only when its owner lists it in search
 (app.profile_search). Its other members never chose to be public, so that reader is shown nothing that names or quotes
 them: no comments (each shows the post it answers) and at most a count of followers (`members_only_outsider`; the
-profile page also leaves out who the person follows, endorses, moderates and has joined)."""
+profile page also leaves out who the person follows, endorses, moderates and has joined).
+"""
 from flask import g, has_request_context
 from sqlalchemy import or_
 
@@ -38,6 +39,7 @@ def exempt(person: User, viewer_id: int | None) -> bool:
 
 
 def shows_community_posts(person: User, viewer_id: int | None) -> bool:
+    """Whether the viewer is shown `person`'s posts outside the microblogs community."""
     return bool(person.profile_community_posts) or exempt(person, viewer_id)
 
 
@@ -47,6 +49,9 @@ def members_only_outsider(viewer_id: int | None) -> bool:
 
 
 def shows_comments(person: User, viewer_id: int | None) -> bool:
+    """Whether the viewer is shown `person`'s comments. Never to a signed-out reader of a login-only domain, as each
+    comment shows somebody else's post.
+    """
     if members_only_outsider(viewer_id):
         return False
     return bool(person.profile_comments) or exempt(person, viewer_id)

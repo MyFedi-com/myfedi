@@ -18,8 +18,8 @@ from app.models import Post, Community, Tag, post_tag, Topic, FeedItem, Feed, Fe
 from app.federation_urls import domain_site_name
 from app.storefront import boosted_order_by, current_storefront, site_page_base, storefront_link, storefront_url
 from app.tag import bp
-# The module, not the name: app.topic.routes reaches this file through
-# app.activitypub before get_all_child_topic_ids is defined (import cycle: topic.routes)
+# The module, not the name: app.topic.routes reaches this file through app.activitypub before get_all_child_topic_ids is
+# defined.
 import app.topic.routes as topic_routes
 from app.local_only import local_only_visible_rss, without_local_only
 from app.visibility import listable_clause
@@ -36,7 +36,6 @@ from app.permissions import user_access
 from app.shared import featured
 from app.reads import discovery
 
-# The front page's sorts (app/templates/_home_nav.html); each top_* sort keeps the posts of its window only
 TOP_WINDOWS = {'top_1h': timedelta(hours=1), 'top_6h': timedelta(hours=6), 'top_12h': timedelta(hours=12),
                'top': timedelta(days=1), 'top_1w': timedelta(days=7), 'top_1m': timedelta(days=28),
                'top_1y': timedelta(days=365), 'top_all': None}
@@ -57,7 +56,7 @@ def sort_tag_posts(posts, sort: str):
     if sort == 'hot':
         return posts.order_by(*boosted_order_by(Post.ranking, (Post.posted_at,)))
     if sort == 'scaled':
-        posts = posts.filter(Post.from_bot == False)    # ranking_scaled is NOT NULL, so no test for null here
+        posts = posts.filter(Post.from_bot == False)
         return posts.order_by(*boosted_order_by(Post.ranking_scaled, (Post.ranking, Post.posted_at)))
     if sort in TOP_WINDOWS:
         if TOP_WINDOWS[sort] is not None:
@@ -67,13 +66,12 @@ def sort_tag_posts(posts, sort: str):
         return posts.order_by(asc(Post.posted_at), asc(Post.id))
     if sort == 'active':
         return posts.filter(Post.reply_count > 0).order_by(desc(Post.last_active), desc(Post.id))
-    return posts.order_by(desc(Post.posted_at), desc(Post.id))    # new, and live's first page
+    return posts.order_by(desc(Post.posted_at), desc(Post.id))
 
 
 def tag_post_query(tag: Tag, category: str = '', category_id: int | None = None, notes: bool = False):
-    """The posts a tag page lists for the current viewer, unordered: (query, content_filters). `notes` adds
-    microblog notes (marked by Post.private), as the modern tag page does (owner 2026-12-12; spec
-    2026-12-12-tag-and-server-discovery-design.md TD4); the classic page and the RSS feed leave them out."""
+    """The posts a tag page lists for the current viewer, unordered: (query, content_filters). `notes` adds microblog
+    notes (marked by Post.private), as the modern tag page does; the classic page and the RSS feed leave them out."""
     posts = Post.query.join(Community, Community.id == Post.community_id). \
         join(post_tag, post_tag.c.post_id == Post.id).filter(post_tag.c.tag_id == tag.id). \
         filter(Community.banned == False, Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
@@ -126,7 +124,7 @@ def tag_post_query(tag: Tag, category: str = '', category_id: int | None = None,
 
     elif category and category == 'feed' and category_id:
         feed = db.session.get(Feed, category_id) or abort(404)
-        # the feed's posts would disclose its communities; unreadable gets the same 404 as absent (D1394)
+        # the feed's posts would disclose its communities; an unreadable feed gets the same 404 as an absent one
         if not feed_readable_by(feed, current_user.id if current_user.is_authenticated else None):
             abort(404)
         # get the feed_ids
@@ -153,7 +151,6 @@ def show_tag(tag):
     category = request.args.get('category', '')
     category_id = request.args.get('category_id', type=int)
     sort = tag_sort(request.args.get('sort'))
-    # Live is the first page of New, kept current by live_feed.js; its fragment takes no category filter
     live = sort == 'live' and current_user.is_authenticated and page == 1 and not category
     if sort == 'live' and not live:
         sort = 'new'
@@ -166,7 +163,6 @@ def show_tag(tag):
         # pagination
         posts = posts.paginate(page=page, per_page=50, error_out=False)
         live_cursor = max((post.id for post in posts.items), default=0) if live else 0
-        # tag.name: `tag` is the Tag row here
         next_url = url_for('tag.show_tag', tag=tag.name, page=posts.next_num, sort='new' if live else sort,
                            category=category, category_id=category_id) if posts.has_next else None
         prev_url = url_for('tag.show_tag', tag=tag.name, page=posts.prev_num, sort=sort,
@@ -240,7 +236,7 @@ def show_tag_rss(tag):
         posts = posts.filter(Community.private == False)
         posts = posts.order_by(desc(Post.posted_at)).limit(20).all()
 
-        server_url = storefront_url()   # the visitor's storefront
+        server_url = storefront_url()
         image =  f"{server_url}{current_branding().logo_152}" if current_branding().logo_152 \
                           else f"{server_url}/static/images/apple-touch-icon.png"
         feed = RSSFeed(title = f'#{tag.display_as} on {domain_site_name(current_storefront(), g.site)}',
@@ -269,7 +265,8 @@ def tags():
     tags = Tag.query.filter_by(banned=False)
     if search != '':
         tags = tags.filter(Tag.name.ilike(f'%{search}%'))
-    tags = tags.order_by(desc(Tag.post_count).nulls_last(), Tag.name)   # the name settles ties, so no tag is on two pages or on none
+    # the name settles ties, so no tag is on two pages or on none
+    tags = tags.order_by(desc(Tag.post_count).nulls_last(), Tag.name)
     tags = tags.paginate(page=page, per_page=100, error_out=False)
 
     ban_visibility_permission = False
@@ -282,7 +279,6 @@ def tags():
 
     extra = {}
     if ui.is_modern():
-        # the modern directory (spec 2026-12-12-tag-and-server-discovery-design.md TD5): followed and trending first
         viewer = current_user if current_user.is_authenticated else None
         extra = dict(followed_tags=discovery.followed_tags(viewer) if viewer else [],
                      trending_tags=discovery.trending_tags(viewer, 0, discovery.TRENDING_PAGE) if page == 1 else [])
@@ -316,24 +312,22 @@ def tags_blocked_list():
 @bp.route('/tag/<tag>/<any(follow, unfollow, feature, unfeature):action>', methods=['POST'])
 @login_required
 def tag_follow_or_feature(tag, action):
-    """R7 on the web: follow a hashtag or feature it on one's profile, or undo either (app.shared.featured, as
-    Mastodon's tag endpoints). 404 for a hashtag PieFed does not know or has banned."""
+    """Follows a hashtag or features it on one's profile, or undoes either, from the web (app.shared.featured, as
+    Mastodon's tag endpoints). 404 for a hashtag this site does not know or has banned."""
     tag = Tag.query.filter(Tag.name == tag.lower(), Tag.banned.is_(False)).first() or abort(404)
     act = {'follow': featured.follow_tag, 'unfollow': featured.unfollow_tag, 'feature': featured.feature_tag,
            'unfeature': featured.unfeature_tag}[action]
     refused = False
     try:
         act(current_user.id, tag)
-    except Exception:   # too_many, the only refusal
+    except Exception:
         refused = True
     if request.headers.get('HX-Request') and ui.is_modern() and ui.page_is_modern():
-        # the modern UI's button, swapped for the new state (spec 2026-12-12-tag-and-server-discovery-design.md)
         kind = action.removeprefix('un')
         return render_template('tag/_follow_button.html', tag_row=tag, tag_kind=kind,
                                tag_on=action == kind and not refused, tag_refused=refused)
     if refused:
         flash(_('You already follow or feature as many hashtags as you may.'), 'warning')
-    # back to the page the button was on (the tag page, the side column, the tags directory), if it is ours
     return back(url_for('tag.show_tag', tag=tag.name))
 
 
@@ -346,7 +340,6 @@ def tag_ban(tag):
         tag.banned = True
         db.session.commit()
         # tag.purge_content()
-        # the posts carrying the tag stay
         flash(_('%(name)s banned for all users.', name=tag.name))
         return redirect(url_for('tag.tags'))
     else:
@@ -397,7 +390,7 @@ def tag_cloud(type=None, category_id=None):
             {'topic_ids': tuple(topic_ids)}).scalars())
     elif type == 'feed':
         feed = db.session.get(Feed, category_id) or abort(404)
-        # as in show_tag (D1394)
+        # an unreadable feed gets the same 404 as an absent one, as in show_tag
         if not feed_readable_by(feed, current_user.id if current_user.is_authenticated else None):
             abort(404)
         # get the feed_ids
@@ -412,7 +405,6 @@ def tag_cloud(type=None, category_id=None):
             for item in FeedItem.query.filter_by(feed_id=fid).all():
                 community_ids.append(item.community_id)
     elif not global_scope:
-        # a type this route does not know
         abort(404)
 
     # A private community is invite-only, so its tags belong to its members.
@@ -422,12 +414,10 @@ def tag_cloud(type=None, category_id=None):
     else:
         readable_communities = Community.private == False
 
-    # the global cloud draws the last month's posts of every community
     in_scope = Post.posted_at >= utcnow() - timedelta(days=30) if global_scope else Post.community_id.in_(community_ids)
 
     # Get tags with post counts
-    # Counts exactly the posts show_tag will show, or a word would lead to an empty page or be drawn at the wrong
-    # size.
+    # Counts exactly the posts show_tag will show, or a word would lead to an empty page or be drawn at the wrong size.
     tags_query = db.session.query(Tag, db.func.count(Post.id).label('num_posts')). \
         filter(Tag.banned == False). \
         join(post_tag, post_tag.c.tag_id == Tag.id). \
@@ -437,7 +427,7 @@ def tag_cloud(type=None, category_id=None):
                Post.status > POST_STATUS_REVIEWING, Post.private == False,
                listable_clause(Post), Community.banned == False). \
         filter(readable_communities)
-    tags_query = without_local_only(tags_query, Post).group_by(Tag.id)   # names and counts alike (spec §3.4)
+    tags_query = without_local_only(tags_query, Post).group_by(Tag.id)  # names and counts alike
     
     tag_list_results = tags_query.paginate(page=page, per_page=50, error_out=False)
     if global_scope:
@@ -536,7 +526,6 @@ def tag_posts(tag_id):
         if current_user.read_language_ids:
             posts = posts.filter(Post.language_id.in_(tuple(current_user.read_language_ids)))
 
-        # a private community's posts belong to its members, as in show_tag
         posts = posts.filter(or_(Community.private == False,
                                  Community.id.in_(community_membership_private(current_user.id))))
     else:
@@ -558,7 +547,7 @@ def tag_posts(tag_id):
 
     if feed_id := request.args.get('feed_id', type=int):
         feed = db.session.get(Feed, feed_id) or abort(404)
-        # as in show_tag (D1394)
+        # an unreadable feed gets the same 404 as an absent one, as in show_tag
         if not feed_readable_by(feed, current_user.id if current_user.is_authenticated else None):
             abort(404)
         # get the feed_ids

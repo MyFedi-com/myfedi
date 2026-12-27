@@ -4,6 +4,7 @@
 {% block heading %}{{ _('Topics') }}{% endblock %}
 {% block body %}
 <div class="m-row"><a href="{{ url_for('admin.admin_topic_add') }}" class="m-button">{{ _('Add topic') }}</a> <a href="{{ url_for('admin.admin_topics_import') }}" class="m-button m-button-secondary">{{ _('Import topics') }}</a> <a href="{{ url_for('admin.admin_topics_export') }}" class="m-button m-button-secondary">{{ _('Export topics') }}</a></div>
+{# A topic's row, then its children's, each a dash deeper. Delete is offered only for a topic without communities. -#}
 {% macro branch(entry, depth) -%}
 {% set topic = entry['topic'] %}
 <tr><td>{% if depth %}<span aria-hidden="true">{{ '– ' * depth }}</span>{% endif %}<a href="/topic/{{ topic.path() }}">{{ topic.name }}</a></td><td>{{ topic.num_communities }}</td><td>{{ ', '.join(topic.countries) if topic.countries }}</td>

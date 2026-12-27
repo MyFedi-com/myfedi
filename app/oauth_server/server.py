@@ -1,5 +1,4 @@
-"""The OAuth 2 authorization server: Authlib's, over app.oauth_server.tokens (plan W0.2; spec
-docs/superpowers/specs/2026-11-07-mastodon-client-api-design.md §3.1, §5)."""
+"""The OAuth 2 authorization server: Authlib's, over app.oauth_server.tokens."""
 import time
 from functools import cached_property
 
@@ -33,23 +32,32 @@ def _fields(request) -> MultiDict:
 
 
 class _Payload(FlaskOAuth2Payload):
+    """Authlib's request payload, reading a JSON body as well as a form."""
+
     @cached_property
     def data(self):
+        """The request's fields, which every grant reads."""
         return _fields(self._request)
 
 
 class _Request(FlaskOAuth2Request):
+    """Authlib's OAuth 2 request over this app's payload, so every grant takes JSON as Mastodon does."""
+
     def __init__(self, request):
         super().__init__(request)
         self.payload = _Payload(request)
 
     @property
-    def form(self):   # the refresh grant reads its token from here
+    def form(self):
+        """The refresh grant reads its token from here rather than from the payload."""
         return self.payload.data
 
 
 class AuthorizationServer(FlaskAuthorizationServer):
+    """Authlib's Flask server, making its requests as `_Request`. One instance, `server`, holds every grant."""
+
     def create_oauth2_request(self, request):
+        """Wrap the current Flask request for the grants."""
         return _Request(flask_request)
 
 
@@ -60,25 +68,32 @@ class _S256Only(CodeChallenge):
 
 
 class AuthorizationCodeGrant(grants.AuthorizationCodeGrant):
+    """The authorization code grant, its codes stored by app.oauth_server.tokens."""
+
     TOKEN_ENDPOINT_AUTH_METHODS = _SECRET_OR_PKCE
 
     def save_authorization_code(self, code, request):
+        """Store the code once the person has allowed the app. Admin scopes are kept only for a person holding the role
+        they map to (app.oauth_server.admin_scopes).
+        """
         payload = request.payload.data
         # The redirect as asked for: blank when the app left it out, so its token request need not send one (RFC 6749
         # 4.1.3: required there only if it was in the authorization request)
-        # the admin scopes only for a person holding the role they map to (app.oauth_server.admin_scopes)
         tokens.store_code(code, request.client, request.user, request.payload.redirect_uri or '',
                           admin_scopes.granted(request.scope, request.user), payload.get('code_challenge'),
                           payload.get('code_challenge_method'))
 
     def query_authorization_code(self, code, client):
+        """The unexpired code given to this app on this domain, or None."""
         return tokens.code_for(client, code)
 
     def delete_authorization_code(self, authorization_code):
+        """End a code once exchanged, as it works only once."""
         db.session.delete(authorization_code)
         db.session.commit()
 
     def authenticate_user(self, authorization_code):
+        """The code's person, or None when they can no longer sign in."""
         user = db.session.get(User, authorization_code.user_id)
         return user if tokens.usable_user(user) else None
 
@@ -101,26 +116,28 @@ class RefreshTokenGrant(grants.RefreshTokenGrant):
         return credential if credential is not None and tokens.usable_token(credential) else None
 
     def authenticate_user(self, credential):
+        """The person the refresh token acts for."""
         return db.session.get(User, credential.user_id)
 
     def revoke_old_credential(self, credential):
+        """Nothing to do: the old token has already ended."""
         pass   # claimed in create_token_response, before the new pair
 
 
-PASSWORD_LIMIT = '20/hour'   # the API's password login's (app.api.alpha.routes.post_alpha_user_login)
-OTP_FIELD = 'otp'   # the code of an account with two-factor authentication, beside its username and password
+PASSWORD_LIMIT = '20/hour'  # noqa: S105 - a rate limit, not a password
+OTP_FIELD = 'otp'
 OTP_HEADER = 'X-PeerTube-OTP'   # where PeerTube's own apps send it instead (its OTP.HEADER_NAME)
 SECOND_FACTOR_REFUSALS = ('missing_totp_token', 'incorrect_totp_token')   # app.shared.auth.second_factor_refusal
 
 
 class PasswordGrant(grants.ResourceOwnerPasswordCredentialsGrant):
-    """PeerTube's login: a username and password for a token, from this domain's PeerTube local client only (spec
-    2026-11-09-peertube-login-design §3, ruling P1), with every check of the API's password login. Any refusal is
-    invalid_grant, so it never tells which names have accounts.
+    """PeerTube's login: a username and password for a token, from this domain's PeerTube local client only, with every
+    check of the API's password login. Any refusal is invalid_grant, so it never tells which names have accounts.
 
     The guess limit is the grant's own, one bucket per address whichever endpoint and whichever form of request (form,
-    JSON, query) reached it: a limit on a route, deciding from one form, could be walked round (security review
-    2026-11-09). Going over it aborts 429."""
+    JSON, query) reached it: a limit on a route, deciding from one form, could be walked round. Going over it aborts
+    429.
+    """
     TOKEN_ENDPOINT_AUTH_METHODS = ['client_secret_basic', 'client_secret_post']
 
     def authenticate_token_endpoint_client(self):
@@ -132,12 +149,14 @@ class PasswordGrant(grants.ResourceOwnerPasswordCredentialsGrant):
         return client
 
     def _second_factor(self):
-        """The code an account with two-factor authentication logs in with (owner ruling: every API password login
-        asks it): the `otp` field, in whichever form the request came, else PeerTube's header. Missing, the login
-        refuses such an account invalid_grant `missing_totp_token`; wrong, `incorrect_totp_token`."""
+        """The code an account with two-factor authentication logs in with, as every API password login asks it: the
+        `otp` field, in whichever form the request came, else PeerTube's header. Missing, the login refuses such an
+        account invalid_grant `missing_totp_token`; wrong, `incorrect_totp_token`.
+        """
         return self.request.payload.data.get(OTP_FIELD) or flask_request.headers.get(OTP_HEADER)
 
     def authenticate_user(self, username, password):
+        """The person the name and password belong to, under the guess limit, or invalid_grant."""
         if not username or not password:
             raise InvalidRequestError("Missing 'username' or 'password' in request.")
         with limiter.shared_limit(PASSWORD_LIMIT, scope='oauth-password-grant'):   # limit() keys by endpoint too
@@ -147,22 +166,24 @@ class PasswordGrant(grants.ResourceOwnerPasswordCredentialsGrant):
         return user
 
     def _checked_user(self, username, password):
+        """The person after every check of the API's password login, or None for a refusal that must not say why."""
         try:
             user = log_in_with_password(username, password, self._second_factor())
-        except Exception as refusal:   # the one exception the login raises for every refusal; an abort passes through
+        except Exception as refusal:   # The one exception the login raises for every refusal; an abort passes through
             if str(refusal) == 'incorrect_login':
                 return None
-            if str(refusal) in SECOND_FACTOR_REFUSALS:   # told apart, as Lemmy's login does, after a right password
+            if str(refusal) in SECOND_FACTOR_REFUSALS:   # Told apart, as Lemmy's login does, after a right password
                 raise InvalidGrantError(description=str(refusal))
             raise
         return user if tokens.usable_user(user) else None
 
 
 class ClientCredentialsGrant(grants.ClientCredentialsGrant):
-    """An app's own token, with no person behind it: read only (spec §3.1). Only with the app's secret."""
+    """An app's own token, with no person behind it: read only. Only with the app's secret."""
     TOKEN_ENDPOINT_AUTH_METHODS = ['client_secret_basic', 'client_secret_post']
 
     def create_token_response(self):
+        """Refuse any scope beyond read, then issue the token."""
         # Here rather than in validate_token_request: a scan of app/ for WTForms inline validators reads any
         # validate_<name> as one (tests/test_post_and_user_forms.py). Nothing is issued before this runs.
         if not all(covers('read', name) for name in (self.request.payload.scope or 'read').split()):
@@ -175,11 +196,13 @@ class RevocationEndpoint(_RevocationEndpoint):
     CLIENT_AUTH_METHODS = _SECRET_OR_PKCE
 
     def query_token(self, token_string, token_type_hint):
+        """The token named, as either half of a pair; the hint only says which to try first."""
         if token_type_hint == 'refresh_token':
             return tokens.refresh_token_for(token_string) or tokens.token_for(token_string)
         return tokens.token_for(token_string) or tokens.refresh_token_for(token_string)
 
     def revoke_token(self, token, request):
+        """End the pair."""
         tokens.revoke(token)
 
 
@@ -192,10 +215,10 @@ def _query_client(client_id):
 
 
 def _generate_token(grant_type, client, user=None, scope=None, expires_in=None, include_refresh_token=True):
-    """Mastodon's token: no expiry (ruling M6, and P2 for PeerTube's), its scope and when it was made. PeerTube's
-    apps ask for no scope, and get what the local client may do. A person's names their actor (the SWICG Basic
-    Profile's activitypub_actor_id). A metadata-document client gets no refresh token: refreshing needs a secret here
-    (spec 2026-12-18-c2s-api-design §8.6)."""
+    """Mastodon's token: no expiry, its scope and when it was made. PeerTube's apps ask for no scope, and get what the
+    local client may do. A person's names their actor (the SWICG Basic Profile's activitypub_actor_id). A
+    metadata-document client gets no refresh token: refreshing needs a secret here.
+    """
     if not scope:
         scope = client.scope if grant_type == 'password' else 'read'
     token = {'token_type': 'Bearer', 'access_token': tokens.new_secret(), 'scope': scope,
@@ -208,6 +231,7 @@ def _generate_token(grant_type, client, user=None, scope=None, expires_in=None, 
 
 
 def _save_token(token, request):
+    """Store what `_generate_token` made, as digests."""
     tokens.store_token(request.client, request.user, token['scope'], token['access_token'], token.get('refresh_token'))
 
 
@@ -220,5 +244,6 @@ server.register_endpoint(RevocationEndpoint)
 
 
 def init_app(app):
+    """Attach the server to the Flask app. Called when the blueprint is registered."""
     server.init_app(app, query_client=_query_client, save_token=_save_token)
     server.register_token_generator('default', _generate_token)

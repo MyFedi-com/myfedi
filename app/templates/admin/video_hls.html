@@ -1,3 +1,5 @@
+{# Admin page of HLS copies of uploaded videos (admin.admin_video_hls): the switch, the disk they take, and the
+   background jobs that make them for earlier videos or delete them all. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

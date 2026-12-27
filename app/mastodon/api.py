@@ -1,6 +1,7 @@
 """The Mastodon client API's blueprint with every route module registered on it, for app/__init__ to register. Kept
 apart from the package's __init__, so a module that needs only a helper of the package (app.activitypub.routes reads
-app.mastodon.instance) does not load every route, and through them the read layer, part way through its own import."""
+app.mastodon.instance) does not load every route, and through them the read layer, part way through its own import. It
+also imports the modules whose listeners push notifications and feed the streaming server."""
 import app.push_delivery  # noqa: F401  registers the listeners that push each new notification
 import app.mastodon.streaming.publish  # noqa: F401  registers the listeners that tell the streaming server
 from app.mastodon import bp

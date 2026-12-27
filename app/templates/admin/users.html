@@ -149,7 +149,8 @@
                         {%- endset -%}
                         <span title="{{ _('Since %(date)s', date=sub.since.strftime('%Y-%m-%d')) if sub.since }}">{{ sub.title or _('Subscription') }} · {{ detail }}</span>
                     {%- endif %}</td>{% endif %}
-                    {# Only what its route would allow: a holder limited to some domains may not act on someone with a role (RB6) #}
+                    {# Only what its route would allow: a holder limited to some domains may not act on someone with a
+                       role #}
                     <td>{% if may_act_on_user(current_user, user, 'administer all users') -%}
                             <a href="{{ url_for('admin.admin_user_edit', user_id=user.id) }}">{{ _('Edit') }}</a>,
                             <a href="#" data-url="{{ url_for('admin.admin_user_delete', user_id=user.id) }}" class="confirm_first send_post" data-confirm="{{ _("Delete %(name)s's account? This cannot be undone.", name=user.user_name) }}">{{ _('Delete') }}</a>,

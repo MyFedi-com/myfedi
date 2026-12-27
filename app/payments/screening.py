@@ -19,7 +19,7 @@ from app.usage_stats import mark_error_page
 from app.utils import render_template
 
 BTCPAY = 'btcpay'
-# The list an operator starts with, until they save their own (an empty one turns screening off).
+# The list until an operator saves their own; an empty one turns screening off
 DEFAULT_BLOCKED_COUNTRIES = ('BY', 'CU', 'IR', 'KP', 'RU', 'VE')
 _CODE = re.compile(r'^[A-Z]{2}$')
 
@@ -84,6 +84,6 @@ def sanctions_refusal(offer, user):
         return None
     if refused_country(offer.provider_kind, btcpay_config(), offer.id, user.id if user else None) is None:
         return None
-    mark_error_page()   # a 451: not a visit, so no usage beacon
+    mark_error_page()
     return render_template('generic_message.html', title=_('Payment unavailable'),
                            message=_('Bitcoin payments cannot be accepted from your location.')), 451

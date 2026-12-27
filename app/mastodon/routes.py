@@ -1,4 +1,5 @@
-"""Mastodon's client API routes (plan W1; spec docs/superpowers/specs/2026-11-07-mastodon-client-api-design.md)."""
+"""The Mastodon client API's routes for accounts: one's own, others by name or id, editing the profile, and the app a
+token belongs to. The API's design is in docs/superpowers/specs/2026-11-07-mastodon-client-api-design.md."""
 import re
 
 from app.shared.tasks.people import federate_profile
@@ -19,20 +20,22 @@ _PG_INT_MAX = 2 ** 31 - 1
 
 
 def _not_found():
+    """Mastodon's 404 answer."""
     return jsonify({'error': 'Record not found'}), 404
 
 
 def _viewer_id() -> int | None:
+    """The signed-in person's id, or None."""
     return g.oauth_user.id if g.oauth_user else None
 
 
 @bp.route('/api/v1/accounts/verify_credentials')
 @require_oauth('read:accounts')
 def verify_credentials():
+    """The signed-in person's own account."""
     entity = entities.account(g.oauth_user, g.oauth_user.id, with_source=True)
     if request.args.get('_pe') == '1':
-        # Pixelfed's app opens its admin screens to an admin: here, a token that reaches the admin API at all
-        # (app.mastodon.pixelfed_admin)
+        # Pixelfed's app opens its admin screens to an admin: here, a token that reaches app.mastodon.pixelfed_admin
         entity['is_admin'] = bool(admin_permissions(g.oauth_token.scope, g.oauth_user, False))
     return jsonify(entity)
 
@@ -57,6 +60,7 @@ def lookup_account():
 @bp.route('/api/v1/accounts/<int:account_id>')
 @require_oauth('read:accounts', optional=True)
 def get_account(account_id):
+    """One account."""
     if account_id > _PG_INT_MAX:
         return _not_found()
     try:
@@ -74,10 +78,11 @@ _NUMBERED_FIELD = re.compile(r'fields_attributes\[(\d+)\]\[(name|value)\]')
 
 
 class _Invalid(ValueError):
-    pass
+    """A profile field refused; its text says why."""
 
 
 def _refuse(reason: str):
+    """Mastodon's 422 answer."""
     return jsonify({'error': f'Validation failed: {reason}'}), 422
 
 
@@ -95,6 +100,7 @@ def _text(fields, name: str, limit: int, label: str) -> str | None:
 
 
 def _flag(fields, name: str) -> bool | None:
+    """Whether the field `name` means yes, or None when it is left out."""
     if name not in fields:
         return None
     value = fields[name]
@@ -104,7 +110,7 @@ def _flag(fields, name: str) -> bool | None:
 def _profile_fields(fields) -> list[tuple[str, str]] | None:
     """`fields_attributes`, as a JSON list or numbered object, or a form's fields_attributes[n][name] and [value]:
     the (name, value) pairs with something in them, in order. None when left out."""
-    if fields is not request.form:   # a JSON object (a form's MultiDict is a dict too)
+    if fields is not request.form:  # a form's MultiDict is a dict too
         raw = fields.get('fields_attributes')
         if raw is None:
             return None
@@ -139,6 +145,7 @@ def _profile_fields(fields) -> list[tuple[str, str]] | None:
 
 
 def _upload(name: str):
+    """The file uploaded as `name`, or None."""
     upload = request.files.get(name)
     return upload if upload is not None and upload.filename else None
 
@@ -175,18 +182,19 @@ def apply_profile(user: User, fields):
         if (value := _flag(fields, name)) is not None:
             setattr(user, column, value)
     if (value := _flag(fields, 'indexable')) is not None:
-        set_indexable(user, value)   # carried to their posts, as the settings page does
-    set_profile_text(user, display_name, note)   # commits the rest too
+        set_indexable(user, value)  # carried to their posts, as the settings page does
+    set_profile_text(user, display_name, note)  # commits the rest too
     return None
 
 
 @bp.route('/api/v1/accounts/update_credentials', methods=['PATCH'])
 @require_oauth('write:accounts')
 def update_credentials():
+    """Changes the person's profile, and tells their followers' servers."""
     refusal = apply_profile(g.oauth_user, profile_fields())
     if refusal is not None:
         return refusal
-    federate_profile(g.oauth_user)   # modern UI P4: the profile goes out to their followers' servers
+    federate_profile(g.oauth_user)
     return jsonify(entities.account(g.oauth_user, g.oauth_user.id, with_source=True))
 
 

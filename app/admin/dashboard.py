@@ -1,5 +1,6 @@
-"""The work waiting for the admin who opens the admin home page (usability D21): one card per queue they may work,
-counting what waits in it within their scope (and the domain the picker has picked), each linking to the queue."""
+"""The work waiting for the admin who opens the admin home page: one card per queue they may work, counting what waits
+in it within their scope (and the domain the picker has picked), each linking to the queue.
+"""
 from __future__ import annotations
 
 from typing import NamedTuple
@@ -17,6 +18,8 @@ from app.permissions import user_access
 
 
 class Card(NamedTuple):
+    """One queue on the admin home page, with how many wait in it."""
+
     key: str
     label: str
     count: int
@@ -26,13 +29,17 @@ class Card(NamedTuple):
 
 def pending_registrations(scope):
     """The applications waiting in `scope`, oldest first, as the approval queue lists them. The onion's accounts are
-    approved on the onion (follow-up F6)."""
+    approved on the onion.
+    """
     registrations = without_local_only_actors(UserRegistration.query.join(User, User.id == UserRegistration.user_id)
                                               .filter(scope.clause(User.site_domain_id)), User)
     return registrations.filter(UserRegistration.status == 0).order_by(UserRegistration.created_at)
 
 
 def work_cards() -> list[Card]:
+    """The cards for the queues the current user may work. Registrations have one only where some domain takes
+    applications.
+    """
     user_id = current_user.get_id()
     cards = []
     if user_access('administer all users', user_id, anywhere=True):

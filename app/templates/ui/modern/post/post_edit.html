@@ -1,12 +1,11 @@
-{#- Write or edit a post (post.post_edit, and community.add_post through community/add_post.html; plan P1 task 10).
-    The fields, and which post type shows which, are classic post/post_edit.html's, rendered through the modern field
-    component: labels, hints and errors tied together, and a summary of the errors at the top. Blocks for add_post:
-    `title` (the h1) and `post_type` (the type links and the community). Insert image (the media library) and the
-    markdown editor, when the member turned it on, are media_picker.js's; without scripts the body is a plain
-    textarea and images come as attachments. -#}
+{#- Write or edit a post (post.post_edit, and community.add_post through community/add_post.html). The fields, and which
+    post type shows which, are classic post/post_edit.html's. Blocks for add_post: `title` (the h1) and `post_type` (the
+    type links and the community). Insert image (the media library) and the markdown editor, when the member turned it
+    on, are media_picker.js's; without scripts the body is a plain textarea and images come as attachments. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
 {% from 'ui/modern/_components/layout.html' import side_card with context %}
+{# The field `name`, or nothing when this form does not have it. -#}
 {% macro maybe(name, hint='') -%}{% if name in form %}{{ field(form[name], hint=hint) }}{% endif %}{%- endmacro %}
 
 {% block app_content %}

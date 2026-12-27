@@ -1,5 +1,5 @@
-{# Bulk actions (usability D19, app/admin/bulk_routes.py). `bar` draws the form, the action and the select-all box; each
-   row's `box` joins that form by its id, so the table may keep its own per-row forms. Nothing acts until the
+{# Bulk actions of an admin list (app/admin/bulk_routes.py). `bar` draws the form, the action and the select-all box;
+   each row's `box` joins that form by its id, so the table may keep its own per-row forms. Nothing acts until the
    confirmation page that the form opens. #}
 {% macro bar(form_id, url, actions) -%}
 <form method="post" action="{{ url }}" id="{{ form_id }}" class="d-flex flex-wrap gap-2 align-items-center my-2 admin_bulk_bar">
@@ -17,6 +17,7 @@
 <script type="module" src="{{ url_for('static', filename='js/admin_bulk.js', changed=getmtime('js/admin_bulk.js')) }}" nonce="{{ nonce }}"></script>
 {%- endmacro %}
 
+{# One row's box. `form_id` is its `bar`'s, `label` what a screen reader calls the row. -#}
 {% macro box(form_id, row_id, label) -%}
 <input type="checkbox" class="form-check-input" name="ids" value="{{ row_id }}" form="{{ form_id }}" aria-label="{{ label }}">
 {%- endmacro %}

@@ -1,4 +1,4 @@
-"""Accounts coming and going (ATProto spec 2026-11-23 §7, §8; P5): Jetstream's `identity` and `account` events.
+"""Accounts coming and going: Jetstream's `identity` and `account` events.
 
 For an ATProto account someone here follows:
 
@@ -8,7 +8,7 @@ For an ATProto account someone here follows:
 
 For a member's own Bluesky account (a connection's DID):
 
-    identity    its handle is updated; a hosted account whose DID document names another server is `moved` (§8),
+    identity    its handle is updated; a hosted account whose DID document names another server is `moved`,
                 and the member is told
     account     suspended or taken down: a hosted account is `suspended`, an OAuth one waits to be reconnected,
                 and the member is told; active again: restored; deleted: the connection goes, unless PieFed is
@@ -27,23 +27,21 @@ from app.models import Notification
 from app.tables.connections import SocialConnection
 from app.user.utils import purge_remote_user_then_delete
 
-INACTIVE_STATES = ('takendown', 'suspended')   # what Bluesky's moderation does (a member deactivating is theirs)
-STATUS_NOTE = 'Bluesky: account '                 # the start of last_error when Bluesky itself stopped an account
+INACTIVE_STATES = ('takendown', 'suspended')   # Bluesky's moderation; a deactivation is the member's own
+STATUS_NOTE = 'Bluesky: account '                 # marks a last_error that says Bluesky itself stopped the account
 
 
 def tell(connection: SocialConnection, title: str) -> None:
+    """A notification to the connection's member, linking to their connections. The caller commits."""
     db.session.add(Notification(title=title[:150], url='/user/settings/connections', user_id=connection.user_id,
                                 author_id=connection.user_id, notif_type=NOTIF_DEFAULT, subtype='bluesky_account',
                                 targets={'connection_id': connection.id}))
 
 
 def ours(did: str) -> list:
+    """The members' connections whose Bluesky account this is."""
     return SocialConnection.query.filter_by(service='bluesky', remote_id=did).order_by(SocialConnection.id).all()
 
-
-# --------------------------------------------------------------------------
-# identity events
-# --------------------------------------------------------------------------
 
 def identity(did: str) -> None:
     """An identity event: the DID's handle or server may have changed."""
@@ -57,6 +55,8 @@ def identity(did: str) -> None:
 
 
 def own_identity(did: str, connections: list) -> None:
+    """A member's own account's identity event: its new handle, and a hosted account that left our PDS marked moved.
+    Commits."""
     document = did_document(did)
     handle = actors.verified_handle(did, document)
     server = pds_of(document)
@@ -70,10 +70,6 @@ def own_identity(did: str, connections: list) -> None:
                                'using it here.', handle=connection.remote_name))
     db.session.commit()
 
-
-# --------------------------------------------------------------------------
-# account events
-# --------------------------------------------------------------------------
 
 def account(did: str, active, status) -> None:
     """An account event: `active` true or false, and, when false, `status` (deactivated, suspended, takendown,
@@ -118,7 +114,7 @@ def own_account(connection: SocialConnection, active: bool, status) -> None:
                                handle=connection.remote_name))
             db.session.delete(connection)
         return
-    if status not in INACTIVE_STATES:   # deactivated: a hosted one PieFed turned off itself, or a member did
+    if status not in INACTIVE_STATES:   # deactivated: by PieFed itself for a hosted one, or by the member
         return
     if is_hosted and connection.slot_state == hosted.ACTIVE:
         connection.slot_state = hosted.SUSPENDED

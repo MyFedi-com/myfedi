@@ -1,5 +1,5 @@
-{#- The rows of a person's feeds: classic feed/_feed_table_row.html's columns. `own_page` is My Feeds, the rest is
-    another person's public ones. Takes `rows`. -#}
+{#- A table of a person's feeds, included by user/user_feeds.html and user/user_public_feeds.html. Takes `rows` and
+    `own_page`: true on My Feeds, which adds the parent, who may see it and Delete. -#}
 {% from 'ui/modern/_components/settings.html' import ask with context %}
 {% set staff = user_access('manage instance feeds', current_user.get_id()) %}
 <div class="m-table-scroll" role="region" aria-label="{{ _('Feeds') }}" tabindex="0">

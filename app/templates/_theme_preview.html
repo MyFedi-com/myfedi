@@ -1,3 +1,5 @@
+{# The notice over every page while an admin previews a theme that nobody else sees, with the button that stops it.
+   Included by the classic, dillo and compatibility base templates. -#}
 <div class="alert alert-info d-flex flex-wrap align-items-center gap-2" role="status">
     <span>{{ _('You are previewing the theme %(name)s. Nobody else sees it.', name=theme_preview_name()) }}</span>
     <form method="post" action="{{ url_for('admin.admin_theme_preview_stop') }}" class="d-inline">

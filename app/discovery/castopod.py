@@ -1,7 +1,6 @@
-"""Castopod podcasts from index.castopod.org (interop D24): its public export lists every podcast published on
-Castopod, with no auth. Publishing on Castopod is the opt-in, so every live podcast whose page is a Castopod actor
-(https://host/@handle, which is also its ActivityPub id) is listed, most popular first.
-"""
+"""Castopod podcasts from index.castopod.org: its public export lists every podcast published on Castopod, with no auth.
+Publishing on Castopod is the opt-in, so every live podcast whose page is a Castopod actor (https://host/@handle, which
+is also its ActivityPub id) is listed, most popular first."""
 import re
 from urllib.parse import urlparse
 

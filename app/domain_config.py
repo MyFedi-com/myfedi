@@ -1,13 +1,13 @@
-"""Each domain's configuration: the site is multitenant, each domain it answers on a tenant (spec
-2026-11-20-multitenant-domain-config-design.md).
+"""Each domain's configuration: the site is multitenant, each domain it answers on a tenant
+(docs/superpowers/specs/2026-11-20-multitenant-domain-config-design.md).
 
 A domain's `DomainConfig` row holds what it sets. The default domain's row (the one with no `site_domain_id`) holds
-every value; a sister domain's NULL, or '' in a text column, is the default domain's value (MT3). `effective` resolves
-that, once per domain, and `site_view` lays it over `Site`'s instance-wide columns as the request's `g.site`, so code
-reading `g.site.<name>` reads the value of the domain the request is on.
+every value; a sister domain's NULL, or '' in a text column, is the default domain's value. `effective` resolves that,
+once per domain, and `site_view` lays it over `Site`'s instance-wide columns as the request's `g.site`, so code reading
+`g.site.<name>` reads the value of the domain the request is on.
 
-The default domain is the primary domain until the admin chooses another (spec 2026-12-05-default-domain-design.md):
-`make_default` moves the rows so that the chosen domain's row is the one with no domain.
+The default domain is the primary domain until the admin chooses another: `make_default` moves the rows so that the
+chosen domain's row is the one with no domain.
 """
 from __future__ import annotations
 
@@ -21,8 +21,8 @@ from sqlalchemy.orm import Session
 from app.extensions import cache, db, shaped_memo_name
 import app.models as models
 
-# A logo's sized copies: a domain with a logo of its own shows only its own (branding spec §5, how a blank logo falls
-# back), a blank size being PieFed's default, never the default domain's icon beside the domain's own logo
+# A domain with a logo of its own shows only its own sized copies: a blank size is PieFed's default, never the default
+# domain's icon beside the domain's own logo
 ICON_COLUMNS = frozenset({'logo_180', 'logo_152', 'logo_32', 'logo_16'})
 # A domain with a logo or a dark logo of its own never shows the default domain's dark logo: a blank one is its own logo
 DARK_COLUMNS = frozenset({'logo_dark', 'logo_dark_152'})
@@ -37,16 +37,17 @@ def own_config(site_domain_id: int | None) -> models.DomainConfig | None:
 
 def own_row(domain) -> models.DomainConfig | None:
     """The row `domain` (a DomainInfo or a SiteDomain row) stores its own values in: the row with no domain for the
-    default domain (MT1), a sister's own row or None. What a domain publishes as its own is read here."""
+    default domain, a sister's own row or None. What a domain publishes as its own is read here."""
     return models.default_config() if domain.is_default else own_config(domain.id)
 
 
 def _inherits(value) -> bool:
+    """Whether a sister's stored value means "as the default domain has it"."""
     return value is None or value == ''
 
 
 def resolve(row: models.DomainConfig | None, default: models.DomainConfig) -> dict:
-    """Sister row `row`'s values over the default domain's row `default` (MT3); `default`'s own when `row` is None. Its
+    """Sister row `row`'s values over the default domain's row `default`; `default`'s own when `row` is None. Its
     logo's sized copies and its dark logo are its own alone once it has a logo (or dark logo) of its own."""
     own_logo = row is not None and not _inherits(row.logo)
     own_dark = own_logo or (row is not None and not _inherits(row.logo_dark))
@@ -61,6 +62,7 @@ def resolve(row: models.DomainConfig | None, default: models.DomainConfig) -> di
 
 @cache.memoize(timeout=300, make_name=shaped_memo_name)
 def _effective(site_domain_id: int | None, is_default: bool) -> dict:
+    """The memoised part of `effective`, keyed by plain values."""
     return resolve(None if is_default else own_config(site_domain_id), models.default_config())
 
 
@@ -71,12 +73,15 @@ def effective(domain) -> dict:
 
 
 def clear() -> None:
+    """Forget every domain's memoised configuration. `storefront.clear_domain_cache` calls it; use that instead."""
     cache.delete_memoized(_effective)
 
 
 def here(name: str):
     """`name` as the domain the request is on has it; outside a request (a Celery task), as the primary domain has it,
-    the storefront outside a request. For code that reads a setting about what the user in front of it does or sees, and may run without `g.site`."""
+    the storefront outside a request. For code that reads a setting about what the user in front of it does or sees, and
+    may run without `g.site`.
+    """
     import app.storefront as storefront   # cycle: storefront imports this module
     return effective(storefront.current_storefront())[name]
 
@@ -89,8 +94,9 @@ def every_domains(name: str) -> list:
 
 
 def any_domain(name: str) -> bool:
-    """The storage rule (spec MT2): content that switch `name` lets a domain show (NSFW, NSFL) is stored when any
-    domain shows it. Each domain then shows it, or hides it, by its own switch."""
+    """The storage rule for content that switch `name` lets a domain show (NSFW, NSFL): it is stored when any domain
+    shows it. Each domain then shows it, or hides it, by its own switch.
+    """
     return any(bool(value) for value in every_domains(name))
 
 
@@ -101,22 +107,26 @@ def every_domain(name: str) -> bool:
 
 
 class DefaultChange(NamedTuple):
-    """What making `new` the default domain would do (spec 2026-12-05-default-domain-design.md, DD3 to DD5)."""
-    old: models.SiteDomain | None   # the default domain until now
+    """What making `new` the default domain in place of `old` would do. `refusal` says why it cannot be done, or is
+    None. `blanks` are the old default's settings it cannot keep: blank there, they become the new one's. `changes`
+    pairs each other domain whose inherited settings change with those settings' names.
+    """
+    old: models.SiteDomain | None
     new: models.SiteDomain
-    refusal: str | None             # why it cannot be done, or None
-    blanks: list[str]               # the old default's settings it cannot keep: blank there, they become the new one's
-    changes: list[tuple[str, list[str]]]   # each other domain whose inherited settings change, and which
+    refusal: str | None
+    blanks: list[str]
+    changes: list[tuple[str, list[str]]]
 
 
 def _differing(before: dict, after: dict) -> list[str]:
+    """The names of the settings that differ between two resolved configurations."""
     return [name for name in models.TENANT_COLUMNS if before[name] != after[name]]
 
 
 def default_change(new: models.SiteDomain) -> DefaultChange:
-    """Making `new` the default domain, worked out and not done (DD3): its values (its own over the default domain's)
+    """Making `new` the default domain, worked out and not done: its values (its own over the default domain's)
     become the row with no domain, the old default's become its own row, and every other domain's blank settings are
-    then the new default's. A text the old default leaves blank has no way to stay blank on a sister (MT3), and is
+    then the new default's. A text the old default leaves blank has no way to stay blank on a sister, and is
     listed in `blanks`."""
     rows = db.session.query(models.SiteDomain).order_by(models.SiteDomain.id).all()
     old = next((row for row in rows if row.is_default), None)
@@ -132,6 +142,7 @@ def default_change(new: models.SiteDomain) -> DefaultChange:
 
 
 def _refusal(old, new, others, new_default) -> str | None:
+    """Why `new` may not become the default domain, or None when it may."""
     if old is None or db.session.get(models.Site, 1) is None:
         return _('No domain is the default domain yet: the site has no primary domain row.')
     if new is old:
@@ -139,7 +150,7 @@ def _refusal(old, new, others, new_default) -> str | None:
     if new.is_onion:
         return _('An onion domain cannot be the default domain: off the onion it is invisible, admins included, so its '
                  'settings could not be changed from anywhere else.')
-    # MT7: a federating domain may not come to require login, by its own value or the default domain's
+    # A federating domain may not come to require login, by its own value or the default domain's
     locked = [row.domain for row in others if row.federates and not effective(row)['private_instance'] and
               resolve(row.own_config, new_default)['private_instance']]
     if locked:
@@ -149,7 +160,7 @@ def _refusal(old, new, others, new_default) -> str | None:
 
 
 def make_default(new: models.SiteDomain) -> DefaultChange:
-    """Make `new` the default domain (DD3): the row with no domain takes its values, the old default's values become
+    """Make `new` the default domain: the row with no domain takes its values, the old default's values become
     the old default's own row, `new`'s own row goes, and Site names `new` (None when it is the primary). Every domain
     keeps what it showed except where `blanks` and `changes` say. Raises ValueError when it is refused; the caller
     commits, which clears every domain's memoised values."""
@@ -183,7 +194,8 @@ class SiteView:
 
     def __getattr__(self, name):
         """Site's methods (its admins, its activity counts): looked up when called, as app.models imports this module
-        before it defines Site. None of them reads a column."""
+        before it defines Site. None of them reads a column.
+        """
         if name in _SITE_METHODS:
             method = getattr(models.Site, name)
             return method if name in _STATIC_METHODS else method.__get__(self)
@@ -215,6 +227,8 @@ def _note_a_change(session, flush_context):
 
 @event.listens_for(Session, 'after_commit')
 def _clear_after_a_change(session):
+    """Clears the memoised values only once the change is committed, so no other worker can memoise the old ones again.
+    """
     if session.info.pop(_CHANGED, False):
         import app.storefront as storefront   # cycle: storefront imports this module
         storefront.clear_domain_cache()
@@ -222,4 +236,5 @@ def _clear_after_a_change(session):
 
 @event.listens_for(Session, 'after_rollback')
 def _forget_a_change(session):
+    """A rolled back change left the memoised values right."""
     session.info.pop(_CHANGED, None)

@@ -6,6 +6,6 @@ from wtforms.validators import DataRequired, Length
 
 
 class RedeemCodeForm(FlaskForm):
-    """A gift code a member adds (paid membership G4)."""
+    """A gift code a member adds."""
     code = StringField(_l('Gift code'), validators=[DataRequired(), Length(max=64)], render_kw={'autocomplete': 'off'})
     redeem = SubmitField(_l('Redeem'))

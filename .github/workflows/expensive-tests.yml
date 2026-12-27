@@ -46,7 +46,6 @@ jobs:
         id: image
         run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
 
-      # The same cached image tests.yml builds, under the same key.
       - name: Restore the test image
         id: restore
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
@@ -62,7 +61,6 @@ jobs:
             podman-compose -f compose.test.yaml build test-runner
           fi
 
-      # compose.test.yaml hands PIEFED_EXPENSIVE_SVG_TESTS through to the container the tests run in.
       - name: The expansion budget, measured
         env:
           PIEFED_EXPENSIVE_SVG_TESTS: "1"
@@ -106,8 +104,7 @@ jobs:
             podman-compose -f compose.test.yaml build test-runner
           fi
 
-      # The steps tests/compose.btcpay-regtest.yaml's header gives: start the stack, then give the miner wallet spendable
-      # coins (110 blocks: coinbase matures after 100).
+      # 110 blocks: a mined coin can be spent only 100 blocks later, so this leaves the miner wallet some to spend.
       - name: Start BTCPay Server on regtest
         run: |
           podman-compose -f tests/compose.btcpay-regtest.yaml up -d
@@ -118,8 +115,8 @@ jobs:
           cli generatetoaddress 110 "$(cli getnewaddress)"
           until curl -fsS http://127.0.0.1:49392/api/v1/health | grep -q '"synchronized":true'; do sleep 5; done
 
-      # run_tests.sh starts and stops its own stack in one go, so the test runner could not join the regtest network in
-      # between; the same steps, by hand.
+      # By hand, not by run_tests.sh: that starts and removes its stack in one go, so the test runner could not join
+      # the regtest network in between.
       - name: Start the test stack on the regtest network
         run: |
           podman-compose -f compose.test.yaml up -d

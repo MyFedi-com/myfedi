@@ -1,4 +1,4 @@
-"""A JPEG of one of our own uploads, converted on first request (Pixelfed interop R3, amended 2026-10-29).
+"""A JPEG of one of our own uploads, converted on first request for software that takes nothing else.
 
 Pixelfed takes only JPEG, PNG and GIF attachments by default and drops a whole post for one attachment it cannot take
 (Helpers.php:164-190 at v0.15.2), so an outbound attachment of a WebP, AVIF or HEIC upload names the JPEG at
@@ -26,7 +26,7 @@ def needs_jpeg(file) -> bool:
 
 
 def jpeg_url(file, base: str) -> str:
-    """The JPEG of `file` on the domain `base` (the post's object base, plan C3)."""
+    """The JPEG of `file` on the domain `base` (the post's object base)."""
     return f'{base}/media/jpeg/{file.id}.jpg'
 
 

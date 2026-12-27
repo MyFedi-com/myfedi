@@ -1,6 +1,6 @@
-"""The PeerTube Video a local video_channel post is pushed and fetched as (spec 2026-10-14 §4.3, §10 A11, A15.4).
-Every field PeerTube v8.3.1 requires is always present; an optional field is sent only in a form PeerTube accepts,
-since one bad field rejects the whole object."""
+"""The PeerTube Video a local video_channel post is pushed and fetched as. Every field PeerTube v8.3.1 requires is
+always present; an optional field is sent only in a form PeerTube accepts, since one bad field rejects the whole object.
+"""
 
 from app.constants import COMMUNITY_KIND_VIDEO_CHANNEL, POST_TYPE_VIDEO
 from app.federation_urls import object_base
@@ -10,7 +10,7 @@ from app.visibility import is_open
 
 PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 NAME_MIN, NAME_MAX = 3, 120
-CONTENT_MIN, CONTENT_MAX = 3, 10000   # PeerTube v8.3.1 VIDEOS.DESCRIPTION: a longer content rejects the whole Video
+CONTENT_MIN, CONTENT_MAX = 3, 10000   # PeerTube v8.3.1's bounds: a longer content rejects the whole Video
 TAG_MIN, TAG_MAX = 2, 30
 COMMENTS_ENABLED, COMMENTS_DISABLED = 1, 2
 # The keys peertube_video indexes: a record without one is a Page, not a KeyError on a fetch. The thumbnail size is
@@ -22,12 +22,14 @@ LINK_MIME = {'video/quicktime': 'video/mp4'}
 
 
 def _positive_int(value) -> bool:
-    return type(value) is int and value > 0   # not a bool or a float: PT<n>S and the sizes are whole numbers
+    """Whether `value` is a whole number above zero: a bool or a float would make a duration or size PeerTube refuses.
+    """
+    return type(value) is int and value > 0
 
 
 def uses_peertube_video(post) -> bool:
-    """A public, ready video upload in a local video_channel community whose record holds every field the Video needs. Anything else in
-    that community is a Page (spec §4.1)."""
+    """A public, ready video upload in a local video_channel community whose record holds every field the Video needs.
+    Anything else in that community is a Page."""
     community = post.community
     media = media_of(post)
     image = post.image
@@ -40,11 +42,13 @@ def uses_peertube_video(post) -> bool:
 
 
 def video_name(title) -> str:
+    """The title made to fit PeerTube's name length: cut, or padded with dots."""
     name = (title or '').strip()[:NAME_MAX]
     return name.ljust(NAME_MIN, '.')
 
 
 def _file_link(post, media) -> dict:
+    """The Link of the video file itself, with the size and dimensions known; `width` and `fps` only when usable."""
     link = {'type': 'Link', 'mediaType': LINK_MIME.get(media['mime'], media['mime']), 'href': post.url,
             'height': media['height'], 'size': media['bytes']}
     if _positive_int(media.get('width')):
@@ -55,7 +59,7 @@ def _file_link(post, media) -> dict:
 
 
 def _rendition_links(post, media) -> list:
-    """One Link per rendition (W2.1b), as PeerTube lists each resolution of a file."""
+    """One Link per rendition, as PeerTube lists each resolution of a file."""
     links = []
     for copy in renditions_of(post):
         link = {'type': 'Link', 'mediaType': 'video/mp4', 'href': rendition_name(post.url, copy['side']),
@@ -67,6 +71,7 @@ def _rendition_links(post, media) -> list:
 
 
 def _hashtags(post) -> list:
+    """The post's hashtags, less those whose length PeerTube refuses."""
     return [tag for tag in post.tags_for_activitypub()
             if tag.get('type') == 'Hashtag' and TAG_MIN <= len(tag['name'].lstrip('#')) <= TAG_MAX]
 

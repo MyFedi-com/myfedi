@@ -1,7 +1,6 @@
-{# One field of a per-domain settings page (spec 2026-11-20-multitenant-domain-config MT4). On a sister domain a blank
-   field is the default domain's value, shown as its placeholder (a choice names it); a field the user may not change here
-   is shown, not editable; an instance-wide field says it applies to every domain, and is changed on the default
-   domain's page only. #}
+{# One field of a per-domain settings page. On a sister domain a blank field is the default domain's value, shown as
+   its placeholder (a choice names it); a field the user may not change here is shown, not editable; an instance-wide
+   field says it applies to every domain, and is changed on the default domain's page only. #}
 {% from 'bootstrap5/form.html' import render_field %}
 {% macro tenant_field(field, tenant, editable, inherited, instance_wide=(), needs={}, attributes={}) -%}
 {% set texts = ('StringField', 'TextAreaField', 'EmailField') -%}

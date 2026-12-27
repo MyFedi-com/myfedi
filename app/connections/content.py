@@ -1,5 +1,5 @@
 """What every service makes of a post: its text, cut where a service needs it, and its pictures as JPEGs within a
-service's size limit (spec §6). The services shape these into their own posts."""
+service's size limit. The services shape these into their own posts."""
 import io
 import os
 import re
@@ -17,9 +17,9 @@ from app.models import File
 from app.models import media_local_path
 from app.pinned_http import fetch_deadline
 
-ZERO_WIDTH_JOINERS = (chr(0x200D), chr(0xFE0F))   # a cut never ends on a joiner or an emoji presentation selector
+ZERO_WIDTH_JOINERS = (chr(0x200D), chr(0xFE0F))
 MARKDOWN_LINK = re.compile(r'!?\[([^\]]*)\]\((https?://[^)\s]+)\)')
-PICTURE_BYTES = 25_000_000   # a picture of the post's, fetched from its own address
+PICTURE_BYTES = 25_000_000   # a post's picture, fetched from its own address
 JPEG_QUALITIES = (85, 75, 65, 50, 35)
 
 
@@ -43,8 +43,8 @@ def cut(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
     end = limit - 1
-    # back off while the first character dropped belongs to the one before it (an accent, a joiner, a presentation
-    # selector), or the last kept is a joiner: the whole joined sequence goes, never half of it
+    # Back off to a whole sequence: past an accent, a joiner or a presentation selector that belongs to the character
+    # before it
     while end > 0 and (unicodedata.combining(text[end]) or text[end] in ZERO_WIDTH_JOINERS
                        or text[end - 1] in ZERO_WIDTH_JOINERS):
         end -= 1

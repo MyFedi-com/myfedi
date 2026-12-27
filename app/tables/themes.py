@@ -9,12 +9,13 @@ from app.extensions import db
 
 
 class TokenSet(db.Model):
-    """A design token set of the modern UI (modern UI spec §5.4, plan P0 task 6): a domain's (owner_id its instance
-    row), a local community's, a profile's or a user's own.
+    """A design token set of the modern UI: a domain's (owner_id its instance row), a local community's, a profile's or
+    a user's own.
 
-    `published` is the set as validated JSON (None while only a draft exists), and `version`, which rises with
-    every change, is in the stylesheet's URL. `draft` is checked for types and bounds but not yet contrast (P5).
-    TokenSetVersion keeps the last published versions for rollback."""
+    `published` is the set as validated JSON (None while only a draft exists), and `version`, which rises with every
+    change, is in the stylesheet's URL. `draft` is checked for types and bounds but not yet contrast. TokenSetVersion
+    keeps the last published versions for rollback.
+    """
     __tablename__ = 'token_set'
     __table_args__ = (db.UniqueConstraint('owner_kind', 'owner_id', name='uq_token_set_owner'),)
     id = db.Column(db.Integer, primary_key=True)
@@ -29,9 +30,8 @@ class TokenSet(db.Model):
 
 
 class TokenAsset(db.Model):
-    """A font or image a token set's owner uploaded (modern UI spec §5.1, §5.2, §5.4; plan P8), checked and
-    re-encoded by app.tokens.assets. Served only at /tokens/assets/<id>, with the owner's visibility, and removed
-    with the owner."""
+    """A font or image a token set's owner uploaded, checked and re-encoded by app.tokens.assets. Served only at
+    /tokens/assets/<id>, with the owner's visibility, and removed with the owner."""
     __tablename__ = 'token_asset'
     __table_args__ = (db.Index('ix_token_asset_owner', 'owner_kind', 'owner_id'),)
     id = db.Column(db.Integer, primary_key=True)
@@ -49,8 +49,8 @@ class TokenAsset(db.Model):
 
 
 class MergedViewTheme(db.Model):
-    """Which theme a merged community page shows (modern UI spec §7.1, plan P7): per domain (its instance row) and
-    name (`plain_names.name_key`), a member community's, or none. No row: the representative's."""
+    """Which theme a merged community page shows: per domain (its instance row) and name (`plain_names.name_key`), a
+    member community's, or none. No row: the representative's."""
     __tablename__ = 'merged_view_theme'
     __table_args__ = (db.UniqueConstraint('instance_id', 'name_key', name='uq_merged_view_theme'),)
     id = db.Column(db.Integer, primary_key=True)
@@ -61,7 +61,7 @@ class MergedViewTheme(db.Model):
 
 
 class TokenSetVersion(db.Model):
-    """A published version of a token set, kept for rollback (modern UI spec §5.4; the last HISTORY_KEPT)."""
+    """A published version of a token set, kept for rollback (the last HISTORY_KEPT)."""
     __tablename__ = 'token_set_version'
     __table_args__ = (db.UniqueConstraint('token_set_id', 'version', name='uq_token_set_version'),)
     id = db.Column(db.Integer, primary_key=True)
@@ -74,8 +74,9 @@ class TokenSetVersion(db.Model):
 
 
 class CustomTheme(db.Model):
-    """A theme a domain's theme holders made by copying another: CSS plus uploaded files (custom themes spec §3.1).
-    Theme columns name it `custom:<id>` (app.custom_themes). It counts only on its own domain."""
+    """A theme a domain's theme holders made by copying another: CSS plus uploaded files. Theme columns name it
+    `custom:<id>` (app.custom_themes). It counts only on its own domain. The code_ columns hold the last render that
+    failed in its code and was rendered again without it (app.theme_code.last_failure)."""
     __tablename__ = 'custom_theme'
     __table_args__ = (
         Index('ix_custom_theme_domain_name', 'site_domain_id', func.lower(text('name')), unique=True),
@@ -92,9 +93,8 @@ class CustomTheme(db.Model):
     updated_by = db.Column(db.Integer, db.ForeignKey('user.id', name='fk_custom_theme_updated_by', ondelete='SET NULL'))
     files = db.relationship('CustomThemeFile', backref='theme', cascade='all, delete-orphan', passive_deletes=True,
                             order_by='CustomThemeFile.filename')
-    # Theme code (phase 6, app.theme_code): only holders of `manage theme code` set these.
+    # Theme code: only holders of `manage theme code` set `script` and `templates`.
     script = db.Column(db.Text)   # the theme's scripts.js; None: its base theme's
-    # The last render that failed in its code and was rendered again without it (app.theme_code.last_failure)
     code_failed_template = db.Column(db.String(255))
     code_failure = db.Column(db.Text)
     code_failed_at = db.Column(db.DateTime)
@@ -103,8 +103,7 @@ class CustomTheme(db.Model):
 
 
 class CustomThemeTemplate(db.Model):
-    """A custom theme's override of the app template `name` (theme code spec §3.2), loaded from here by
-    app.theme_code's loader."""
+    """A custom theme's override of the app template `name`, loaded from here by app.theme_code's loader."""
     __tablename__ = 'custom_theme_template'
     __table_args__ = (db.UniqueConstraint('custom_theme_id', 'name', name='uq_custom_theme_template_name'),)
     id = db.Column(db.Integer, primary_key=True)

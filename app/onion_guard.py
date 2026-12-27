@@ -1,4 +1,4 @@
-"""Abuse limits for onion requests (onion storefront spec 2026-10-17, sections 3.7 and 3.7a).
+"""Abuse limits for onion requests.
 
 Every onion visitor shares the Tor container's address, so the rate limiter keys onion requests by session, or by
 account on the alpha API (`app.onion.onion_rate_key`). This module adds the parts that need the rest of the app:
@@ -7,16 +7,16 @@ account on the alpha API (`app.onion.onion_rate_key`). This module adds the part
   303 to the same URL plus `cookie_check=1`; back with the cookie, the browser is sent on to the URL without the marker,
   and without it, it gets a page saying cookies are needed. A cookieless POST is not processed. API routes are never
   sent round, as their clients keep no cookies.
-- **API keys.** For an onion alpha-API request, the bearer token's account is found before the view runs, so its
-  `with limiter.limit(...)` blocks count per account.
+- **API keys.** For an onion alpha-API request, the bearer token's account is found before the view runs, so its `with
+  limiter.limit(...)` blocks count per account.
 - **Login delay.** Failed onion logins (web, API and verify_credentials) slow down the typed identifier, whose wait is
   shown, and the account it names, whose wait is enforced silently (`OnionLoginGate`). The counters are onion-only, so
   an onion attacker cannot slow the account down on clearnet.
-- **Proof-of-work** (3.7a A). An onion login or registration POST must carry a solved challenge (`issue_challenge`,
-  solved by app/static/js/onion_pow.js) or, without JavaScript, a wait token (`issue_wait_token`). Each is good once,
-  and only with the session sid it was issued to. API logins are not asked: an app cannot solve a form's puzzle.
-  The registration form asks for the same proof on clearnet when the admin picks it over the image captcha
-  (`registration_check`, usability A11), bound there to a `proof_sid` in the session.
+- **Proof-of-work.** An onion login or registration POST must carry a solved challenge (`issue_challenge`, solved by
+  app/static/js/onion_pow.js) or, without JavaScript, a wait token (`issue_wait_token`). Each is good once, and only
+  with the session sid it was issued to. API logins are not asked: an app cannot solve a form's puzzle. The registration
+  form asks for the same proof on clearnet when the admin picks it over the image captcha (`registration_check`), bound
+  there to a `proof_sid` in the session.
 """
 from __future__ import annotations
 
@@ -40,8 +40,8 @@ from app.onion import API_RATE_KEY, arrived_onion_sid, is_api_path, is_onion_req
 from app.onion_store import onion_store_needed
 from app.utils import authorise_api_user, captcha_store, get_setting, registration_check
 
-# Every endpoint with a `@limiter.limit` decorator is in exactly one of these two sets
-# (tests/test_onion_guard_limits.py finds the decorators by parsing app/ and fails on one in neither).
+# Every endpoint with a `@limiter.limit` decorator is in exactly one of these two sets (tests/test_onion_guard_limits.py
+# fails on one in neither).
 ONION_SESSION_ENDPOINTS: frozenset[str] = frozenset({
     'auth.login',
     'auth.new_captcha',
@@ -49,7 +49,7 @@ ONION_SESSION_ENDPOINTS: frozenset[str] = frozenset({
     'auth.register',
     'auth.resend_email',
     'auth.reset_password_request',
-    'auth.totp_login',   # a login's second step (v1.9.3): its own session, so one visitor's tries are not everyone's
+    'auth.totp_login',   # a login's second step
     'community.community_invite',
     'community.community_invite_accept',
     'main.list_communities',
@@ -57,9 +57,9 @@ ONION_SESSION_ENDPOINTS: frozenset[str] = frozenset({
     'payments.donations',
     'main.modlog',
     'main.bot_challenge_result',
-    'main.anoobis_pass',   # the bot challenge's answer; onion visitors are never challenged, so it is no burden there
+    'main.anoobis_pass',   # onion visitors are never challenged
     'search.run_search',
-    'ui.caption_add',   # a signed-in member's caption upload (modern UI P3): their session, not everyone's bucket
+    'ui.caption_add',
 })
 ONION_SESSION_EXEMPT: frozenset[str] = frozenset({
     # Called by other servers, which keep no cookies. Over the onion they share the onion-anon bucket.
@@ -71,21 +71,21 @@ ONION_SESSION_EXEMPT: frozenset[str] = frozenset({
     'main.sidebar_live_posts',
     'community.live_posts_fragment',
     'tag.tag_live_posts',
-    # App registration: apps keep no cookies, and both refuse on the onion anyway (API registration ruling AR3).
+    # App registration: apps keep no cookies, and both refuse on the onion anyway.
     'User.post_alpha_user_register',
     'User.get_alpha_user_get_captcha',
-    # Pixelfed's admin invite checks (referral codes): apps keep no cookies, and they refuse on the onion too
+    # Pixelfed's admin invite checks: apps keep no cookies, and they refuse on the onion too
     'mastodon.invite_verify', 'mastodon.invite_username_check', 'mastodon.invite_email_check',
-    # OAuth app registration, tokens and revocation: apps keep no cookies (plan W0.2)
+    # OAuth: apps keep no cookies
     'oauth_server.register_app', 'oauth_server.issue_token', 'oauth_server.revoke_token',
-    # A theme customizer's framed preview and its live patches (modern UI P6): cookies are dropped on these paths
-    # (app.tokens.preview); the signed link is their key
+    # A theme customizer's framed preview: cookies are dropped on these paths (app.tokens.preview); the signed link is
+    # their key
     'tokens.preview', 'tokens.preview_compile',
 })
 
 COOKIE_CHECK = 'cookie_check=1'
 _COOKIE_CHECK = COOKIE_CHECK.encode()
-PATH_SAFE = "/:@!$&'()*+,;=-._~"            # not '%' (the path is decoded) and not '\\' (a browser reads it as '/')
+PATH_SAFE = "/:@!$&'()*+,;=-._~"            # not '%' (the path is decoded) and not a backslash (a browser reads it as '/')
 QUERY_SAFE = PATH_SAFE + '%?'               # the query string is still percent-encoded as it arrived
 
 # Two namespaces: a counter shared by a typed identifier and the account it names would show attempts typed as an email
@@ -101,18 +101,18 @@ POW_SALT = 'onion-pow'
 WAIT_SALT = 'onion-wait'
 POW_USED_KEY = 'onion_pow_used:{}'
 WAIT_USED_KEY = 'onion_wait_used:{}'
-WAIT_CURRENT_KEY = 'onion_wait_current:{}'    # per sid: the salt of its one outstanding wait token
+WAIT_CURRENT_KEY = 'onion_wait_current:{}'
 POW_MAX_AGE = 600
 WAIT_MIN_AGE = 15
 WAIT_MAX_AGE = 600
 USED_KEY_SLACK = 60    # a used key outlives its token: the stamp is whole seconds, and Redis keeps its own clock
 POW_DIFFICULTY_SETTING = 'onion_pow_difficulty'
 DEFAULT_POW_DIFFICULTY = 16
-MAX_POW_DIFFICULTY = 24       # about 16 million hashes on average: minutes in a browser, so higher would lock people out
+MAX_POW_DIFFICULTY = 24       # about 16 million hashes on average: higher would lock people out
 NONCE_PATTERN = re.compile(r'[0-9A-Za-z]{1,32}')
 MAX_TOKEN_LENGTH = 512
 WAIT_TARGETS = {'login': 'auth.login', 'register': 'auth.register'}
-PROOF_SID = 'proof_sid'                   # clearnet's session key for the sid a proof is bound to
+PROOF_SID = 'proof_sid'
 ARRIVED_PROOF_SID = 'pyfedi.arrived_proof_sid'
 
 
@@ -136,6 +136,9 @@ def same_url(query: list[bytes]) -> str:
 
 
 def cookies_required_page(retry: str):
+    """The 400 page for a browser that sent no cookie back, with a link to `retry`. Plain HTML of its own: a full page
+    would need the session that is missing.
+    """
     title = escape(_('Cookies are needed here'))
     message = escape(_('This page needs a session cookie, and your browser did not send one back. '
                        'Allow cookies for this site, then try again.'))
@@ -154,13 +157,13 @@ def require_onion_session():
     checked = _COOKIE_CHECK in parts
     clean = [part for part in parts if part != _COOKIE_CHECK]
     if onion_session_missing():
-        if checked:   # sent round once already and still no cookie: say so instead of redirecting again
+        if checked:
             return cookies_required_page(same_url(clean))
         mint_onion_sid()
         if request.method not in ('GET', 'HEAD'):
             flash(_('Your session had not started yet, so that was not sent. Please try again.'), 'warning')
         return redirect(same_url(clean + [_COOKIE_CHECK]), 303)
-    mint_onion_sid()   # a session cookie without a sid (from a page with no limit) gets one now
+    mint_onion_sid()   # a session cookie from a page with no limit has no sid yet
     if checked and request.method in ('GET', 'HEAD'):
         return redirect(same_url(clean), 303)
     return None
@@ -183,6 +186,7 @@ def resolve_onion_api_rate_key():
 
 
 def _now() -> float:
+    """The clock every wait and token age here is measured on, in one place so a test can freeze it."""
     return time.time()
 
 
@@ -195,21 +199,24 @@ class OnionLoginGate(NamedTuple):
     """What an onion login attempt may do. `wait` > 0: the typed identifier is in backoff, and the caller says so ("try
     again in N seconds", or 429). `hidden`: only the account it names is in backoff; the caller runs its normal flow
     told to refuse (User.check_password(refuse=True), the LDAP bind's refuse), so it answers and costs what a wrong
-    password does and nothing links this identifier to that account, which would deanonymise. Otherwise it may go
-    ahead."""
+    password does and nothing links this identifier to that account, which would deanonymise. Otherwise it may go ahead.
+    """
     wait: int = 0
     hidden: bool = False
 
     @property
     def proceed(self) -> bool:
+        """Whether the attempt may go ahead normally."""
         return not self.wait and not self.hidden
 
 
 def _login_key(username: str) -> str:
+    """The Redis key of a typed identifier's failures."""
     return TYPED_FAILURE_KEY.format(onion_login_identifier(username))
 
 
 def _account_key(account_id: int) -> str:
+    """The Redis key of an account's failures."""
     return ACCOUNT_FAILURE_KEY.format(int(account_id))
 
 
@@ -221,11 +228,13 @@ def login_wait(count: int) -> int:
 
 
 def _remaining(count, last, now: float) -> int:
+    """The whole seconds still to wait after `count` failures, the last at `last`; 0 when none."""
     wait = login_wait(int(count or 0))
     return max(math.ceil(float(last or 0) + wait - now), 0) if wait else 0
 
 
 def _queue_failure(pipe, key: str, now: float) -> None:
+    """Add one failure to `key`, in the caller's transaction."""
     pipe.hincrby(key, 'count', 1)
     pipe.hset(key, 'last', now)
     pipe.expire(key, LOGIN_FAILURE_TTL)
@@ -289,6 +298,9 @@ def onion_login_gate(typed: str, user=None) -> OnionLoginGate:
 
 
 def onion_login_succeeded(typed: str, user) -> None:
+    """Clear the failures of a login that succeeded, both counters. Call it on every onion login path, or good logins
+    count as failures. Nothing on clearnet.
+    """
     if is_onion_request():
         clear_onion_login_failures(typed, user.id)
 
@@ -301,6 +313,7 @@ class _ClockSigner(TimestampSigner):
 
 
 def _serializer(salt: str) -> URLSafeTimedSerializer:
+    """The signer for one kind of token. A `salt` per kind keeps a challenge from passing as a wait token."""
     return URLSafeTimedSerializer(current_app.config['SECRET_KEY'], salt=salt, signer=_ClockSigner)
 
 
@@ -318,7 +331,8 @@ def _load(salt: str, token, max_age: int):
 
 def proof_asked(target: str) -> bool:
     """Whether the `target` form ('login' or 'register') asks for the proof: always on the onion, and on clearnet the
-    registration form when the admin picked the proof-of-work over the image captcha (usability A11)."""
+    registration form when the admin picked the proof-of-work over the image captcha.
+    """
     return is_onion_request() or (target == 'register' and registration_check() == 'proof')
 
 
@@ -369,10 +383,12 @@ def pow_difficulty() -> int:
 
 
 def leading_zero_bits(digest: bytes) -> int:
+    """How much work a digest shows: the zero bits before its first set bit."""
     return len(digest) * 8 - int.from_bytes(digest, 'big').bit_length()
 
 
 def _new_challenge() -> tuple[str, str, int]:
+    """A fresh challenge bound to this session: (signed token, salt, bits)."""
     salt, bits = token_hex(16), pow_difficulty()
     return _serializer(POW_SALT).dumps({'salt': salt, 'bits': bits, 'sid': _issuing_sid()}), salt, bits
 

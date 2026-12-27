@@ -24,14 +24,16 @@ _PG_INT_MAX = 2 ** 31 - 1
 
 
 class PollRefused(Exception):
-    pass
+    """A poll that cannot be written; its text is the reason shown to the app."""
 
 
 def _timestamp(when):
+    """The time as Mastodon writes it, or None."""
     return utc_z(when, 'milliseconds') if when else None
 
 
 def _choices(post_id: int) -> list[PollChoice]:
+    """The poll's options in the order shown. A vote names one by its index here."""
     return PollChoice.query.filter_by(post_id=post_id).order_by(PollChoice.sort_order, PollChoice.id).all()
 
 
@@ -84,6 +86,7 @@ def poll_input(fields: dict) -> dict | None:
 
 
 def _poll_post(raw: str) -> Post | None:
+    """The poll post an id names, if the viewer may read it, or None."""
     if not raw.isdigit() or int(raw) > _PG_INT_MAX:
         return None
     post = db.session.get(Post, int(raw))
@@ -94,12 +97,14 @@ def _poll_post(raw: str) -> Post | None:
 
 
 def _not_found():
+    """Mastodon's 404 answer."""
     return jsonify({'error': 'Record not found'}), 404
 
 
 @bp.route('/api/v1/polls/<poll_id>')
 @require_oauth('read:statuses', optional=True)
 def get_poll(poll_id):
+    """One poll."""
     post = _poll_post(poll_id)
     if post is None:
         return _not_found()
@@ -109,6 +114,7 @@ def get_poll(poll_id):
 @bp.route('/api/v1/polls/<poll_id>/votes', methods=['POST'])
 @require_oauth('write:statuses')
 def vote(poll_id):
+    """Votes in a poll, by the options' indexes."""
     post = _poll_post(poll_id)
     if post is None:
         return _not_found()

@@ -1,5 +1,5 @@
-{#- ui.pin_post and ui.unpin_post on a modern page: the More menu's pin item, as a form htmx swaps again (the item's
-    <li> stays), and that works with scripts off. -#}
+{#- The More menu's pin item after it was used (ui.pin_post, ui.unpin_post): the opposite action, as a form htmx swaps
+    again (the item's list item stays), and that works with scripts off. Takes `post` and `pinned`. -#}
 {% set url = url_for('ui.unpin_post', post_id=post.id) if pinned else url_for('ui.pin_post', post_id=post.id) -%}
 <form method="post" action="{{ url }}" hx-post="{{ url }}" hx-target="this" hx-swap="outerHTML">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="1">

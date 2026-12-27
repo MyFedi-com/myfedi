@@ -1,11 +1,11 @@
-// Live view of /c/microblogs: new posts arrive without a reload, the way Mastodon's Live Feeds does.
-// Spec: docs/superpowers/specs/2026-10-07-microblog-live-feed-design.md
-// The sidebar's live feed box runs the same loop over a short list of titles (config.compact):
-// spec 2026-11-22-sidebar-live-feed. Microblog mode's timelines (modern UI) run it over their own list,
-// marked data-live-feed, whose entries are its items (data-live-item, config.itemClass).
-//
-// Every browser dependency is passed in, so tests/js/live_feed.test.mjs drives all of it under node
-// with fakes. Only the bootstrap at the bottom touches real globals.
+/**
+ * Live view of a feed: new posts arrive without a reload. It runs the /c/microblogs feed, the sidebar's box of short
+ * titles (config.compact), and Microblog mode's timelines over their own list, marked data-live-feed, whose entries
+ * are its items (data-live-item, config.itemClass).
+ *
+ * Every browser dependency is passed in, so tests/js/live_feed.test.mjs drives all of it under node with fakes. Only
+ * the bootstrap at the bottom touches real globals.
+ */
 
 export const TOP_THRESHOLD_PX = 100;
 export const MAX_TEASERS = 200;
@@ -16,8 +16,8 @@ export const MAX_BACKOFF_MS = 120000;
 export const SSE_ERROR_LIMIT = 3;
 export const HIGHLIGHT_MS = 2000;
 export const COMPACT_MAX_ITEMS = 10;
-// The held count is announced through its own polite status region at most this often (modern UI spec §9): a busy
-// feed would otherwise talk over the reader on every poll.
+// The held count is announced through its own polite status region at most this often: a busy feed
+// would otherwise talk over the reader on every poll.
 export const ANNOUNCE_MS = 15000;
 // scripts.js setups that are safe to re-run over the whole page: some skip what they already
 // bound; setupVotableElements and setupVideoSpoilers re-bind their listeners on every call, but
@@ -26,15 +26,17 @@ export const ANNOUNCE_MS = 15000;
 export const TEASER_SETUPS = ['setupTeaserClick', 'setupPostTeaserHandler', 'setupBlurredPostImages',
                               'setupVideoSpoilers', 'setupVotableElements'];
 
+/** Whether the reader is far enough down that new posts should wait rather than move the page. */
 export function shouldHold(scrollY) {
     return scrollY > TOP_THRESHOLD_PX;
 }
 
+/** The next wait after a failed fetch: double, up to MAX_BACKOFF_MS. */
 export function nextBackoff(ms) {
     return Math.min(ms * 2, MAX_BACKOFF_MS);
 }
 
-// The nodes of `incoming` whose id is neither in `seenIds` nor earlier in `incoming`.
+/** The nodes of `incoming` whose id is neither in `seenIds` nor earlier in `incoming`. */
 export function dedupeNodes(seenIds, incoming) {
     const ids = new Set(seenIds);
     return incoming.filter(node => {
@@ -44,36 +46,46 @@ export function dedupeNodes(seenIds, incoming) {
     });
 }
 
-// The top-level nodes that carry `className` (post teasers by default), in order. (`:scope` matches
-// nothing on a DocumentFragment.)
+/**
+ * The top-level nodes that carry `className` (post teasers by default), in order. (`:scope` matches nothing on a
+ * DocumentFragment.)
+ */
 export function teaserNodes(nodes, className = 'post_teaser') {
     return Array.from(nodes).filter(node => node.classList.contains(className));
 }
 
+/** How many of `length` entries are over the maximum. */
 export function trimCount(length, max = MAX_TEASERS) {
     return Math.max(0, length - max);
 }
 
-// The cursor a response names, when it is one: a post id, or Following's `<post id>.<reply id>`; else the old one.
+/**
+ * The cursor a response names, when it is one: a post id, or Following's `<post id>.<reply id>`; else the old one.
+ */
 export function nextCursor(header, cursor) {
     return /^[0-9]+(\.[0-9]+)?$/.test(header ?? '') ? header : cursor;
 }
 
-// The fragment URL for the cursor: a timeline's URL already carries its tab (?timeline=...).
+/** The fragment URL for the cursor: a timeline's URL already carries its tab (?timeline=...). */
 export function liveUrl(postsUrl, cursor) {
     return `${postsUrl}${postsUrl.includes('?') ? '&' : '?'}after=${cursor}`;
 }
 
-// The Live list: #live_feed, or a list that keeps its own id (a timeline's #m-timeline) and says data-live-feed.
+/** The Live list: #live_feed, or a list that keeps its own id (a timeline's #m-timeline) and says data-live-feed. */
 export function findLiveList(document) {
     return document.getElementById('live_feed') ?? document.querySelector('[data-live-feed]');
 }
 
-// The class of the list's posts: its own data-live-item, else a modern page's cards or classic's teasers.
+/** The class of the list's posts: its own data-live-item, else a modern page's cards or classic's teasers. */
 export function itemClassOf(list, ui) {
     return list?.dataset.liveItem || (ui ? 'm-post' : 'post_teaser');
 }
 
+/**
+ * One live list; call `start()` to run it. It polls `config.postsUrl`, or waits for the server's wake-ups when there
+ * is a `config.sseUrl`, with a slow poll behind them. Posts that arrive while the reader is scrolled down are held
+ * behind `pill`; it pauses while the page is hidden, and stops for good on a redirect, a 403 or a 404.
+ */
 export function createLiveFeed({ list, pill, status, announcer, fetch, EventSource, document, window, setTimeout,
                                  clearTimeout, now, parse, config }) {
     let cursor = config.cursor;
@@ -276,7 +288,7 @@ export function createLiveFeed({ list, pill, status, announcer, fetch, EventSour
 
 /* node:coverage disable */
 if (typeof window !== 'undefined') {
-    // A modern page (modern UI P1) says so, so the route answers with its modern cards (app.ui.page_is_modern)
+    // A modern page says so, so the route answers with its modern cards (app.ui.page_is_modern)
     const ui = window.document.querySelector('meta[name="pf-ui"]')?.content;
     const fetchPage = ui ? (url, options) => window.fetch(url, { ...options, headers: { 'X-PF-UI': ui } })
                          : window.fetch.bind(window);

@@ -1,20 +1,16 @@
-"""Mastodon's admin API (`/api/v1/admin/*`, `/api/v2/admin/accounts`), mapped onto what PieFed's admin pages do (owner
-instruction 2026-11-30; spec 2026-11-07-mastodon-client-api-design §8.4).
+"""Mastodon's admin API (`/api/v1/admin/*`, `/api/v2/admin/accounts`), mapped onto what PieFed's admin pages do.
 
 A token reaches it only with Mastodon's admin scopes, and no further than the permissions the person holds through the
-role they map to (app.oauth_server.admin_scopes, ruling 2026-11-09). Each route then asks its web page's permission on
-the row acted on, and writes through that page's code:
-
-- accounts: the admin users page ('administer all users'); a suspension is PieFed's ban ('ban users' or 'manage
-  users'), an approval or rejection the registrations page's ('approve registrations'), a deletion the users page's
-  (never the first account);
-- reports: the admin reports queue ('administer all users');
-- domain blocks and allows: the federation page's lists ('change instance settings').
+role they map to (app.oauth_server.admin_scopes). Each route then asks its web page's permission on the row acted on,
+and writes through that page's code. Accounts are the admin users page's ('administer all users'); a suspension is
+PieFed's ban ('ban users' or 'manage users'), an approval or rejection the registrations page's ('approve
+registrations'), a deletion the users page's (never the first account). Reports are the admin reports queue's
+('administer all users'), domain blocks and allows the federation page's ('change instance settings'), and IP and e-mail
+blocks the sign-up blocks page's ('manage blocklists').
 
 `disable`, `silence` and `sensitive`, their reverses, and warnings are app.shared.account_state's. What PieFed has no
-form of is refused (422). Ids pass the gate in front of every id argument (app/hidden_routes.py); a list leaves out
-what is hidden on this domain.
-"""
+form of is refused (422). Ids pass the gate in front of every id argument (app/hidden_routes.py); a list leaves out what
+is hidden on this domain."""
 import hashlib
 import ipaddress
 from datetime import datetime
@@ -47,10 +43,10 @@ from app.shared.report import admin_refusal as report_admin_refusal, assign_repo
 from app.storefront import domain_for_host
 from app.utils import Authorised, ip_address
 
-DEFAULT_LIMIT, MAX_LIMIT = 100, 200   # Mastodon's admin lists: 100 a page, at most 200
+DEFAULT_LIMIT, MAX_LIMIT = 100, 200  # Mastodon's own for its admin lists
 _PG_INT_MAX = 2 ** 31 - 1
-EPOCH = datetime(1970, 1, 1)   # a time naming nobody's
-REPORT_ON_COMMUNITY = 3   # Report.type: a community, which no Mastodon report can name
+EPOCH = datetime(1970, 1, 1)
+REPORT_ON_COMMUNITY = 3  # a report of a community, which no Mastodon report can name
 _CLOSED = (REPORT_STATE_RESOLVED, REPORT_STATE_DISCARDED)
 STATE_CHANGES = {'disable': (account_state.set_login_disabled, True),
                  'silence': (account_state.set_silenced, True),
@@ -61,14 +57,17 @@ STATE_CHANGES = {'disable': (account_state.set_login_disabled, True),
 
 
 def _refused(reason: str, status: int = 422):
+    """An error answer in Mastodon's shape."""
     return jsonify({'error': reason}), status
 
 
 def _not_found():
+    """The 404 answer; also given for a row the person may not act on, so its existence is not told."""
     return _refused('Record not found', 404)
 
 
 def _forbidden():
+    """The 403 answer, for a permission the token or the person lacks."""
     return _refused('This action is not allowed', 403)
 
 
@@ -87,10 +86,12 @@ def _fields() -> dict:
 
 
 def _truthy(value) -> bool:
+    """Whether a field's value means yes, as Mastodon's forms write it."""
     return str(value).lower() in ('true', '1', 'on')
 
 
 def _id(raw) -> int | None:
+    """An id given as text or a number, or None for one that is no id a column could hold."""
     raw = str(raw if raw is not None else '')
     return int(raw) if raw.isdigit() and int(raw) <= _PG_INT_MAX else None
 
@@ -113,8 +114,6 @@ def _paged(query, column, entity):
         response.headers['Link'] = paging.links(str(rows[0].id), str(rows[-1].id))
     return response
 
-
-# Entities ------------------------------------------------------------------------------------------------------------
 
 def _role(person: User) -> dict:
     """Mastodon's Role: the person's first unexpired role, or Mastodon's everyone role. Only an admin's carries
@@ -172,6 +171,7 @@ def nobody() -> dict:
 
 
 def _category(report: Report) -> str:
+    """Mastodon's category of a report, from the words it was filed with; `other` when they are not Mastodon's."""
     return next((key for key, words in CATEGORIES.items() if words == report.reasons), 'other')
 
 
@@ -201,7 +201,7 @@ def admin_report(report: Report) -> dict | None:
     target, rows = _suspect(report)
     if target is None:
         return None
-    reporter = shared_admin.shown_reporter(report)   # none for one hidden here, as the web's queue shows it
+    reporter = shared_admin.shown_reporter(report)
     readable_rows = [row for row in rows if readable(row, g.oauth_user.id)]
     closed = report.status in _CLOSED
     return {
@@ -217,6 +217,7 @@ def admin_report(report: Report) -> dict | None:
 
 
 def _digest(domain: str) -> str:
+    """The SHA-256 of a blocked domain, which Mastodon's entity requires."""
     return hashlib.sha256(domain.encode()).hexdigest()
 
 
@@ -229,10 +230,9 @@ def domain_block(row) -> dict:
 
 
 def domain_allow(row) -> dict:
+    """Mastodon's Admin::DomainAllow, for an entry of the federation page's allowlist."""
     return {'id': str(row.id), 'domain': row.domain, 'created_at': timestamp(row.created_at)}
 
-
-# Accounts ------------------------------------------------------------------------------------------------------------
 
 def _accounts_listed(origin: str | None, status: str | None, staff: bool):
     """The accounts the admin users page lists the person, by Mastodon's filters; None when they administer none."""
@@ -266,7 +266,7 @@ def _accounts_listed(origin: str | None, status: str | None, staff: bool):
     if args.get('by_domain'):
         people = people.filter(func.lower(User.ap_domain) == args['by_domain'].strip().lower())
     if args.get('ip'):
-        # only among the accounts whose details the person may see, on the domains they may see them on
+        # An address must not be searched for among accounts whose details the person may not see
         details = shared_admin.scope_of('view user details', g.oauth_user)
         if not _may('view user details', False) or details is None:
             return people.filter(false())
@@ -275,6 +275,7 @@ def _accounts_listed(origin: str | None, status: str | None, staff: bool):
 
 
 def _list_accounts(origin, status, staff):
+    """A page of the accounts, or a refusal, for both versions of the route."""
     if not _may('administer all users', False):
         return _forbidden()
     people = _accounts_listed(origin, status, staff)
@@ -286,6 +287,7 @@ def _list_accounts(origin, status, staff):
 @bp.route('/api/v1/admin/accounts')
 @require_oauth('admin:read:accounts')
 def admin_accounts_v1():
+    """The accounts, by v1's filters, each a flag of its own."""
     args = request.args
     origin = 'local' if _truthy(args.get('local')) else 'remote' if _truthy(args.get('remote')) else None
     status = next((name for name in ('active', 'pending', 'disabled', 'silenced', 'suspended', 'sensitized')
@@ -296,6 +298,7 @@ def admin_accounts_v1():
 @bp.route('/api/v2/admin/accounts')
 @require_oauth('admin:read:accounts')
 def admin_accounts_v2():
+    """The accounts, by v2's filters."""
     args = request.args
     origin = args.get('origin') if args.get('origin') in ('local', 'remote') else None
     status = args.get('status') if args.get('status') in ('active', 'pending', 'disabled', 'silenced', 'suspended') \
@@ -318,6 +321,7 @@ def _administered(account_id: int, permission: str = 'administer all users', wri
 @bp.route('/api/v1/admin/accounts/<int:account_id>')
 @require_oauth('admin:read:accounts')
 def admin_account_one(account_id):
+    """One account."""
     person, refusal = _administered(account_id)
     return refusal or jsonify(admin_account(person))
 
@@ -407,12 +411,13 @@ def admin_account_unsuspend(account_id):
 
 
 def _application_decided(account_id: int, approve: bool):
+    """Approves or rejects an account's registration application, for someone who may decide it."""
     if not _may('approve registrations', True):
         return _forbidden()
     person = found_here(User, account_id)
     if person is None or person.deleted or not shared_admin.may_decide_application(g.oauth_user, person):
         return _not_found()
-    entity = admin_account(person)   # taken before a rejection deletes the account
+    entity = admin_account(person)
     decided = (approve_registration if approve else deny_registration)(person, g.oauth_user)
     if not decided:
         return _refused('Validation failed: the account is not pending', 403)
@@ -422,12 +427,14 @@ def _application_decided(account_id: int, approve: bool):
 @bp.route('/api/v1/admin/accounts/<int:account_id>/approve', methods=['POST'])
 @require_oauth('admin:write:accounts')
 def admin_account_approve(account_id):
+    """Approves a pending account."""
     return _application_decided(account_id, True)
 
 
 @bp.route('/api/v1/admin/accounts/<int:account_id>/reject', methods=['POST'])
 @require_oauth('admin:write:accounts')
 def admin_account_reject(account_id):
+    """Rejects a pending account, which deletes it."""
     return _application_decided(account_id, False)
 
 
@@ -447,20 +454,18 @@ def admin_account_delete(account_id):
     return jsonify(entity)
 
 
-# Reports -------------------------------------------------------------------------------------------------------------
-
 @bp.route('/api/v1/admin/reports')
 @require_oauth('admin:read:reports')
 def admin_reports():
     """The admin reports queue: open ones, or with `resolved` the closed (resolved or ignored); a community's report,
-    which names no account, is not listed."""
+    which names no account, is not listed. A filter naming nobody and one naming an account hidden here list nothing
+    alike, so neither is told apart."""
     if not _may('administer all users', False):
         return _forbidden()
     query = shared_admin.reports(g.oauth_user, 'closed' if _truthy(request.args.get('resolved')) else 'open')
     if query is None:
         return _forbidden()
     query = query.filter(Report.type != REPORT_ON_COMMUNITY)
-    # an id filter naming nobody, or an account hidden here, lists nothing alike (app.shared.admin.account_named)
     if request.args.get('account_id'):
         reporter = shared_admin.account_named(request.args['account_id'])
         query = query.filter(Report.reporter_id == reporter.id) if reporter is not None else query.filter(false())
@@ -471,14 +476,15 @@ def admin_reports():
 
 
 def _report(report_id: int, status: str | None = None):
-    """The report `report_id` names, as the queue shows it to the person (with the account it is about and the one
-    that filed it), or a refusal."""
+    """The report `report_id` names, as the queue shows it to the person (with the account it is about and the one that
+    filed it), or a refusal. Give `status` when about to change it: that asks for the write permission, and refuses a
+    report about oneself or about someone above."""
     if not _may('administer all users', status is not None):
         return None, _forbidden()
     report = shared_admin.report_of(g.oauth_user, report_id, status)
     if report is None or report.type == REPORT_ON_COMMUNITY or admin_report(report) is None:
         return None, _not_found()
-    if status is not None and report_admin_refusal(g.oauth_user, report) is not None:   # oneself, or one above (RB6)
+    if status is not None and report_admin_refusal(g.oauth_user, report) is not None:
         return None, _forbidden()
     return report, None
 
@@ -486,6 +492,7 @@ def _report(report_id: int, status: str | None = None):
 @bp.route('/api/v1/admin/reports/<int:report_id>')
 @require_oauth('admin:read:reports')
 def admin_report_one(report_id):
+    """One report."""
     report, refusal = _report(report_id)
     return refusal or jsonify(admin_report(report))
 
@@ -517,21 +524,22 @@ def admin_report_change(report_id, change):
     return jsonify(admin_report(report))
 
 
-# Domain blocks and allows: the federation page's lists -------------------------------------------------------------
-
 def _may_federate(writing: bool) -> bool:
+    """Whether the token and the person may see, or with `writing` change, the federation page's lists."""
     return _may('change instance settings', writing) and shared_admin.may_change_federation(g.oauth_user)
 
 
 @bp.route('/api/v1/admin/domain_blocks')
 @require_oauth('admin:read:domain_blocks')
 def admin_domain_blocks():
+    """The blocked domains."""
     if not _may_federate(False):
         return _forbidden()
     return _paged(shared_admin.instance_blocks(), BannedInstances.id, domain_block)
 
 
 def _block(block_id: int, writing: bool):
+    """The block `block_id` names, or a refusal."""
     if not _may_federate(writing):
         return None, _forbidden()
     row = shared_admin.instance_blocks().filter(BannedInstances.id == block_id).first()
@@ -541,6 +549,7 @@ def _block(block_id: int, writing: bool):
 @bp.route('/api/v1/admin/domain_blocks/<int:block_id>')
 @require_oauth('admin:read:domain_blocks')
 def admin_domain_block(block_id):
+    """One blocked domain."""
     row, refusal = _block(block_id, False)
     return refusal or jsonify(domain_block(row))
 
@@ -600,6 +609,7 @@ def admin_domain_block_update(block_id):
 @bp.route('/api/v1/admin/domain_blocks/<int:block_id>', methods=['DELETE'])
 @require_oauth('admin:write:domain_blocks')
 def admin_domain_block_delete(block_id):
+    """Takes a domain off the blocklist."""
     row, refusal = _block(block_id, True)
     if refusal:
         return refusal
@@ -617,6 +627,7 @@ def admin_domain_allows():
 
 
 def _allow(allow_id: int, writing: bool):
+    """The allowlist entry `allow_id` names, or a refusal."""
     if not _may_federate(writing):
         return None, _forbidden()
     row = shared_admin.instance_allows().filter(AllowedInstances.id == allow_id).first()
@@ -626,6 +637,7 @@ def _allow(allow_id: int, writing: bool):
 @bp.route('/api/v1/admin/domain_allows/<int:allow_id>')
 @require_oauth('admin:read:domain_allows')
 def admin_domain_allow(allow_id):
+    """One allowed domain."""
     row, refusal = _allow(allow_id, False)
     return refusal or jsonify(domain_allow(row))
 
@@ -647,6 +659,7 @@ def admin_domain_allow_create():
 @bp.route('/api/v1/admin/domain_allows/<int:allow_id>', methods=['DELETE'])
 @require_oauth('admin:write:domain_allows')
 def admin_domain_allow_delete(allow_id):
+    """Takes a domain off the allowlist."""
     row, refusal = _allow(allow_id, True)
     if refusal:
         return refusal
@@ -654,13 +667,12 @@ def admin_domain_allow_delete(allow_id):
     return jsonify({})
 
 
-# IP and e-mail blocks: the sign-up blocks page's lists ('manage blocklists'; app.shared.sign_up_blocks) -------------
-
 BLOCK_MODELS = {'ip_blocks': IpBan, 'email_domain_blocks': EmailDomainBlock,
                 'canonical_email_blocks': CanonicalEmailBlock}
 
 
 def _may_block(writing: bool) -> bool:
+    """Whether the token and the person may see, or with `writing` change, the sign-up blocks page's lists."""
     return _may(sign_up_blocks.PERMISSION, writing) and sign_up_blocks.may_manage(g.oauth_user)
 
 
@@ -678,6 +690,7 @@ def email_domain_block(row: EmailDomainBlock) -> dict:
 
 
 def canonical_email_block(row: CanonicalEmailBlock) -> dict:
+    """Mastodon's Admin::CanonicalEmailBlock: the hash alone, as the address itself is not kept."""
     return {'id': str(row.id), 'canonical_email_hash': row.canonical_email_hash}
 
 
@@ -688,6 +701,7 @@ ENTITIES = {'ip_blocks': ip_block, 'email_domain_blocks': email_domain_block,
 @bp.route('/api/v1/admin/<any(ip_blocks, email_domain_blocks, canonical_email_blocks):kind>')
 @require_oauth('admin:read')
 def admin_blocks(kind):
+    """One of the sign-up blocks page's lists."""
     if not _may_block(False):
         return _forbidden()
     model = BLOCK_MODELS[kind]
@@ -697,6 +711,7 @@ def admin_blocks(kind):
 @bp.route('/api/v1/admin/<any(ip_blocks, email_domain_blocks, canonical_email_blocks):kind>/<int:block_id>')
 @require_oauth('admin:read')
 def admin_block(kind, block_id):
+    """One entry of a list."""
     if not _may_block(False):
         return _forbidden()
     row = db.session.get(BLOCK_MODELS[kind], block_id)
@@ -744,7 +759,8 @@ def admin_block_create(kind):
 @bp.route('/api/v1/admin/ip_blocks/<int:block_id>', methods=['PUT'])
 @require_oauth('admin:write')
 def admin_ip_block_update(block_id):
-    """An IP block's comment changes; its address, severity and expiry are as PieFed keeps them."""
+    """An IP block's comment changes; its address, severity and expiry are as PieFed keeps them. A block that a user ban
+    made is the ban permission's to change, so it is forbidden here."""
     if not _may_block(True):
         return _forbidden()
     row = db.session.get(IpBan, block_id)
@@ -757,7 +773,7 @@ def admin_ip_block_update(block_id):
     if 'comment' in fields:
         try:
             sign_up_blocks.update_ip_block(g.oauth_user, row, str(fields.get('comment') or ''))
-        except sign_up_blocks.BlockRefused:   # a ban made it: the ban permission's to change
+        except sign_up_blocks.BlockRefused:
             return _forbidden()
     return jsonify(ip_block(row))
 
@@ -766,6 +782,8 @@ def admin_ip_block_update(block_id):
           methods=['DELETE'])
 @require_oauth('admin:write')
 def admin_block_delete(kind, block_id):
+    """Removes an entry of a list. An IP block that a user ban made is the ban permission's to lift, so it is forbidden
+    here."""
     if not _may_block(True):
         return _forbidden()
     row = db.session.get(BLOCK_MODELS[kind], block_id)
@@ -774,6 +792,6 @@ def admin_block_delete(kind, block_id):
     try:
         {'ip_blocks': sign_up_blocks.remove_ip_block, 'email_domain_blocks': sign_up_blocks.remove_email_domain_block,
          'canonical_email_blocks': sign_up_blocks.remove_email_block}[kind](g.oauth_user, row)
-    except sign_up_blocks.BlockRefused:   # an IP ban a user ban made: the ban permission's to lift
+    except sign_up_blocks.BlockRefused:
         return _forbidden()
     return jsonify({})

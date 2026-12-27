@@ -1,4 +1,4 @@
-"""Relay CLI commands (spec: Admin and CLI). Registered from app/cli.py."""
+"""The `flask relays` commands, doing from a shell what the admin page does. Registered from app/cli.py."""
 import sys
 
 import click
@@ -10,6 +10,7 @@ from app.relays import subscribe as relay_subscribe
 
 
 def register_relay_commands(app) -> None:
+    """Adds the `relays` command group to the app's CLI."""
     @app.cli.group('relays')
     def relays():
         """Subscribe this instance to ActivityPub relays."""

@@ -1,3 +1,5 @@
+{# Edits one gift, discount or referral code (admin.admin_payments_code_edit). Only a gift code an admin made can be
+   deleted (`deletable`). -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

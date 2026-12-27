@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The modern UI's browser checks (plan P0 task 9): axe for WCAG 2.2 AA, screenshots, keyboard order. Disposable
+# The modern UI's browser checks: axe for WCAG 2.2 AA, screenshots, keyboard order. Disposable
 # containers, as run_tests.sh: started here, removed on exit.
 #
 #   ./scripts/run_ui_tests.sh                     # every check
@@ -27,8 +27,8 @@ if [ "${1:-}" = "--down" ]; then
     exit 0
 fi
 
-# Playwright's own --update-snapshots leaves alone a screenshot that still passes, so a change too small to fail (a moved
-# search box) stays recorded as it was, and its leftovers add to the next change's. Re-record them all.
+# Playwright's own --update-snapshots leaves alone a screenshot that still passes, so a change too small to fail stays
+# recorded as it was, and its leftovers add to the next change's. Re-record them all.
 args=()
 for arg in "$@"; do
     if [ "$arg" = "--update-snapshots" ]; then arg="--update-snapshots=all"; fi
@@ -40,8 +40,8 @@ if command -v flock >/dev/null 2>&1; then
     flock 9
 fi
 
+# Removes the stack on every exit, after printing the app's own tracebacks, so a 500 in a check names its cause.
 teardown() {
-    # The app's own errors, so a 500 in a check names its cause before the stack goes
     $COMPOSE exec -T test-runner sh -c 'cat /tmp/ui-app.log logs/*.log 2>/dev/null | grep -A40 Traceback | tail -120' >&2 || true
     $COMPOSE down >/dev/null 2>&1 || echo "run_ui_tests.sh: could not remove the stack; run ./scripts/run_ui_tests.sh --down" >&2
 }

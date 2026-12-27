@@ -1,4 +1,4 @@
-"""A community, a person and search in Lemmy's API (spec 2026-11-10-lemmy-v3-design §2), over alpha's handlers."""
+"""A community, a person and search in Lemmy's API, over alpha's handlers."""
 from flask import jsonify, request
 from marshmallow import EXCLUDE
 
@@ -9,7 +9,7 @@ from app.api.alpha.utils.user import get_user
 from app.lemmy import arguments, bp, shapes
 from app.lemmy.posts import SORTS
 
-SEARCHED = ('Communities', 'Posts', 'Users', 'Comments')   # what Lemmy's All searches, each a list of its own
+SEARCHED = ('Communities', 'Posts', 'Users', 'Comments')
 SEARCH_NAMES = ('q', 'type_', 'limit', 'listing_type', 'page', 'sort', 'community_name', 'community_id')
 
 
@@ -24,6 +24,7 @@ def _query(schema, names: tuple, given: dict | None = None) -> dict:
 
 @bp.route('/api/v3/community')
 def community():
+    """A community and its moderators, by id or name."""
     alpha = get_community(arguments.auth(), _query(GetCommunityRequest, ('id', 'name')))
     return jsonify(community_view=shapes.community_view(alpha['community_view']),
                    moderators=[shapes.moderator_view(row) for row in alpha['moderators']], discussion_languages=[])
@@ -42,6 +43,7 @@ def person():
 
 @bp.route('/api/v3/search')
 def search():
+    """Lemmy's search. Its All, which alpha has not, is one alpha search for each kind in SEARCHED."""
     searched = request.args.get('type_') or 'All'
     found = {'type_': searched, 'comments': [], 'posts': [], 'communities': [], 'users': []}
     for kind in (SEARCHED if searched == 'All' else (searched,)):

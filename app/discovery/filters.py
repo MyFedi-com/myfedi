@@ -1,5 +1,5 @@
-"""What discovery refuses to store or show (interop D24): banned or non-allowlisted instances, banned
-domains, PeerTube isolation-list hosts; and how third-party names and urls are cleaned."""
+"""What discovery refuses to store or show: banned or non-allowlisted instances, banned domains, PeerTube isolation-list
+hosts; and how third-party names and urls are cleaned."""
 import re
 from urllib.parse import urlparse, urlsplit
 
@@ -18,7 +18,7 @@ NAME_LIMIT = 256
 URL_LIMIT = 1024
 
 _TAG = re.compile(r'<[^>]*>')
-_CONTROL = re.compile(r'[\x00-\x1f\x7f-\x9f]+')   # C0, DEL and C1
+_CONTROL = re.compile(r'[\x00-\x1f\x7f-\x9f]+')
 _SPACE = re.compile(r'\s+')
 _NSFW = re.compile(r'\bnsfw\b|\b18\+|\bporn', re.IGNORECASE)
 
@@ -29,8 +29,9 @@ class _IsolationListUnreadable(Exception):
 
 @cache.memoize(timeout=86400)
 def _isolation_list() -> frozenset:
+    """The list's hosts, cached for a day. Raises instead of returning an empty list, which would be cached too."""
     listing = retrieve_peertube_block_list()
-    if not listing:   # None for a transport error, '' for any other status; the real list is never empty
+    if not listing:   # the real list is never empty
         raise _IsolationListUnreadable
     return frozenset(line.strip().lower() for line in listing.split('\n') if line.strip())
 
@@ -43,7 +44,7 @@ def peertube_isolated_hosts() -> frozenset:
         return _isolation_list()
     except _IsolationListUnreadable:
         current_app.logger.info('discovery: PeerTube isolation list unreachable, treated as empty')
-    except Exception:  # the upstream helper only guards its HTTP call, not malformed JSON
+    except Exception:  # the helper guards only its HTTP call, not malformed JSON
         current_app.logger.exception('discovery: PeerTube isolation list unreadable, treated as empty')
     return frozenset()
 
@@ -54,13 +55,13 @@ def banned_domain_names() -> frozenset:
 
 
 def host_is_excluded(host: str, isolated: frozenset, banned_domains: frozenset | None = None) -> bool:
-    """True for an empty, isolated, banned or non-allowlisted host, a banned Domain, or one of our own domains,
-    which discovery never fetches or follows (plan C4). `banned_domains`, when given, is banned_domain_names() read
-    up front; without it the Domain table is asked for this host alone. An IPv6 literal is compared in
-    canonical_host's spelling, the one Domain names hold it in."""
+    """True for an empty, isolated, banned or non-allowlisted host, a banned Domain, or one of our own domains, which
+    discovery never fetches or follows. `banned_domains`, when given, is banned_domain_names() read up front; without it
+    the Domain table is asked for this host alone. An IPv6 literal is compared in canonical_host's spelling, the one
+    Domain names hold it in."""
     if not host or is_local_host(host):
         return True
-    host = canonical_host(host.strip().lower().rstrip('.'))   # 'example.com.' is example.com
+    host = canonical_host(host.strip().lower().rstrip('.'))
     if host in isolated or instance_banned(host):
         return True
     if get_setting('use_allowlist', False) and not instance_allowed(host):
@@ -71,11 +72,11 @@ def host_is_excluded(host: str, isolated: frozenset, banned_domains: frozenset |
 
 
 def ascii_host(url) -> str | None:
-    """The host of `url` in lower-case IDNA ASCII form, trailing dot stripped, as httpx reads it. None when httpx
-    cannot parse it or it has no host. Only a comparison helper: request_host is the gate for a fetch."""
+    """The host of `url` in lower-case IDNA ASCII form, trailing dot stripped, as httpx reads it. None when httpx cannot
+    parse it or it has no host. Only a comparison helper: request_host is the gate for a fetch."""
     try:
         host = httpx.URL(url).raw_host.decode('ascii')
-    except (httpx.InvalidURL, TypeError, ValueError):   # UnicodeError is a ValueError
+    except (httpx.InvalidURL, TypeError, ValueError):
         return None
     return host.rstrip('.').lower() or None
 
@@ -89,7 +90,7 @@ def strict_ascii_host(host: str) -> str | None:
         return host.lower()
     try:
         return b'.'.join(idna.alabel(label) for label in host.split('.')).decode('ascii').lower()
-    except (idna.IDNAError, UnicodeError):   # InvalidCodepoint and the other refusals are IDNAErrors
+    except (idna.IDNAError, UnicodeError):
         return None
 
 
@@ -104,12 +105,12 @@ def request_host(url) -> str | None:
         target = httpx.URL(url)
         stdlib_host = urlsplit(url).hostname
         host = target.raw_host.decode('ascii')
-    except (httpx.InvalidURL, ValueError):   # UnicodeError is a ValueError
+    except (httpx.InvalidURL, ValueError):
         return None
     if target.userinfo or not host or stdlib_host is None:
         return None
     host = host.rstrip('.').lower()
-    if not host or strict_ascii_host(stdlib_host) != host:   # a host of dots alone is empty once they go
+    if not host or strict_ascii_host(stdlib_host) != host:
         return None
     return host
 
@@ -134,6 +135,7 @@ def clean_name(value, limit: int = NAME_LIMIT) -> str | None:
 
 
 def clean_https_url(value, limit: int = URL_LIMIT) -> str | None:
+    """The URL unchanged when it is a storable https one with a host, at most `limit` characters; else None."""
     if not isinstance(value, str) or len(value) > limit:
         return None
     try:
@@ -147,4 +149,5 @@ def clean_https_url(value, limit: int = URL_LIMIT) -> str | None:
 
 
 def looks_nsfw(name: str) -> bool:
+    """Whether a name announces adult content (nsfw, 18+, porn), for sources that carry no flag."""
     return isinstance(name, str) and _NSFW.search(name) is not None

@@ -5,10 +5,11 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 
 class RsaKeys:
+    """Makes and reads the keys actors sign with. Stateless: call it on the class."""
     @classmethod
     def generate_keypair(cls) -> tuple[str, str]:
-        """
-        Generates a new RSA keypair
+        """A new (private, public) pair in PEM. The private key is not encrypted, so store it where only the server
+        reads.
         """
         private_key = rsa.generate_private_key(
             public_exponent=65537,

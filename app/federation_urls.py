@@ -1,11 +1,11 @@
-"""The URLs a federating domain names what it federates by, and the key its instance actor signs with (plan C3).
+"""The URLs a federating domain names what it federates by, and the key its instance actor signs with.
 
 Each federating domain is a separate ActivityPub server. What a row federates is named on its owner's domain, never on
 the storefront the request came in on: a Celery task has no request, and a primary-domain user's post read on a sister
-domain is still the primary domain's. Nothing a sister domain federates names the primary domain (owner ruling).
+domain is still the primary domain's. Nothing a sister domain federates names the primary domain.
 
-For the primary domain every helper returns the string built from SERVER_URL, and its instance actor signs with Site
-row 1's key.
+For the primary domain every helper returns the string built from SERVER_URL, and its instance actor signs with Site row
+1's key.
 """
 from __future__ import annotations
 
@@ -22,8 +22,7 @@ from app.local_only import hidden_here
 from app.permissions import shown_as_admin_ids
 from app.storefront import DomainInfo, current_storefront, primary_domain, domain_authority, domain_base_url, \
     federating_base, hosted_instance_ids, is_hosted_uri
-# Defined in app.storefront, which app.models can import (this module imports app.models); named here too, as the
-# helpers every federation decision uses
+# Defined in app.storefront, which app.models can import (this module imports app.models)
 from app.storefront import domain_of_url, federating_domain_of_url, is_federating_url  # noqa: F401
 # The modules, not the names: app.models and app.utils import much of the app, which may import this module
 # (import cycle: models, utils)
@@ -32,8 +31,9 @@ import app.utils as utils
 
 
 def admins_shown_on(domain: DomainInfo) -> list:
-    """Who `domain` names as its admins (RB12, O1): on a sister domain the admins homed on it, as another domain's would
-    name that domain; on the primary domain every admin. Then the holders of `shown as admin` on it, each account once."""
+    """Who `domain` names as its admins: on a sister domain the admins homed on it, as another domain's would name that
+    domain; on the primary domain every admin. Then the holders of `shown as admin` on it, each account once.
+    """
     admins = [admin for admin in models.Site.admins() if domain.is_primary or
               (home := owner_domain(admin)) is not None and home.domain == domain.domain]
     known = {admin.id for admin in admins}
@@ -109,8 +109,9 @@ def object_base(obj) -> str:
 
 def owned_elsewhere(obj) -> bool:
     """True when `obj` is named on another hosted domain (`naming_domain`) than the one the request came in on. Its
-    ActivityPub document is not this domain's to serve: the answer is the 404 an unknown object gets, so a fetch
-    never shows that two of our domains are one server (owner ruling)."""
+    ActivityPub document is not this domain's to serve: the answer is the 404 an unknown object gets, so a fetch never
+    shows that two of our domains are one server.
+    """
     domain = naming_domain(obj)
     return domain is not None and domain.domain != current_storefront().domain
 
@@ -125,9 +126,10 @@ def federating_storefront() -> DomainInfo:
 
 
 def domain_site_name(domain: DomainInfo, site) -> str:
-    """The name `domain`'s site goes by in what it tells other servers and clients: its own display name (per-domain
-    branding, spec §3.3), else the domain itself, as nothing a sister domain publishes names the primary domain (owner
-    ruling). `site` is unused: the name is the domain's own."""
+    """The name `domain`'s site goes by in what it tells other servers and clients: its own display name, else the
+    domain itself, as nothing a sister domain publishes names the primary domain. `site` is unused: the name is the
+    domain's own.
+    """
     return own_value(domain, 'name') or domain_authority(domain)
 
 
@@ -179,15 +181,12 @@ def instance_actor_signing(domain: DomainInfo) -> tuple[str, str]:
     return private_key, f'{instance_actor_url(domain)}#main-key'
 
 
-# The paths our domains serve a post, comment, account, community or feed at (plan C4): a post by id, with or
-# without its slug, or under its community's nice URL; a comment by id; an account, community or feed by name.
 _ID_PATHS = ((re.compile(r'/post/([0-9]{1,10})(?:/([^/]+))?'), 'Post'),   # group 2: a slug, or a sub-resource
              (re.compile(r'/c/[^/]+/p/([0-9]{1,10})(?:/[^/]+)?'), 'Post'),
              (re.compile(r'/comment/([0-9]{1,10})'), 'PostReply'))
 _NAME_PATHS = ((re.compile(r'/u/([^/]+)'), 'User'), (re.compile(r'/c/([^/]+)'), 'Community'),
                (re.compile(r'/f/([^/]+)'), 'Feed'))
-_PG_INT_MAX = 2 ** 31 - 1   # a larger id names no row, and Postgres refuses it as an integer
-# A route under /post/<id>/ with one more segment: a fixed name, or an any() converter's names
+_PG_INT_MAX = 2 ** 31 - 1   # Postgres refuses a larger id as an integer
 _POST_SUB_RULE = re.compile(r'/post/<int:post_id>/(?:<any\(([^)]*)\):\w+>|([^/<]+))')
 
 
@@ -226,50 +225,52 @@ def _stored_row(parts):
 
 
 def _named_row(model, name: str, domain: DomainInfo | None):
-    """The row `/u/<name>`, `/c/<name>` or `/f/<name>` names on `domain`, as those routes look it up: a bare name is
-    the local row on the URL's own domain, `name@host` the row that handle names (`named_by_actor`)."""
+    """The row `/u/<name>`, `/c/<name>` or `/f/<name>` names on `domain`, as those routes look it up: a bare name is the
+    local row on the URL's own domain, `name@host` the row that handle names (`named_by_actor`). With no `domain` (a URL
+    whose authority holds userinfo) a bare name is nobody's.
+    """
     if '@' in name:
         return db.session.query(model).filter(named_by_actor(model, name)).first()
-    if domain is None:   # a URL whose authority names no domain row (userinfo): its names are nobody's
+    if domain is None:
         return None
     return db.session.query(model).filter(local_named(model, name, domain)).first()
 
 
 def local_object_for_url(url: str):
     """The post, comment, account, community or feed a URL on one of our own domains names, read from the database, so
-    it is never fetched over HTTP (plan C4). None for a URL on no domain of ours (the caller fetches it), and for one
-    of ours that names nothing (the caller stops).
+    it is never fetched over HTTP. None for a URL on no domain of ours (the caller fetches it), and for one of ours that
+    names nothing (the caller stops).
 
     First the row that stores `url` as its `ap_id` / `ap_profile_id` (host in any case, trailing slash dropped). Then
     the path: `/post/<id>[/<slug>]` (not a sub-resource such as `/post/<id>/replies`), `/c/<name>/p/<id>[/<slug>]` and
     `/comment/<id>` by primary key, whichever of our domains the URL is on; `/u/<name>`, `/c/<name>` and `/f/<name>` on
-    the URL's own domain, where local names are unique (C1). A feed this storefront hides (`hidden_here`: an onion
-    feed, off the onion) names nothing.
+    the URL's own domain, where local names are unique. A feed this storefront hides (`hidden_here`: an onion feed, off
+    the onion) names nothing.
     """
     if not is_hosted_uri(url):
         return None
     try:
         parts = urlsplit(url)
-    except ValueError:   # httpx reads a host in it that urllib refuses (an unbalanced bracket): it names nothing
+    except ValueError:   # httpx reads a host in it that urllib refuses (an unbalanced bracket)
         return None
     found = _stored_row(parts)
     if found is None:
         found = _row_at_path(url, parts)
     if isinstance(found, models.Feed) and hidden_here(found, True):
-        return None   # an onion feed names nothing off the onion, as a feed nobody holds (task 7, task 2 review I1)
+        return None
     return found
 
 
 def _row_at_path(url: str, parts):
     """`local_object_for_url`'s lookup by the path of `url` (split into `parts`)."""
-    path = unquote(parts.path).rstrip('/')   # as the router reads it
-    if '\x00' in path:   # names no row, and Postgres refuses it in a string
+    path = unquote(parts.path).rstrip('/')
+    if '\x00' in path:   # Postgres refuses it in a string
         return None
     for pattern, model_name in _ID_PATHS:
         matched = pattern.fullmatch(path)
         if matched:
             if matched.lastindex == 2 and matched.group(2) in _post_sub_resources():
-                return None   # /post/<id>/replies and the like: a collection or a page, not the post
+                return None
             row_id = int(matched.group(1))
             return db.session.get(getattr(models, model_name), row_id) if row_id <= _PG_INT_MAX else None
     for pattern, model_name in _NAME_PATHS:

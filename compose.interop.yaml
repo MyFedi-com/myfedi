@@ -1,5 +1,5 @@
-# Interop harness (spec 2026-10-14 §8.1): PieFed built from this tree, Mastodon, PeerTube and Castopod, behind Caddy with an
-# internal CA on *.test names. Run via interop/run.sh, never by hand. Nothing here is published to the host network.
+# The interop harness: PieFed built from this tree beside the servers and client apps it is tested with, behind Caddy
+# with an internal CA on *.test names. Run via interop/run.sh, never by hand. Nothing here is published to the host network.
 # Its own project and pod: unnamed, it would be `pyfedi` like compose.test.yaml's stack, and each stack's `down`
 # would remove the other's containers.
 name: pyfedi-interop
@@ -63,7 +63,6 @@ x-pixelfed-env: &pixelfed-env
   PHP_OPCACHE_ENABLE: "1"
 
 x-pixelfed: &pixelfed
-  # v0.15.2, the newest stable release on 2026-10-28 (upstream commit b19607f1)
   image: ghcr.io/pixelfed/pixelfed:v0.15.2@sha256:f1237913ef0d392a5afef1dab8e3dd01234435ea90314a3a7221a2ea00932132
   env_file: ./interop/.env.pixelfed
   environment: *pixelfed-env
@@ -121,7 +120,7 @@ x-loops-env: &loops-env
   PHP_MEMORY_LIMIT: 512M
 
 x-loops: &loops
-  # v1.0.0-beta.15 (upstream commit 0d2a881e4, 2026-10-23), built from source: Loops publishes no public image.
+  # Built from source: Loops publishes no public image.
   # interop/run.sh up builds it on a host that lacks it (ensure_loops_image).
   image: localhost/loops-server:v1.0.0-beta.15
   env_file: ./interop/.env.loops
@@ -146,7 +145,7 @@ services:
     volumes:
       - ./interop/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
-      - loops-s3-data:/srv/s3:ro   # s3.test serves the Loops bucket
+      - loops-s3-data:/srv/s3:ro
     networks:
       interop:
         aliases: &harness-names [piefed.test, mastodon.test, peertube.test, castopod.test, pixelfed.test, loops.test,
@@ -154,7 +153,7 @@ services:
                                  elk.test, tube.test, plc.test, pds.test, alice.pds.test, bskyclient.piefed.internal,
                                  alice.piefed.test, alice2.piefed.test, carol.tube.test, jetstream.test, appview.test]
       apps-offline:   # the emulator's only network: the harness names, and no way out (see android-emulator)
-        # and lemmy.ml, Jerboa's default instance, which it must reach before anything else, and connectivity.test,
+        # The same names, and lemmy.ml, Jerboa's default instance, which it must reach before anything else, and connectivity.test,
         # Android's connectivity check (both Caddyfile)
         aliases: [piefed.test, mastodon.test, peertube.test, castopod.test, pixelfed.test, loops.test, s3.test,
                   relay.test, voyager.test, blorp.test, photon.test, phanpy.test, elk.test, tube.test, plc.test, pds.test, alice.pds.test,
@@ -194,7 +193,6 @@ services:
     volumes: *piefed-volumes
     depends_on: [piefed-web]
 
-  # the background queue (probe_media, A13.9; backfills, maintenance), as production's pyfedi-celery-background
   piefed-celery-background:
     <<: *trust
     environment:
@@ -207,7 +205,6 @@ services:
     volumes: *piefed-volumes
     depends_on: [piefed-web]
 
-  # the Jetstream consumer (ATProto P3), as a deployment runs it: follows jetstream.test for what members follow
   piefed-jetstream:
     <<: *trust
     environment:
@@ -264,7 +261,6 @@ services:
 
   peertube-web:
     <<: *trust
-    # v9.0.0 (production-trixie), the newest stable release on 2026-12-12
     image: docker.io/chocobozzz/peertube:v9.0.0-trixie@sha256:dfe4cfa6604ff73ccbf1ed1c20cbf18e9eb997881f906f350ad9b820b0a5e45b
     environment:
       PEERTUBE_WEBSERVER_HOSTNAME: peertube.test
@@ -297,7 +293,6 @@ services:
 
   castopod-web:
     <<: *trust
-    # 1.15.5, the newest stable release on 2026-10-16 (2.0.0-next.4 has the same inbox)
     image: docker.io/castopod/castopod:1.15.5@sha256:4e4f0440520f45257bfeac7be4347defd20048b4efef8f53d73ec9ed3a4f7966
     environment:
       CP_BASEURL: https://castopod.test
@@ -347,7 +342,7 @@ services:
   pixelfed-horizon:
     <<: *pixelfed
     # Horizon runs every queue: deliveries (`deliver`), inbox processing, media and fan-out. Wait (at most 300s)
-    # until pixelfed-web has migrated and serves nodeinfo (v0.15.2 has no /up route), or Horizon boots against a half-migrated database
+    # until pixelfed-web has migrated and serves nodeinfo (it has no /up route), or Horizon boots against a half-migrated database
     command:
       - sh
       - -c
@@ -416,7 +411,7 @@ services:
       - loops-relay-state:/state:U   # its key and subscribers outlive a recreated container
     depends_on: [caddy, piefed-web]
 
-  # Bluesky (connected accounts, spec 2026-11-13): its own PLC directory, so no DID is ever registered on the public
+  # Bluesky: its own PLC directory, so no DID is ever registered on the public
   # plc.directory, and a PDS that resolves DIDs there and hands out accounts on *.pds.test
   plc-db:
     image: docker.io/library/postgres:17.11@sha256:3cec7eb015ba8adb28139fa5c83b8489cdf0e666e53dfdf20f598ae0cc8739e3
@@ -426,7 +421,7 @@ services:
     profiles: [bluesky]
 
   plc:
-    # the newest did-method-plc server image (2023-09-26); the PLC operation format has not changed since
+    # An old build, but the newest server image published; the PLC operation format has not changed since.
     image: ghcr.io/bluesky-social/did-method-plc:plc-f2ab7516bac5bc0f3f86842fa94e996bd1b3815b@sha256:c78a4e972c356610851078757f1ebe4f359634c24909209d740c1dbe74395b83
     environment:
       DB_CREDS_JSON: '{"username":"plc","password":"plc","host":"plc-db","database":"plc"}'
@@ -439,12 +434,11 @@ services:
 
   pds:
     <<: *trust
-    # 0.4.5051, the newest PDS release on 2026-11-13 (built 2026-10-27)
     image: ghcr.io/bluesky-social/pds:0.4.5051@sha256:8e58b79746da8a0e85698aa7ba9b53e508b94db2021d963653b6d1bfc14889c6
     environment:
       PDS_HOSTNAME: pds.test
-      # .pds.test: accounts made on the PDS itself (connected accounts); .piefed.test and .tube.test: accounts PieFed
-      # makes for members of its two domains (ATProto, spec 2026-11-23 A3)
+      # .pds.test: accounts made on the PDS itself; .piefed.test and .tube.test: accounts PieFed makes for members of
+      # its two domains
       PDS_SERVICE_HANDLE_DOMAINS: .pds.test,.piefed.test,.tube.test
       PDS_DID_PLC_URL: https://plc.test
       PDS_DEV_MODE: "true"
@@ -470,9 +464,8 @@ services:
     depends_on: [caddy, plc]
     profiles: [bluesky]
 
-  # Jetstream v2 over the harness PDS (ATProto spike, spec 2026-11-23 P0): its relay is the PDS itself
+  # Jetstream v2 over the harness PDS: its relay is the PDS itself
   jetstream:
-    # v0.4.4, the newest release on 2026-11-23 (2026-10-14)
     image: ghcr.io/bluesky-social/jetstream:v0.4.4@sha256:eeb044f02c32dda3dcf4d8d4ba12981f6c6808fc27135edf9b518adb5cee0b83
     environment:
       JETSTREAM_ADDR: ":8080"
@@ -577,7 +570,7 @@ services:
     networks: [interop]
     profiles: [apps]
 
-  # The Mastodon web apps (plan W1.1): Phanpy's static build (no image of its own: built from its newest release by
+  # The Mastodon web apps: Phanpy's static build (no image of its own: built from its newest release by
   # run.sh) and Elk's image, whose server registers the app and trades the code itself, so it trusts the harness CA.
   phanpy-web:
     build: {context: ./interop/apps/phanpy, dockerfile: Containerfile}

@@ -29,7 +29,7 @@ from app.utils import render_template, set_setting, get_setting, human_filesize,
 
 
 def may_manage_themes(row: SiteDomain) -> bool:
-    """Whether the current user manages domain `row`'s custom themes (custom themes spec CT4)."""
+    """Whether the current user manages domain `row`'s custom themes."""
     return manages_themes(current_user.get_id(), row)
 
 
@@ -50,12 +50,14 @@ def _domain_theme(row: SiteDomain, theme_id: int) -> CustomTheme:
 
 
 def _log_theme(action: str, row: SiteDomain, name: str, reason: str = '') -> None:
-    # relative, as every modlog link is: the modlog writes '/' + link, and '//admin/…' would name another host
+    """One modlog entry for a change to a domain's theme, linked to that domain's Themes page."""
+    # Relative, as every modlog link is: the modlog writes '/' + link, and '//admin/…' would name another host
     add_to_modlog(action, actor=current_user, reason=reason, link_text=name,
                   link=url_for('admin.admin_domain_themes', domain_id=row.id).lstrip('/'), site_domain_id=row.id)
 
 
 def _describe_uses(found: dict) -> str:
+    """Where a theme is in use, in words, from `app.custom_themes.uses`."""
     parts = []
     if found['domain_default']:
         parts.append(_('the domain\'s default theme'))
@@ -67,14 +69,14 @@ def _describe_uses(found: dict) -> str:
 
 
 def may_manage_any_themes(domain) -> bool:
-    """Whether the current user manages `domain`'s custom themes, a domain with a row (CT4)."""
+    """Whether the current user manages `domain`'s custom themes, a domain with a row."""
     return domain.id is not None and may_manage_themes(domain)
 
 
 @bp.route('/themes', methods=['GET'])
 @login_required
 def admin_themes():
-    """The picked domain's themes (MT4)."""
+    """The picked domain's themes."""
     tenant = tenant_for(may_manage_any_themes)
     if tenant is None:
         return redirect(url_for('auth.permission_denied'))
@@ -84,7 +86,7 @@ def admin_themes():
 @bp.route('/domains/<int:domain_id>/themes', methods=['GET'])
 @login_required
 def admin_domain_themes(domain_id):
-    """A domain's themes (custom themes spec §3.5): the shipped ones, to view and copy, and its own. The picker here
+    """A domain's themes: the shipped ones, to view and copy, and its own. The picker here
     opens another domain's (/admin/themes)."""
     row = _themes_domain(domain_id)
     form = CustomizerForm(data={'customizer_url': get_setting('customizer_url', '')}) if _may_set_customizer() else None
@@ -92,13 +94,15 @@ def admin_domain_themes(domain_id):
 
 
 def _may_set_customizer() -> bool:
-    """Whether the current user changes the instance-wide theme customizer address (modern UI P6): `change instance
-    settings` holders only, as on the Misc page where it was before, since it decides who may frame a preview."""
+    """Whether the current user changes the instance-wide theme customizer address: `change instance settings` holders
+    only, since it decides who may frame a preview.
+    """
     return user_access('change instance settings', current_user.get_id())
 
 
 def _domain_themes_page(row: SiteDomain, customizer_form):
-    session[SESSION_KEY] = row.id   # the page is this domain's: the picker says so, and the other pages follow
+    """One domain's Themes page. It picks that domain for the other admin pages too."""
+    session[SESSION_KEY] = row.id
     tenant_for(may_manage_any_themes)
     shipped = [(name, shipped_name(name)) for name in shipped_themes()]
     custom = [(theme, uses(theme)) for theme in custom_themes_for(row.id, include_retired=True)]
@@ -119,7 +123,7 @@ def admin_domain_themes_customizer(domain_id):
     if not form.validate_on_submit():
         return _domain_themes_page(row, form)
     before = settings_snapshot()
-    set_setting('customizer_url', origin_of(form.customizer_url.data) or '')   # kept as the bare origin
+    set_setting('customizer_url', origin_of(form.customizer_url.data) or '')
     log_settings_changes(current_user, _('Themes'), f'admin/domains/{row.id}/themes', before, row.id)
     flash(_('Settings saved.'))
     return redirect(url_for('admin.admin_domain_themes', domain_id=row.id))
@@ -128,7 +132,7 @@ def admin_domain_themes_customizer(domain_id):
 @bp.route('/domains/<int:domain_id>/themes/import', methods=['POST'])
 @login_required
 def admin_domain_theme_import(domain_id):
-    """A new custom theme of this domain from an exported archive (theme code spec §3.5). All or nothing: every check
+    """A new custom theme of this domain from an exported archive. All or nothing: every check
     runs first, and a refusal is a 400 naming the entry and the reason. Code needs `manage theme code` here."""
     row = _themes_domain(domain_id)
     upload = request.files.get('archive')
@@ -165,7 +169,7 @@ def admin_domain_theme_import(domain_id):
     db.session.add_all([CustomThemeTemplate(custom_theme_id=theme.id, name=template, source=source,
                                             updated_at=utcnow()) for template, source in found.templates.items()])
     db.session.commit()
-    for filename, content in found.files.items():   # checked above: none of these can be refused
+    for filename, content in found.files.items():
         add_theme_file(theme, filename, content, False, limits)
     seed_theme(theme, data=found.tokens)
     _log_theme('import_theme', row, theme.name,
@@ -179,7 +183,7 @@ def admin_domain_theme_import(domain_id):
 @bp.route('/domains/<int:domain_id>/themes/shipped/<name>', methods=['GET'])
 @login_required
 def admin_domain_shipped_theme(domain_id, name):
-    """A shipped theme's CSS, read-only (CT1)."""
+    """A shipped theme's CSS, read-only."""
     row = _themes_domain(domain_id)
     if name != 'piefed' and not is_shipped(name):
         abort(404)
@@ -190,14 +194,16 @@ def admin_domain_shipped_theme(domain_id, name):
 @bp.route('/domains/<int:domain_id>/themes/copy', methods=['POST'])
 @login_required
 def admin_domain_theme_copy(domain_id):
-    """Copy a shipped theme, or one of this domain's own, into a new custom theme of this domain."""
+    """Copy a shipped theme, or one of this domain's own, into a new custom theme of this domain, its modern look
+    included.
+    """
     row = _themes_domain(domain_id)
     try:
         source = request.form.get('source', '')
         theme = copy_theme(source, row.id, current_user.id)
     except ValueError:
         abort(400)
-    seed_theme(theme, source=owned_theme(source, row.id))   # its modern look (custom theme tokens spec §3.1)
+    seed_theme(theme, source=owned_theme(source, row.id))
     _log_theme('create_theme', row, theme.name)
     flash(_('Theme "%(name)s" created.', name=theme.name))
     return redirect(url_for('admin.admin_domain_themes', domain_id=row.id))
@@ -206,7 +212,7 @@ def admin_domain_theme_copy(domain_id):
 @bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/edit', methods=['GET', 'POST'])
 @login_required
 def admin_domain_theme_edit(domain_id, theme_id):
-    """A custom theme's CSS (spec §3.2, §3.8). Over the size cap is a form error. An off-site reference is refused on
+    """A custom theme's CSS. Over the size cap is a form error. An off-site reference is refused on
     the onion and advised elsewhere, as branding's are."""
     row = _themes_domain(domain_id)
     theme = _domain_theme(row, theme_id)
@@ -228,7 +234,7 @@ def admin_domain_theme_edit(domain_id, theme_id):
             return redirect(url_for('admin.admin_domain_theme_edit', domain_id=row.id, theme_id=theme.id))
     elif request.method == 'GET':
         form.css.data = theme.css
-    # not `theme`: that is the Jinja global the page's layout calls
+    # Not `theme`: that is the Jinja global the page's layout calls
     return render_template('admin/domain_theme_edit.html', title=_('Theme: %(name)s', name=theme.name), row=row,
                            custom_theme=theme, form=form,
                            file_limit=human_filesize(current_app.config['CUSTOM_THEME_MAX_FILE_BYTES']),
@@ -236,7 +242,7 @@ def admin_domain_theme_edit(domain_id, theme_id):
 
 
 def may_change_theme_code(row: SiteDomain) -> bool:
-    """Whether the current user may change theme code on domain `row` (theme code spec §3.1): one of its theme holders
+    """Whether the current user may change theme code on domain `row`: one of its theme holders
     (checked by `_themes_domain`) who also holds `manage theme code` there."""
     return user_access('manage theme code', current_user.get_id(), on=row)
 
@@ -264,7 +270,7 @@ def _code_changed(theme: CustomTheme, action: str, row: SiteDomain, reason: str 
 @bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/export', methods=['POST'])
 @login_required
 def admin_domain_theme_export(domain_id, theme_id):
-    """A custom theme as one zip, code included (theme code spec §3.4). Any theme holder may; it changes nothing."""
+    """A custom theme as one zip, code included. Any theme holder may; it changes nothing."""
     row = _themes_domain(domain_id)
     theme = _domain_theme(row, theme_id)
     look = token_sets.row_of('theme', theme.id)
@@ -279,7 +285,7 @@ def admin_domain_theme_export(domain_id, theme_id):
 @bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/template', methods=['GET'])
 @login_required
 def admin_domain_theme_template(domain_id, theme_id):
-    """The form to add one of a theme's template overrides, or (`?name=`) to change one (theme code spec §3.6)."""
+    """The form to add one of a theme's template overrides, or (`?name=`) to change one."""
     row, theme = _code_theme(domain_id, theme_id)
     name = request.args.get('name', '')
     found = next((t for t in theme.templates if t.name == name), None)
@@ -319,6 +325,7 @@ def admin_domain_theme_template_save(domain_id, theme_id):
 @bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/template/remove', methods=['POST'])
 @login_required
 def admin_domain_theme_template_remove(domain_id, theme_id):
+    """Remove one of a theme's template overrides, so the app's own template is used again."""
     row, theme = _code_theme(domain_id, theme_id)
     name = request.form.get('name')
     if name is None:
@@ -332,7 +339,7 @@ def admin_domain_theme_template_remove(domain_id, theme_id):
 @bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/script', methods=['POST'])
 @login_required
 def admin_domain_theme_script(domain_id, theme_id):
-    """Set a theme's own scripts.js (theme code spec §3.6); it replaces its base theme's."""
+    """Set a theme's own scripts.js; it replaces its base theme's."""
     row, theme = _code_theme(domain_id, theme_id)
     script = (request.form.get('script') or '').replace('\r\n', '\n')
     if not script:
@@ -352,6 +359,7 @@ def admin_domain_theme_script(domain_id, theme_id):
 @bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/script/remove', methods=['POST'])
 @login_required
 def admin_domain_theme_script_remove(domain_id, theme_id):
+    """Remove a theme's own script, so its base theme's is used again."""
     row, theme = _code_theme(domain_id, theme_id)
     if not theme.script:
         abort(404)
@@ -361,6 +369,7 @@ def admin_domain_theme_script_remove(domain_id, theme_id):
 
 
 def theme_file_limits() -> dict:
+    """The configured limits on a theme's files, as `add_theme_file` takes them."""
     config = current_app.config
     return {'file_bytes': config['CUSTOM_THEME_MAX_FILE_BYTES'], 'theme_bytes': config['CUSTOM_THEME_MAX_BYTES'],
             'files': config['CUSTOM_THEME_MAX_FILES']}
@@ -369,14 +378,14 @@ def theme_file_limits() -> dict:
 @bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/files', methods=['POST'])
 @login_required
 def admin_domain_theme_upload(domain_id, theme_id):
-    """Add an image or font to a theme, or replace one of the same name (spec §3.7)."""
+    """Add an image or font to a theme, or replace one of the same name."""
     row = _themes_domain(domain_id)
     theme = _domain_theme(row, theme_id)
     upload = request.files.get('file')
     if upload is None or not upload.filename:
         abort(400)
     limit = current_app.config['CUSTOM_THEME_MAX_FILE_BYTES']
-    data = upload.stream.read(limit + 1)   # one byte over is enough to know it is too big
+    data = upload.stream.read(limit + 1)
     try:
         added = add_theme_file(theme, upload.filename, data, bool(request.form.get('replace')), theme_file_limits())
     except ThemeFileError as error:
@@ -392,6 +401,7 @@ def admin_domain_theme_upload(domain_id, theme_id):
 @bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/files/<int:file_id>/delete', methods=['POST'])
 @login_required
 def admin_domain_theme_file_delete(domain_id, theme_id, file_id):
+    """Remove an image or font from a theme, and from disk once the row is gone."""
     row = _themes_domain(domain_id)
     theme = _domain_theme(row, theme_id)
     file = next((file for file in theme.files if file.id == file_id), None) or abort(404)
@@ -408,7 +418,7 @@ def admin_domain_theme_file_delete(domain_id, theme_id, file_id):
 @bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/preview', methods=['POST'])
 @login_required
 def admin_domain_theme_preview(domain_id, theme_id):
-    """Show this domain's pages in a theme for the theme holder alone, changing no default (spec §3.5). The session
+    """Show this domain's pages in a theme for the theme holder alone, changing no default. The session
     is per host, so it is started from the domain itself."""
     row = _themes_domain(domain_id)
     theme = _domain_theme(row, theme_id)
@@ -421,6 +431,7 @@ def admin_domain_theme_preview(domain_id, theme_id):
 @bp.route('/theme-preview/stop', methods=['POST'])
 @login_required
 def admin_theme_preview_stop():
+    """End the theme preview kept in the session."""
     session.pop(THEME_PREVIEW, None)
     return redirect(referrer('/'))
 
@@ -428,6 +439,7 @@ def admin_theme_preview_stop():
 @bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/rename', methods=['POST'])
 @login_required
 def admin_domain_theme_rename(domain_id, theme_id):
+    """Rename a theme. A name this domain already uses is refused."""
     row = _themes_domain(domain_id)
     theme = _domain_theme(row, theme_id)
     try:
@@ -445,7 +457,7 @@ def admin_domain_theme_rename(domain_id, theme_id):
 @bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/<any(retire, unretire):change>', methods=['POST'])
 @login_required
 def admin_domain_theme_retire(domain_id, theme_id, change):
-    """Retire a theme (offered in no picker, still shown where chosen: CT9), or offer it again."""
+    """Retire a theme (offered in no picker, still shown where chosen), or offer it again."""
     row = _themes_domain(domain_id)
     theme = _domain_theme(row, theme_id)
     theme.retired, theme.updated_by = change == 'retire', current_user.id
@@ -458,7 +470,7 @@ def admin_domain_theme_retire(domain_id, theme_id, change):
 @bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/delete', methods=['POST'])
 @login_required
 def admin_domain_theme_delete(domain_id, theme_id):
-    """Delete a theme nobody uses (CT7). One in use stays, and the message says where it is used."""
+    """Delete a theme nobody uses. One in use stays, and the message says where it is used."""
     row = _themes_domain(domain_id)
     theme = _domain_theme(row, theme_id)
     if in_use(theme):

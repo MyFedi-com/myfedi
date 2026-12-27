@@ -67,7 +67,7 @@ from app.model_helpers import boost_cache_entries, guess_mime_type, has_unsafe_u
     recently_upvoted_post_replies, recently_upvoted_posts, wilson_confidence_lower_bound
 from app.feed_domains import feeds_on_domain_clause
 from app.local_only import hidden_here, hidden_here_clause, hidden_here_sql, shown_here, without_local_only_actors
-from app import plain_names   # its names are read at call time: it imports this module too
+from app import plain_names  # its names are read at call time, as it imports this module too
 from app.visibility import OPEN_VISIBILITIES, listable_sql
 from app.constants import *
 import re
@@ -80,7 +80,7 @@ from captcha.image import ImageCaptcha
 
 from app.complimentary import grant_to_new_account
 from app.email_address import normalised_ip
-from app.preview_cookies import ENVIRON as PREVIEW_ENVIRON   # no imports of its own: safe at the top
+from app.preview_cookies import ENVIRON as PREVIEW_ENVIRON  # no imports of its own: safe at the top
 from app.models import blocked_instances, blocked_users, blocklist_membership, rss_token_user
 from app.models import SETTING_COLUMNS, emoji_filter_patterns, CronJobLog, Settings, default_config, Domain, Instance, \
     BannedInstances, User, Community, DomainBlock, IpBan, IP_BAN_FROM_BAN, Site, Post, utcnow, Filter, \
@@ -123,13 +123,13 @@ logger = logging.getLogger(__name__)
 
 # Flask's render_template function, with support for themes added
 def render_template(template_name: str, skip_protocol_replacement: bool = False, **context) -> Response:
-    # R219: on a private instance a page's RSS link carries the member's token, which is what opens the feed
+    # on a private instance a page's RSS link carries the member's token, which is what opens the feed
     if isinstance(context.get('rss_feed'), str) and login_required_here() and current_user.is_authenticated:
         context['rss_feed'] += f"?token={ensure_rss_token(current_user)}"
     def render():
-        if ui.is_modern():   # the modern UI (modern UI spec §3.2): its own template, else the classic one in its shell
+        if ui.is_modern():  # its own template, else the classic one in its shell
             return ui.render_modern(template_name, context)
-        override = theme_code.override_for(template_name)   # a custom theme's own template first (phase 6)
+        override = theme_code.override_for(template_name)  # a custom theme's own template first
         if override is not None:
             return flask.render_template(override, **context)
         theme = template_theme()
@@ -165,9 +165,9 @@ _AP_ALTERNATE_FORBIDDEN = re.compile(r'[\s\x00-\x1f\x7f<>"\',;\\`]')
 
 
 def ap_alternate_url(actor) -> str | None:
-    """The ActivityPub id an HTML page about `actor` (a User, Community or Feed) advertises as its alternate (C1
-    item 1): a local actor's public_url(), a remote one's ap_profile_id (ap_public_url may be an HTML page). None when
-    it is not a clean URL, since a remote server chose it and it goes into a Link header."""
+    """The ActivityPub id an HTML page about `actor` (a User, Community or Feed) advertises as its alternate: a local
+    actor's public_url(), a remote one's ap_profile_id (ap_public_url may be an HTML page). None when it is not a clean
+    URL, since a remote server chose it and it goes into a Link header."""
     return clean_ap_url(actor.public_url() if actor.is_local() else actor.ap_profile_id)
 
 
@@ -234,8 +234,8 @@ def getmtime(filename):
 
 
 # GET a uri: at most max_bytes of body within max_seconds (_capped_get), or ResponseTooLarge. One attempt, so no
-# request or inbox path can wait (D738/D775); only a housekeeping Celery task passes retry=True, which sleeps 3-10 s and
-# tries once more with a doubled timeout. An ActivityPub GET answered with a web page is sent once more, for one type
+# request or inbox path can wait; only a housekeeping Celery task passes retry=True, which sleeps 3-10 s and tries once
+# more with a doubled timeout. An ActivityPub GET answered with a web page is sent once more, for one type
 # (_single_type_headers), within what is left of max_seconds; if that fails the page is the answer.
 def get_request(uri, params=None, headers=None, *, max_bytes: int = FETCH_MAX_BYTES,
                 max_seconds: float = FETCH_MAX_SECONDS, retry: bool = False) -> httpx.Response:
@@ -335,8 +335,8 @@ def get_request_instance(uri, instance: Instance, params=None, headers=None, ret
 
 
 def is_local_microblogs(community) -> bool:
-    """A local `microblogs` community (find_microblogging_community; one per domain), marked by kind (spec §10 A15.3): the only
-    place a local user may publish a followers-only post (Amendment B, S7.1). A remote community does not count."""
+    """A local `microblogs` community (find_microblogging_community; one per domain), marked by kind: the only place a
+    local user may publish a followers-only post. A remote community does not count."""
     return community.kind == COMMUNITY_KIND_MICROBLOGS and community.is_local()
 
 
@@ -369,7 +369,7 @@ SETTING_NAMES = frozenset(SETTING_COLUMNS)
 
 
 def captcha_enabled() -> bool:
-    """Whether registration asks for a captcha: yes until an admin turns it off (D1398)."""
+    """Whether registration asks for a captcha: yes until an admin turns it off."""
     return bool(get_setting('captcha_enabled', True))
 
 
@@ -377,9 +377,9 @@ CAPTCHA_KINDS = ('image', 'proof')
 
 
 def registration_check() -> str | None:
-    """Which check the registration form asks for (usability A11): 'image', the transcription captcha with its audio,
-    or 'proof', the onion forms' proof-of-work (app/onion_guard.py) with its no-JavaScript wait; None while
-    `captcha_enabled` is off. The app API asks for the image either way: an app cannot solve a form's puzzle."""
+    """Which check the registration form asks for: 'image', the transcription captcha with its audio, or 'proof', the
+    onion forms' proof-of-work (app/onion_guard.py) with its no-JavaScript wait; None while `captcha_enabled` is off.
+    The app API asks for the image either way: an app cannot solve a form's puzzle."""
     return captcha_kind() if captcha_enabled() else None
 
 
@@ -453,8 +453,8 @@ def is_image_url(url):
     if not url:
         # A post's url may be None, and urlparse(None) does not raise: it returns bytes, which fail later.
         return False
-    # An extension on the path proves nothing for a scheme like `javascript:`, whose whole text is the path (D1408).
-    # A blocklist, not an http(s) allowlist: process_upload's scheme-less `app/static/media/...` paths must pass.
+    # An extension on the path proves nothing for a scheme like `javascript:`, whose whole text is the path. A
+    # blocklist, not an http(s) allowlist: process_upload's scheme-less `app/static/media/...` paths must pass.
     if has_unsafe_url_scheme(url):
         return False
     mime_type = mime_type_using_head(url)
@@ -465,7 +465,6 @@ def is_image_url(url):
         try:
             parsed_url = urlparse(url)
         except ValueError:
-            # Malformed netloc: no path to inspect.
             return False
         path = parsed_url.path.lower()
         return any(path.endswith(extension) for extension in common_image_extensions)
@@ -486,9 +485,8 @@ def is_video_url(url: str) -> bool:
     try:
         parsed_url = urlparse(url)
     except ValueError:
-        # Malformed netloc: no path to inspect.
         return False
-    # As in is_image_url: a `javascript:` url's path is the attacker's to choose (D1409).
+    # As in is_image_url: a `javascript:` url's path is the attacker's to choose.
     if has_unsafe_url_scheme(url):
         return False
     path = parsed_url.path.lower()
@@ -505,7 +503,7 @@ def is_video_hosting_site(url: str) -> bool:
         if url.startswith(starts_with):
             return True
 
-    # A substring test, so it needs the scheme check: `javascript:videos/watch` would match without it (D1409).
+    # A substring test, so it needs the scheme check: `javascript:videos/watch` would match without it.
     if url.lower().startswith(('http://', 'https://')) and 'videos/watch' in url:  # PeerTube
         return True
 
@@ -566,10 +564,12 @@ class _LinkPattern:
 
     @staticmethod
     def match(text: str):
+        """As re.Pattern.match, for a link at the start of `text`."""
         return _LINK_RE.match(text)
 
     @staticmethod
     def finditer(text: str):
+        """As re.Pattern.finditer, without the runs of url characters that hold no link."""
         return (match for match in _LINK_SCAN_RE.finditer(text) if match.group(1) is not None)
 
 
@@ -681,8 +681,8 @@ def allowlist_html(html: str, a_target='_blank', test_env=False, link_base=None,
     # replace ruby markdown like {漢字|かんじ}
     clean_html = sub_skipping(_RUBY_RE, r'<ruby>\1<rp>(</rp><rt>\2</rt><rp>)</rp></ruby>', clean_html)
 
-    # replace :emoji: with images: `emoji` when the caller gives one (remote content: its author's instance's,
-    # spec 2026-12-10-mastodon-custom-emoji), else every one we know (local content)
+    # `emoji` when the caller gives one (remote content: its author's instance's), else every one we know (local
+    # content)
     if emoji is None:
         emoji = get_emoji_replacements() if test_env is False else None
     clean_html = replace_emoji(clean_html, emoji)
@@ -811,7 +811,7 @@ def allowlist_html(html: str, a_target='_blank', test_env=False, link_base=None,
                 tag.attrs['class'] = 'table'
 
     # Links to a local-only host of this site are stored on `link_base`, the federating owner's (the canonical one when
-    # none is given; spec §3.5, plan C3); test_env reads no domains, like fediverse_domains above
+    # none is given); test_env reads no domains, like fediverse_domains above
     return str(soup) if test_env else canonicalise_links(str(soup), link_base)
 
 
@@ -1222,7 +1222,7 @@ def links_with_parens(text: str) -> str:
             continue  # an <a name=...> has no URL whose parens could need balancing
         following_text = link.next_sibling
         # Plain text only: a Comment, CDATA or doctype subclasses NavigableString, and rewriting one as a str would make
-        # it visible (owner ruling 2026-10-14).
+        # it visible.
         if type(following_text) is not NavigableString:
             following_text = None
 
@@ -1230,7 +1230,7 @@ def links_with_parens(text: str) -> str:
         num_right_paren = target_url.count(")")
 
         # The ')' moves into or out of the end of the link's last text node: setting link.string would drop the elements
-        # inside the link (owner ruling 2026-10-13).
+        # inside the link.
         if following_text and following_text.startswith(")"):
             if num_left_paren - num_right_paren == 1:
                 # Link dropped the trailing paren, add it back and remove it from trailing text
@@ -1239,8 +1239,6 @@ def links_with_parens(text: str) -> str:
                 link.append(")")
         elif target_url.endswith(")"):
             if num_right_paren - num_left_paren == 1:
-                # Trailing paren added to link: strip it and, when the link's text shows it, move it to the trailing
-                # text
                 link['href'] = link['href'][:-1]
                 texts = [node for node in link.descendants if type(node) is NavigableString]
                 if texts and texts[-1].endswith(")"):
@@ -1392,11 +1390,10 @@ def handle_indented_codeblocks(text: str) -> str:
 
 
 # markdown2 reads several constructs in quadratic time or worse, and remote markdown has no length cap on ingest. So
-# markdown_to_html (a) rewrites such a construct, when a text holds enough of it to be slow, into numeric character
-# references markdown2 does not read as markup, and (b) renders at most MARKDOWN_RENDER_CAP characters. The trigger
-# levels sit far above any ordinary text, which is unchanged (tests/test_markdown_to_html.py checks that); a text over
-# one loses that construct's markup and keeps its characters.
-# What is left is linear, up to about 40 microseconds a character, hence a cap below the local form's 50,000.
+# markdown_to_html rewrites such a construct, when a text holds enough of it to be slow, into numeric character
+# references markdown2 does not read as markup, and renders at most MARKDOWN_RENDER_CAP characters. The trigger levels
+# sit far above any ordinary text; a text over one loses that construct's markup and keeps its characters. What is left
+# is linear, up to about 40 microseconds a character, hence a cap below the local form's 50,000.
 
 # The most characters of one text markdown_to_html renders; the rest is dropped and '…' put in its place.
 MARKDOWN_RENDER_CAP = 25_000
@@ -1415,6 +1412,7 @@ class _MarkdownAutolinks:
         self.remaining = MARKDOWN_AUTOLINK_SCAN_LIMIT
 
     def finditer(self, text: str):
+        """LINK_PATTERN's matches, less the bare URLs over the scan limit. Called by markdown2."""
         # Each search reads the whole text, and from every '[' and '<' up to the end of its line.
         per_link = len(text) + sum(len(line) - match.start()
                                    for line in text.split('\n') for match in re.finditer(r'[\[<]', line))
@@ -1594,7 +1592,7 @@ def name_emoji(user) -> Markup:
 
 def _text_with_whole_links(tag) -> str:
     """`tag`'s text, words apart, each link's text in one piece: Mastodon and Loops mark a hashtag up as
-    `#<span>tag</span>` and a mention as `@<span>bob</span>`, which a separator would split into `# tag` (I3)."""
+    `#<span>tag</span>` and a mention as `@<span>bob</span>`, which a separator would split into `# tag`."""
     tag = copy.copy(tag)   # the caller still reads the original's links
     for a in tag.find_all('a'):
         a.replace_with(a.get_text())
@@ -1622,7 +1620,7 @@ def microblog_content_to_title(html: str) -> Tuple[str, str]:
                 break
     else:
         title = html_to_text(html)
-    # one space per run: get_text's separator doubles the space before a link, and a title has no newlines (P4)
+    # one space per run: get_text's separator doubles the space before a link, and a title has no newlines
     title = ' '.join(title.split())
 
     period_index = title.find('.')
@@ -1684,7 +1682,7 @@ def _is_visible_element(tag) -> bool:
 
 
 def strip_quote_fallback(html: str, quote_id: str | None) -> str:
-    """`html` without the "RE: <link>" a quote's sender adds for software that cannot show quotes (C2): Mastodon's
+    """`html` without the "RE: <link>" a quote's sender adds for software that cannot show quotes: Mastodon's
     `quote-inline` element, or a final `RE: <a href=quote_id>`, its own paragraph or the last one's tail (Misskey).
     Nothing else the author wrote is removed."""
     if not quote_id or not html:
@@ -1719,8 +1717,8 @@ def strip_quote_fallback(html: str, quote_id: str | None) -> str:
 
 def microblog_content_to_link(html: str, exclude: str, skip: str | None = None, tagged=()):
     """The href of the first link in a microblog post's body that is the post's own link, or None: not on the author's
-    host (`exclude`), not the quoted post (`skip`, C2), and not a mention or hashtag, which is a link in the post's
-    `tag` list (`tagged`) or one whose text starts with @ or # (federation contracts §6.2)."""
+    host (`exclude`), not the quoted post (`skip`), and not a mention or hashtag, which is a link in the post's
+    `tag` list (`tagged`) or one whose text starts with @ or #."""
     soup = BeautifulSoup(html, "html.parser")
 
     for link in soup.find_all("a"):
@@ -1730,7 +1728,7 @@ def microblog_content_to_link(html: str, exclude: str, skip: str | None = None, 
             continue
         if link.get("href") in tagged or link.get_text().strip().startswith(('@', '#')):
             continue
-        if link.get("href") != skip and host != exclude:  # C2: skip is the quoted id
+        if link.get("href") != skip and host != exclude:  # skip is the quoted id
             return link.get("href")
     return None
 
@@ -1759,7 +1757,6 @@ def first_paragraph(html):
             if len(paragraphs) > 1:
                 second_paragraph = paragraphs[1]
                 # `.text` decodes entities, so escaped markup in the body comes back as live markup: sanitise again
-                # (D1381).
                 return allowlist_html(f'<p>{second_paragraph.text}</p>')
         return allowlist_html(f'<p>{first_para.text}</p>')
     else:
@@ -1787,7 +1784,6 @@ def community_link_to_href(link: str, server_name_override: str | None = None) -
     server = r'<a href="' + origin + r'/community/lookup/'
     link = re.sub(pattern, server + r'\g<1>/\g<2>">' + r'!\g<1>@\g<2></a>', link)
 
-    # Bring back the tags, then the links
     link = pop_code(code_snippets=tag_snippets, text=link, placeholder=tag_placeholder)
     link = pop_link(link_snippets=link_snippets, text=link, placeholder=link_placeholder)
 
@@ -1818,7 +1814,6 @@ def feed_link_to_href(link: str, server_name_override: str | None = None) -> str
     server = r'<a href="' + origin + r'/feed/lookup/'
     link = re.sub(pattern, server + r'\g<1>/\g<2>">' + r'~\g<1>@\g<2></a>', link)
 
-    # Bring back the tags, then the links
     link = pop_code(code_snippets=tag_snippets, text=link, placeholder=tag_placeholder)
     link = pop_link(link_snippets=link_snippets, text=link, placeholder=link_placeholder)
 
@@ -1851,7 +1846,6 @@ def person_link_to_href(link: str, server_name_override: str | None = None) -> s
     replacement = (r'<a href="' + server + r'\g<1>/\g<2>" rel="nofollow noindex">@\g<1>@\g<2></a>')
     link = re.sub(pattern, replacement, link)
 
-    # Bring back the tags, then the links
     link = pop_code(code_snippets=tag_snippets, text=link, placeholder=tag_placeholder)
     link = pop_link(link_snippets=link_snippets, text=link, placeholder=link_placeholder)
 
@@ -1870,8 +1864,8 @@ _LINK_HTML_RE = re.compile(r'(<a href=[\s\S]*?</a>)|<a href=[\s\S]*')
 # or <code class="language-x"> reaches them, and the two patterns before these match only markdown2's own output.
 _ANY_CODE_HTML_RE = re.compile(r'(<code\b[^>]*>[\s\S]*?</code>)|<code\b[\s\S]*')
 _ANY_LINK_HTML_RE = re.compile(r'(<a\b[^>]*>[\s\S]*?</a>)|<a\b[\s\S]*')
-# Any tag, for the actor-link filters, which never rewrite inside one (owner ruling 2026-10-13). allowlist_html
-# writes '<' and '>' in an attribute value as entities, so a tag holds neither.
+# Any tag, for the actor-link filters, which never rewrite inside one. allowlist_html writes '<' and '>' in an attribute
+# value as entities, so a tag holds neither.
 _ANY_TAG_HTML_RE = re.compile(r'(<[^<>]*>)')
 
 
@@ -2189,13 +2183,13 @@ def domain_from_email(email: str) -> str:
 
 def sanitise_posting_warning(html: str) -> str:
     """A posting warning sanitised for `|safe` rendering (a moderator may format it) and cut to its String(512) column.
-    Every writer calls this, forms and ActivityPub alike (D1377). The cut comes last, as escaping can lengthen it."""
+    Every writer calls this, forms and ActivityPub alike. The cut comes last, as escaping can lengthen it."""
     return allowlist_html(html)[:512]
 
 
 def community_link_markup(community) -> Markup:
     """A safe `<a>` to a community, for the flash messages that need markup. `Markup.format` escapes the title and the
-    name, which a remote community's server chose (D1376)."""
+    name, which a remote community's server chose."""
     return Markup('<a href="/c/{link}">{name}</a>').format(
         link=community.link(), name=community.display_name())
 
@@ -2239,8 +2233,8 @@ def digits(input: int) -> int:
 
 
 def decrement_unread_counts(user_ids) -> None:
-    """Take one off `User.unread_notifications` for each id in `user_ids`, never below 0 (D1360). A duplicate id
-    counts each time, which an `IN` list would not do."""
+    """Take one off `User.unread_notifications` for each id in `user_ids`, never below 0. A duplicate id counts each
+    time, which an `IN` list would not do."""
 
     for user_id, how_many in Counter(user_ids).items():
         db.session.execute(
@@ -2256,15 +2250,14 @@ def user_access(permission: str, user_id: int, on=None, anywhere: bool = False) 
 
 
 def can_moderate(community, user, permission: str = 'moderate all communities') -> bool:
-    # D422/D521/D642/D963: the one moderation gate: a moderator (owners included), or a holder of `permission`, an
-    # action split out of 'moderate all communities'. Deleting or restoring a whole community is narrower: owner and
-    # admins (D615).
+    """The one moderation gate: a moderator (owners included), or a holder of `permission`, an action split out of
+    'moderate all communities'. Deleting or restoring a whole community is narrower: its owner and admins."""
     return community.is_moderator(user) or user_access(permission, user.id, on=community)
 
 
 def can_moderate_at_all(community, user) -> bool:
-    """Whether `user` may take any of the moderation actions here, so may reach content they could not otherwise view
-    in order to act on it (D22)."""
+    """Whether `user` may take any of the moderation actions here, so may reach content they could not otherwise view in
+    order to act on it."""
     return community.is_moderator(user) or user_access('moderate all communities', user.id, on=community) or \
         user_access('remove and restore content', user.id, on=community) or \
         user_access('turn comments off', user.id, on=community)
@@ -2308,8 +2301,8 @@ def communities_banned_from(user_id: int) -> List[int]:
 
 
 def user_banned_from_community(user_id: int, community_id: int) -> bool:
-    """Whether this user is banned from this community, by a community ban or a ban from its whole instance (D995).
-    `communities_banned_from` is cached for a day, so the CommunityBan row is read as well (D991)."""
+    """Whether this user is banned from this community, by a community ban or a ban from its whole instance.
+    `communities_banned_from` is cached for a day, so the CommunityBan row is read as well."""
     if community_id in communities_banned_from(user_id):
         return True
     return db.session.query(CommunityBan).filter_by(user_id=user_id, community_id=community_id).first() is not None
@@ -2360,7 +2353,7 @@ def blocked_or_banned_instances(user_id) -> List[int]:
 @cache.memoize(timeout=86400)
 def blocked_phrases() -> List[str]:
     site = db.session.get(Site, 1)
-    # No Site row until `flask init-db`, though posts can already be delivered (D1429).
+    # No Site row until `flask init-db`, though posts can already be delivered.
     if site and site.blocked_phrases:
         blocked_phrases = []
         for phrase in site.blocked_phrases.split('\n'):
@@ -2465,12 +2458,10 @@ def feed_entry_body(post) -> str | None:
 
 def mimetype_from_url(url):
     if not url:
-        # urlparse(None) does not raise: it returns bytes, which fail later.
         return None
     try:
         parsed_url = urlparse(url)
     except ValueError:
-        # Malformed netloc: no path to guess from.
         return None
     path = parsed_url.path.split('?')[0]  # Strip off anything after '?'
     try:
@@ -2533,8 +2524,8 @@ def aged_account_required(func):
 
 
 def login_required_here() -> bool:
-    """Whether this storefront requires login to browse (M11): its `private_instance`, a sister's blank one being the
-    default domain's (MT7), as the request's `g.site` has it. What app.login_gate and each decorator below ask."""
+    """Whether this storefront requires login to browse: its `private_instance`, a sister's blank one being the default
+    domain's, as the request's `g.site` has it. What app.login_gate and each decorator below ask."""
     return g.site.private_instance is not False
 
 
@@ -2566,7 +2557,7 @@ def login_required_if_private_instance_unless(opens):
                 return redirect(url_for('main.content_warning', next=request.path))   # a preview too: it shows nothing
             if current_user.is_authenticated or not login_required_here():
                 return func(*args, **kwargs)
-            if request.environ.get(PREVIEW_ENVIRON) is not None:   # a customizer's signed preview, as nobody (P8)
+            if request.environ.get(PREVIEW_ENVIRON) is not None:  # a customizer's signed preview, as nobody
                 return func(*args, **kwargs)
             if opens is not None and opens(*args, **kwargs):
                 return func(*args, **kwargs)
@@ -2577,16 +2568,16 @@ def login_required_if_private_instance_unless(opens):
 
 
 def refuse_if_private_instance(func):
-    """404 an RSS view while the instance is private, unless the request carries a member's `?token=` (R219,
-    `rss_token_user`): a feed reader has no session and cannot follow a login redirect (D1410).
+    """404 an RSS view while the instance is private, unless the request carries a member's `?token=`
+    (`rss_token_user`): a feed reader has no session and cannot follow a login redirect.
 
     List it directly under `@bp.route`, outside `@cache.cached`: inside, a response cached while the instance was public
-    would be replayed after it went private (D1411). Routes a person opens in a browser use
+    would be replayed after it went private. Routes a person opens in a browser use
     `login_required_if_private_instance`."""
 
     @wraps(func)
     def decorated_view(*args, **kwargs):
-        if login_required_here() and rss_token_user() is None:  # R219: a member's RSS token opens the feed
+        if login_required_here() and rss_token_user() is None:  # a member's RSS token opens the feed
             abort(404)
         return func(*args, **kwargs)
 
@@ -2622,10 +2613,10 @@ def as_rss_reader(func):
 
 
 def auth_required_if_private(func):
-    """An alpha API view that refuses a caller with no valid token while the instance is private (upstream #1953).
+    """An alpha API view that refuses a caller with no valid token while the instance is private.
 
     The same rule as app.login_gate's for every /api/ path, held at the view wherever it is reached from.
-    login_required_here() makes an inheriting sister storefront count (M11, MT7)."""
+    login_required_here() makes an inheriting sister storefront count."""
     @wraps(func)
     def decorated_view(*args, **kwargs):
         if not login_required_here():
@@ -2679,8 +2670,8 @@ def permission_required(permission):
 
 def permission_held_anywhere(permission):
     """For a list route a holder scoped to some domains may open: it passes anyone who holds `permission` on any domain,
-    and the route must filter its list with `app.admin.scope.scope_for(permission)` (spec 2026-11-03-rbac-design.md;
-    checked by tests/test_rbac_lint.py)."""
+    and the route must filter its list with `app.admin.scope.scope_for(permission)` (checked by
+    tests/test_rbac_lint.py)."""
     def decorator(func):
         @wraps(func)
         def decorated_view(*args, **kwargs):
@@ -2694,7 +2685,7 @@ def permission_held_anywhere(permission):
 
 
 def admin_required(func):
-    """For the pages only the built-in Admin (and user 1) may reach: roles and grants (RB5)."""
+    """For the pages only the built-in Admin (and user 1) may reach: roles and grants."""
     @wraps(func)
     def decorated_view(*args, **kwargs):
         if current_user.is_authenticated and current_user.is_admin():
@@ -2838,7 +2829,6 @@ def is_safe_redirect_target(url) -> bool:
         host = parsed.hostname
         parsed.port  # raises ValueError on a port that is not a number in range
     except ValueError:
-        # A malformed IPv6 literal or an out-of-range port.
         return False
 
     if not parsed.scheme and not parsed.netloc:
@@ -2854,11 +2844,10 @@ def is_safe_redirect_target(url) -> bool:
 
     # The policy decides on `host` only: the authority without its userinfo, which is where the browser goes.
 
-    # urlparse lower-cases an ASCII host already; this keeps the comparison right whatever it does.
     host = host.lower()
 
     if is_local_host(host):
-        # Our own hosts (spec 2026-10-17 §3.4) pass under every policy, without reading the setting.
+        # Our own hosts pass under every policy, without reading the setting.
         return True
 
     policy = get_setting(REDIRECT_POLICY_SETTING, REDIRECT_POLICY_SAME_ORIGIN)
@@ -2891,7 +2880,6 @@ def back(default_url):
     if referrer and referrer != request.url and is_safe_redirect_target(referrer):
         return redirect(referrer)
 
-    # Otherwise the default URL.
     return redirect(default_url)
 
 
@@ -2909,8 +2897,8 @@ class MultiCheckboxField(SelectMultipleField):
     option_widget = CheckboxInput()
 
 
-# The client IP address, as Flask-Limiter's key function reads it, so rate limits and IP bans bucket a request alike.
-# See app.get_ip_address for what is trusted and why.
+# As Flask-Limiter's key function reads it, so rate limits and IP bans bucket a request alike. See app.get_ip_address
+# for what is trusted and why.
 ip_address = get_ip_address
 
 # What fail2ban may be handed: only these characters, so the value cannot carry a second log line or field.
@@ -2931,14 +2919,15 @@ def fetched_by_hand() -> bool:
     return request.headers.get('Sec-Fetch-Site', 'none') == 'none'
 
 
-# Failed credential checks only: a wrong password, an unknown name, a failed LDAP bind or NNTP check. Refusing an
-# account that authenticated correctly (banned, unverified, a declined country ...) is not one.
 def log_login_failure(client: str | None = None):
     """One WARNING line for a failed credential check, `auth: login failed ip=<ip>`, which fail2ban on the host matches.
     `client` is as in loggable_client. The line never holds the user name or email.
 
-    An onion request writes no line: all share the proxy's address, so no ban could act on one, and the line would
-    only record that the onion was used."""
+    Call it only when credentials were wrong: a bad password, an unknown name, a failed LDAP bind or NNTP check.
+    Refusing an account that authenticated correctly (banned, unverified, a declined country) is not one.
+
+    An onion request writes no line: all share the proxy's address, so no ban could act on one, and the line would only
+    record that the onion was used."""
     if not is_onion_request():
         current_app.logger.warning('auth: login failed ip=%s', loggable_client(client))
 
@@ -3075,7 +3064,7 @@ def banned_ip_addresses() -> List[str]:
 
 def can_downvote(user, community: Community, communities_banned_from_list=None, incoming: bool = False) -> bool:
     """Whether `user` may downvote in `community`. A peer's downvote (`incoming`) is stored when any domain counts
-    downvotes (spec 2026-11-20-multitenant-domain-config, the storage rule); a local user's is the request's domain's."""
+    downvotes; a local user's is the request's domain's to allow."""
     if user is None or community is None or user.banned or user.bot or user.bot_override or community.is_gone() or user.ban_votes:
         return False
 
@@ -3158,7 +3147,7 @@ def can_create_post(user, content: Community) -> bool:
     if user.ban_posts and not user.is_local():
         return False
 
-    # D24: a Castopod podcast owns its Community twin (same ap_profile_id), so it posts there even when the twin is
+    # A Castopod podcast owns its Community twin (same ap_profile_id), so it posts there even when the twin is
     # restricted_to_mods or private, and is exempt from the new-account cap (its backfill brings up to 50 episodes at
     # once). Inline because app.discovery.podcast imports this module.
     is_podcast_owner = content.user_id == user.id and not user.is_local() and bool(user.ap_profile_id) and \
@@ -3179,7 +3168,7 @@ def can_create_post(user, content: Community) -> bool:
         if user.created_very_recently() and user.post_count > 3 and not is_podcast_owner:    # new users can only do 3 posts in their first 24h
             return False
 
-    if content.banned or content.is_gone():   # interop C1 item 10: a Group deleted on its home server is read-only
+    if content.banned or content.is_gone():  # a Group deleted on its home server is read-only
         return False
 
     if user.is_rss_bot() or content.is_moderator(user) or user_access('administer all communities', user.id, on=content):
@@ -3224,7 +3213,7 @@ def can_create_post_reply(user, content: Community) -> bool:
             if instance_banned(user.ap_domain):
                 return False
 
-    if content.banned or content.is_gone():   # interop C1 item 10: a Group deleted on its home server is read-only
+    if content.banned or content.is_gone():  # a Group deleted on its home server is read-only
         return False
 
     if content.is_moderator(user) or user_access('administer all communities', user.id, on=content):
@@ -3240,8 +3229,8 @@ def can_create_post_reply(user, content: Community) -> bool:
 
 
 def upload_access_allows(setting: str, user: User | None = None) -> bool:
-    """Whether an upload switch (spec §5.1), the setting named `setting`, lets `user` (default: current_user) upload.
-    Its values are 'no', 'user 1', 'admins' and 'users'."""
+    """Whether an upload switch, the setting named `setting`, lets `user` (default: current_user) upload. Its values are
+    'no', 'user 1', 'admins' and 'users'."""
     upload_access = get_setting(setting, 'no')
     upload_user = user or current_user
     if upload_access == 'no':
@@ -3281,7 +3270,7 @@ def reply_already_exists(user_id, post_id, parent_id, body) -> bool:
 
 
 def reply_is_just_link_to_gif_reaction(body) -> bool:
-    # A peer chooses `body`, and null is allowed (D1333).
+    # A peer chooses `body`, and null is allowed.
     if not isinstance(body, str):
         return False
     tmp_body = body.strip()
@@ -3301,7 +3290,7 @@ def reply_is_just_link_to_gif_reaction(body) -> bool:
 
 
 def reply_is_low_effort(body) -> bool:
-    # A peer chooses `body`, as in reply_is_just_link_to_gif_reaction (D1333).
+    # A peer chooses `body`, as in reply_is_just_link_to_gif_reaction.
     if not isinstance(body, str):
         return False
     lower_body = body.lower().strip()
@@ -3327,7 +3316,7 @@ def inbox_domain(inbox: str) -> str:
             # A peer chooses its inbox URL. '' and not None: the callers use the result as a string.
             return ''
     # 'evil.com.' and 'evil.com' are one host to DNS, and [0:0::1] and [::1] one address: without one spelling a banned
-    # instance could evade its ban (owner ruling 2026-10-13).
+    # instance could evade its ban.
     return canonical_host(inbox.rstrip('.'))
 
 
@@ -3336,7 +3325,7 @@ def awaken_dormant_instance(instance):
     wait is over. Marks it gone forever when that wait ends more than five days ahead.
 
     `start_trying_again` is the time the wait ends and means nothing once awake, so waking clears it: a stale value
-    would wake the next dormancy at once and make maintenance mark the instance gone forever (D1380)."""
+    would wake the next dormancy at once and make maintenance mark the instance gone forever."""
     if instance and not instance.gone_forever:
         if instance.dormant:
             if instance.start_trying_again is None:
@@ -3408,8 +3397,8 @@ def user_filters_replies(user_id):
 def reply_filter_keyword(post_reply) -> str | None:
     """The keyword of the viewer's reply filters that `post_reply` matches, or None.
 
-    R168 (owner ruling): post/_post_reply_teaser.html renders a match as a collapsed 'Filtered: <keyword>' stub, even
-    for a 'hide completely' filter; admin and moderation views pass no_content_filter."""
+    post/_post_reply_teaser.html renders a match as a collapsed 'Filtered: <keyword>' stub, even for a 'hide completely'
+    filter; admin and moderation views pass no_content_filter."""
     if not current_user.is_authenticated:
         return None
     for name, keywords in user_filters_replies(current_user.id).items():
@@ -3492,7 +3481,7 @@ def moderating_communities_ids_all_users() -> dict[int, List[int]]:
 @cache.memoize(timeout=300)
 def joined_server_views(user_id) -> set:
     """The instance ids of the server views (/c/microblogs@<host>) a user joined. Deleted from the cache on join and
-    leave (spec 2026-10-13-server-view-join-design.md)."""
+    leave."""
     if not user_id:
         return set()
     return set(db.session.scalars(select(ServerViewMember.instance_id).where(ServerViewMember.user_id == user_id)))
@@ -3584,7 +3573,7 @@ def community_moderators(community_id):
                                             CommunityMember.is_moderator
                                         ))
                                         ).all()
-    # D174: only real moderator rows; community.user_id without one is not synthesised in
+    # only real moderator rows: community.user_id without one is not added
     return mods
 
 
@@ -3605,7 +3594,7 @@ def finalize_user_setup(user):
         user.ap_inbox_url = f"{base_url}/u/{user.user_name.lower()}/inbox"
 
     # find all notifications from this registration and mark them as read
-    # Only the unread ones: each id returned takes one off an admin's count (D1360).
+    # Only the unread ones: each id returned takes one off an admin's count.
     unread_notification_users = db.session.scalars(
         update(Notification)
             .where(Notification.notif_type == NOTIF_REGISTRATION, Notification.author_id == user.id,
@@ -3615,7 +3604,7 @@ def finalize_user_setup(user):
     ).all()
     decrement_unread_counts(unread_notification_users)
 
-    grant_to_new_account(user)   # complimentary membership, for one that holds no subscription (K2)
+    grant_to_new_account(user)  # complimentary membership, for one that holds no subscription
 
     db.session.commit()
 
@@ -3649,7 +3638,7 @@ def topic_tree() -> List:
             if parent_topic:
                 parent_topic['children'].append(topics_dict[topic.id])
 
-    # A topic whose parent row is gone is shown at the top: parent_id is a plain Integer, so it can dangle (D1310).
+    # A topic whose parent row is gone is shown at the top: parent_id is a plain Integer, so it can dangle.
     return [topic for topic in topics_dict.values()
             if topic['topic'].parent_id is None or topic['topic'].parent_id not in topics_dict]
 
@@ -3657,11 +3646,11 @@ def topic_tree() -> List:
 # feeds, in a tree
 def feed_readable_by(feed: Feed, user_id) -> bool:
     """Whether the account `user_id` (None for an anonymous reader) may see what is inside `feed`: the one rule for
-    every caller that takes a feed id from the request (D1394). `user_id` is passed in because an API caller has no
+    every caller that takes a feed id from the request. `user_id` is passed in because an API caller has no
     current_user."""
     if feed is None:
         return False
-    if hidden_here(feed, bool(user_id)):   # an onion feed is unreadable off the onion, as one nobody holds (task 7)
+    if hidden_here(feed, bool(user_id)):  # an onion feed is unreadable off the onion, as one nobody holds
         return False
     return feed_open_to(feed, user_id)
 
@@ -3707,7 +3696,7 @@ def feed_tree(user_id, domain: DomainInfo | None = None) -> List[dict]:
 def feed_tree_public(search_param=None, domain: DomainInfo | None = None, signed_in: bool | None = None) -> List[dict]:
     """The public feeds as a tree; with `domain`, its feeds and the remote ones. Without the feeds this storefront hides
     from its reader (`signed_in` as in `hidden_here`). With `signed_in=False` that is `federating_feed_clause`, the list
-    other servers may read (ruling a2)."""
+    other servers may read."""
     feeds = Feed.query.filter(Feed.public == True).filter(not_(hidden_here_clause(Feed, signed_in)))
     if domain is not None:
         feeds = feeds.filter(feeds_on_domain_clause(domain))
@@ -3740,8 +3729,7 @@ def opengraph_parse(url):
 
 
 # The extensions a remote thumbnail may be written under: those we accept from our own users
-# (app/community/util.py:allowed_extensions) except '.heif', plus '.bmp' and '.tiff'. Anything else becomes '.img'
-# (D1327).
+# (app/community/util.py:allowed_extensions) except '.heif', plus '.bmp' and '.tiff'. Anything else becomes '.img'.
 allowed_thumbnail_extensions = ('.gif', '.jpg', '.jpeg', '.png', '.webp', '.heic',
                                 '.mpo', '.avif', '.svg', '.bmp', '.tiff')
 
@@ -3764,15 +3752,14 @@ def url_to_thumbnail_file(filename) -> File:
         return None
 
     if response.status_code == 200:
-        # A media type is case-insensitive (RFC 9110 section 8.3.1), and both tests that follow must see 'image/SVG+XML'
-        # (D1427).
+        # A media type is case-insensitive (RFC 9110 section 8.3.1), and both tests that follow must see
+        # 'image/SVG+XML'.
         content_type = response.headers.get('content-type')
         if content_type:
             content_type = content_type.lower()
         if content_type and content_type.startswith('image'):
-            # Sanitize SVG files to remove potentially dangerous elements. sanitize_svg_bytes raises ValueError on input
-            # it will not sanitize; such a thumbnail is dropped like one that could not be fetched, as edit_post does
-            # not catch the error.
+            # sanitize_svg_bytes raises ValueError on input it will not sanitize; such a thumbnail is dropped like one
+            # that could not be fetched, as edit_post does not catch the error.
             response_content = response.content
             try:
                 if "svg" in content_type:
@@ -3784,8 +3771,8 @@ def url_to_thumbnail_file(filename) -> File:
                         content_type_parts = content_type.split(';')
                         content_type = content_type_parts[0]
                     # The peer chooses the content type, and the file is written where this instance serves it:
-                    # 'image/html' must not become '.html', which is stored XSS (D1327). Pillow reads the content, so
-                    # '.img' still works.
+                    # 'image/html' must not become '.html', which is stored XSS. Pillow reads the content, so '.img'
+                    # still works.
                     subtype = content_type.split('/')[-1].strip().lower()
                     file_extension = '.jpg' if subtype == 'jpeg' else '.' + subtype
                     if file_extension not in allowed_thumbnail_extensions:
@@ -3803,7 +3790,7 @@ def url_to_thumbnail_file(filename) -> File:
                 directory = 'app/static/media/posts/' + new_filename[0:2] + '/' + new_filename[2:4]
             ensure_directory_exists(directory)
             temp_file_path = os.path.join(directory, new_filename + file_extension)
-            # The resize may move temp_file_path to a new extension, leaving this file named by no column (D1345).
+            # The resize may move temp_file_path to a new extension, leaving this file named by no column.
             original_file_path = temp_file_path
 
             with open(temp_file_path, 'wb') as f:
@@ -3819,7 +3806,7 @@ def url_to_thumbnail_file(filename) -> File:
                 final_ext = file_extension.lower()
 
                 # A thumbnail that cannot be processed, or is over REMOTE_THUMBNAIL_PIXEL_CAP, is dropped and its
-                # download deleted: the peer chose those bytes, and this instance would serve them (D1328).
+                # download deleted: the peer chose those bytes, and this instance would serve them.
                 try:
                     with Image.open(temp_file_path) as img:
                         refuse_over_remote_thumbnail_cap(img)
@@ -3860,7 +3847,7 @@ def url_to_thumbnail_file(filename) -> File:
                             os.unlink(path)
                     return None
 
-                # Drop the peer's original bytes (D1345), unless that file is itself the thumbnail.
+                # Drop the peer's original bytes, unless that file is itself the thumbnail.
                 if original_file_path != temp_file_path and \
                         os.path.isfile(original_file_path):
                     os.unlink(original_file_path)
@@ -3908,7 +3895,7 @@ def url_to_thumbnail_file(filename) -> File:
             return File(file_path=thumbnail_512_url, file_written_by_us=True, thumbnail_width=thumbnail_width, width=thumbnail_512_width,
                         height=thumbnail_512_height,
                         thumbnail_height=thumbnail_height, thumbnail_path=thumbnail_170_url,
-                        thumbnail_written_by_us=True,   # our thumbnailer wrote it (follow-up F3)
+                        thumbnail_written_by_us=True,
                         source_url=filename)
 
 
@@ -3979,9 +3966,9 @@ def parse_page(page_url):
 
 
 def current_theme():
-    """The theme a page is shown in (per-domain branding, spec 3.2): a theme being previewed, else the user's own, else
-    `domain_default_theme`. A custom theme (`custom:<id>`) counts only on the domain that owns it (custom themes spec
-    §3.4); a user's pick of one is passed over elsewhere and kept for its own domain."""
+    """The theme a page is shown in: a theme being previewed, else the user's own, else `domain_default_theme`. A custom
+    theme (`custom:<id>`) counts only on the domain that owns it; a user's pick of one is passed over elsewhere and kept
+    for its own domain."""
     domain = current_storefront()
     previewed = theme_preview(domain)
     if previewed is not None:
@@ -4000,8 +3987,8 @@ def domain_default_theme(domain) -> str:
 
 
 def theme_preview(domain) -> str | None:
-    """The theme the logged-in theme holder is previewing on `domain` (custom themes spec §3.5), or None. A preview
-    of a theme that no longer counts here, or by someone who no longer manages the domain's themes, is ended."""
+    """The theme the logged-in theme holder is previewing on `domain`, or None. A preview of a theme that no longer
+    counts here, or by someone who no longer manages the domain's themes, is ended."""
     preview = flask.session.get(THEME_PREVIEW) if has_request_context() else None
     if not isinstance(preview, dict) or preview.get('domain_id') != domain.id:
         return None
@@ -4049,8 +4036,7 @@ def theme_stylesheet_url(identifier: str | None) -> str | None:
 
 
 def theme_script_url() -> str | None:
-    """The scripts.js a page loads: the custom theme in effect's own (theme code spec §3.3), else its base theme's,
-    else None. Never both."""
+    """The scripts.js a page loads: the custom theme in effect's own, else its base theme's, else None. Never both."""
     custom = custom_theme_here(current_theme(), current_storefront())
     if custom is not None and custom.script:
         return url_for('custom_themes.script', theme_id=custom.id, v=theme_version(custom))
@@ -4083,9 +4069,8 @@ def theme_list():
 
 
 def theme_choices(domain_id: int | None, current: str | None = '') -> list[tuple[str, str]]:
-    """What a theme picker for something on domain `domain_id` offers (custom themes spec §3.4): `theme_list()`, then
-    that domain's custom themes. A retired one only when it is `current`, the saved value, so a form saved unchanged
-    keeps it (CT9)."""
+    """What a theme picker for something on domain `domain_id` offers: `theme_list()`, then that domain's custom themes.
+    A retired one only when it is `current`, the saved value, so a form saved unchanged keeps it."""
     custom = [(custom_identifier(theme.id), _('%(name)s (custom)', name=theme.name))
               for theme in custom_themes_for(domain_id, include_retired=False)] if domain_id is not None else []
     retired = custom_theme_here(current, domain_by_id(domain_id)) if domain_id is not None else None
@@ -4116,7 +4101,6 @@ def remove_tracking_from_link(url):
     try:
         parsed_url = urlparse(url)
     except ValueError:
-        # Malformed netloc: nothing to rewrite.
         return url
 
     if parsed_url.netloc == 'youtu.be':
@@ -4150,7 +4134,6 @@ def fixup_url(url):
     try:
         parsed_url = urlparse(url)
     except ValueError:
-        # Malformed netloc: nothing to fix up.
         return url, url
 
     # fixup embed_url for peertube videos shared outside of the channel
@@ -4321,7 +4304,7 @@ def read_language_choices() -> List[tuple]:
 
 def actor_contains_blocked_words(actor: str):
     """Whether an actor name contains a word the admin has blocked. A blank line in the setting is skipped: '' is in
-    every name (D1388)."""
+    every name."""
     actor = actor.lower().strip()
     blocked_words = get_setting('actor_blocked_words')
     if blocked_words and blocked_words.strip() != '':
@@ -4341,7 +4324,7 @@ def actor_profile_contains_blocked_words(user: User) -> bool:
     if blocked_words and blocked_words.strip() != '':
         for blocked_word in blocked_words.split('\n'):
             blocked_word = blocked_word.lower().strip()
-            # a blank line would match every bio (D1388)
+            # a blank line would match every bio
             if not blocked_word:
                 continue
             if user.about_html and blocked_word in user.about_html.lower():
@@ -4359,8 +4342,8 @@ def add_to_modlog(action: str, actor: User, target_user: User = None, reason: st
                   link: str = '', link_text: str = '', site_domain_id: int | None = None, public: bool = True,
                   remove_data: bool | None = None):
     """Add an entry to the moderation log, commit, and tell a local author when the action is one they are told of
-    (MODERATION_NOTICE_ACTIONS). `site_domain_id` is the domain a scoped grant acted under (RB9). `public` False keeps
-    the entry out of a public modlog whatever the setting (a private community's theme). Raises on an unknown action."""
+    (MODERATION_NOTICE_ACTIONS). `site_domain_id` is the domain a scoped grant acted under. `public` False keeps the
+    entry out of a public modlog whatever the setting (a private community's theme). Raises on an unknown action."""
     if action not in ModLog.action_map.keys():
         raise Exception('Invalid action: ' + action)
     if actor.is_instance_admin() or user_access('view modlog', actor.id, on=community or target_user):
@@ -4369,12 +4352,12 @@ def add_to_modlog(action: str, actor: User, target_user: User = None, reason: st
         action_type = 'mod'
     community_id = community.id if community else None
     target_user_id = target_user.id if target_user else None
-    if site_domain_id is None and (community or target_user):   # RB9: the domain the action was about
+    if site_domain_id is None and (community or target_user):  # the domain the action was about
         site_domain_id = permissions.home_domain_id(community or target_user)
-    # The modlog can be public, so content only some viewers may see (D19) is not named by its title or body.
+    # The modlog can be public, so content only some viewers may see is not named by its title or body.
     if any(obj is not None and (obj.visibility or 'public') not in OPEN_VISIBILITIES
            for obj in (post, reply, reply.post if reply else None)):
-        link_text = 'followers-only content'  # the target user is kept; readers who are not admins never see it (R3)
+        link_text = 'followers-only content'  # the target user is kept; readers who are not admins never see it
     post_id = post.id if post else None
     reply_id = reply.id if reply else None
     reason = shorten_string(reason, 512)
@@ -4412,8 +4395,8 @@ def _moderation_notice_title(action: str, action_type: str, community: Community
 
 def _tell_author(action: str, action_type: str, actor: User, author: User | None, community: Community | None,
                  post: Post | None, reply: PostReply | None, reason: str) -> None:
-    """Tell a local author that a moderator or admin acted on their content (spec 2026-11-03-rbac-design.md, follow-up
-    3), without saying who. A remote author is told by their own server, from the activity sent there."""
+    """Tell a local author that a moderator or admin acted on their content, without saying who. A remote author is told
+    by their own server, from the activity sent there."""
     post = post or (reply.post if reply else None)
     if post is None or author is None or author.id == actor.id or not author.is_local():
         return
@@ -4441,8 +4424,8 @@ def post_labels(post: Post) -> dict:
 
 
 def record_label_change(post: Post, before: dict, actor: User) -> None:
-    """A change to someone else's labels goes in the modlog and tells a local author (spec 2026-11-03-rbac-design.md,
-    follow-up 2). The reason says what changed, and stays in English as the modlog's other records do."""
+    """A change to someone else's labels goes in the modlog and tells a local author. The reason says what changed, and
+    stays in English as the modlog's other records do."""
     after = post_labels(post)
     if after == before or actor.id == post.user_id:
         return
@@ -4504,7 +4487,7 @@ def authorise_api_user(auth, return_type=None, id_match=None) -> User | dict | i
         if user.ap_id is not None or not user.verified or user.banned is True or user.deleted is True \
                 or user.login_disabled or user_email_refused(user):
             raise ApiAuthError('incorrect_login')
-        if user.access_has_lapsed():   # M12: renewing is the web page's
+        if user.access_has_lapsed():  # renewing is the web page's
             raise Exception('access_lapsed')
         if user.password_updated_at:
             changed = user.password_updated_at.replace(tzinfo=timezone.utc)   # stamped naive, in UTC (utcnow)
@@ -4656,7 +4639,7 @@ def download_defeds(defederation_subscription_id: int, domain: str, replace: boo
 
 
 @celery.task
-@acting_as_primary()   # instance-level: the primary domain's, whoever queued it (plan C3)
+@acting_as_primary()  # instance-level: the primary domain's, whoever queued it
 def download_defeds_worker(defederation_subscription_id: int, domain: str, replace: bool = False):
     session = get_task_session()  # noqa: F811
     try:
@@ -4739,7 +4722,7 @@ NODEINFO_MAX_BYTES = 64 * 1024   # a nodeinfo document is a few hundred bytes
 
 def remote_instance_software(remote_url: str, timeout: float | None = None) -> str:
     """Return a remote instance's software name, lowercased, from its nodeinfo 2.0/2.1, or from NodeInfo2
-    (/.well-known/x-nodeinfo2) when it advertises neither: Castopod 1.13.5 serves only that (interop D24).
+    (/.well-known/x-nodeinfo2) when it advertises neither: Castopod 1.13.5 serves only that.
 
     Raises when neither names the software. `timeout`, in seconds, caps the whole read (every request together, no
     retry); None keeps get_request's own timeouts."""
@@ -4771,7 +4754,7 @@ def remote_instance_software(remote_url: str, timeout: float | None = None) -> s
 
 def _nodeinfo_href_on_host(href, remote_url: str) -> bool:
     """Whether a nodeinfo 2.x `href` is https on remote_url's own host: a host may not make this server fetch a URL on
-    another host (interop D24 security review)."""
+    another host."""
     if not isinstance(href, str) or not href.lower().startswith('https://'):
         return False
     href_host = (url_host(href) or '').lower().rstrip('.')
@@ -4952,7 +4935,6 @@ def dedupe_post_ids(post_ids: List[Tuple[int, Optional[List[int]], int, int]], l
 
             # Only proceed if we have posts to consider
             if all_related_posts:
-                # Only keep related posts that actually exist in post_ids
                 all_related_posts = [pid for pid in all_related_posts if pid in post_info]
 
                 # Only perform deduplication if we have at least 2 related posts
@@ -5093,8 +5075,8 @@ def get_deduped_post_ids(result_id: str, community_ids: List[int], sort: str, ha
     else:
         post_id_where.append('c.private is false ')
 
-    # Local-only posts are for logged-in readers only (spec §3.4), and only on their own domain (follow-up F6); an
-    # RSS view passes its token's answer instead. Never empty: a post hidden from the whole site is hidden everywhere
+    # Local-only posts are for logged-in readers only, and only on their own domain; an RSS view passes its token's
+    # answer instead. Never empty: a post hidden from the whole site is hidden everywhere
     post_id_where.append(f"NOT {hidden_here_sql('p', Post, show_local_only)} ")
 
     # filter out nsfw and nsfl if desired
@@ -5270,7 +5252,7 @@ def get_instance_stickies(community_ids: List[int], sort: str):
     # Check each post in turn and only return list of posts that should be displayed
     if current_user.is_anonymous:
         for post in posts:
-            if hidden_here(post):  # for logged-in readers only (spec §3.4)
+            if hidden_here(post):  # for logged-in readers only
                 continue
             # Only show NSFW/NSFL to anon users if content warning enabled
             if not current_app.config['CONTENT_WARNING']:
@@ -5295,7 +5277,7 @@ def get_instance_stickies(community_ids: List[int], sort: str):
 
         for post in posts:
             # All the different reasons a post might be filtered out
-            # Hidden here: another domain's local-only post (follow-up F6)
+            # Hidden here: another domain's local-only post
             if hidden_here(post):
                 continue
             # Community not in main feed view filter
@@ -5511,7 +5493,7 @@ def filtered_out_communities(user: User) -> List[int]:
 @cache.memoize(timeout=300)
 def retrieve_image_hash(image_url):
     def fetch_hash(retries_left):
-        # The endpoint's answer is checked for shape: a hash we cannot obtain is no hash, not an exception (D1336).
+        # The endpoint's answer is checked for shape: a hash we cannot obtain is no hash, not an exception.
         try:
             response = get_request(current_app.config['IMAGE_HASHING_ENDPOINT'], {'image_url': image_url})
             if response.status_code == 200:
@@ -5526,7 +5508,7 @@ def retrieve_image_hash(image_url):
                     return None
                 if quality >= 70:
                     pdq_hash = result.get('pdq_hash_binary', '')
-                    # Stripped, as hash_matches_blocked_image compares it exactly (D1402).
+                    # Stripped, as hash_matches_blocked_image compares it exactly.
                     return pdq_hash.strip() if isinstance(pdq_hash, str) else None
             elif response.status_code == 429 and retries_left > 0:
                 sleep(random.uniform(1, 3))
@@ -5551,9 +5533,8 @@ def hash_matches_blocked_image(hash: str) -> bool:
     # the hamming distance is a value between 0 and 256 indicating how many bits are different.
     # 15 is the number of different bits we will accept. Anything less than that and we consider the images to be the same.
 
-    # only accept a string with 0 and 1 in it. This makes it safe to use sql injection-prone code below, which greatly
-    # simplifies the conversion of binary strings `fullmatch`, not `match`: `$` also matches before a trailing newline,
-    # which Postgres refuses (D1402).
+    # Only 0s and 1s, which makes the SQL built from the string below safe. `fullmatch`, not `match`: `$` also matches
+    # before a trailing newline, which Postgres refuses.
     if not BINARY_RE.fullmatch(hash):
         current_app.logger.warning(f"Invalid binary hash: {hash}")
         return False
@@ -5564,7 +5545,6 @@ def hash_matches_blocked_image(hash: str) -> bool:
 
 
 def posts_with_blocked_images() -> List[int]:
-    # A post's own image and the images of its gallery (post_file) are both held to the blocked hashes
     sql = """
     SELECT DISTINCT post.id
     FROM post
@@ -5585,7 +5565,7 @@ def posts_with_blocked_images() -> List[int]:
 
 def recipients_for(permission: str, on=None) -> List[User]:
     """The accounts told of something `permission` deals with: the admins, its instance-wide holders and its holders on
-    `on`'s domain (app.permissions.recipient_ids; spec 2026-11-03-rbac-design.md, Notifications)."""
+    `on`'s domain (app.permissions.recipient_ids)."""
     ids = permissions.recipient_ids(permission, on=on)
     return User.query.filter(User.id.in_(ids)).order_by(User.id).all() if ids else []
 
@@ -5605,8 +5585,7 @@ def notify_admin(title, url, author_id, notif_type, subtype, targets):
 
 def reachable_community_ids(permission: str, user_id: int) -> set[int] | None:
     """The communities whose reports and content this user deals with: None (every one) for an instance-wide holder of
-    `permission`; otherwise those they moderate and, under a grant on some domains, those homed there (spec
-    2026-11-03-rbac-design.md, What scoped holders see)."""
+    `permission`; otherwise those they moderate and, under a grant on some domains, those homed there."""
     domains = permissions.domains_for(permission, user_id)
     if domains is None:
         return None
@@ -5648,7 +5627,7 @@ def post_destination_sections():
     moderating and joined. Every one is also in possible_communities(), which main.add_post checks a pick against."""
     user_id = current_user.get_id()
     favorites = Community.query.filter(Community.id.in_(favorite_communities(user_id))).order_by(Community.title).all()
-    favorites, moderating, joined = plain_names.plain_communities(   # none hidden here (follow-up F6); one per name if plain
+    favorites, moderating, joined = plain_names.plain_communities(  # none hidden here; one per name if plain
         shown_here(favorites), shown_here(moderating_communities(user_id)), shown_here(joined_communities(user_id)))
     return [('favorites', _('Favorites'), favorites),
             ('moderating', _('Moderating'), moderating),
@@ -5662,7 +5641,7 @@ def possible_communities(plain: bool = True):
     favorites = favorite_communities(current_user.get_id())
     if len(favorites):
         favorites = Community.query.filter(Community.id.in_(favorites)).order_by(Community.title).all()
-    joined = shown_here(joined_communities(current_user.get_id()))   # none hidden here (follow-up F6)
+    joined = shown_here(joined_communities(current_user.get_id()))  # none hidden here
     moderating = shown_here(moderating_communities(current_user.get_id()))
     comms = []
     already_added = set()
@@ -5794,15 +5773,15 @@ _NOTIFS_CHANGED = 'notifs_changed'   # session.info: the accounts whose unread c
 
 
 def _publish_notifs_changed(user_id) -> None:
-    # a change, not the count: the count depends on the storefront the page is on, so the page asks for its own
-    # (/notifications/unread_count, follow-up F6)
+    """Tells `user_id`'s open pages that their unread count changed. Not the count itself: it depends on the storefront
+    the page is on, so the page asks for its own (/notifications/unread_count)."""
     publish_sse_event(f"notifications:{user_id}", json.dumps({'notifs_changed': True}))
 
 
 @event.listens_for(User.unread_notifications, 'set')
 def on_unread_notifications_set(target, value, oldvalue, initiator):
-    """Publish the change once its transaction commits, so the page's fetch of the count reads the new one (re-review 4,
-    M4). An account in no session is announced at once."""
+    """Publish the change once its transaction commits, so the page's fetch of the count reads the new one.
+    An account in no session is announced at once."""
     if value != oldvalue and current_app.config['NOTIF_SERVER']:
         session = object_session(target)
         if session is None:
@@ -5814,7 +5793,7 @@ def on_unread_notifications_set(target, value, oldvalue, initiator):
 @event.listens_for(Session, 'after_commit')
 def publish_changed_notification_counts(session):
     """One event per account whose count the committed transaction changed. Nothing on a savepoint's release: the events
-    wait for the outermost commit (re-review 5, m2). An account never written has no row to announce."""
+    wait for the outermost commit. An account never written has no row to announce."""
     if session.in_nested_transaction():
         return
     for target in session.info.pop(_NOTIFS_CHANGED, {}).values():
@@ -5828,8 +5807,7 @@ def publish_changed_notification_counts(session):
 
 @event.listens_for(Session, 'after_soft_rollback')
 def forget_changed_notification_counts(session, previous_transaction):
-    """A rolled-back change is never announced. A savepoint's rollback leaves the outer transaction's events alone
-    (re-review 5, m2)."""
+    """A rolled-back change is never announced. A savepoint's rollback leaves the outer transaction's events alone."""
     if previous_transaction.parent is None:
         session.info.pop(_NOTIFS_CHANGED, None)
 
@@ -5840,14 +5818,14 @@ def publish_sse_event(key, value):
 
 
 def apply_feed_url_rules(self):
-    # D1436: a feed's address pasted from the url bar starts with /f/, which is not part of its name
+    # a feed's address pasted from the url bar starts with /f/, which is not part of its name
     if self.url.data.strip().lower().startswith('/f/'):
         self.url.data = self.url.data.strip()[3:]
     if '-' in self.url.data.strip():
         self.url.errors.append(_l('- cannot be in Url. Use _ instead?'))
         return False
 
-    # D697: an admin editing someone else's feed sets owner_user_name; a private feed's suffix is its owner's
+    # an admin editing someone else's feed sets owner_user_name; a private feed's suffix is its owner's
     owner_user_name = getattr(self, 'owner_user_name', current_user.user_name).lower()
     if not self.public.data and not '/' in self.url.data.strip():
         self.url.data = self.url.data.strip().lower() + '/' + owner_user_name
@@ -6159,7 +6137,7 @@ def rewrite_href(url: str) -> str:
         if community and not community.is_local():
             url = f'/c/{community.link()}'
     else:
-        # U-rewrite-href-post: a matched Post rewrites to its local url, like the post, reply and community rules
+        # a matched Post rewrites to its local url, like the post, reply and community rules
         post = Post.get_by_ap_id(url)
         if post:
             return post.slug if post.slug else f'/post/{post.id}'
@@ -6327,7 +6305,7 @@ def get_site_as_dict() -> dict:
     # return the Site as a dict so that it can be serialized by flask-caching
     site = db.session.get(Site, 1)
     if site is None:
-        # D911: no request can be served without a Site row, so make the default one rather than fail every page
+        # no request can be served without a Site row, so make the default one rather than fail every page
         current_app.logger.warning('No Site row found; creating Site(id=1) with defaults')
         private_key, public_key = RsaKeys.generate_keypair()
         site = Site(id=1, private_key=private_key, public_key=public_key)
@@ -6419,7 +6397,7 @@ def is_invalid_get_request_uri(uri):
         if f.scheme not in ("http", "https"):
             return True
 
-        # furl keeps an IPv6 literal's brackets, which ip_address and getaddrinfo refuse (D1358).
+        # furl keeps an IPv6 literal's brackets, which ip_address and getaddrinfo refuse.
         host = f.host
         if host.startswith('[') and host.endswith(']'):
             host = host[1:-1]
@@ -6450,8 +6428,8 @@ def is_invalid_get_request_uri(uri):
                 ips.append(ipaddress.ip_address(ip_str))
 
         # is_refused_address covers more than `not is_global`, which lets IPv4-compatible, NAT64 and multicast addresses
-        # through (D1358). The request resolves the name again, so app/pinned_http.py applies the same test to the
-        # connection itself, against DNS rebinding (R162).
+        # through. The request resolves the name again, so app/pinned_http.py applies the same test to the connection
+        # itself, against DNS rebinding.
         if any(is_refused_address(ip) for ip in ips):
             return True
 
@@ -6713,7 +6691,7 @@ def months_since(dt: datetime):
 
 
 class TaskError(Exception):
-    """Raised by app/shared/tasks/ when a task is given arguments it cannot act on (D315)."""
+    """Raised by app/shared/tasks/ when a task is given arguments it cannot act on."""
 
 
 def build_gallery_thumbnail(files: list[str], post, return_file_id=True):

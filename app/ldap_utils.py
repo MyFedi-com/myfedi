@@ -35,15 +35,8 @@ def _bind_for_login(dn: str, password: str) -> tuple[Optional[Connection], bool]
         logger.info("LDAP_SERVER not configured, skipping LDAP operations")
         return None, False
 
-    # D1147. A simple bind carrying an empty password is an UNAUTHENTICATED
-    # bind, which RFC 4513 says a server should treat as anonymous -- and an
-    # anonymous bind succeeds. So `login_with_ldap(name, '')` came back with
-    # an email address for a password nobody checked. Measured:
-    #
-    #     PROBE ax3 result: 'someone@example.com' | bind password: ''
-    #
-    # The login form's own `Length(min=8)` keeps the web arm off this path;
-    # the refusal belongs here, where every caller passes through.
+    # A simple bind with an empty password is an unauthenticated bind, which RFC 4513 has a server treat as anonymous,
+    # and an anonymous bind succeeds: any name would log in with ''. Refused here, where every caller passes through.
     if not password or not password.strip():
         logger.error("refusing an LDAP bind with an empty password")
         return None, False
@@ -56,14 +49,14 @@ def _bind_for_login(dn: str, password: str) -> tuple[Optional[Connection], bool]
             get_info=ALL
         )
         # Nothing is sent while the connection is made: a simple bind carries the password in the clear, so with
-        # LDAP_USE_TLS the StartTLS goes first and the bind only on the encrypted connection
+        # LDAP_USE_TLS the StartTLS goes first and the bind only on the encrypted connection.
         conn = Connection(server, user=dn, password=password, auto_bind=False)
         if current_app.config.get('LDAP_USE_TLS', False):
             try:
-                if not conn.start_tls():   # ldap3 can answer False rather than raise: still in the clear
+                if not conn.start_tls():  # ldap3 can answer False rather than raise: still in the clear
                     raise LDAPException(f"StartTLS failed: {conn.result}")
             except Exception:
-                conn.unbind()   # no bind was made and none will be: the connection it opened is closed
+                conn.unbind()  # no bind was made and none will be
                 raise
         bound = bool(conn.bind())
         if not bound:
@@ -102,10 +95,8 @@ def sync_user_to_ldap(username: str, email: str, password: Optional[str]) -> boo
 
     try:
         base_dn = current_app.config.get('LDAP_BASE_DN', '')
-        # D1145's write end. Measured: `PROBE ax8 search: '(uid=bob)(uid=*)'
-        # | added: 'uid=bob)(uid=*,dc=example,dc=com'` -- a name carrying
-        # filter syntax both widened the search and chose the DN of the entry
-        # that was then created.
+        # Escaped in both places: a name carrying filter syntax would widen the search and choose the DN of the entry
+        # created below.
         user_filter = current_app.config.get('LDAP_WRITE_USER_FILTER', '(uid={username})').format(
             username=escape_filter_chars(username))
 
@@ -190,17 +181,9 @@ def login_with_ldap(user_name: str, password: str) -> str | bool:
     base_dn = current_app.config.get('LDAP_BASE_DN', '')
     user_name_attr = current_app.config.get('LDAP_READ_ATTR_USERNAME', 'uid')
 
-    # D1145, D1146. The name is whatever was typed into the login form, which
-    # carries `DataRequired` and nothing else, and it went into both a DN and
-    # a search filter unescaped. Measured:
-    #
-    #     PROBE ax1 result: 'someone@example.com' | search: '(uid=*)'
-    #     PROBE ax2 bind dn: 'uid=bob,ou=admins,dc=example,dc=com'
-    #
-    # `(uid=*)` matches every entry in the directory and the code takes
-    # `entries[0]`, so the address it answers with -- the address the local
-    # account is then created around -- belongs to whoever happens to sort
-    # first. The DN chooses which subtree the bind is attempted against.
+    # The name is whatever was typed into the login form, so it is escaped for the DN here and for the search filter
+    # below. Otherwise `*` matches every entry, and the account would be made around the first one's address, and a ','
+    # chooses the subtree the bind is tried against.
     full_dn = f"{user_name_attr}={escape_rdn(user_name)},{base_dn}"
 
     conn, bound = _bind_for_login(full_dn, password)
@@ -208,8 +191,8 @@ def login_with_ldap(user_name: str, password: str) -> str | bool:
         return False
 
     # The search runs whether or not the bind worked, on the same connection (anonymous after a failed bind), and a
-    # failed bind's results are thrown away: a right and a wrong password then cost the same round trips, so timing
-    # does not tell them apart (onion task 9, M1). The answer and every side effect are as before.
+    # failed bind's results are thrown away: a right and a wrong password then cost the same round trips, so timing does
+    # not tell them apart.
     try:
         user_filter = current_app.config.get('LDAP_READ_USER_FILTER', '(uid={username})').format(
             username=escape_filter_chars(user_name))

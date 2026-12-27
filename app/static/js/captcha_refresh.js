@@ -1,8 +1,13 @@
-// The registration captcha's "New code" button (usability A11). A code that is hard to read, or to hear, can be swapped
-// for another without losing what the form already holds: the button asks /auth/captcha for a fresh uuid, image and
-// audio and puts them in place, empties the answer box and moves focus to it. The button is drawn hidden and only this
-// script shows it, so without JavaScript there is no button that does nothing. A status line tells a screen reader
-// what happened.
+/**
+ * The registration captcha's "New code" button: a code that is hard to read, or to hear, can be swapped for another
+ * without losing what the form already holds. The button is drawn hidden and only this script shows it, so without
+ * JavaScript there is no button that does nothing.
+ */
+
+/**
+ * Makes the button ask its data-url for a fresh uuid, image and audio, put them in place, empty the answer box and
+ * move focus to it. A status line tells a screen reader what happened. Returns false where there is no button.
+ */
 export function setupCaptchaRefresh({ document, fetch }) {
     const button = document.getElementById('captcha-refresh-button');
     if (!button) {

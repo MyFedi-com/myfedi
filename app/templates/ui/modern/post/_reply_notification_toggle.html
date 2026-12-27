@@ -1,4 +1,5 @@
-{#- Notifications about replies to a comment (plan P1 task 8): the post toggle's twin. -#}
+{#- Notifications about replies to a comment: the post toggle's twin. Included by post/_post_reply_teaser.html and
+    user/alerts.html, and rendered again by app/shared/reply.py. Takes `comment`. -#}
 {% set reply = comment['comment'] -%}
 {% set on = reply.notify_new_replies(current_user.id) -%}
 <form method="post" action="{{ url_for('post.post_reply_notification', post_reply_id=reply.id) }}" class="m-inline-form"

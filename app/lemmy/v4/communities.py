@@ -1,7 +1,6 @@
-"""Communities in Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §3): reading, listing, editing, following and
-running them, their tags (PieFed's flair, §9 V3) and reports, over v3's code or alpha's handlers with their permission
-checks. Lemmy's visibility and vote settings are taken where PieFed has the same thing, and refused where it has not.
-"""
+"""Communities in Lemmy 1.0's API: reading, listing, editing, following and running them, their tags (PieFed's flair)
+and reports, over v3's code or alpha's handlers with their permission checks. Lemmy's visibility and vote settings are
+taken where PieFed has the same thing, and refused where it has not."""
 import random
 
 from flask import current_app, request
@@ -32,15 +31,16 @@ from app.shared.report import reopen_report, resolve_report
 from app.utils import authorise_api_user, can_moderate, community_membership_private
 
 LISTINGS = {'all': 'All', 'local': 'Local', 'subscribed': 'Subscribed', 'moderator_view': 'ModeratorView',
-            'suggested': 'All'}   # Lemmy's suggested multi-community has no match among communities: all of them
+            'suggested': 'All'}  # `suggested` has no match among communities: all of them
 DOWNVOTES = {'all': DOWNVOTE_ACCEPT_ALL, 'local': DOWNVOTE_ACCEPT_INSTANCE, 'subscribed': DOWNVOTE_ACCEPT_MEMBERS,
              'disable': DOWNVOTE_ACCEPT_NONE}
 VOTE_FIELDS = ('post_upvotes', 'post_downvotes', 'comment_upvotes', 'comment_downvotes')
 DEFAULT_LIMIT = 20
-REASON_LENGTH = 256   # a report's reasons, as stored
+REASON_LENGTH = 256  # the column's
 
 
 def _integer(fields: dict, name: str) -> int:
+    """A required integer field; raises invalid_request for one missing or of another type, true and false included."""
     value = fields.get(name)
     if not isinstance(value, int) or isinstance(value, bool):
         raise Exception('invalid_request')
@@ -48,13 +48,14 @@ def _integer(fields: dict, name: str) -> int:
 
 
 def _community_response(alpha: dict):
+    """CommunityResponse, from alpha's."""
     return answer({'community_view': shapes.community_view(alpha['community_view']), 'discussion_languages': []})
 
 
 def _visibility(fields: dict, editing: bool) -> dict:
     """Lemmy's visibility as PieFed's settings: public, and local-only (federating nowhere), and on an edit PieFed's
-    private (members only, which is local-only too). A private community that federates, or an unlisted one, PieFed
-    has not."""
+    private (members only, which is local-only too). A private community that federates, or an unlisted one, PieFed has
+    not, so those are refused with not_supported."""
     visibility = fields.get('visibility')
     if visibility is None:
         return {}
@@ -109,6 +110,7 @@ def get_community_details():
 
 
 def _viewer() -> int | None:
+    """The signed-in person's id; None for a request without a token."""
     auth = arguments.auth()
     return authorise_api_user(auth) if auth else None
 
@@ -169,11 +171,12 @@ def create_community():
     raw = _fields(fields, editing=False)
     raw.setdefault('title', fields.get('name'))
     data = CreateCommunityRequest().load(raw, unknown=EXCLUDE)
-    with limiter.shared_limit(COMMUNITY_LIMIT, scope=COMMUNITY_SCOPE, exempt_when=is_trusted_request):   # alpha's
+    with limiter.shared_limit(COMMUNITY_LIMIT, scope=COMMUNITY_SCOPE, exempt_when=is_trusted_request):
         return _community_response(post_community(arguments.auth(), data))
 
 
 def _a_community(fields: dict, name: str = 'community_id') -> Community:
+    """The community a field of the request names; not_found for none, or for one hidden here."""
     community = found_here(Community, _integer(fields, name))
     if community is None:
         raise Exception('not_found')
@@ -198,11 +201,13 @@ def delete_community():
 
 @bp.route('/community/follow', methods=['POST'])
 def follow_community():
+    """Joins a community, or leaves it."""
     return _community_response(post_community_follow(arguments.auth(), arguments.body(FollowCommunityRequest)))
 
 
 @bp.route('/community/mod', methods=['POST'])
 def add_community_moderator():
+    """Makes a person a moderator of a community, or takes that away."""
     alpha = post_community_mod(arguments.auth(), arguments.body(ModCommunityRequest))
     return answer({'moderators': [shapes.moderator_view(row) for row in alpha['moderators']]})
 
@@ -222,13 +227,14 @@ def transfer_community():
                    'discussion_languages': []})
 
 
-# CommunityNotificationsMode as PieFed's subscription to a community's new posts: replies and mentions are what one
-# is notified of anyway; PieFed cannot mute a community's replies to the person
 SUBSCRIBED = {'all_posts': True, 'all_posts_and_comments': True, 'replies_and_mentions': False}
 
 
 @bp.route('/community/notifications', methods=['PUT'])
 def edit_community_notifications():
+    """Lemmy's CommunityNotificationsMode as PieFed's subscription to a community's new posts. Replies and mentions are
+    notified of anyway, so asking for those alone ends the subscription. `mute` is refused: PieFed cannot mute a
+    community's replies to the person."""
     fields = arguments.fields()
     mode = fields.get('mode')
     if mode == 'mute':
@@ -241,7 +247,7 @@ def edit_community_notifications():
 
 
 def _color(fields: dict) -> dict:
-    """Lemmy's tag colour as the flair's background (spec §9 V3)."""
+    """Lemmy's tag colour as the flair's background; nothing when the request names none."""
     if 'color' not in fields:
         return {}
     if fields['color'] not in shapes.TAG_COLORS:
@@ -264,6 +270,7 @@ def create_community_tag():
 
 @bp.route('/community/tag', methods=['PUT'])
 def edit_community_tag():
+    """Changes a tag's display name or colour (alpha's flair edit, with its permission check)."""
     fields = arguments.fields()
     data = {'flair_id': _integer(fields, 'tag_id'), **_color(fields)}
     if isinstance(fields.get('display_name'), str) and fields['display_name'].strip():
@@ -316,27 +323,31 @@ def _remove_image(field: str):
 
 @bp.route('/community/icon', methods=['POST'])
 def upload_community_icon():
+    """Sets the community's icon."""
     return _set_image('icon_url')
 
 
 @bp.route('/community/icon', methods=['DELETE'])
 def delete_community_icon():
+    """Removes the community's icon."""
     return _remove_image('icon_url')
 
 
 @bp.route('/community/banner', methods=['POST'])
 def upload_community_banner():
+    """Sets the community's banner."""
     return _set_image('banner_url')
 
 
 @bp.route('/community/banner', methods=['DELETE'])
 def delete_community_banner():
+    """Removes the community's banner."""
     return _remove_image('banner_url')
 
 
 @bp.route('/community/pending_follows/list')
 def list_community_pending_follows():
-    """PieFed asks no approval of a follow from a Lemmy client (spec §7): none waits."""
+    """Always empty: PieFed asks no approval of a follow from a Lemmy client."""
     authorise_api_user(arguments.auth())
     paging.arguments()
     return answer(paging.paged([], False))
@@ -344,6 +355,7 @@ def list_community_pending_follows():
 
 @bp.route('/community/pending_follows/approve', methods=['POST'])
 def approve_community_pending_follow():
+    """Not supported, as none ever waits (list_community_pending_follows)."""
     authorise_api_user(arguments.auth())
     raise Exception('not_supported')
 
@@ -397,7 +409,7 @@ def resolve_community_report():
     if report is None:
         raise Exception('not_found')
     if not fields['resolved']:
-        reopen_report(report, user)   # the queue's Reopen (spec 2026-11-30-peertube-pixelfed-completion §14.12)
-    elif report.status in (REPORT_STATE_NEW, REPORT_STATE_ESCALATED):   # one already closed is answered as it is
+        reopen_report(report, user)
+    elif report.status in (REPORT_STATE_NEW, REPORT_STATE_ESCALATED):
         resolve_report(report, also_resolve_others=False, actor=user, note=fields.get('conclusion') or '')
     return answer({'community_report_view': community_report_view(report)})

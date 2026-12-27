@@ -1,4 +1,5 @@
-"""The daily discovery refresh (interop D24): `flask refresh_discovery`, from daily.sh. Never on a request."""
+"""The daily discovery refresh, `flask refresh_discovery`: reads every directory source, stores its entries and drops
+the expired. Never run on a request."""
 from datetime import timedelta
 from urllib.parse import urlparse
 
@@ -17,11 +18,11 @@ from app.tables.discovery import DiscoveryEntry
 EXPIRY_DAYS = 30
 MAX_PER_HOST = 20
 MAX_PER_SOURCE = 500
-# index.castopod.org lists about 1900 podcasts, and the whole index is kept
+# The whole Castopod index is kept: about 1900 podcasts
 SOURCE_LIMITS = {castopod.SOURCE: 2500}
-# Big Castopod hosts list 60-90 podcasts each (owner's ruling 2026-10-05); every other source keeps MAX_PER_HOST
+# Big Castopod hosts list 60-90 podcasts each
 HOST_LIMITS = {castopod.SOURCE: 100}
-HOST_LIMIT = 255  # DiscoveryEntry.host is String(255)
+HOST_LIMIT = 255  # the length of DiscoveryEntry.host
 
 FETCHERS = {
     peertube.SOURCE: peertube.fetch_peertube_channels,
@@ -35,15 +36,17 @@ _UPDATED = ('kind', 'platform', 'name', 'host', 'avatar_url', 'followers', 'nsfw
 
 
 def _utf8_length(value: str) -> int:
-    # surrogatepass: a lone surrogate from a peer's JSON is measured here rather than raising
+    """The length in UTF-8 bytes; a lone surrogate from a peer's JSON is counted, not raised."""
     return len(value.encode('utf-8', 'surrogatepass'))
 
 
 def source_limit(source: str) -> int:
+    """The most entries kept from one source."""
     return SOURCE_LIMITS.get(source, MAX_PER_SOURCE)
 
 
 def host_limit(source: str) -> int:
+    """The most entries kept from one host of a source."""
     return HOST_LIMITS.get(source, MAX_PER_HOST)
 
 
@@ -61,10 +64,9 @@ def clean_entries(entries, exclude, limit: int | None = None, per_host_limit: in
                 or entry.get('platform') not in PLATFORMS:
             continue
         if isinstance(entry.get('actor_url'), str) and _utf8_length(entry['actor_url']) > URL_LIMIT:
-            # DiscoveryEntry.actor_url is String(URL_LIMIT) under a unique B-tree index, whose entries are limited
-            # to about 2704 bytes: one such row would fail the source's whole upsert, so it is dropped here. Bytes,
-            # not characters, because a multi-byte url within URL_LIMIT characters can still exceed the index.
-            # The url itself is not logged; it may be huge.
+            # The unique index on actor_url takes about 2704 bytes, and one longer row would fail the whole upsert.
+            # Bytes, as a multi-byte URL within URL_LIMIT characters can exceed that. The URL is not logged: it may be
+            # huge.
             current_app.logger.info(f'discovery: {entry.get("source")} entry skipped: over-long actor_url '
                                     f'({_utf8_length(entry["actor_url"])} bytes)')
             continue
@@ -77,7 +79,7 @@ def clean_entries(entries, exclude, limit: int | None = None, per_host_limit: in
             continue
         seen.add(actor_url)
         per_host[host] = per_host.get(host, 0) + 1
-        known = {key: entry.get(key) for key in sources.ENTRY_KEYS}   # a peer's extra keys are not carried on
+        known = {key: entry.get(key) for key in sources.ENTRY_KEYS}
         kept.append({**known, 'actor_url': actor_url, 'name': name, 'host': host,
                      'avatar': clean_https_url(entry.get('avatar')),
                      'followers': sources.as_count(entry.get('followers')),
@@ -86,6 +88,8 @@ def clean_entries(entries, exclude, limit: int | None = None, per_host_limit: in
 
 
 def upsert_entries(entries, now) -> int:
+    """Insert or update entries by actor URL, as seen at `now`; how many. Pass clean_entries' result: nothing is checked
+    here."""
     if not entries:
         return 0
     rows = [{'kind': e['kind'], 'platform': e['platform'], 'actor_url': e['actor_url'], 'name': e['name'],
@@ -100,6 +104,7 @@ def upsert_entries(entries, now) -> int:
 
 
 def expire_entries(now) -> int:
+    """Delete the entries no source has listed for EXPIRY_DAYS; how many."""
     expired = db.session.query(DiscoveryEntry).filter(
         DiscoveryEntry.last_seen < now - timedelta(days=EXPIRY_DAYS)).delete(synchronize_session=False)
     db.session.commit()
@@ -114,7 +119,7 @@ def _refresh_source(source, fetch, exclude, now):
     except sources.DiscoverySourceError as error:
         current_app.logger.warning(f'discovery: {source} skipped: {error}')
         return 'failed'
-    except Exception:  # not bare: a worker shutdown must propagate. One broken source must not stop the rest.
+    except Exception:
         current_app.logger.exception(f'discovery: {source} failed')
         db.session.rollback()
         return 'failed'
@@ -127,6 +132,8 @@ def _refresh_source(source, fetch, exclude, now):
 
 
 def refresh_discovery(now=None) -> dict:
+    """Refresh every source, then expire old entries. Returns each source's stored count, or 'failed', and the number
+    expired; one broken source does not stop the rest."""
     now = now or utcnow()
     isolated = peertube_isolated_hosts()
     banned_domains = banned_domain_names()

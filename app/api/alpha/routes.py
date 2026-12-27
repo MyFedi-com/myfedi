@@ -60,12 +60,12 @@ def enable_api():
 
 get_site_response = GetSiteResponse()
 
-# Creating a post, a comment or a community, sending a private message, reading a link's metadata or uploading an image, in alpha's
-# API and Lemmy's (app.lemmy): one bucket per address each, whichever API is used (shared_limit: limit() keys by endpoint too)
+# One bucket per address for each kind, shared by alpha's API and Lemmy's (app.lemmy) through shared_limit, as limit()
+# keys by endpoint too
 COMMENT_LIMIT, COMMENT_SCOPE = '3/minute', 'api-comment-create'
 MESSAGE_LIMIT, MESSAGE_SCOPE = '3/minute', 'api-private-message-create'
 POST_LIMIT, POST_SCOPE = '3/minute', 'api-post-create'
-METADATA_LIMIT, METADATA_SCOPE = '20/minute', 'api-site-metadata'   # each one fetches the page from its server
+METADATA_LIMIT, METADATA_SCOPE = '20/minute', 'api-site-metadata'
 UPLOAD_LIMIT, UPLOAD_SCOPE = '15/hour', 'api-image-upload'
 COMMUNITY_LIMIT, COMMUNITY_SCOPE = '10/day', 'api-community-create'
 
@@ -133,7 +133,6 @@ def get_alpha_site_instance_chooser():
 @site_bp.response(200, GetSiteInstanceChooserSearchResponse)
 @site_bp.alt_response(400, schema=DefaultError)
 def get_alpha_site_instance_chooser_search(data):
-    # The API gate as well as the chooser's own, as every other route here has.
     if not enable_api():
         return abort(400, message="alpha api is not enabled")
     if get_setting('enable_instance_chooser', False):
@@ -1923,8 +1922,8 @@ def post_alpha_user_unban(data):
     return UserBanResponse().load(resp)
 
 
-@user_bp.route('/user/register', methods=['POST'])  # D1180
-@limiter.limit("300 per day;10 per 5 minutes")   # the web form's limits
+@user_bp.route('/user/register', methods=['POST'])
+@limiter.limit("300 per day;10 per 5 minutes")
 @user_bp.doc(summary="Register a new user")
 @user_bp.arguments(UserRegistrationRequest)
 @user_bp.response(200, UserRegistrationResponse)
@@ -1936,8 +1935,8 @@ def post_alpha_user_register(data):
     return UserRegistrationResponse().load(resp)
 
 
-@user_bp.route('/user/get_captcha', methods=['GET'])  # D1180
-@limiter.limit("60 per hour")   # each one is a stored code
+@user_bp.route('/user/get_captcha', methods=['GET'])
+@limiter.limit("60 per hour")
 @user_bp.doc(summary="Fetch a Captcha")
 @user_bp.response(200, FetchCaptchaResponse)
 @user_bp.alt_response(400, schema=DefaultError)
@@ -2089,8 +2088,8 @@ def put_alpha_admin_registration_approve(data):
 
 
 def placeholder(message: str):
-    """A path PieFed answers but does not serve: a 400 in alpha's error format, keeping the `error` it always had
-    (ruling FR4), so an app reading either still works."""
+    """A path PieFed answers but does not serve: a 400 in alpha's error format, keeping the `error` it always had,
+    so an app reading either still works."""
     return jsonify({'code': 400, 'message': message, 'status': 'Bad Request', 'error': message}), 400
 
 

@@ -1,4 +1,5 @@
-{# The Live view's new teasers, rendered exactly as the community page renders them. #}
+{# The Live view's new teasers, rendered exactly as the community page renders them. The home, community and tag Live
+   routes answer live_feed.js with it. #}
 {% for post in posts -%}
     {% include 'post/_post_teaser.html' -%}
 {% endfor -%}

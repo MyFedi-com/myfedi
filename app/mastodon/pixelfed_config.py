@@ -1,5 +1,5 @@
 """Pixelfed's server configuration, apart from Pixelfed's routes (app.mastodon.pixelfed) so that nodeinfo
-(app.activitypub.routes), which gives it to PixelDroid (ruling S6), needs none of the API they import."""
+(app.activitypub.routes), which gives it to PixelDroid, needs none of the API they import."""
 from flask import current_app, g, request
 
 from app.client_identity import PIXELFED_VERSION
@@ -7,12 +7,12 @@ from app.mastodon.instance import IMAGE_TYPES, MAX_CHARACTERS, VIDEO_TYPES
 from app.utils import max_album_images
 
 MAX_ALT_TEXT = 1500
-MAX_BIO = 1000   # the web form's (app.user.forms)
+MAX_BIO = 1000  # the web form's (app.user.forms)
 
 
 def pixelfed_configuration() -> dict:
-    """Pixelfed's server configuration: what its apps read for its limits (the bio's length among them), and
-    PixelDroid in nodeinfo's metadata (app.activitypub.routes, ruling S6)."""
+    """Pixelfed's server configuration: what its apps read for its limits (the bio's length among them), and PixelDroid
+    in nodeinfo's metadata (app.activitypub.routes)."""
     site = g.site
     return {
         'version': PIXELFED_VERSION, 'open_registration': site.registration_mode == 'Open',

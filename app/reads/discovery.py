@@ -1,13 +1,14 @@
-"""Finding hashtags and servers to follow in Microblog mode (spec 2026-12-12-tag-and-server-discovery-design.md).
+"""Finding hashtags and servers to follow in Microblog mode.
 
-- servers: the servers with a server view (/c/microblogs@<host>) worth suggesting to the viewer, in TD2's order: those
-  of the most people the viewer follows, then those with the most authors in the past week. None local, banned,
-  blocked by the viewer or already joined, and none whose microblogs@<host> is a real community.
+- servers: the servers with a server view (/c/microblogs@<host>) worth suggesting to the viewer, in order: those of the
+  most people the viewer follows, then those with the most authors in the past week. None local, banned, blocked by the
+  viewer or already joined, and none whose microblogs@<host> is a real community.
 - trending_tags: the week's trending hashtags (app.reads.trends) less the ones the viewer follows.
 - followed_tags: the hashtags the viewer follows, most recently followed first.
 
 The side column's reads are memoized for SIDE_CACHE seconds per viewer as plain ids; what the viewer joins or follows
-in the meantime is left out when the ids are read back."""
+in the meantime is left out when the ids are read back.
+"""
 from __future__ import annotations
 
 from datetime import timedelta
@@ -21,11 +22,11 @@ from app.reads import timeline, trends
 from app.reads.viewer import Restrictions
 from app.utils import joined_server_views
 
-SIDE_SHOWN = 5          # TD3: each discovery card shows this many
-SIDE_CACHE = 600        # seconds, as the classic sidebar's hashtags_recent
+SIDE_SHOWN = 5
+SIDE_CACHE = 600        # seconds
 SIDE_POOL = 25          # ids kept per viewer, so what they follow or join meanwhile can drop out and leave SIDE_SHOWN
-TRENDING_PAGE = 20      # the tags directory's trending section: Mastodon's most trending hashtags in one page
-SERVERS_PAGE = 100      # /timeline/servers, as /tags
+TRENDING_PAGE = 20
+SERVERS_PAGE = 100
 
 
 def _followed_people_servers(viewer: User) -> list[int]:
@@ -54,7 +55,7 @@ def _active_servers(viewer: User | None) -> list[int]:
 
 
 def _candidates(viewer: User | None) -> list[int]:
-    """TD2's order, each instance once (its first place), before the per-instance checks."""
+    """The servers to suggest, best first, each instance once (its first place), before the per-instance checks."""
     ranked = (_followed_people_servers(viewer) if viewer else []) + _active_servers(viewer)
     return list(dict.fromkeys(ranked))
 
@@ -81,6 +82,7 @@ def _suggestable(viewer: User | None, instance_ids: list[int], wanted: int) -> l
 
 
 def _instances(instance_ids: list[int]) -> list[Instance]:
+    """The instances with these ids, in the order given; ids nobody holds are left out."""
     by_id = {instance.id: instance for instance in Instance.query.filter(Instance.id.in_(instance_ids))} \
         if instance_ids else {}
     return [by_id[instance_id] for instance_id in instance_ids if instance_id in by_id]
@@ -94,6 +96,7 @@ def servers(viewer: User | None, offset: int, limit: int) -> tuple[list[Instance
 
 @cache.memoize(timeout=SIDE_CACHE)
 def _side_server_ids(viewer_id: int | None) -> list[int]:
+    """The side column's pool of servers to suggest, as ids so that the cached value holds no model rows."""
     viewer = db.session.get(User, viewer_id) if viewer_id else None
     return _suggestable(viewer, _candidates(viewer), SIDE_POOL)
 
@@ -106,6 +109,7 @@ def side_servers(viewer: User | None) -> list[Instance]:
 
 
 def followed_tag_ids_set(viewer: User | None) -> set[int]:
+    """The ids of the hashtags the viewer follows; empty when signed out."""
     return set(db.session.scalars(db.select(FollowedTag.tag_id).where(FollowedTag.user_id == viewer.id))) \
         if viewer else set()
 
@@ -119,6 +123,7 @@ def trending_tags(viewer: User | None, offset: int, limit: int) -> list[Tag]:
 
 @cache.memoize(timeout=SIDE_CACHE)
 def _side_tag_ids(viewer_id: int | None) -> list[int]:
+    """The side column's pool of trending hashtags, as ids so that the cached value holds no model rows."""
     viewer = db.session.get(User, viewer_id) if viewer_id else None
     return [tag.id for tag, _history in trends.tags(viewer, 0, SIDE_POOL, microblogs=True)]
 

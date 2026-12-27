@@ -1,4 +1,5 @@
-"""Relay traffic in the inbox (spec: Recognising a relay delivery; What is kept)."""
+"""Relay traffic in the inbox: telling a relay's delivery from ordinary traffic, answering the Follow handshake, and
+choosing what relayed content is kept."""
 from cryptography.exceptions import UnsupportedAlgorithm
 from flask import current_app
 from sqlalchemy import func
@@ -21,11 +22,12 @@ from app.utils import get_task_session, instance_banned, patch_db_session
 
 
 def _verified(request, relay) -> bool:
+    """Whether the request verifies under the relay's stored key, with nothing fetched."""
     try:
         HttpSignature.verify_request(request, relay.public_key, POST_REQUIRED)
         return True
     except (VerificationError, ValueError, TypeError, UnsupportedAlgorithm):
-        # ValueError/TypeError/UnsupportedAlgorithm: the stored key is not a loadable PEM; that is "not verified"
+        # the stored key is not a loadable PEM, which counts as not verified
         return False
 
 
@@ -35,6 +37,7 @@ def _key_owner(request) -> str:
 
 
 def _relay_key(relay):
+    """The relay's current public key from its actor document, None when it cannot be read."""
     try:
         return relay_subscribe.detect_relay(relay.url)['public_key']
     except relay_subscribe.RelayError:
@@ -42,13 +45,14 @@ def _relay_key(relay):
 
 
 def _store_relay_key(relay, pem):
+    """Keep the relay's key after a refetch."""
     relay.public_key = pem
     db.session.commit()
 
 
 def _verified_with_refetch(request, relay) -> bool:
-    # One implementation of refetch-on-failure (signature.verify_refreshing_key): at most once per relay in
-    # KEY_REFETCH_SECONDS, and only for a keyId on the relay actor's own host.
+    """As _verified, but a failure may refetch the relay's key: at most once per relay in KEY_REFETCH_SECONDS, and only
+    for a keyId on the relay actor's own host (signature.verify_refreshing_key)."""
     try:
         verify_refreshing_key(request, relay.public_key, POST_REQUIRED, owner_url=relay.actor_id,
                               rate_key=f'relay-refetch:{relay.id}', fetch_key=lambda: _relay_key(relay),
@@ -71,6 +75,7 @@ def relay_for_forwarded(request):
 
 
 def _answered_follow_id(activity):
+    """The id of the Follow an Accept or Reject answers, embedded or named."""
     obj = activity.get('object')
     if isinstance(obj, dict):
         return obj.get('id')
@@ -93,6 +98,7 @@ def _answer_follow(relay, request_json, activity_type, saved_json):
 
 
 def _follows_the_instance_actor(request_json) -> bool:
+    """Whether a Follow's object is this server's instance actor."""
     obj = request_json.get('object')
     return (obj.get('id') if isinstance(obj, dict) else obj) == instance_actor_url()
 
@@ -132,7 +138,7 @@ def relay_actor_gate(request, request_json):
         log_incoming_ap(request_json.get('id') or '', APLOG_NOTYPE, APLOG_FAILURE, None,
                         'Relay signature did not verify')
         return '', 401
-    if not claim_activity(request_json.get('id') or '', actor):   # verified, so only now may the id be remembered
+    if not claim_activity(request_json.get('id') or '', actor):   # only once verified may the id be remembered
         log_incoming_ap(request_json.get('id') or '', APLOG_DUPLICATE, APLOG_IGNORED, None,
                         'Already aware of this activity')
         return '', 200
@@ -150,16 +156,16 @@ def relay_actor_gate(request, request_json):
         else:
             _answer_follow(relay, request_json, activity_type, None)
     except Exception:
-        release_activity(request_json.get('id') or '', actor)   # R-DEDUPEUNDO: the relay's retry must be processed
+        release_activity(request_json.get('id') or '', actor)   # the relay's retry must be processed
         raise
     return '', 200
 
 
 def accept_unsigned_forward(relay, request_json, saved_json, activity_type):
-    """A forward that accepted `relay` HTTP-signed but whose body has no verifiable LD signature (spec 2026-10-13).
-    The relay's copy is never used: a Create's object is fetched from its origin in the background, where
-    process_relayed_announce re-checks the relay rules. Always answered 200, so the relay keeps delivering.
-    `activity_type` is the normalised type string (an array-valued JSON-LD `type` reduced to one)."""
+    """A forward that accepted `relay` HTTP-signed but whose body has no verifiable LD signature. The relay's copy is
+    never used: a Create's object is fetched from its origin in the background, where process_relayed_announce
+    re-checks the relay rules. Always answered 200, so the relay keeps delivering. `activity_type` is the normalised
+    type string (an array-valued JSON-LD `type` reduced to one)."""
     activity_id = request_json.get('id') or ''
     actor = request_json.get('actor')
     if activity_type != 'Create':
@@ -183,7 +189,7 @@ def accept_unsigned_forward(relay, request_json, saved_json, activity_type):
     if instance_banned(host):
         log_incoming_ap(activity_id, APLOG_CREATE, APLOG_IGNORED, saved_json, 'relayed object from a banned instance')
         return '', 200
-    # claimed in the relay's namespace, last: the relay's unverified copy must not claim the author's activity id
+    # Claimed in the relay's namespace, last: the relay's unverified copy must not claim the author's activity id
     if not claim_activity(activity_id, relay.actor_id):
         log_incoming_ap(activity_id, APLOG_DUPLICATE, APLOG_IGNORED, saved_json, 'Already aware of this activity')
         return '', 200
@@ -193,7 +199,7 @@ def accept_unsigned_forward(relay, request_json, saved_json, activity_type):
         else:
             process_relayed_announce.apply_async(args=(relay.id, uri), queue='background')
     except Exception:
-        release_activity(activity_id, relay.actor_id)   # R-DEDUPEUNDO: the relay's retry must be processed
+        release_activity(activity_id, relay.actor_id)   # the relay's retry must be processed
         raise
     log_incoming_ap(activity_id, APLOG_CREATE, APLOG_SUCCESS, saved_json,
                     'relayed object queued for fetch from its origin')
@@ -201,6 +207,7 @@ def accept_unsigned_forward(relay, request_json, saved_json, activity_type):
 
 
 def _exists(ap_id) -> bool:
+    """Whether a post or comment with this id is stored here."""
     return isinstance(ap_id, str) and bool(Post.get_by_ap_id(ap_id) or PostReply.get_by_ap_id(ap_id))
 
 
@@ -234,6 +241,8 @@ def _reply_target_open(parent) -> bool:
 
 
 def relayed_object_allowed(obj):
+    """(allowed, reason) for a relayed object: a reply only under an open thread held here, a community's post only when
+    the community is known here, any other post always."""
     if not isinstance(obj, dict):
         return False, 'relayed object is not an object'
     reply_to = obj.get('inReplyTo')
@@ -251,6 +260,8 @@ def relayed_object_allowed(obj):
 
 
 def relayed_activity_allowed(activity):
+    """(allowed, reason) for a relayed activity: never a boost, an Update only of something held here, a Create by its
+    object (relayed_object_allowed)."""
     activity_type = activity.get('type')
     if activity_type == 'Announce':
         return False, 'relayed boost'
@@ -265,20 +276,21 @@ def relayed_activity_allowed(activity):
 
 
 @celery.task
-@acting_as_primary()   # instance-level: the primary domain's, whoever queued it (plan C3)
+@acting_as_primary()   # instance-level: the primary domain's, whoever queued it
 def send_relay_follow_accept(relay_id, follow):
+    """Accept a relay's Follow of the instance actor, in a worker."""
     session = get_task_session()
     try:
         with patch_db_session(session):
             relay = session.get(Relay, relay_id)
-            if relay is not None:   # removed since the Follow arrived
+            if relay is not None:
                 relay_subscribe.send_follow_accept(relay, follow)
     finally:
         session.close()
 
 
 @celery.task
-@acting_as_primary()   # instance-level: the primary domain's, whoever queued it (plan C3)
+@acting_as_primary()   # instance-level: the primary domain's, whoever queued it
 def process_relayed_announce(relay_id, object_uri):
     """Fetch a relayed object from its origin and store it (an Announce-style relay's Announce, or a Mastodon-style
     forward with no verifiable LD signature)."""
@@ -287,12 +299,12 @@ def process_relayed_announce(relay_id, object_uri):
         with patch_db_session(session):
             if _exists(object_uri):   # an item already stored is never modified by a relay
                 return
-            if is_hosted_uri(object_uri):   # ours: in the database or nowhere, never fetched from ourselves (C4)
+            if is_hosted_uri(object_uri):   # in the database or nowhere, never fetched from ourselves
                 if local_object_for_url(object_uri) is None:
                     log_incoming_ap(object_uri, APLOG_ANNOUNCE, APLOG_IGNORED, None,
                                     'relayed object on a domain of ours, not here')
                 return
-            post_data = remote_object_to_json(object_uri, retry_delay=0)   # inbox processing (D775)
+            post_data = remote_object_to_json(object_uri, retry_delay=0)
             if not post_data:
                 log_incoming_ap(object_uri, APLOG_ANNOUNCE, APLOG_FAILURE, None, 'Could not fetch relayed object')
                 return
@@ -308,7 +320,7 @@ def process_relayed_announce(relay_id, object_uri):
             if _exists(post_data.get('id')):   # a relay may announce a URL that differs from the canonical id
                 return
             with relay_context(relay_id):
-                # no announce id: it would become post.ap_announce_id and be re-emitted in outboxes
+                # No announce id: it would become post.ap_announce_id and be re-emitted in outboxes
                 created = create_resolved_object(object_uri, post_data, host_of(object_uri), community, None, False)
             if created is None:
                 log_incoming_ap(object_uri, APLOG_ANNOUNCE, APLOG_IGNORED, None, 'relayed object was refused')

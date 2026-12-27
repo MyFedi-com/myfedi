@@ -1,6 +1,7 @@
-{#- A poll (plan P1 task 8): classic's states, with the results a disclosure instead of a scripted toggle, so a
-    voter can look before voting with scripts off. Reads poll_data, poll_choices, poll_total_votes, has_voted,
-    poll_finished, poll_results and poll_form as classic post/_post_full.html does. -#}
+{#- A poll, included by post/_post_full.html and, for a microblog post, post/post.html. The results are a disclosure, so
+    a voter can look before voting with scripts off. Reads poll_data, poll_choices, poll_total_votes, has_voted,
+    poll_finished and poll_results. -#}
+{# Each choice with its share of the votes, as a number and a bar. -#}
 {% macro results() -%}
 <ul class="m-poll-results">
   {%- for choice in poll_choices %}
@@ -10,6 +11,7 @@
   {%- endfor %}
 </ul>
 {%- endmacro %}
+{# The choices as a form. For a visitor it leads to the login page and back to the post. -#}
 {% macro ballot() -%}
 {% if current_user.is_authenticated -%}
 <form class="m-poll-form" action="/poll/{{ post.id }}/vote" method="post">

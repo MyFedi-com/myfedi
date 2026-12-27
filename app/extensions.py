@@ -31,6 +31,9 @@ from app.pinned_http import pinned_transport
 
 
 def get_locale():
+    """The language to show this request in: the account's, else the session's, else the best the browser accepts.
+    English when none fits, and outside a request, so mail and CLI output have one too.
+    """
     try:
         if current_user.is_authenticated and current_user.interface_language:
             return current_user.interface_language
@@ -38,7 +41,6 @@ def get_locale():
             return session['ui_language']
         else:
             try:
-                # best_match returns None, without raising, when no Accept-Language matches.
                 return request.accept_languages.best_match(current_app.config['LANGUAGES']) or 'en'
             except:
                 return 'en'
@@ -70,7 +72,7 @@ def get_ip_address() -> str:
         ip = ip.strip() if ip else ''
         if not ip:
             ip = request.remote_addr or ''
-    except RuntimeError:  # no application or request context (e.g. a CLI command)
+    except RuntimeError:
         ip = ''
     return ip
 
@@ -95,24 +97,26 @@ babel = Babel(locale_selector=get_locale)
 cache = Cache()
 
 
-memo_shape = None   # the shape's name: app/__init__.py sets it, as it reads the classes memos pickle
+memo_shape = None
 
 
 def shaped_memo_name(fname: str) -> str:
+    """The `make_name` for a memo that pickles app classes: the function's name with the shape of those classes, so a
+    release that changes them never reads the old release's memos. `app/__init__.py` sets `memo_shape`.
+    """
     return f'{fname}:{memo_shape()}'
 
 
 compress = Compress()
-# Storage from RATELIMIT_STORAGE_URI and RATELIMIT_STORAGE_OPTIONS (config.py): onion buckets in the RAM-only onion
-# store, the rest in the main Redis (app.onion_store.OnionRoutedStorage)
+# Onion buckets go to the RAM-only onion store, the rest to the main Redis (app.onion_store.OnionRoutedStorage).
 limiter = Limiter(rate_limit_key)
-# Every task acts as the domain that queued it (app.celery_acting, plan C3). Named, not imported: that module imports
-# app.storefront, which imports this module
+# Every task acts as the domain that queued it. Named, not imported: that module imports app.storefront, which imports
+# this module.
 celery = Celery('app', broker=Config.CELERY_BROKER_URL, task_cls='app.celery_acting:ActingTask')
 
-httpx_client = httpx.Client(http2=True, transport=pinned_transport(http2=True))  # R162
+httpx_client = httpx.Client(http2=True, transport=pinned_transport(http2=True))
 oauth = OAuth()
-redis_client = None  # set in create_app()
-state_redis_client = None  # STATE_REDIS_URL (config.py): scraper bans and honeypot hits; set in create_app()
-onion_redis_client = None  # the RAM-only onion store (ONION_REDIS_URL, app/onion_store.py); set in create_app()
+redis_client = None
+state_redis_client = None
+onion_redis_client = None
 app_bcrypt = Bcrypt()

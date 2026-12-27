@@ -1,7 +1,7 @@
-"""The site in Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §3): GET /api/v4/site is v3's site document
-(app.activitypub.util.lemmy_site_data, the one other servers read) in Lemmy 1.0's shape. It no longer carries the
-person's own data (GET /api/v4/account does), so it is cached per domain for everyone. Creating the site answers
-already_exists; editing it, its icon and its banner are the admin's site page, whose profile is each domain's (v3 §7)."""
+"""The site in Lemmy 1.0's API: GET /api/v4/site is v3's site document (app.activitypub.util.lemmy_site_data, the one
+other servers read) in Lemmy 1.0's shape. Unlike v3's it never carries the person's own data (GET /api/v4/account does),
+so it is cached per domain for everyone. Creating the site answers already_exists; editing it, its icon and its banner
+are the admin's site page, whose profile is each domain's."""
 from flask import current_app, jsonify, request
 
 from app.extensions import cache
@@ -15,7 +15,7 @@ from app.storefront import storefront_cache_key
 from app.utils import authorise_api_user
 
 REGISTRATION_MODES = {'Closed': 'closed', 'RequireApplication': 'require_application', 'Open': 'open'}
-OPEN_WITHOUT_ALPHA = frozenset({'lemmy_v4.site'})   # read by other servers too, as v3's
+OPEN_WITHOUT_ALPHA = frozenset({'lemmy_v4.site'})  # read by other servers too, as v3's
 
 
 @bp.before_request
@@ -92,12 +92,14 @@ def site_response(data: dict, domain) -> dict:
 @bp.route('/site')
 @cache.cached(timeout=600, key_prefix=storefront_cache_key)
 def site():
+    """The site document, cached per domain."""
     domain = federating_storefront()
     return jsonify(site_response(lemmy_site_data(domain), domain))
 
 
 @bp.route('/site', methods=['POST'])
 def create_site():
+    """Always already_exists: an instance has one site."""
     authorise_api_user(request.headers.get('Authorization'))
     raise Exception('already_exists')
 
@@ -106,6 +108,6 @@ def create_site():
 @bp.route('/site/icon', methods=['POST', 'DELETE'])
 @bp.route('/site/banner', methods=['POST', 'DELETE'])
 def edit_site():
-    """The site's profile, icon and banner are each domain's, edited on the admin site page (v3 §7)."""
+    """Not supported: the site's profile, icon and banner are each domain's, edited on the admin site page."""
     authorise_api_user(request.headers.get('Authorization'))
     raise Exception('not_supported')

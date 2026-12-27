@@ -1,7 +1,9 @@
-"""/admin/payments: how this instance takes money (spec 2026-11-05-monetization-infrastructure-design.md).
+"""/admin/payments: how this instance takes money. The payment providers, the offers members pay for, gift, discount and
+referral codes, complimentary membership, and the ledger.
 
 A credential goes in through a form and never comes back out: password fields render no value, a blank field keeps what
-is stored, and a refusal from the provider leaves the old credentials in place.
+is stored, and a refusal from the provider leaves the old credentials in place. A manager may not use these pages to
+give themselves a role they do not hold: `_providers_admins_alone` and `_admins_alone` say what is left to admins.
 """
 import secrets
 from fractions import Fraction
@@ -52,7 +54,7 @@ LEDGER_PAGE = 50
 CURRENCY_SETTING = 'payment_currency'
 RETENTION_SETTING = 'payment_retention_days'
 STATUSES = ('paid', 'refunded', 'mismatch')
-# A made code: no 0/o or 1/l, which are misread when a code is read out
+# No 0/o or 1/l, which are misread when a code is read out
 CODE_ALPHABET, CODE_LENGTH, TYPED_CODE_MINIMUM = 'abcdefghjkmnpqrstuvwxyz23456789', 12, 8
 
 
@@ -68,6 +70,7 @@ def _stored_stripe() -> dict:
 
 
 def _stripe_source() -> str:
+    """Where the Stripe credentials in use come from: `stored`, `environment` or `none`."""
     row = PaymentProvider.query.filter_by(kind='stripe').first()
     if row is not None and row.credentials:
         return 'stored'
@@ -75,10 +78,12 @@ def _stripe_source() -> str:
 
 
 def _stored_paypal() -> dict:
+    """PayPal's stored credentials, or nothing."""
     return _stored_btcpay('paypal')
 
 
 def _stored_btcpay(kind='btcpay') -> dict:
+    """A provider's stored credentials, or nothing: a value the key cannot open can only be replaced."""
     row = PaymentProvider.query.filter_by(kind=kind).first()
     if row is None or not row.credentials:
         return {}
@@ -89,18 +94,23 @@ def _stored_btcpay(kind='btcpay') -> dict:
 
 
 def _btcpay_form() -> BtcpayCredentialsForm:
+    """The BTCPay form filled from its stored settings, never its credentials. The blocked countries are the defaults
+    until some are saved.
+    """
     row = PaymentProvider.query.filter_by(kind='btcpay').first()
     settings = dict(row.settings or {}) if row else {}
-    settings['blocked_countries'] = ' '.join(sorted(blocked_countries(settings)))   # the default until one is saved
+    settings['blocked_countries'] = ' '.join(sorted(blocked_countries(settings)))
     return BtcpayCredentialsForm(enabled=row.enabled if row else True, **settings)
 
 
 def _paypal_form() -> PaypalCredentialsForm:
+    """The PayPal form filled from its stored settings, never its credentials."""
     row = PaymentProvider.query.filter_by(kind='paypal').first()
     return PaypalCredentialsForm(enabled=row.enabled if row else True, **(row.settings or {} if row else {}))
 
 
 def _home_row() -> SiteDomain | None:
+    """The primary domain's row, or None before the domains page has made one."""
     return SiteDomain.query.filter_by(is_primary=True).first()
 
 
@@ -112,6 +122,7 @@ def _membership_tiers(row: SiteDomain | None) -> list[Offer]:
 
 
 def _membership_form(row: SiteDomain | None) -> MembershipForm:
+    """The form for charging for membership on the primary domain."""
     form = MembershipForm(membership=bool(row and row.paid_membership),
                           membership_offer_id=(row.registration_offer_id if row else None) or 0,
                           membership_grace_days=row.lapse_grace_days if row and row.paid_membership else 3)
@@ -121,9 +132,10 @@ def _membership_form(row: SiteDomain | None) -> MembershipForm:
 
 def _offers_on_picked() -> tuple[list[Offer], dict[int, str], int | None]:
     """The offers the page lists: those on the domain the admin picker picked, or every one for "All" (an offer with no
-    domains is on all of them, M2); the domains each is on, as the page says it; and the domain picked. A domain the
-    picker may not name here (a local-only one, F6) is counted, never named."""
-    scope = scope_for('manage monetization')   # the picker in the admin navigation, as a list's
+    domains is on all of them); the domains each is on, as the page says it; and the domain picked. A domain the
+    picker may not name here (a local-only one) is counted, never named.
+    """
+    scope = scope_for('manage monetization')
     query = Offer.query.filter(Offer.provider_kind != COMPLIMENTARY)
     if scope.picked is not None:
         query = query.filter(or_(Offer.id.not_in(select(OfferDomain.offer_id)), Offer.id.in_(
@@ -144,6 +156,7 @@ def _offers_on_picked() -> tuple[list[Offer], dict[int, str], int | None]:
 
 
 def _page(stripe_form=None, settings_form=None, btcpay_form=None, paypal_form=None, membership_form=None):
+    """The payments page, with any form a POST refused passed in so that its errors show."""
     home = _home_row()
     offers, offer_domains, offers_picked = _offers_on_picked()
     paypal = PaymentProvider.query.filter_by(kind='paypal').first()
@@ -172,6 +185,7 @@ def _page(stripe_form=None, settings_form=None, btcpay_form=None, paypal_form=No
 @login_required
 @permission_required('manage monetization')
 def admin_payments():
+    """The payments page."""
     return _page()
 
 
@@ -179,6 +193,9 @@ def admin_payments():
 @login_required
 @permission_required('manage monetization')
 def admin_payments_stripe():
+    """Save Stripe's credentials and whether it is on. New credentials are tried against Stripe first; a refusal changes
+    nothing.
+    """
     if (refusal := _providers_admins_alone()) is not None:
         flash(refusal, 'error')
         return redirect(url_for('admin.admin_payments'))
@@ -212,6 +229,9 @@ def admin_payments_stripe():
 @login_required
 @permission_required('manage monetization')
 def admin_payments_btcpay():
+    """Save BTCPay Server's address, credentials and settings. Turned on, they are tried first; a refusal changes
+    nothing.
+    """
     if (refusal := _providers_admins_alone()) is not None:
         flash(refusal, 'error')
         return redirect(url_for('admin.admin_payments'))
@@ -247,6 +267,7 @@ def admin_payments_btcpay():
 @login_required
 @permission_required('manage monetization')
 def admin_payments_paypal():
+    """Save PayPal's credentials and settings. Turned on, they are tried first; a refusal changes nothing."""
     if (refusal := _providers_admins_alone()) is not None:
         flash(refusal, 'error')
         return redirect(url_for('admin.admin_payments'))
@@ -281,6 +302,7 @@ def admin_payments_paypal():
 @login_required
 @permission_required('manage monetization')
 def admin_payments_stripe_import():
+    """Bring a site's Stripe setup in from its environment, and read the prices of offers that have none."""
     if (refusal := _providers_admins_alone()) is not None:
         flash(refusal, 'error')
         return redirect(url_for('admin.admin_payments'))
@@ -304,6 +326,7 @@ def admin_payments_stripe_import():
 
 
 def _describe_legacy_offers() -> bool:
+    """Fill in the price of each Stripe offer stored without one. False when some could not be read."""
     adapter = adapter_for('stripe')
     complete = True
     for offer in Offer.query.filter_by(provider_kind='stripe', amount_minor=None).all():
@@ -316,12 +339,13 @@ def _describe_legacy_offers() -> bool:
 
 
 class CurrencyRefused(Exception):
-    pass
+    """A provider's price is in another currency than the one this instance uses."""
 
 
 def _apply_price(offer: Offer, price: dict) -> None:
-    """An offer's amount, currency and interval are Stripe's, so they cannot disagree with what it charges (plan, P6).
-    The first price read sets the instance's one currency (C3)."""
+    """Set an offer's amount, currency and interval from its provider's price, so they cannot disagree with what it
+    charges. The first price read sets the instance's one currency; another currency raises CurrencyRefused.
+    """
     currency = get_setting(CURRENCY_SETTING)
     if currency and currency != price['currency']:
         raise CurrencyRefused()
@@ -367,13 +391,14 @@ def _gift_tiers() -> list[Offer]:
 
 
 def _tier_choices(none: bool = False) -> list[tuple[int, str]]:
+    """The gift tiers as form choices, after a None choice when `none`."""
     return ([(0, _('None'))] if none else []) + [(offer.id, offer.title) for offer in _gift_tiers()]
 
 
 def _organizer_choices() -> list[tuple[int, str]]:
-    """The tiers the organizer reward may be for (spec 2026-12-17 OR1): the subscriptions on offer, not the hidden
-    complimentary one, and those already chosen but no longer sold, which still qualify their members and must survive
-    a save."""
+    """The tiers the organizer reward may be for: the subscriptions on offer, not the hidden complimentary one, and
+    those already chosen but no longer sold, which still qualify their members and must survive a save.
+    """
     choices = [(offer.id, offer.title) for offer in _gift_tiers() if offer.provider_kind != COMPLIMENTARY]
     offered = {offer_id for offer_id, _title in choices}
     kept = [offer_id for offer_id in reward_offers() if offer_id not in offered]
@@ -382,6 +407,7 @@ def _organizer_choices() -> list[tuple[int, str]]:
 
 
 def _organizer_form() -> OrganizerRewardForm:
+    """The organizer reward form, filled from the stored settings."""
     form = OrganizerRewardForm(offers=reward_offers(), threshold=threshold(), code_quota=code_quota(),
                                lifetime_cap=lifetime_cap())
     form.offers.choices = _organizer_choices()
@@ -389,6 +415,9 @@ def _organizer_form() -> OrganizerRewardForm:
 
 
 def _codes_page(default_form=None, code_form=None, organizer_form=None):
+    """The codes page, with any form a POST refused passed in so that its errors show. It says what each code gives; a
+    referral code without a benefit of its own takes the default on the way, which is why this commits.
+    """
     codes = PromoCode.query.order_by(PromoCode.owner_id.isnot(None), PromoCode.created_at.desc(), PromoCode.id.desc()).all()
     uses = dict(db.session.execute(db.select(PromoCodeUse.promo_code_id, func.count())
                                    .group_by(PromoCodeUse.promo_code_id)).all())
@@ -401,11 +430,10 @@ def _codes_page(default_form=None, code_form=None, organizer_form=None):
                                                              chosen.get('discount_id')),
                                           periods=chosen.get('periods'))
     default_form.benefit.choices = _benefit_choices(None, own=False)
-    # What each member's referral code gives on its owner's domain: its own, one without taking the default (X1)
     gives = {code.id: _describe(referral_benefit(code, owners[code.owner_id].home_domain()))
              for code in codes if code.owner_id in owners}
     offers = {offer.id: offer for offer in Offer.query.all()}
-    gives.update({code.id: _describe(Benefit(offer=offers[code.offer_id], periods=code.periods))   # a gift code's
+    gives.update({code.id: _describe(Benefit(offer=offers[code.offer_id], periods=code.periods))
                   for code in codes if code.owner_id is None and code.kind == 'gift' and code.offer_id in offers
                   and code.periods})
     db.session.commit()
@@ -419,14 +447,14 @@ def _codes_page(default_form=None, code_form=None, organizer_form=None):
                            deletable={code.id for code in codes if gift_deletable(code)})
 
 
-MONTHS = {'month': 1, 'year': 12}   # D6: compared a month at a time
+MONTHS = {'month': 1, 'year': 12}
 
 
 def _price_warnings() -> list[str]:
-    """The organizer reward's price warning (spec 2026-12-17 D6): a member could refer accounts they pay for
-    themselves, so the threshold's number of referred members at the cheapest price should cost more than a qualifying
-    tier is worth. One line for each qualifying tier where they do not, compared a month at a time and in one
-    currency."""
+    """The organizer reward's price warning: a member could refer accounts they pay for themselves, so the threshold's
+    number of referred members at the cheapest price should cost more than a qualifying tier is worth. One line for
+    each qualifying tier where they do not, compared a month at a time and in one currency.
+    """
     chosen = reward_offers()
     if not chosen:
         return []
@@ -438,7 +466,7 @@ def _price_warnings() -> list[str]:
     for offer in Offer.query.filter(Offer.id.in_(chosen)).order_by(Offer.id):
         if offer.id not in monthly:   # given free, or priced by no month or year: nothing to weigh
             continue
-        cheapest = min((other for other in priced if other.currency == offer.currency),   # itself at the dearest
+        cheapest = min((other for other in priced if other.currency == offer.currency),
                        key=lambda other: (monthly[other.id], other.id))
         if needed * monthly[cheapest.id] <= monthly[offer.id]:
             lines.append(_('%(num)d referred members on %(cheapest)s, at %(each)s a month each, cost no more than '
@@ -450,7 +478,9 @@ def _price_warnings() -> list[str]:
 
 
 def _editable_offer(offer_id: int) -> Offer:
-    """An offer the admin may edit or delete: not the hidden complimentary one, which only grants name (K1)."""
+    """An offer the admin may edit or delete, or a 404 for the hidden complimentary one, which only grants name. One a
+    manager may not hand out sends them back to the payments page.
+    """
     offer = db.session.get(Offer, offer_id)
     if offer is None or offer.provider_kind == COMPLIMENTARY:
         abort(404)
@@ -462,11 +492,12 @@ def _editable_offer(offer_id: int) -> Offer:
 
 
 def _subscriptions() -> list[Offer]:
+    """Every subscription, on offer or not, but the complimentary one."""
     return Offer.query.filter(Offer.kind == 'subscription', Offer.provider_kind != COMPLIMENTARY).all()
 
 
 def _offers_reached(kind: str | None, offer_id: int | None) -> list[Offer]:
-    """The subscriptions a code hands out (T6): its tier; for a discount for any offer, every one."""
+    """The subscriptions a code hands out: its tier; for a discount for any offer, every one."""
     if offer_id:
         offer = db.session.get(Offer, offer_id)
         return [offer] if offer is not None else []
@@ -487,9 +518,10 @@ def _benefit_reach(choice: str | None) -> list[Offer]:
 
 
 def _providers_admins_alone() -> str | None:
-    """Why the signed-in manager may not change the payment providers, or None (T8, owner 2026-11-17): a provider's
-    credentials or webhook secret could forge payments, and so the role a tier carries. While any subscription (or
-    complimentary membership) carries a role they could not attach, only an admin may."""
+    """Why the signed-in manager may not change the payment providers, or None: a provider's credentials or webhook
+    secret could forge payments, and so the role a tier carries. While any subscription (or complimentary membership)
+    carries a role they could not attach, only an admin may.
+    """
     locked = sorted({offer.title for offer in Offer.query.filter_by(kind='subscription')
                      if not may_manage_offer(current_user, offer)})
     if not locked:
@@ -499,8 +531,9 @@ def _providers_admins_alone() -> str | None:
 
 
 def _admins_alone(offers) -> str | None:
-    """Why the signed-in manager may not hand out or reprice `offers`, or None (T6): one carries a role they could not
-    attach, so this would let them give it to themselves."""
+    """Why the signed-in manager may not hand out or reprice `offers`, or None: one carries a role they could not
+    attach, so this would let them give it to themselves.
+    """
     locked = sorted({offer.title for offer in offers if not may_manage_offer(current_user, offer)})
     if not locked:
         return None
@@ -510,7 +543,8 @@ def _admins_alone(offers) -> str | None:
 
 def _still_charged(user: User) -> bool:
     """Whether a provider will charge the account again: a subscription that renews by itself and is not cancelled.
-    Complimentary membership takes no payment (K5), so it waits until that has been stopped."""
+    Complimentary membership takes no payment, so it waits until that has been stopped.
+    """
     return any(row.ends_at is None and row.provider_kind != COMPLIMENTARY
                and not getattr(adapter_for(row.provider_kind), 'prepaid', False)
                for row in MemberSubscription.query.filter_by(user_id=user.id, status='active'))
@@ -520,13 +554,13 @@ def _still_charged(user: User) -> bool:
 @login_required
 @permission_required('manage monetization')
 def admin_payments_complimentary(user_id):
-    """Give a local account complimentary membership, or end it (plan 2026-11-15-complimentary-membership.md, K6)."""
+    """Give a local account complimentary membership, or end it. Every admin keeps theirs while they are one."""
     user = db.session.get(User, user_id)
     if user is None or user.deleted or not user.is_local():
         abort(404)
     form = ComplimentaryForm()
     if form.validate_on_submit() and (form.grant.data or form.end.data):   # a button pressed, or nothing to do
-        if form.end.data and user.is_admin():   # every admin keeps it (plan 2026-11-16 X3)
+        if form.end.data and user.is_admin():
             flash(_("An admin's complimentary membership stays while they are an admin."), 'error')
         elif form.end.data:
             if end_complimentary(user):
@@ -551,9 +585,9 @@ def admin_payments_complimentary(user_id):
 @login_required
 @permission_required('manage monetization')
 def admin_payments_end_refunded(subscription_id):
-    """End a local account's paid plan whose payment an admin refunded in full where its provider does not tell us,
-    such as a bitcoin refund made outside its invoice (refund policy 2026-12-18). The row is locked, so a second
-    request at once finds it ended."""
+    """End a local account's paid plan whose payment an admin refunded in full where its provider does not tell us, such
+    as a bitcoin refund made outside its invoice. The row is locked, so a second request at once finds it ended.
+    """
     subscription = MemberSubscription.query.filter_by(id=subscription_id, status='active') \
         .with_for_update(of=MemberSubscription).first()
     user = db.session.get(User, subscription.user_id) if subscription is not None else None
@@ -573,7 +607,7 @@ def admin_payments_end_refunded(subscription_id):
 @login_required
 @permission_required('manage monetization')
 def admin_payments_codes():
-    """Gift codes and members' referral codes (paid membership plan phase 2, G6)."""
+    """Gift codes and members' referral codes."""
     return _codes_page()
 
 
@@ -581,6 +615,7 @@ def admin_payments_codes():
 @login_required
 @permission_required('manage monetization')
 def admin_payments_codes_default():
+    """Save what a referral code gives when it has no benefit of its own."""
     form = DefaultBenefitForm()
     form.benefit.choices = _benefit_choices(None, own=False)
     if not form.validate_on_submit():
@@ -604,13 +639,13 @@ def admin_payments_codes_default():
 @login_required
 @permission_required('manage monetization')
 def admin_payments_codes_organizer():
-    """The organizer referral reward's settings (spec 2026-12-17 D1, OR1, OR2, OR8)."""
+    """The organizer referral reward's settings."""
     form = OrganizerRewardForm()
     form.offers.choices = _organizer_choices()
     if not form.validate_on_submit():
         return _codes_page(organizer_form=form)
-    # A tier whose standing changes must be one the manager could hand out (T6): a qualifying tier is free to its
-    # organizers in phase 2, so choosing one, or undoing an admin's choice of one, is handing it out.
+    # A qualifying tier is free to its organizers, so choosing one, or undoing an admin's choice of one, is handing it
+    # out: it must be a tier the manager could hand out
     changed = set(form.offers.data or []) ^ set(reward_offers())
     refused = False
     if (refusal := _admins_alone(Offer.query.filter(Offer.id.in_(changed)).all())) is not None:
@@ -636,24 +671,27 @@ def admin_payments_codes_organizer():
 
 
 def _benefit_choices(domain, own: bool) -> list[tuple[str, str]]:
-    """What a referral code may give (plan 2026-11-16 R2): a free period of a tier on `domain`, or a discount code that
-    applies there (to one of its tiers or to any offer). The default (domain None) chooses from every tier on offer.
-    A code may also be left on the default; the default may be automatic: the cheapest tier, one billing period."""
+    """What a referral code may give: a free period of a tier on `domain`, or a discount code that applies there (to one
+    of its tiers or to any offer). The default (domain None) chooses from every tier on offer, and may be automatic:
+    the cheapest tier, one billing period. `own` leaves the automatic choice out, for one member's code.
+    """
     tiers = tiers_on(domain) if domain is not None else _gift_tiers()
     tier_ids = {offer.id for offer in tiers}
     discounts = [code for code in PromoCode.query.filter(PromoCode.kind.in_(DISCOUNT_KINDS), PromoCode.owner_id.is_(None))
                  .order_by(PromoCode.code) if code.offer_id is None or code.offer_id in tier_ids]
-    first = [] if own else [(AUTO, _('One billing period of the cheapest tier'))]   # never nothing (X1)
+    first = [] if own else [(AUTO, _('One billing period of the cheapest tier'))]
     return first + \
         [(f'gift:{offer.id}', _('A free period of %(tier)s', tier=offer.title)) for offer in tiers] + \
         [(f'discount:{code.id}', _('Discount code %(code)s', code=code.code)) for code in discounts]
 
 
 def _choice_of(kind, offer_id, discount_id) -> str | None:
+    """A benefit's form value: `gift:<offer id>`, `discount:<code id>`, or the kind alone."""
     return f'gift:{offer_id}' if kind == 'gift' else f'discount:{discount_id}' if kind == 'discount' else kind
 
 
 def _describe(benefit: Benefit | None) -> str:
+    """What a referral code gives, in words."""
     if benefit is None:
         return _('Nothing it can give: joining with it is refused')
     if benefit.discount is not None:
@@ -662,7 +700,7 @@ def _describe(benefit: Benefit | None) -> str:
 
 
 def _code_refusal(form: GiftCodeForm, kind: str) -> str | None:
-    """What a code of `kind` is missing, or None (G6, D7)."""
+    """What a code of `kind` is missing, or None."""
     if kind == 'gift' and not (form.offer_id.data and form.periods.data):
         return _('A gift needs a tier and its number of units.')
     if kind == 'percent' and not form.percent.data:
@@ -676,8 +714,9 @@ _NO_SUCH_MEMBER = object()
 
 
 def _member_named(form: GiftCodeForm):
-    """The id of the local account the code is for (owner 2026-11-16), None for nobody's; on a name that is no local
-    account, _NO_SUCH_MEMBER with the field told so. A bare name is on this storefront, name@host on that hosted domain."""
+    """The id of the local account the code is for, None for nobody's; on a name that is no local account,
+    _NO_SUCH_MEMBER with the field told so. A bare name is on this storefront, name@host on that hosted domain.
+    """
     if not (form.user_name.data or '').strip():
         return None
     split = split_local_name(form.user_name.data)
@@ -689,6 +728,7 @@ def _member_named(form: GiftCodeForm):
 
 
 def _apply_code(form: GiftCodeForm, code: PromoCode) -> None:
+    """Copy the form's gift, discount and limits onto `code`, keeping only what its kind uses."""
     code.offer_id = form.offer_id.data or None
     code.periods = form.periods.data if code.kind == 'gift' else None
     code.percent = form.percent.data if code.kind == 'percent' else None
@@ -704,6 +744,8 @@ def _apply_code(form: GiftCodeForm, code: PromoCode) -> None:
 @login_required
 @permission_required('manage monetization')
 def admin_payments_codes_add():
+    """Make a gift or discount code, as typed or drawn at random. A typed one too short to resist guessing is refused.
+    """
     form = GiftCodeForm()
     form.offer_id.choices = _tier_choices(none=True)
     if not form.validate_on_submit():
@@ -740,13 +782,15 @@ def admin_payments_codes_add():
 @login_required
 @permission_required('manage monetization')
 def admin_payments_code_edit(code_id):
-    """A code's gift, limits and whether it can be used; a member's referral code gets a gift of its own (PM7)."""
+    """A code's gift, limits and whether it can be used; its kind stays what it was made as. A member's referral code
+    gets a gift of its own.
+    """
     code = db.session.get(PromoCode, code_id) or abort(404)
     if code.owner_id is not None:
         return _edit_referral_code(code)
     form = GiftCodeForm(obj=code)
     del form.code
-    del form.kind   # a code's kind stays what it was made as
+    del form.kind
     form.offer_id.choices = _tier_choices(none=True)
     if request.method == 'GET':
         if code.expires_at:
@@ -775,7 +819,7 @@ def admin_payments_code_edit(code_id):
 @login_required
 @permission_required('manage monetization')
 def admin_payments_code_delete(code_id):
-    """Delete a gift code (owner 2026-11-19). Whoever used it keeps what it gave."""
+    """Delete a gift code. Whoever used it keeps what it gave."""
     code = db.session.get(PromoCode, code_id)
     if not gift_deletable(code):
         abort(404)
@@ -787,9 +831,11 @@ def admin_payments_code_delete(code_id):
 
 
 def _edit_referral_code(code: PromoCode):
-    """A member's referral code: its one benefit, from what its owner's domain offers (R1, R2), and its own limits."""
+    """A member's referral code: its one benefit, from what its owner's domain offers, and its own limits. One with no
+    benefit of its own, or whose choice is gone, takes the default first.
+    """
     owner = db.session.get(User, code.owner_id)
-    referral_benefit(code, owner.home_domain())   # one with none of its own, or a gone choice, takes the default (X1)
+    referral_benefit(code, owner.home_domain())
     db.session.commit()
     form = ReferralCodeForm(obj=code)
     form.benefit.choices = _benefit_choices(owner.home_domain(), own=True)
@@ -823,6 +869,7 @@ def _edit_referral_code(code: PromoCode):
 @login_required
 @permission_required('manage monetization')
 def admin_payments_settings():
+    """Save how long payment records are kept."""
     form = PaymentSettingsForm()
     if not form.validate_on_submit():
         return _page(settings_form=form)
@@ -832,10 +879,12 @@ def admin_payments_settings():
 
 
 def _domain_choices() -> list[tuple[int, str]]:
+    """The hosted domains, as choices for where an offer is sold."""
     return [(row.id, row.domain) for row in domain_rows() if row.id is not None]
 
 
 def _names_a_paid_domain(offer: Offer) -> bool:
+    """Whether a paid domain charges this offer at registration, so it must stay on offer."""
     return DomainConfig.query.filter_by(registration_offer_id=offer.id).first() is not None
 
 
@@ -866,6 +915,7 @@ def _save_offer(form: OfferForm, offer: Offer) -> bool:
 
 
 def _save_link(form: LinkOfferForm, link: Offer) -> None:
+    """Copy the form onto a support link, which is an offer with an address and no price."""
     link.provider_kind = link.kind = LINK
     link.offer_group = 'links'
     link.title = form.title.data
@@ -876,6 +926,7 @@ def _save_link(form: LinkOfferForm, link: Offer) -> None:
 
 
 def _save_domains(offer: Offer, form) -> None:
+    """Store `offer` with the domains its form names, commit, and tell the offer caches."""
     db.session.add(offer)
     db.session.flush()
     OfferDomain.query.filter_by(offer_id=offer.id).delete()
@@ -886,7 +937,9 @@ def _save_domains(offer: Offer, form) -> None:
 
 
 def _save_btcpay_offer(form: BtcpayOfferForm, offer: Offer) -> bool:
-    """False, with the reason on the form. BTCPay prices an invoice in this site's one currency (C3)."""
+    """Save a BTCPay offer. False, with the reason on the form, when it can't be. BTCPay prices an invoice in this
+    site's one currency, which the first offer sets.
+    """
     code = form.currency.data.strip().upper()
     if code not in list_currencies():
         form.currency.errors.append(_('That is not a currency.'))
@@ -960,6 +1013,7 @@ def _save_paypal_offer(form: PaypalOfferForm, offer: Offer) -> bool:
 @login_required
 @permission_required('manage monetization')
 def admin_payments_paypal_offer_add():
+    """Make a PayPal offer, from a plan or a one-off amount."""
     form = PaypalOfferForm(currency=(get_setting(CURRENCY_SETTING) or '').upper())
     form.domains.choices = _domain_choices()
     if form.validate_on_submit() and _save_paypal_offer(form, Offer()):
@@ -970,6 +1024,7 @@ def admin_payments_paypal_offer_add():
 
 
 def _edit_paypal_offer(offer: Offer):
+    """The edit page of a PayPal offer."""
     form = PaypalOfferForm(obj=offer)
     form.domains.choices = _domain_choices()
     if request.method == 'GET':
@@ -988,6 +1043,7 @@ def _edit_paypal_offer(offer: Offer):
 @login_required
 @permission_required('manage monetization')
 def admin_payments_btcpay_offer_add():
+    """Make a BTCPay offer."""
     form = BtcpayOfferForm(currency=(get_setting(CURRENCY_SETTING) or '').upper())
     form.domains.choices = _domain_choices()
     if form.validate_on_submit() and _save_btcpay_offer(form, Offer()):
@@ -998,6 +1054,7 @@ def admin_payments_btcpay_offer_add():
 
 
 def _edit_btcpay_offer(offer: Offer):
+    """The edit page of a BTCPay offer."""
     form = BtcpayOfferForm(obj=offer)
     form.domains.choices = _domain_choices()
     if request.method == 'GET':
@@ -1016,6 +1073,7 @@ def _edit_btcpay_offer(offer: Offer):
 @login_required
 @permission_required('manage monetization')
 def admin_payments_link_add():
+    """Make a support link."""
     form = LinkOfferForm()
     form.domains.choices = _domain_choices()
     if form.validate_on_submit():
@@ -1030,6 +1088,7 @@ def admin_payments_link_add():
 @login_required
 @permission_required('manage monetization')
 def admin_payments_offer_add():
+    """Make a Stripe offer from a price."""
     form = OfferForm()
     form.domains.choices = _domain_choices()
     if form.validate_on_submit() and _save_offer(form, Offer()):
@@ -1043,6 +1102,7 @@ def admin_payments_offer_add():
 @login_required
 @permission_required('manage monetization')
 def admin_payments_offer_edit(offer_id):
+    """Edit an offer, on the page of its provider."""
     offer = _editable_offer(offer_id)
     if offer.kind == LINK:
         return _edit_link(offer)
@@ -1063,6 +1123,7 @@ def admin_payments_offer_edit(offer_id):
 
 
 def _edit_link(link: Offer):
+    """The edit page of a support link."""
     form = LinkOfferForm(obj=link)
     form.domains.choices = _domain_choices()
     if request.method == 'GET':
@@ -1079,6 +1140,7 @@ def _edit_link(link: Offer):
 @login_required
 @permission_required('manage monetization')
 def admin_payments_offer_delete(offer_id):
+    """Delete an offer nobody has paid for and no paid domain charges."""
     offer = _editable_offer(offer_id)
     if _names_a_paid_domain(offer):
         flash(_('A paid domain charges this at registration. Change the domain first.'), 'error')
@@ -1096,6 +1158,7 @@ def admin_payments_offer_delete(offer_id):
 @login_required
 @permission_required('manage monetization')
 def admin_payments_ledger():
+    """The payments taken, newest first, filtered by status and offer."""
     status = request.args.get('status')
     offer_id = request.args.get('offer_id', type=int)
     page = request.args.get('page', 1, type=int)
@@ -1126,8 +1189,9 @@ def admin_payments_ledger():
 @login_required
 @permission_required('manage monetization')
 def admin_payments_offer_roles(offer_id):
-    """The roles a subscription, or complimentary membership, gives its members (plan 2026-11-16-tier-roles D7). A role
-    the admin may not attach (T5) is shown fixed, and kept as it is when the rest are saved."""
+    """The roles a subscription, or complimentary membership, gives its members. A role the admin may not attach is
+    shown fixed, and kept as it is when the rest are saved.
+    """
     offer = db.session.get(Offer, offer_id)
     if offer is None or offer.kind != 'subscription':
         abort(404)
@@ -1137,7 +1201,6 @@ def admin_payments_offer_roles(offer_id):
     if request.method == 'POST' and FlaskForm().validate_on_submit():
         chosen = {int(value) for value in request.form.getlist('role') if value.isdigit()}
         keep = (chosen & changeable) | (carried - changeable)
-        # Admin is not listed and a fixed role is kept as it is, so set_offer_roles has nothing here to refuse (T5)
         turned_off = set_offer_roles(current_user, offer, [role for role in roles if role.id in keep])
         flash(_('Roles saved.'))
         if turned_off:

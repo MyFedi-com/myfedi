@@ -1,3 +1,6 @@
+{# Sign-up started from a mobile app (app/main/app_signup.py): the member gives an address and, once the code is sent,
+   goes back to the app to enter it. `hp_field` is a honeypot: people never see it, and when it is filled no code is
+   sent. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

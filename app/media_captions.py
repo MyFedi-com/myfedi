@@ -1,11 +1,12 @@
-"""Captions, transcripts and chapters of a video or an episode (modern UI plan P3 task 5; spec §9 media, Q12).
+"""Captions, transcripts and chapters of a video or an episode.
 
 A caption file is WebVTT that someone uploaded, so nothing in it is trusted. `parse_vtt` keeps cues and their timings
 alone: it drops styles, regions, notes, cue settings and every tag inside a cue's text, checks each time, and refuses a
 file past the caps. What is stored and served is `serialize_vtt` of what it kept, never the upload itself.
 
 Chapters are `Post.extensions['chapters']`: a sorted list of {start_s, title}, from lines like "2:14 Marking out" (the
-web form) or the PeerTube API's {timecode, title} list."""
+web form) or the PeerTube API's {timecode, title} list.
+"""
 from __future__ import annotations
 
 import html
@@ -18,8 +19,8 @@ MAX_CUE_TEXT = 500
 MAX_SECONDS = 100 * 3600
 MAX_CHAPTERS = 100
 MAX_CHAPTER_TITLE = 100
-MAX_CAPTIONS = 20   # caption files on one post
-MAX_LINE = 4096     # a caption line longer than this is no caption, and no regex runs on it
+MAX_CAPTIONS = 20
+MAX_LINE = 4096     # no regex runs on a longer line
 
 _TIME = r'(?:(\d{1,3}):)?([0-5]\d):([0-5]\d)\.(\d{3})'
 _CONTROL = re.compile(r'[\x00-\x1f\x7f-\x9f\u2028\u2029]')
@@ -34,12 +35,14 @@ class CaptionError(ValueError):
 
 @dataclass(frozen=True)
 class Cue:
+    """One caption: its text, on one line and free of markup, and when it shows, in milliseconds."""
     start_ms: int
     end_ms: int
     text: str
 
 
 def _ms(hours, minutes, seconds, millis) -> int:
+    """A matched timing's parts as milliseconds."""
     return ((int(hours or 0) * 60 + int(minutes)) * 60 + int(seconds)) * 1000 + int(millis)
 
 
@@ -89,13 +92,14 @@ def _cue(block: list[str]) -> Cue | None:
     if end < start or end > MAX_SECONDS * 1000:
         raise CaptionError(f'A cue ends before it starts, or too late: {block[timing_at][:60]}')
     words = ' '.join(html.unescape(_TAG.sub('', line)) for line in block[timing_at + 1:])
-    # a character reference (&#10;, &NewLine;) must not become a line, which would let the text write a cue of its own
-    # with settings; control characters go, and all whitespace becomes single spaces
+    # A character reference (&#10;, &NewLine;) must not become a line, which would let the text write a cue of its own
+    # with settings
     text = ' '.join(_CONTROL.sub(' ', words).split())
     return Cue(start, end, text[:MAX_CUE_TEXT]) if text else None
 
 
 def _stamp(ms: int) -> str:
+    """Milliseconds as WebVTT writes a time."""
     hours, rest = divmod(ms, 3600000)
     minutes, rest = divmod(rest, 60000)
     seconds, millis = divmod(rest, 1000)
@@ -169,6 +173,7 @@ def chapters_from_peertube(items) -> list[dict]:
 
 
 def format_time(seconds: int) -> str:
+    """Seconds as a person writes a time, "2:14" or "1:02:14": in the chapter form and on pages."""
     hours, rest = divmod(int(seconds), 3600)
     minutes, secs = divmod(rest, 60)
     return f'{hours}:{minutes:02d}:{secs:02d}' if hours else f'{minutes}:{secs:02d}'
@@ -189,6 +194,9 @@ def chapters_of(post) -> list[dict]:
 
 
 def with_chapters(post, chapters: list[dict]) -> None:
+    """Set `post`'s chapters, or remove them when `chapters` is empty. It assigns a new dict, as SQLAlchemy does not see
+    a change inside the old one. The caller commits.
+    """
     extensions = dict(post.extensions or {})
     if chapters:
         extensions['chapters'] = chapters

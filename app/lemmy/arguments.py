@@ -1,9 +1,11 @@
-"""What a Lemmy API request carries, under alpha's names (spec 2026-11-10-lemmy-v3-design §3)."""
+"""What a Lemmy API request carries, read under the names alpha's handlers and schemas take. v3's and v4's routes both
+use it."""
 from flask import request
 from marshmallow import EXCLUDE
 
 
 def auth() -> str | None:
+    """The Authorization header, in the form alpha's handlers take it; None for a request without a login."""
     return request.headers.get('Authorization')
 
 

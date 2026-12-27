@@ -6,7 +6,7 @@ import os
 from flask import current_app
 
 
-MAX_SVG_SIZE = 10 * 1024 * 1024  # 10 MB
+MAX_SVG_SIZE = 10 * 1024 * 1024
 
 
 def refuse_svg_entity_declarations(svg_bytes: bytes) -> None:

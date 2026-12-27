@@ -1,3 +1,5 @@
+{# Admin page of payments (_page in app/admin/payments_routes.py): the providers' credentials and webhooks, the
+   offers, the membership rule and the ledger settings. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

@@ -1,9 +1,10 @@
-"""A video uploaded in parts (PeerTube's resumable upload; plan W2.3, spec 2026-11-10-peertube-upload-design §3): its
-rules, where its parts are kept, and the post it becomes.
+"""A video uploaded in parts (PeerTube's resumable upload): its rules, where its parts are kept, and the post it
+becomes.
 
 The parts are kept on the media volume, which the web process writes and the maintenance clears, under a name of 160
 random bits that nothing shows. The post is made through make_post, as the web's form makes a video post, once the
-details come: its visibility is fixed when it is made (Amendment B), and the app sends it after the last byte."""
+details come: its visibility is fixed when it is made, and the app sends it after the last byte.
+"""
 import contextlib
 import os
 import re
@@ -20,10 +21,10 @@ from app.shared import post as shared_post
 from app.shared.media import upload_byte_limit
 from app.utils import Authorised, ensure_directory_exists, site_language_id
 
-MAX_IN_PROGRESS = 3   # uploads a person may have waiting for a post, finished or not (ruling U2)
-KEPT = timedelta(hours=24)   # an upload with no post is removed this long after its last part (ruling U2)
+MAX_IN_PROGRESS = 3   # uploads a person may have waiting for a post, finished or not
+KEPT = timedelta(hours=24)   # an upload with no post is removed this long after its last part
 PUBLIC, UNLISTED, PRIVATE, INTERNAL, PASSWORD = 1, 2, 3, 4, 5   # PeerTube's privacy ids
-# Ruling U1: public, and unlisted made public (PieFed has no local unlisted post); internal is a local-only post
+# Unlisted is made public (PieFed has no local unlisted post); internal is a local-only post
 TAKEN_PRIVACY = (PUBLIC, UNLISTED, INTERNAL)
 PENDING_UUID = re.compile(r'00000000-0000-4000-9000-([0-9a-f]{12})')
 
@@ -37,12 +38,13 @@ class Refused(Exception):
 
 
 def partial_directory() -> str:
+    """Where unfinished uploads are kept: the VIDEO_UPLOAD_PARTIALS setting, or the media volume."""
     return current_app.config.get('VIDEO_UPLOAD_PARTIALS') or 'app/static/media/partial_uploads'
 
 
 def pending_uuid(upload: VideoUpload) -> str:
-    """The uuid an upload is known by before its post is made, and after: a namespace of its own (W2.1's video_uuid
-    names posts)."""
+    """The uuid an upload is known by before its post is made, and after: a namespace of its own (video_uuid names
+    posts)."""
     return f'00000000-0000-4000-9000-{upload.id:012x}'
 
 
@@ -56,7 +58,7 @@ def pending_upload(key: str, user) -> VideoUpload | None:
 
 
 def checked_privacy(value) -> int:
-    """PeerTube's privacy id as one PieFed keeps (U1), or Refused."""
+    """PeerTube's privacy id as one PieFed keeps, or Refused."""
     if isinstance(value, bool) or not isinstance(value, int) or value not in (PUBLIC, UNLISTED, PRIVATE, INTERNAL,
                                                                                PASSWORD):
         raise Refused(400, 'invalid_request', 'privacy is 1 (public), 2 (unlisted) or 4 (internal) here')
@@ -67,11 +69,11 @@ def checked_privacy(value) -> int:
 
 
 def start(user, community, filename: str, name: str, content_type: str, size: int, details: dict) -> VideoUpload:
-    """A new upload of `size` bytes, after every check that needs no byte (ruling U2), or Refused."""
+    """A new upload of `size` bytes, after every check that needs no byte, or Refused."""
     limit = upload_byte_limit(MEDIA_KIND_VIDEO)
     if size > limit:
         raise Refused(413, 'max_file_size_reached', f'A video may be at most {limit // (1024 * 1024)} MB here')
-    # every upload no post has come of holds its file until the sweep, finished or not: each counts (security review)
+    # every upload no post has come of holds its file until the sweep, finished or not: each counts
     waiting = VideoUpload.query.filter(VideoUpload.user_id == user.id, VideoUpload.post_id.is_(None),
                                        VideoUpload.updated_at > utcnow() - KEPT).all()
     if len(waiting) >= MAX_IN_PROGRESS:
@@ -136,6 +138,7 @@ def make_post(upload: VideoUpload, details: dict):
 
 
 def remove(upload: VideoUpload) -> None:
+    """Delete an upload and its file, whether or not it was finished."""
     with contextlib.suppress(FileNotFoundError):
         os.unlink(upload.path)
     db.session.delete(upload)
@@ -143,8 +146,8 @@ def remove(upload: VideoUpload) -> None:
 
 
 def sweep() -> int:
-    """Remove the uploads no post came of, KEPT past their last part (ruling U2): unfinished, or finished with no
-    details. Hourly, with the rest of the media's expiry (flask expire_old_media). How many went."""
+    """Remove the uploads no post came of, KEPT past their last part: unfinished, or finished with no details. Hourly,
+    with the rest of the media's expiry (flask expire_old_media). How many went."""
     stale = VideoUpload.query.filter(VideoUpload.post_id.is_(None), VideoUpload.updated_at < utcnow() - KEPT).all()
     for upload in stale:
         remove(upload)

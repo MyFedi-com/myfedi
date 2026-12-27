@@ -1,9 +1,8 @@
-"""The customizer (modern UI spec §8, MU6; plan P6): the separate application that edits token sets through this
-site's API. One admin setting names it, `customizer_url`: an https origin. Unset, nothing links to it and no preview
-may be framed by anyone.
+"""The customizer: the separate application that edits token sets through this site's API. One admin setting names it,
+`customizer_url`: an https origin. Unset, nothing links to it and no preview may be framed by anyone.
 
-The value is checked when it is saved and again when it is read, so a value stored some other way never reaches a
-header or a link unless it is a plain origin.
+The value is checked when it is saved and again when it is read, so a value stored some other way never reaches a header
+or a link unless it is a plain origin.
 """
 from __future__ import annotations
 
@@ -12,8 +11,7 @@ from urllib.parse import urlencode, urlsplit
 from app.utils import get_setting
 from app.storefront import storefront_url
 
-# A host name: dot-separated labels of letters, digits and hyphens (no wildcard, no other character a CSP source would
-# read differently)
+# A host name only: no wildcard, and no character a CSP source would read differently
 _HOST = re.compile(r'(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*')
 
 SETTING = 'customizer_url'
@@ -38,6 +36,7 @@ def origin_of(value) -> str | None:
 
 
 def customizer_origin() -> str | None:
+    """The customizer's origin, or None when none is set or the stored value is not a plain https origin."""
     return origin_of(get_setting(SETTING, ''))
 
 

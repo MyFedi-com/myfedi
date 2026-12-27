@@ -1,4 +1,4 @@
-"""Relayed posts nobody here engaged with expire (spec: Expiry)."""
+"""Expires relayed posts that nobody here engaged with, so relays do not fill the database."""
 import time
 from datetime import timedelta
 
@@ -17,6 +17,7 @@ RELAY_EXPIRY_SECONDS = 600
 
 
 def relay_retention_days() -> int:
+    """Days a relayed post is kept, from the site setting; 0 or less keeps them all."""
     value = get_setting('relay_retention_days', 7)
     try:
         return int(value)
@@ -27,8 +28,8 @@ def relay_retention_days() -> int:
 
 def _local_user_ids():
     """Ids of local users, as User.is_local() defines them: no ap_id (every hosted domain's accounts), or an
-    ap_profile_id `is_local_url` takes, SERVER_URL itself or under SERVER_URL + '/' -- not a bare prefix, which took a
-    lookalike host (https://piefed.example.evil) for this one."""
+    ap_profile_id `is_local_url` takes: SERVER_URL itself or under SERVER_URL + '/'. Never a bare prefix, which would
+    take a lookalike host (https://piefed.example.evil) for this one."""
     base = current_app.config['SERVER_URL']
     return select(User.id).where(or_(User.ap_id.is_(None), User.ap_profile_id == base,
                                      User.ap_profile_id.startswith(base + '/', autoescape=True)))
@@ -52,8 +53,10 @@ def _kept_clause():
 
 
 @celery.task
-@acting_as_primary()   # instance-level: the primary domain's, whoever queued it (plan C3)
+@acting_as_primary()   # instance-level: the primary domain's, whoever queued it
 def expire_relayed_posts():
+    """Deletes relayed posts past the retention time that _kept_clause does not protect, in batches, for at most
+    RELAY_EXPIRY_SECONDS a run. One that fails is logged and left for the next run."""
     days = relay_retention_days()
     if days <= 0:
         return {'deleted': 0, 'kept': 0, 'failed': 0}

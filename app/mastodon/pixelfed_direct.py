@@ -1,8 +1,6 @@
-"""Pixelfed's older chat API (`/api/v1.1/direct/thread*`, and the same under `/api/pixelfed/v1`; spec
-2026-11-30-peertube-pixelfed-completion §4.1), which the official app calls: a thread is the conversation with one
-person, named by their account id. Each operation is app.mastodon.direct's; only the shapes are Pixelfed's
-DirectMessageController's.
-"""
+"""Pixelfed's older chat API (`/api/v1.1/direct/thread*`, and the same under `/api/pixelfed/v1`), which the official app
+calls: a thread is the conversation with one person, named by their account id. Each operation is app.mastodon.direct's;
+only the shapes are Pixelfed's DirectMessageController's."""
 from flask import g, jsonify, request
 
 from app.extensions import db
@@ -19,15 +17,17 @@ from app.models import ChatMessage, Conversation, File, User
 from app.oauth_server.protect import require_oauth
 from app.shared.tasks import task_selector
 
-THREAD_PAGE = 8   # Pixelfed's
+THREAD_PAGE = 8
 PREFIXES = ('/api/v1.1/direct', '/api/pixelfed/v1/direct')
 
 
 def _refused(reason: str, status: int = 422):
+    """An error answer in Pixelfed's shape."""
     return jsonify({'error': reason}), status
 
 
 def _fields() -> dict:
+    """The request's fields: a JSON object, else the form over the query string."""
     fields = request.get_json(silent=True)
     return fields if isinstance(fields, dict) else {**request.args.to_dict(), **request.form.to_dict()}
 
@@ -49,6 +49,7 @@ def _conversation(person: User) -> Conversation | None:
 
 
 def legacy_message(message: ChatMessage) -> dict:
+    """Pixelfed's older direct message, from app.mastodon.direct's."""
     entity = message_entity(message, g.oauth_user.id)
     pictures = [{'url': picture['url'], 'type': picture['type']} for picture in entity['media']]
     return {'id': entity['id'], 'hidden': False, 'isAuthor': entity['is_author'], 'type': entity['type'],
@@ -58,6 +59,7 @@ def legacy_message(message: ChatMessage) -> dict:
 
 
 def _route(rule: str, **options):
+    """Registers a view under both PREFIXES."""
     def decorator(view):
         for prefix in PREFIXES:
             bp.add_url_rule(prefix + rule, endpoint=view.__name__ + ('' if prefix == PREFIXES[0] else '_pixelfed'),
@@ -114,6 +116,7 @@ def _send(person: User, text: str, pictures: list[File]):
 @_route('/thread/send', methods=['POST'])
 @require_oauth('write')
 def direct_thread_send():
+    """Sends text to the account `to_id`."""
     fields = _fields()
     person = _person(fields.get('to_id'))
     if person is None:
@@ -165,11 +168,13 @@ def direct_thread_delete():
 
 
 def _conversation_of(message: ChatMessage):
+    """The message's conversation id, if the viewer is still in it."""
     found = membership.member(message.conversation_id, g.oauth_user.id)
     return message.conversation_id if found is not None and found.joined else None
 
 
 def _mute(muted: bool):
+    """Sets whether the viewer mutes the conversation with the account `id`."""
     person = _person(_fields().get('id'))
     conversation = _conversation(person) if person is not None else None
     if conversation is None:
@@ -181,12 +186,14 @@ def _mute(muted: bool):
 @_route('/thread/mute', methods=['POST'])
 @require_oauth('write')
 def direct_thread_mute():
+    """Mutes the conversation with one person."""
     return _mute(True)
 
 
 @_route('/thread/unmute', methods=['POST'])
 @require_oauth('write')
 def direct_thread_unmute():
+    """Unmutes it."""
     return _mute(False)
 
 

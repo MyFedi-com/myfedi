@@ -1,4 +1,4 @@
-"""The streaming process (spec §9.1, §9.7):
+"""The streaming process:
 
     uvicorn --factory app.mastodon.streaming.asgi:create --host 0.0.0.0 --port 4000 \\
         --ws-ping-interval 20 --ws-ping-timeout 20 --ws-max-size 4096
@@ -48,6 +48,7 @@ def thread_pool(threads: int):
 
 
 def create(flask_app=None):
+    """The ASGI app, wired as the file header says. uvicorn calls it as a factory; a test passes its own Flask app."""
     flask_app = flask_app or create_app()
     config = flask_app.config
     settings = Settings.from_config(config)

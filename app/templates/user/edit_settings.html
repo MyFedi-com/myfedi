@@ -21,9 +21,9 @@
         {% include "user/_user_nav.html" %}
         <form method='post' enctype="multipart/form-data" role="form">
             {{ form.csrf_token() }}
-            {# Grouped by what a setting is about (usability M12): who sees you, what you see, how it looks, what we
-               send you, and how long you spend here. The form and its fields are as they were. #}
-            {#- Find a setting: shown and run by settings_search.js; no name, so it is not sent with the form #}
+            {# Grouped by what a setting is about: who sees you, what you see, how it looks, what we send you, and how
+               long you spend here. #}
+            {#- Shown and run by settings_search.js; no name, so it is not sent with the form. #}
             <div class="mb-3 settings_search" hidden>
                 <label class="form-label" for="settings-search">{{ _('Find a setting') }}</label>
                 <input type="search" class="form-control" id="settings-search" autocomplete="off"

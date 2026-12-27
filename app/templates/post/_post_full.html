@@ -2,7 +2,7 @@
 {% from 'post/_language_switch.html' import render_language_switch %}
 {% from 'post/_quote_card.html' import render_quote %}
 {% set v = shown(post) -%}
-{# D1085: moderators and admins see a deleted post's original; anyone else sees a placeholder where its author deleted it #}
+{# moderators and admins see a deleted post's original; anyone else sees a placeholder where its author deleted it #}
 {% set sees_deleted_original = not post.deleted or post.community.is_moderator() or post.community.is_owner() or user_access('administer all communities', current_user.get_id(), on=post) or user_access('remove and restore content', current_user.get_id(), on=post) -%}
 {% set deleted_by_author_placeholder = post.deleted and post.deleted_by == post.user_id and not sees_deleted_original -%}
 <div class="row position-relative post_full {{ ' my_post' if current_user.get_id() == post.user_id }}">
@@ -10,7 +10,7 @@
         {% if post.type != POST_TYPE_EVENT or (post.type == POST_TYPE_EVENT and post.image_id is none) -%}
             {% include "post/_breadcrumb_nav.html" %}
         {% endif %}
-        {# A13.1/A13.9: only the author, the community's moderators and admins can open an unpublished post #}
+        {# only the author, the community's moderators and admins can open an unpublished post #}
         {% set media = media_of(post) -%}
         {% if media and media.status in ('processing', 'probing') -%}
             <div class="alert alert-info" role="status">{{ _('This media is still being processed. The post will be published when it is ready.') }}</div>
@@ -225,7 +225,7 @@
                 </div>
             {% endif -%}
         {% elif post.type == POST_TYPE_GALLERY and not post.deleted -%}
-            {# every picture, as an album's were shown, with its blur and under its warning (spec 2026-11-01 G-7) #}
+            {# every picture, with its blur and under its warning #}
             <div class="post_image post_gallery">
                 {% include 'post/_post_gallery.html' %}
             </div>

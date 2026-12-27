@@ -1,13 +1,14 @@
-"""Bluesky (spec 2026-11-13-connected-accounts-design.md §2, §6, §13 P0; ruling C5: atproto OAuth only).
+"""Bluesky, by atproto OAuth.
 
-PieFed is a confidential atproto OAuth client: its client id is its metadata document on the main domain, it signs a
-client assertion with BLUESKY_OAUTH_KEY (an ES256 JWK), and every token is DPoP-bound to a key made for that one
-connection. The flow: handle or server -> DID -> PDS -> its authorization server, PAR, the member signs in there, the
-code for tokens; then createRecord / deleteRecord on the PDS with the access token.
+PieFed is a confidential atproto OAuth client: its client id is the address of its metadata document, one for each
+hosted domain, it signs a client assertion with the domain's own key or BLUESKY_OAUTH_KEY (an ES256 JWK), and every
+token is DPoP-bound to a key made for that one connection. The flow: handle or server -> DID -> PDS -> its authorization
+server, PAR, the member signs in there, the code for tokens; then createRecord / deleteRecord on the PDS with the access
+token.
 
-This is the OAuth variant of a Bluesky connection (ATProto spec 2026-11-23 §4): OAuthSession is its app.atproto
-Session, and what a post becomes is app.atproto.records', by its community (§6, A5): a microblog post goes whole and is
-ticked on the post form; a post elsewhere goes as a card linking back, ticked only when the member asks.
+This is the OAuth variant of a Bluesky connection: OAuthSession is its app.atproto Session, and what a post becomes is
+app.atproto.records', by its community: a microblog post goes whole and is ticked on the post form; a post elsewhere
+goes as a card linking back, ticked only when the member asks.
 """
 import hashlib
 import json
@@ -32,17 +33,16 @@ from app.connections import bluesky_hosted as hosted
 from app.connections.apps import context_domain, current
 from app.connections.http import check, fetch
 
-NOTIFY_SCOPE = 'rpc:app.bsky.notification.listNotifications?aud=*'   # replies to copies come back (ATProto §7)
+NOTIFY_SCOPE = 'rpc:app.bsky.notification.listNotifications?aud=*'   # so that replies to copies come back
 SCOPE = f'atproto repo:app.bsky.feed.post?action=create&action=delete blob:*/* {NOTIFY_SCOPE}'
-# an identity (ATProto spec §5, A8) also likes, reposts, follows and blocks; never its profile, the member's own
+# an identity also likes, reposts, follows and blocks; never its profile, the member's own
 IDENTITY_REPOS = ('app.bsky.feed.like', 'app.bsky.feed.repost', 'app.bsky.graph.follow', 'app.bsky.graph.block')
 IDENTITY_SCOPE = SCOPE + ''.join(f' repo:{nsid}?action=create&action=delete' for nsid in IDENTITY_REPOS)
 VIDEO_CHUNK = 1 << 20
-UPLOAD_SECONDS = 120        # a PDS call may carry a picture up
-_nonces: dict[str, str] = {}   # the last DPoP nonce each server gave: a stale one costs one retry
+UPLOAD_SECONDS = 120   # seconds: a call may carry a picture up
+_nonces: dict[str, str] = {}   # each server's last DPoP nonce: a stale one costs one retry
 
 
-# --- keys and JWTs ---
 
 @lru_cache(maxsize=4)
 def _client_key(serialized: str):
@@ -55,11 +55,13 @@ def _client_key(serialized: str):
 
 
 def client_key():
+    """The key the context domain's client signs with, or None when there is no valid one."""
     app = current('bluesky')
     return _client_key(app.get('key') or '') if app is not None else None
 
 
 def public_jwk(key, kid: str | None = None) -> dict:
+    """The public half of `key` as a JWK for signatures, which the JWKS document publishes."""
     jwk = json.loads(ECAlgorithm.to_jwk(key.public_key()))
     jwk.update({'use': 'sig', 'alg': 'ES256'})
     if kid:
@@ -73,11 +75,12 @@ def key_id() -> str:
 
 
 def key_id_of(serialized: str) -> str:
-    """The thumbprint of a serialized private key (a domain's own Bluesky key, spec 18)."""
+    """The thumbprint of a serialized private key (a domain's own Bluesky key)."""
     return _thumbprint(public_jwk(ECAlgorithm.from_jwk(serialized)))
 
 
 def _thumbprint(jwk: dict) -> str:
+    """A JWK's RFC 7638 thumbprint: its required members alone, in order and without spaces."""
     canonical = json.dumps({name: jwk[name] for name in ('crv', 'kty', 'x', 'y')}, separators=(',', ':'))
     return urlsafe_b64encode(hashlib.sha256(canonical.encode()).digest()).rstrip(b'=').decode()
 
@@ -88,19 +91,23 @@ def new_key_jwk() -> str:
 
 
 def base_url() -> str:
-    """The context domain's address: each domain is its own Bluesky client (spec 18, C9)."""
+    """The context domain's address: each domain is its own Bluesky client."""
     return storefront.domain_base_url(storefront.domain_by_id(context_domain()))
 
 
 def client_id() -> str:
+    """The context domain's client id, which is the address of its metadata document."""
     return f'{base_url()}/connections/bluesky/client-metadata.json'
 
 
 def redirect_uri() -> str:
+    """Where the sign-in server sends the member back to, on the context domain."""
     return f'{base_url()}/user/settings/connections/bluesky/callback'
 
 
 def client_metadata() -> dict:
+    """The document at `client_id`, which every sign-in server fetches. Its scope is the most any sign-in here asks
+    for."""
     return {
         'client_id': client_id(),
         'client_name': storefront.domain_by_id(context_domain()).domain,
@@ -109,7 +116,7 @@ def client_metadata() -> dict:
         'grant_types': ['authorization_code', 'refresh_token'],
         'response_types': ['code'],
         'redirect_uris': [redirect_uri()],
-        'scope': IDENTITY_SCOPE,   # the most any sign-in asks for
+        'scope': IDENTITY_SCOPE,
         'dpop_bound_access_tokens': True,
         'token_endpoint_auth_method': 'private_key_jwt',
         'token_endpoint_auth_signing_alg': 'ES256',
@@ -118,20 +125,26 @@ def client_metadata() -> dict:
 
 
 def jwks() -> dict:
+    """The document that says which key our client assertions are signed with."""
     return {'keys': [public_jwk(client_key(), key_id())]}
 
 
 def _b64(data: bytes) -> str:
+    """Base64url without padding, as JOSE writes it."""
     return urlsafe_b64encode(data).rstrip(b'=').decode()
 
 
 def client_assertion(issuer: str) -> str:
+    """A signed proof, good for a minute, that this is the client it says it is (private_key_jwt). `issuer` is the
+    server it is for."""
     now = int(time.time())
     return jwt.encode({'iss': client_id(), 'sub': client_id(), 'aud': issuer, 'jti': secrets.token_urlsafe(16),
                        'iat': now, 'exp': now + 60}, client_key(), algorithm='ES256', headers={'kid': key_id()})
 
 
 def dpop_proof(dpop_jwk: str, method: str, url: str, nonce: str | None, access_token: str | None = None) -> str:
+    """The DPoP header for one request (RFC 9449): signed with the connection's own key, and bound to `access_token`
+    when there is one."""
     key = ECAlgorithm.from_jwk(dpop_jwk)
     claims = {'jti': secrets.token_urlsafe(16), 'htm': method, 'htu': url.split('?')[0].split('#')[0],
               'iat': int(time.time())}
@@ -144,11 +157,11 @@ def dpop_proof(dpop_jwk: str, method: str, url: str, nonce: str | None, access_t
 
 
 def _origin(url: str) -> str:
+    """An address's scheme and host: what a DPoP nonce is kept by."""
     parts = urlsplit(url)
     return f'{parts.scheme}://{parts.netloc}'
 
 
-# --- identity: handle -> DID -> PDS -> authorization server ---
 
 def authorization_server(server: str) -> tuple[str, dict]:
     """The issuer and metadata of the authorization server for a PDS, or for an entryway named directly."""
@@ -162,9 +175,10 @@ def authorization_server(server: str) -> tuple[str, dict]:
     return issuer, metadata
 
 
-# --- OAuth requests (PAR, token, revoke) and XRPC calls, each with its DPoP nonce dance ---
 
 def _auth_post(url: str, issuer: str, dpop_jwk: str, form: dict):
+    """One request to an authorization server (PAR, token or revoke), sent again once when it asks for a fresh DPoP
+    nonce. An `invalid_grant` raises AuthFailed: the session is over."""
     for _attempt in range(2):
         fields = dict(form, client_id=client_id(),
                     client_assertion_type='urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
@@ -183,6 +197,7 @@ def _auth_post(url: str, issuer: str, dpop_jwk: str, form: dict):
 
 
 def _error_code(response) -> str | None:
+    """The OAuth error an answer names, or None."""
     try:
         body = response.json()
     except ValueError:
@@ -191,11 +206,13 @@ def _error_code(response) -> str | None:
 
 
 def xrpc(tokens: dict, method: str, nsid: str, **kwargs):
+    """One call to the member's PDS with their access token, sent again once when it asks for a fresh DPoP nonce.
+    `stream` is a file to send as the body, from its start on each try."""
     url = f"{tokens['pds']}/xrpc/{nsid}"
     access = tokens['access_token']
     headers = kwargs.pop('headers', {})
     seconds = kwargs.pop('seconds', UPLOAD_SECONDS)
-    stream = kwargs.pop('stream', None)   # a file sent as the body, from its start on each try
+    stream = kwargs.pop('stream', None)
     for _attempt in range(2):
         if stream is not None:
             stream.seek(0)
@@ -225,35 +242,44 @@ class OAuthSession(Session):
         self.pds = tokens['pds']
 
     def xrpc(self, method: str, nsid: str, **kwargs):
+        """One call as this account."""
         return xrpc(self.tokens, method, nsid, **kwargs)
 
 
-# --- the service ---
 
 class BlueskyService(Service):
+    """Bluesky as a connected service, for a member's own account (`oauth`) and one hosted here (`hosted`, whose tokens
+    go to bluesky_hosted). NSFW posts go with self-labels, and a copy cannot be edited, as Bluesky has no edits. A
+    microblog post is always ticked, any other only when the member asks."""
     name = 'bluesky'
     label = 'Bluesky'
-    takes_nsfw = True     # with self-labels (spec §5)
-    can_edit = False      # posts cannot be edited (spec §2)
+    takes_nsfw = True
+    can_edit = False
     hint_label = _l('Your handle or server, for example alice.bsky.social')
-    default_on = False    # a post outside the microblogs is ticked only when the member asks (ATProto spec A5)
-    ticks_microblog = True   # a microblog post is always ticked (A5)
+    default_on = False
+    ticks_microblog = True
 
     def configured(self) -> bool:
         """Members may connect their own accounts (the OAuth key is set), or have one made here (the PDS is)."""
         return client_key() is not None or hosted.configured()
 
     def kind_of(self, variant):
-        return 'bluesky_hosted' if variant == hosted.HOSTED else self.name   # a hosted account needs no app
+        """The OAuth client, or the PDS here for a hosted account, which needs no app."""
+        return 'bluesky_hosted' if variant == hosted.HOSTED else self.name
 
     def sendable(self, connection) -> bool:
+        """A hosted account takes copies only while its slot is active."""
         return connection.variant != hosted.HOSTED or connection.slot_state == hosted.ACTIVE
 
     def fits(self, post) -> bool:
+        """Every post fits: one that cannot go whole goes as a card."""
         return True
 
     def authorize_url(self, variant, state, redirect_to, pending, hint=''):
-        if client_key() is None:   # only accounts made here are offered
+        """Find the sign-in server from what the member typed (a handle, a DID, a server's address or nothing), push the
+        request to it, and send them there. Refused where only accounts made here are offered. A name that is no handle
+        anyone answers for is tried as a server. `pending['identity']` asks for the wider scope."""
+        if client_key() is None:
             raise Permanent(_('Connecting an existing Bluesky account is not set up here.'))
         hint = (hint or '').strip().lstrip('@').lower()
         did = login_hint = None
@@ -267,7 +293,7 @@ class BlueskyService(Service):
         elif hint.startswith('https://'):
             server = _origin(hint)
         elif hint and HANDLE.fullmatch(hint):
-            server = f'https://{hint}'   # not a handle anyone answers for: maybe a server's name
+            server = f'https://{hint}'
         elif hint:
             raise Permanent(_('That is neither a handle nor a server.'))
         else:
@@ -275,7 +301,7 @@ class BlueskyService(Service):
         issuer, metadata = authorization_server(server)
         dpop_jwk = new_key_jwk()
         verifier = secrets.token_urlsafe(48)
-        scope = IDENTITY_SCOPE if pending.get('identity') else SCOPE   # the caller asks for an identity (§5)
+        scope = IDENTITY_SCOPE if pending.get('identity') else SCOPE
         form = {'response_type': 'code', 'redirect_uri': redirect_uri(), 'scope': scope, 'state': state,
                 'code_challenge': _b64(hashlib.sha256(verifier.encode()).digest()), 'code_challenge_method': 'S256'}
         if login_hint:
@@ -287,6 +313,9 @@ class BlueskyService(Service):
         return f"{metadata['authorization_endpoint']}?{urlencode({'client_id': client_id(), 'request_uri': answer['request_uri']})}"
 
     def finish(self, variant, args, redirect_to, pending):
+        """The code for tokens. Checks that the answer came from the server we asked, that the account is the one named,
+        and that this server really is that account's: a sign-in may start from a server alone, which could then claim
+        anybody. An identity that was asked for and not fully granted changes nothing."""
         if args.get('iss') != pending['issuer']:
             raise Permanent(_('That answer came from the wrong sign-in server.'))
         answer = _auth_post(pending['token_endpoint'], pending['issuer'], pending['dpop_jwk'], {
@@ -300,7 +329,7 @@ class BlueskyService(Service):
             raise Permanent(_('You signed in as a different account than the one you named.'))
         document = did_document(sub)
         pds = pds_of(document)
-        if authorization_server(pds)[0] != pending['issuer']:   # a server-started sign-in: is it that account's?
+        if authorization_server(pds)[0] != pending['issuer']:   # a server-started sign-in may name any account
             raise Permanent(_("That sign-in server does not hold this account."))
         granted = str(answer.get('scope', ''))
         tokens = {'access_token': answer['access_token'], 'refresh_token': answer.get('refresh_token'),
@@ -314,6 +343,8 @@ class BlueskyService(Service):
                         identity=identity)]
 
     def refresh(self, tokens):
+        """New tokens. Must run under the connection's lock (tokens.usable_tokens): a refresh token used twice ends the
+        whole session."""
         if tokens.get('kind') == hosted.HOSTED:
             return hosted.refresh(tokens)
         if not tokens.get('refresh_token'):
@@ -327,8 +358,9 @@ class BlueskyService(Service):
                 'expires_at': time.time() + int(answer.get('expires_in') or 300)}
 
     def send(self, post, tokens, connection, progress=None):
+        """Write the post's record. A hosted account takes its turn in the PDS-wide budget just before that."""
         progress = progress or Progress()
-        if tokens.get('kind') == hosted.HOSTED:   # its turn in the PDS-wide budget, just before the record (§9)
+        if tokens.get('kind') == hosted.HOSTED:
             kind = 'backfill' if progress.data.get('backfill') else 'post'
             uri = records.send_copy(post, hosted.HostedSession(tokens), progress, lambda: hosted.spend(kind))
         else:
@@ -336,13 +368,15 @@ class BlueskyService(Service):
         return Sent(remote_id=uri, remote_url=records.web_url(uri))
 
     def delete(self, tokens, remote_id):
+        """Delete the record, in its turn in the budget for a hosted account."""
         if tokens.get('kind') == hosted.HOSTED:
             hosted.spend('delete')
             records.delete_record(hosted.HostedSession(tokens), remote_id)
         else:
             records.delete_record(OAuthSession(tokens), remote_id)
 
-    def revoke(self, tokens):   # a hosted account is deactivated or deleted instead (bluesky_hosted)
+    def revoke(self, tokens):
+        """End the session at its server. Not for a hosted account, which is deactivated or deleted instead."""
         if tokens.get('revocation_endpoint') and tokens.get('refresh_token'):
             _auth_post(tokens['revocation_endpoint'], tokens['issuer'], tokens['dpop_jwk'], {
                 'token': tokens['refresh_token'], 'token_type_hint': 'refresh_token'})

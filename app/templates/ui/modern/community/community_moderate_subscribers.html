@@ -1,9 +1,11 @@
 {#- Who has joined a community and who is banned from it (community.community_moderate_subscribers). -#}
 {% extends 'ui/modern/community/_moderation.html' %}
+{# A heading that sorts the subscribers, as a form of its own that keeps the search. -#}
 {% macro sorted_by(key, text) -%}
 {% set down = sort_by == key ~ ' ASC' -%}
 <th scope="col"{% if sort_by in (key ~ ' ASC', key ~ ' DESC') %} aria-sort="{{ 'ascending' if down else 'descending' }}"{% endif %}><form method="get"><input type="hidden" name="sort_by" value="{{ sort_by }}"><input type="hidden" name="search" value="{{ search }}"><button type="submit" class="m-link-button" name="sort_by_btn" value="{{ key }}{{ ' DESC' if down else ' ASC' }}">{{ text }}</button></form></th>
 {%- endmacro %}
+{# Which server a person is from: Local, or a link to their profile there. -#}
 {% macro server(user) -%}{% if user.is_local() %}{{ _('Local') }}{% else %}<a href="{{ user.ap_profile_id }}">{{ user.ap_domain }}</a>{% endif %}{%- endmacro %}
 {% block heading %}{{ _('Subscribers') }}{% endblock %}
 {% block body %}

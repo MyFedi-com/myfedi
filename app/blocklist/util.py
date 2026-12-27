@@ -14,7 +14,7 @@ from app.storefront import primary_domain
 from app.local_only import hidden_here
 from app.models import Blocklist, BannedInstances, BlocklistItem, User, Community, Feed
 from app.utils import get_request
-import app.activitypub.util as activitypub_util   # the module: it reaches this one through app.api.alpha
+import app.activitypub.util as activitypub_util  # the module: it reaches this one through app.api.alpha
 
 
 def apply_blocklist_url_rules(field) -> bool:
@@ -38,7 +38,7 @@ def apply_blocklist_url_rules(field) -> bool:
     if db.session.query(Blocklist).filter(Blocklist.machine_name == url, Blocklist.ap_id == None).first():
         field.errors.append(_l('A blocklist with this url already exists.'))
         return False
-    # the blocklist is named on the primary domain (the only one it is served on), beside that domain's own names
+    # a blocklist is served on the primary domain only, so its name must be free among that domain's own names
     if db.session.query(Community).filter(local_named(Community, url, primary_domain())).first():
         field.errors.append(_l('A community with this url already exists.'))
         return False
@@ -107,14 +107,14 @@ def search_for_blocklist(address: str, allow_fetch: bool = True):
 
 
 def blocklist_members_for_edit(blocklist_id: int) -> str:
-    """The contents of the 'members' textarea when editing or copying a blocklist. An account this domain hides (an
-    onion account, off the onion) is not named in it: it stays on the list when the box is saved
-    (blocklist_members_hidden_here), and a copy made here goes without it (owner ruling 2026-11-30)."""
+    """The contents of the 'members' textarea when editing or copying a blocklist, local accounts as `name@domain`. An
+    account this domain hides (an onion account, off the onion) is not named in it: it stays on the list when the box is
+    saved (blocklist_members_hidden_here), and a copy made here goes without it."""
     return_value = []
     for user in db.session.query(User).join(BlocklistItem, BlocklistItem.user_id == User.id).\
             filter(BlocklistItem.blocklist_id == blocklist_id).all():
         if not hidden_here(user, True):
-            return_value.append(actor_handle(user))   # a local account by `name@domain` for its own domain
+            return_value.append(actor_handle(user))
     return "\n".join(sorted(return_value, key=str.lower))
 
 
@@ -136,7 +136,7 @@ def resolve_blocklist_member(line: str) -> User | None:
         return actor if isinstance(actor, User) else None
 
     line = line.lstrip('@')
-    local = split_local_name(line)   # a bare name on this storefront's domain, name@host on the hosted domain host names
+    local = split_local_name(line)
     if local is None:
         if '@' not in line:
             return None

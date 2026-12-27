@@ -1,3 +1,5 @@
+{# Admin page of the ActivityPub relays (app/relays/admin_views.py): add one, see how each answers, retry or remove
+   it, and the relay settings. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

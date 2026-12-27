@@ -1,7 +1,5 @@
-"""The audio a local podcast episode carries in its Page (spec 2026-10-14 §10 A16 option 1, A17.1-A17.2): a Document,
-which Mastodon plays and Lemmy parses. Lemmy 0.19's Attachment has no Audio variant, and one unknown entry rejects the
-whole Page.
-"""
+"""The audio a local podcast episode carries in its Page: a Document, which Mastodon plays and Lemmy parses. Lemmy
+0.19's Attachment has no Audio variant, and one unknown entry rejects the whole Page."""
 from app.constants import COMMUNITY_KIND_PODCAST, POST_TYPE_LINK
 from app.media_paths import media_of
 from app.utils import is_valid_xml_utf8
@@ -10,13 +8,14 @@ NAME_MAX = 1500   # Mastodon's MediaAttachment::MAX_DESCRIPTION_LENGTH
 
 
 def _positive_int(value) -> bool:
-    return type(value) is int and value > 0   # not a bool or a float: the feed's length and duration are whole
+    """Whether `value` is a whole number above zero, not a bool or a float, as the feed's length and duration must be.
+    """
+    return type(value) is int and value > 0
 
 
 def uses_podcast_episode(post) -> bool:
-    """Whether `post` is a ready audio upload in a local podcast community (A17.1). A remote-audio link has no media
-    record, so it is not. The mime and uuid must be valid XML text, as lxml would fail the whole feed on a control
-    character.
+    """Whether `post` is a ready audio upload in a local podcast community. A remote-audio link has no media record, so
+    it is not. The mime and uuid must be valid XML text, as lxml would fail the whole feed on a control character.
     """
     community = post.community
     media = media_of(post)
@@ -29,9 +28,9 @@ def uses_podcast_episode(post) -> bool:
 
 
 def episode_attachment(post) -> dict:
-    """The one attachment of an episode's Page, pushed and fetched alike (A17.2)."""
+    """The one attachment of an episode's Page, pushed and fetched alike."""
     document = {'type': 'Document', 'mediaType': media_of(post)['mime'], 'url': post.url,
                 'name': (post.title or '')[:NAME_MAX]}
-    if post.image is not None and post.image.source_url:   # cover art: Mastodon's audio player artwork
+    if post.image is not None and post.image.source_url:   # cover art: Mastodon's audio player shows it
         document['icon'] = {'type': 'Image', 'url': post.image.source_url}
     return document

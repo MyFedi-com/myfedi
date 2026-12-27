@@ -125,8 +125,9 @@ from app.admin.theme_routes import may_manage_themes
 
 @cache.memoize(timeout=3600, cache_none=True)
 def translation_service_languages(endpoint, api_key):
-    # D909: the admin home's LibreTranslate status -- a 3 s timeout, and cached for an hour so a slow or failing
-    # endpoint costs at most one wait an hour rather than one per page load
+    """The LibreTranslate endpoint's languages, or None when it does not answer: the admin home's status check."""
+    # A 3 s timeout, and cached for an hour, so a slow or failing endpoint costs at most one wait an hour rather than
+    # one per page load
     try:
         return LibreTranslateAPI(endpoint, api_key=api_key).languages(timeout=3)
     except Exception as e:
@@ -137,7 +138,7 @@ def translation_service_languages(endpoint, api_key):
 @bp.route('/', methods=['GET', 'POST'])
 @login_required
 def admin_home():
-    if not holds_any_grant(current_user.get_id()):   # 'see admin dashboard' is holding any grant at all
+    if not holds_any_grant(current_user.get_id()):
         abort(403)
 
     load1, load5, load15 = os.getloadavg()
@@ -178,10 +179,10 @@ def admin_home():
                 f"last run at {cron_task.last_run.strftime('%Y-%m-%d %H:%M UTC') if cron_task.last_run else 'never'})")
     if overdue_tasks:
         tasks_str = ", ".join(overdue_tasks)
-        flash(_('Some cron tasks have not been run recently: %(tasks)s', tasks=tasks_str), 'warning')  # D910
+        flash(_('Some cron tasks have not been run recently: %(tasks)s', tasks=tasks_str), 'warning')
 
-    # The usage counts are the whole instance's, every domain's: shown only to whoever may change its settings, which
-    # no grant limited to some domains can carry, and not counted for anyone else
+    # The usage counts are the whole instance's: shown only to whoever may change its settings, which no grant limited
+    # to some domains can carry
     usage = None
     if user_access('change instance settings', current_user.get_id()):
         usage = {'users_seen': users_seen_24h(), 'anonymous': anonymous_usage_24h(),
@@ -196,8 +197,8 @@ def admin_home():
                            sections=admin_sections())
 
 
-# The Site page (MT4): one domain's profile and look. `edit domain branding` on a sister domain lets its holder change
-# BRANDING_FIELDS and its logos; the rest, and anything on the default domain, take `change instance settings`.
+# On a sister domain, `edit domain branding` changes these and the logos alone; the rest, and anything on the default
+# domain, take `change instance settings`
 BRANDING_FIELDS = ('name', 'description', 'taglines', 'default_theme', 'additional_css', 'sidebar', 'about')
 PROFILE_FIELDS = ('announcement', 'legal_information', 'contact_email', 'tos_url', 'source_url', 'bug_report_url',
                   'get_involved_url', 'join_url')
@@ -205,13 +206,14 @@ PROFILE_FIELDS = ('announcement', 'legal_information', 'contact_email', 'tos_url
 MARKDOWN_FIELDS = ('sidebar', 'about', 'announcement', 'legal_information')
 
 
-# The modern UI's domain settings (modern UI spec §11, MU23): select fields, each checked against its own options by
-# ui_setting_values. What the default domain's row holds when nothing valid was posted or stored (MT3).
+# What the default domain's row holds when nothing valid was posted or stored
 UI_SETTINGS = {'default_ui': 'classic', 'offer_modern_ui': False, 'show_scores': 'always'}
 
 
 def ui_setting_choices(is_default: bool) -> dict[str, list]:
-    """Each modern UI setting's options: a sister domain may also leave each to the default domain ('')."""
+    """Each modern UI setting's options, which ui_setting_values checks a post against. A sister domain may also leave
+    each to the default domain ('').
+    """
     inherit = [] if is_default else [('', _("The default domain's"))]
     return {'default_ui': inherit + [('classic', _('Classic')), ('modern', _('Modern'))],
             'offer_modern_ui': inherit + [('no', _('No')), ('yes', _('Yes'))],
@@ -243,6 +245,7 @@ def ui_setting_values(stored, is_default: bool) -> dict:
 
 
 def _markdown_html(field: str, text: str) -> str:
+    """The HTML stored beside a Markdown field's text. An announcement's links open in the same tab."""
     if not text:
         return ''
     if field == 'announcement':
@@ -253,9 +256,9 @@ def _markdown_html(field: str, text: str) -> str:
 @bp.route('/site', methods=['GET', 'POST'])
 @login_required
 def admin_site():
-    """The picked domain's profile and look (spec 2026-11-20-multitenant-domain-config MT4). A sister domain's blank
+    """The picked domain's profile and look. A sister domain's blank
     field is the default domain's. An onion's page may load nothing from another site, so a save that would is refused
-    there (branding spec §3.4); elsewhere it is saved with a warning."""
+    there; elsewhere it is saved with a warning."""
     tenant = tenant_for(may_edit_branding)
     if tenant is None:
         return redirect(url_for('auth.permission_denied'))
@@ -280,7 +283,6 @@ def admin_site():
         upload = request.files.get('logo')
         uploading = bool(upload and upload.filename)
         replacing = uploading or form.remove_logo.data
-        # The logo the row keeps when it is not replaced. A new upload is this site's own media: never off-site.
         kept_logos = [] if replacing or stored is None else [getattr(stored, field) or '' for field in LOGO_FIELDS]
         upload_dark = request.files.get('logo_dark')
         uploading_dark = bool(upload_dark and upload_dark.filename)
@@ -296,10 +298,9 @@ def admin_site():
         if domain.is_onion:
             texts['additional_css'] = values['additional_css']
         unfinished = unfinished_fields(texts, found)
-        if tenant.is_default and not values['contact_email']:   # the default domain's page takes the whole permission
+        if tenant.is_default and not values['contact_email']:   # shown on the default domain's page only
             form.contact_email.errors.append(_('The default domain needs a contact address.'))
         elif (found or unfinished) and domain.is_onion:
-            # The onion never loads anything off the onion (spec §3.4): refused, and nothing written
             for field, references in found.items():
                 getattr(form, field).errors.append(_('Off the onion: %(references)s', references=', '.join(references)))
             for field in unfinished:
@@ -327,18 +328,18 @@ def admin_site():
             for field, value in html.items():
                 setattr(target, f'{field}_html', value)
             site = db.session.get(Site, 1)
-            if site is None:   # an install that never made one: the instance-wide row every request reads
+            if site is None:
                 site = Site()
                 db.session.add(site)
             site.updated = utcnow()
-            db.session.commit()   # the commit clears each domain's memoised configuration (app.domain_config)
+            db.session.commit()
             cache.delete_memoized(get_site_as_dict)
             log_settings_changes(current_user, _('Site profile'), f'admin/site?domain={tenant.id}', before, domain.id)
             remove_superseded_logos(superseded)
             flash(_('Settings saved.'))
             flash_offsite_warning(found)
             flash_unfinished_warning(unfinished)
-            return redirect(url_for('admin.admin_site', domain=tenant.id))   # the domain just saved, shown
+            return redirect(url_for('admin.admin_site', domain=tenant.id))
     elif request.method == 'GET' and stored is not None:
         for field in BRANDING_FIELDS + PROFILE_FIELDS:
             getattr(form, field).data = getattr(stored, field) or ''
@@ -353,7 +354,7 @@ def admin_site():
 @login_required
 def admin_domains():
     """Every domain, and the form to add one, for `manage domains`. A holder of `edit domain branding` alone sees the
-    domains they hold it on, with branding links only (spec, What scoped holders see)."""
+    domains they hold it on, with branding links only."""
     can_manage = user_access('manage domains', current_user.get_id())
     scope = scope_for('edit domain branding')
     if not can_manage and not scope.held:
@@ -362,13 +363,12 @@ def admin_domains():
     if request.method == 'POST' and not can_manage:
         return redirect(url_for('auth.permission_denied'))
     if form.validate_on_submit():
-        # The default row is locked to SERVER_NAME (spec §3.1). Nothing the form posts can set it. An install
-        # that never ran the seed has no rows, and adding the first would unregister SERVER_NAME, so seed it.
+        # The default row is locked to SERVER_NAME. An install that never ran the seed has no rows, and adding the first
+        # would unregister SERVER_NAME, so seed it.
         if db.session.query(SiteDomain.id).first() is None:
             implicit = primary_domain()
             db.session.add(SiteDomain(domain=implicit.domain, scheme=implicit.scheme, federates=True, is_primary=True))
         scheme = 'http' if form.domain.data.endswith('.onion') else form.scheme.data
-        # Who may register is the default domain's mode unless it is closed
         db.session.add(SiteDomain(domain=form.domain.data, scheme=scheme, federates=form.federates.data,
                                   registration_mode=form.registration_mode.data or None, is_primary=False))
         db.session.commit()
@@ -390,9 +390,10 @@ def admin_domains():
 @login_required
 @permission_required('manage domains')
 def admin_domains_default(domain_id):
-    """Make a domain the default domain, whose settings every other domain's blank ones are (spec
-    2026-12-05-default-domain-design.md, DD4): the page says what that changes, and its button does it. Needs `change
-    instance settings` as well as `manage domains`, since it changes what every domain inherits."""
+    """Make a domain the default domain, whose settings every other domain's blank ones are: the page says what that
+    changes, and its button does it. Needs `change instance settings` as well as `manage domains`, since it changes
+    what every domain inherits.
+    """
     if not user_access('change instance settings', current_user.get_id()):
         return redirect(url_for('auth.permission_denied'))
     row = db.session.get(SiteDomain, domain_id) or abort(404)
@@ -404,7 +405,7 @@ def admin_domains_default(domain_id):
             return redirect(url_for('admin.admin_domains'))
         before = settings_snapshot()
         make_default(row)
-        db.session.commit()   # which clears every domain's memoised configuration (app.domain_config)
+        db.session.commit()
         cache.delete_memoized(get_site_as_dict)
         log_settings_changes(current_user, _('Domains'), 'admin/domains', before)
         flash(_('%(domain)s is the default domain now.', domain=row.domain))
@@ -427,9 +428,9 @@ def setting_labels() -> dict[str, str]:
 
 
 def _drop_empty_microblogs(site_domain_id: int) -> bool:
-    """Delete the domain's own microblogs community while nothing was posted in it (spec
-    2026-12-09-per-domain-microblogs-design.md), so it does not keep the domain. True when a row still refers to it (a
-    member, a block), and it is kept."""
+    """Delete the domain's own microblogs community while nothing was posted in it, so it does not keep the domain. True
+    when a row still refers to it (a member, a block), and it is kept.
+    """
     try:
         with db.session.begin_nested():
             for community in empty_microblogs(site_domain_id):
@@ -443,6 +444,9 @@ def _drop_empty_microblogs(site_domain_id: int) -> bool:
 @login_required
 @permission_required('manage domains')
 def admin_domains_delete(domain_id):
+    """Delete a hosted domain, with its branding, logos and themes. Refused for the primary and the default domain, and
+    for one that still has accounts, communities or anything else naming its instance row.
+    """
     row = db.session.get(SiteDomain, domain_id) or abort(404)
     if row.is_primary:
         flash(_('The primary domain cannot be deleted.'), 'error')
@@ -451,16 +455,15 @@ def admin_domains_delete(domain_id):
     elif domain_has_owners(row.id):
         flash(_('A domain with accounts or communities cannot be deleted.'), 'error')
     elif _drop_empty_microblogs(row.id) or instance_row_referenced(db.session.connection(), row.instance_id):
-        # Its instance row would stay behind, no longer a hosted domain's: a peer, listed and polled by its name.
-        db.session.rollback()   # and its microblogs community stays
+        # Its instance row would stay behind, no longer a hosted domain's: a peer, listed and polled by its name
+        db.session.rollback()
         flash(_('This domain still has content, blocks or other records on its instance row, so it cannot be '
                 'deleted.'), 'error')
     else:
         instance_id = row.instance_id
-        # Its branding row goes with it: the files its logo upload wrote go once nothing names them
         branding = own_config(row.id)
         logos = [getattr(branding, field) for field in LOGO_FIELDS + DARK_LOGO_FIELDS] if branding is not None else []
-        themes = custom_themes_for(row.id, include_retired=True)   # its themes go with it, and their modern looks
+        themes = custom_themes_for(row.id, include_retired=True)
         theme_files = theme_file_paths(themes)
         remove_theme_looks([theme.id for theme in themes])
         db.session.delete(row)
@@ -477,14 +480,14 @@ def admin_domains_delete(domain_id):
 @bp.route('/domains/<int:domain_id>/settings', methods=['GET', 'POST'])
 @login_required
 def admin_domain_settings(domain_id):
-    """Who may join a sister domain, and who may read it, are on its Misc page (MT4)."""
+    """Who may join a sister domain, and who may read it, are on its Misc page."""
     row = db.session.get(SiteDomain, domain_id) or abort(404)
     return redirect(url_for('admin.admin_misc', domain=row.id))
 
 
 def domain_settings_refusal(row: SiteDomain, form: DomainSettingsForm, usable_offers: set, may_choose_offer: bool) -> str | None:
-    """Why a domain can't be set to what `form` says, or None (plan S5, S6, S8, S24). Its private instance may be the
-    default domain's (MT7), which counts as what it would then be."""
+    """Why a domain can't be set to what `form` says, or None. Its private instance may be the
+    default domain's, which counts as what it would then be."""
     now = effective(row)['private_instance']
     private = {YES: True, NO: False}.get(form.private_instance.data, effective(default_domain())['private_instance'])
     if private and not now and row.federates:
@@ -500,15 +503,13 @@ def domain_settings_refusal(row: SiteDomain, form: DomainSettingsForm, usable_of
 @bp.route('/domains/<int:domain_id>/branding', methods=['GET', 'POST'])
 @login_required
 def admin_domain_branding(domain_id):
-    """A domain's branding is edited on the Site page with the domain picked (MT4)."""
+    """A domain's branding is edited on the Site page with the domain picked."""
     row = db.session.get(SiteDomain, domain_id) or abort(404)
     return redirect(url_for('admin.admin_site', domain=row.id))
 
 
-# The Misc page (MT4). MISC_SETTINGS are each domain's. JOINING_SETTINGS, who may register and who may read, are each
-# domain's too (MT6, MT7), and on a sister need `manage domains`, as do whether and how its members pay
-# (DOMAIN_JOINING, never inherited). INSTANCE_WIDE apply to every domain: shown on a sister's page, changed on the
-# default domain's.
+# MISC_SETTINGS and JOINING_SETTINGS are each domain's; on a sister JOINING_SETTINGS and DOMAIN_JOINING need `manage
+# domains`. INSTANCE_WIDE apply to every domain: shown on a sister's page, changed on the default domain's.
 MISC_SETTINGS = [Setting(name) for name in (
     'enable_downvotes', 'enable_gif_reply_rep_decrease', 'enable_chan_image_filter', 'enable_this_comment_filter',
     'allow_local_image_posts', 'enable_nsfw', 'enable_nsfl', 'community_creation_admin_only', 'reports_email_admins',
@@ -522,13 +523,11 @@ MISC_SETTINGS = [Setting(name) for name in (
     Setting('nsfw_country_restriction', upper=True), Setting('auto_decline_countries', upper=True),
     Setting('max_video_upload_mb', 'max_video_upload_bytes', 1048576),
     Setting('max_audio_upload_mb', 'max_audio_upload_bytes', 1048576)]
-# Who may register and who may read (MT6, MT7): a sister's may be the default domain's, and need `manage domains` there
 JOINING_SETTINGS = [Setting('registration_mode'), Setting('private_instance')]
 JOINING = tuple(setting.field for setting in JOINING_SETTINGS)
 INSTANCE_WIDE = ('oauth_admin_role', 'log_activitypub_json', 'honeypot', 'ban_check_servers',
                  'cache_remote_images_locally', 'read_posts_cutoff', 'onion_pow_difficulty', 'remote_image_cache_days',
                  'remote_community_themes', 'onion_media_cache_mb', 'onion_media_image_max_mb', 'onion_media_av_max_mb')
-# Whether and how a sister's members pay: its own, never the default domain's
 DOMAIN_JOINING = ('paid_membership', 'referral_codes', 'registration_offer_id', 'lapse_grace_days')
 
 
@@ -549,6 +548,7 @@ def _sister_misc_form(joins: bool) -> type:
 
 
 def _load_instance_wide(form, site) -> None:
+    """Fill the Misc form's instance-wide fields, whose values are on the Site row and in settings."""
     form.log_activitypub_json.data = site.log_activitypub_json
     form.honeypot.data = site.honeypot
     form.remote_image_cache_days.data = site.remote_image_cache_days
@@ -565,6 +565,7 @@ def _load_instance_wide(form, site) -> None:
 
 
 def _save_instance_wide(form, site) -> None:
+    """Store the Misc form's instance-wide fields, uncommitted. A number left out of the post keeps its stored value."""
     if form.oauth_admin_role.data:
         set_setting(admin_scopes.SETTING, form.oauth_admin_role.data)
     site.log_activitypub_json = form.log_activitypub_json.data
@@ -588,8 +589,8 @@ def _save_instance_wide(form, site) -> None:
 @bp.route('/misc', methods=['GET', 'POST'])
 @login_required
 def admin_misc():
-    """The picked domain's miscellaneous settings (spec 2026-11-20-multitenant-domain-config MT4), and on a sister who
-    may join it and who may read it (plan S4, S24). The instance-wide ones are changed on the default domain's page."""
+    """The picked domain's miscellaneous settings, and on a sister who
+    may join it and who may read it. The instance-wide ones are changed on the default domain's page."""
     tenant = tenant_for(may_edit_misc)
     if tenant is None:
         return redirect(url_for('auth.permission_denied'))
@@ -599,8 +600,6 @@ def admin_misc():
     joins = sister and user_access('manage domains', user_id)
     form_class = _sister_misc_form(joins) if sister else SiteMiscForm
     row = db.session.get(SiteDomain, tenant.domain.id) if sister else None
-    # whether and how a sister's members pay: one a post leaves out keeps the row's. Its registration mode and private
-    # instance are settings like the rest: left out, they are the default domain's
     form = form_class(data={name: getattr(row, name) for name in DOMAIN_JOINING} if sister else None)
     close_form = CloseInstanceForm()
     site = db.session.get(Site, 1)
@@ -622,16 +621,14 @@ def admin_misc():
     stored = tenant.stored()
     if not sister and close_form.close_submit.data and close_form.validate():
         before = settings_snapshot()
-        # keyed by SECRET_KEY, as v1.9.3 does: two instances sharing one Redis do not close each other
+        # Keyed by SECRET_KEY, so two instances sharing one Redis do not close each other
         app_pkg.redis_client.set('pause_federation', '666', ex=86400 * 365 * 10)
         site.registration_mode = 'Closed'
-        # never empty: announcement carries DataRequired(), which validate() above has checked
         set_setting('announcement', close_form.announcement.data)
         set_setting('announcement_html', markdown_to_html(close_form.announcement.data, anchors_new_tab=False, a_target=""))
         db.session.commit()
         log_settings_changes(current_user, _('Close the instance'), f'admin/misc?domain={tenant.id}', before,
                              tenant.domain.id)
-        # "Settings saved." did not say that registration closed and federation paused
         flash(_('The instance is closed: registration is closed, federation is paused and the announcement is shown.'))
     elif form.validate_on_submit():
         before = settings_snapshot()
@@ -640,7 +637,6 @@ def admin_misc():
         if refusal is not None:
             flash(refusal, 'error')
         else:
-            # A referral generators value not on offer keeps the stored one, as before
             saved = [setting for setting in settings if setting.field != 'referral_generators' or
                      form.referral_generators.data in GENERATOR_CHOICES or (sister and not form.referral_generators.data)]
             if joins:
@@ -659,7 +655,7 @@ def admin_misc():
             site.updated = utcnow()
             if site.id is None:
                 db.session.add(site)
-            db.session.commit()   # the commit clears each domain's memoised configuration (app.domain_config)
+            db.session.commit()
             cache.delete_memoized(get_site_as_dict)
             log_settings_changes(current_user, _('Misc settings'), f'admin/misc?domain={tenant.id}', before,
                                  tenant.domain.id)
@@ -667,7 +663,7 @@ def admin_misc():
     elif request.method == 'GET':
         load(form, form_class, MISC_SETTINGS + (JOINING_SETTINGS if sister else []), stored, sister, DEFAULT_DOMAIN_VALUES)
         _load_instance_wide(form, site)
-        if not sister:   # a sister's own payment settings came from its row with the form
+        if not sister:
             form.registration_mode.data = site.registration_mode
             form.private_instance.data = site.private_instance
             form.default_filter.data = form.default_filter.data or 'popular'
@@ -677,14 +673,13 @@ def admin_misc():
                            roles_with=roles_with('change instance settings'))
 
 
-# The Chooser page (MT4): how the picked domain appears in the instance chooser, and, for every domain, where the list
-# comes from and whether this server publishes its own
 CHOOSER_SETTINGS = [Setting(name) for name in (
     'enable_instance_chooser', 'elevator_pitch', 'number_of_admins', 'financial_stability', 'daily_backups')]
 CHOOSER_INSTANCE_WIDE = ('main_instance_list', 'crawl_known_instances')
 
 
 def may_change_settings(domain) -> bool:
+    """Whether the current user may edit any domain's settings: the test tenant_for takes for the Chooser page."""
     return user_access('change instance settings', current_user.get_id())
 
 
@@ -730,12 +725,9 @@ def admin_federation():
     if form.validate_on_submit():
         before = settings_snapshot()
         set_setting('use_allowlist', form.federation_mode.data == 'allowlist')
-        # D12: only what the text changed is changed, so each block keeps its reason, initiator and date. D929: each
-        # domain normalised as the lookups normalise it, for its row and for its cache key alike
         sync_allowlist(form.allowlist.data, current_user)
         sync_blocklist(form.blocklist.data, current_user)
 
-        # update and sync defederation subscriptions (app.shared.admin, which PeerTube's API also calls)
         for line in shared_admin.sync_defederation_subscriptions(form.defederation_subscription.data):
             flash(_('Not subscribed to %(line)s: it names no server.', line=line), 'warning')
 
@@ -753,7 +745,7 @@ def admin_federation():
         cache.delete_memoized(stored_setting, 'actor_blocked_words')
         cache.delete_memoized(stored_setting, 'hosted_inbox_hosts')
         db.session.commit()
-        cache.delete_memoized(get_site_as_dict)   # g.site is read from it: secure mode and allowlist mode apply now
+        cache.delete_memoized(get_site_as_dict)
         log_settings_changes(current_user, _('Federation'), 'admin/federation', before)
 
         flash(_('Admin settings saved'))
@@ -826,9 +818,8 @@ def admin_federation_preload():
                 low_active_users_count += 1
                 continue
 
-            # sort out any instances we have already banned.
             # instance_banned() (memoized), not a membership test against the raw rows: it matches wildcard bans and
-            # normalises.
+            # normalises
             elif instance_banned(community['baseurl']):
                 banned_count += 1
                 continue
@@ -950,12 +941,12 @@ def admin_federation_remote_scan():
         parsed_url = urlparse(remote_url)
         # Extract the server domain name
         server_domain = parsed_url.netloc
-        # instance_banned(), not a membership test against the raw rows: it matches wildcard bans and normalises.
+        # instance_banned(), not a membership test against the raw rows: it matches wildcard bans and normalises
         if instance_banned(server_domain):
             flash(_('%(url)s is a banned instance.', url=remote_url))
             return redirect(url_for('admin.admin_federation_remote_scan'))
 
-        # plan C4: nothing is fetched from a domain this server hosts, and its communities are ours already
+        # Nothing is fetched from a domain this server hosts, and its communities are ours already
         if is_hosted_uri(remote_url):
             flash(_('%(url)s is one of this server\'s own domains.', url=remote_url))
             return redirect(url_for('admin.admin_federation_remote_scan'))
@@ -992,7 +983,7 @@ def admin_federation_remote_scan():
             return redirect(url_for('admin.admin_federation_remote_scan'))
 
         # get the instanceinfo
-        # The remote chooses this href: one on our own domains gets the hosted-fetch guard's empty 421 (plan C4)
+        # The remote chooses this href: one on our own domains gets the hosted-fetch guard's empty 421
         resp = get_request(remote_instanceinfo_url)
         instanceinfo_dict = _json_document(resp)
         if instanceinfo_dict is None:
@@ -1016,8 +1007,8 @@ def admin_federation_remote_scan():
                     url=remote_url))
             return redirect(url_for('admin.admin_federation'))
 
-        # A page cap for the three paginated scans below: the remote server decides how long every page is, so one that
-        # always returns a full page would never end the loop.
+        # The remote server decides how long every page is, so one that always returns a full page would never end the
+        # loop
         max_pages = 200
 
         if is_lemmy:
@@ -1089,7 +1080,7 @@ def admin_federation_remote_scan():
                             Communities to join request: {communities_requested}, \
                             Communities to join based on current filters: {len(community_urls_to_join)}."
                 # Not _(message): the f-string is interpolated before gettext sees it, so it could never match the
-                # catalogue (D815).
+                # catalogue
                 flash(message)
                 return redirect(url_for('admin.admin_federation_remote_scan'))
 
@@ -1161,7 +1152,7 @@ def admin_federation_remote_scan():
                             Candidate Communities based on filters: {len(candidate_communities)}, \
                             Communities to join request: {communities_requested}, \
                             Communities to join based on current filters: {len(community_urls_to_join)}."
-                # Not _(message), as above (D815).
+                # Not _(message), as above
                 flash(message)
                 return redirect(url_for('admin.admin_federation_remote_scan'))
 
@@ -1234,7 +1225,7 @@ def admin_federation_remote_scan():
                             Candidate Magazines based on filters: {len(candidate_communities)}, \
                             Magazines to join request: {communities_requested}, \
                             Magazines to join based on current filters: {len(community_urls_to_join)}."
-                # Not _(message), as above (D815).
+                # Not _(message), as above
                 flash(message)
                 return redirect(url_for('admin.admin_federation_remote_scan'))
 
@@ -1304,7 +1295,7 @@ def admin_federation_mastodon_scan():
         domain = urlparse(remote_url).netloc
 
         # bulk_follow fetches each actor and creates local rows for it, so following accounts on a banned instance is
-        # federating with it.
+        # federating with it
         if instance_banned(domain):
             flash(_('%(url)s is a banned instance.', url=remote_url))
             return redirect(url_for('admin.admin_federation_mastodon_scan'))
@@ -1332,7 +1323,6 @@ def admin_federation_mastodon_scan():
             flash(_('No accounts on %(url)s matched those filters.', url=remote_url))
             return redirect(url_for('admin.admin_federation_mastodon_scan'))
 
-        # Follow as user 1, matching the two community scans on this page.
         user = db.session.get(User, 1)
         if current_app.debug:
             bulk_follow(user.id, handles)
@@ -1362,12 +1352,12 @@ def admin_federation_ban_lists():
             file_ext = os.path.splitext(import_file.filename)[1]
             if file_ext.lower() != '.json':
                 abort(400)
-            # D930: read in memory and pass the text on, so the ban list is never written into the served media tree
+            # Read in memory and passed on as text, so the ban list is never written into the served media tree
             contents = import_file.read()
             if ban_list_entries(contents) is None:
                 flash(_('That file is not a ban list. Import a .json file exported from this page.'), 'error')
                 return redirect(url_for('admin.admin_federation_ban_lists'))
-            contents = contents.decode('utf-8')  # ban_list_entries has checked it is UTF-8
+            contents = contents.decode('utf-8')
 
             # import bans in background task
             if current_app.debug:
@@ -1443,20 +1433,18 @@ def admin_federation_ban_lists():
 
 
 @celery.task
-@acting_as_primary()   # instance-level: the primary domain's, whoever queued it (plan C3)
+@acting_as_primary()   # instance-level: the primary domain's, whoever queued it
 def import_bans_task(contents):
     with current_app.app_context():
         session = get_task_session()
         try:
             with patch_db_session(session):
-                # Every section a list of well-formed entries (ban_list_entries). None is a file the view would
-                # have refused, which leaves nothing to import.
                 contents_json = ban_list_entries(contents)
                 if contents_json is None:
                     return
 
                 # .get(key, []) throughout: each section commits on its own, so a missing key must be a no-op, not an
-                # error that leaves the database partly updated.
+                # error that leaves the database partly updated
 
                 # import allowed_instances
                 if get_setting('use_allowlist'):
@@ -1464,7 +1452,6 @@ def import_bans_task(contents):
                     instances_allowed = contents_json.get('allowed_instances', [])
                     if isinstance(instances_allowed, list) and len(instances_allowed) > 0:
                         # get the existing allows and their domains
-                        # compared in canonical_host's spelling, as ban_list_entries gives the entries
                         already_allowed_instances = {canonical_host(row.domain or '')
                                                      for row in AllowedInstances.query.all()}
 
@@ -1486,7 +1473,6 @@ def import_bans_task(contents):
                     instance_bans = contents_json.get('banned_instances', [])
                     if isinstance(instance_bans, list) and len(instance_bans) > 0:
                         # get the existing bans and their domains
-                        # compared in canonical_host's spelling, as ban_list_entries gives the entries
                         already_banned_instances = {canonical_host(row.domain or '')
                                                     for row in BannedInstances.query.all()}
 
@@ -1507,7 +1493,6 @@ def import_bans_task(contents):
                 domain_bans = contents_json.get('banned_domains', [])
                 if isinstance(domain_bans, list) and len(domain_bans) > 0:
                     # get the existing bans and their domains
-                    # compared in canonical_host's spelling, as ban_list_entries gives the entries
                     already_banned_domains = {canonical_host(row.name or '')
                                               for row in Domain.query.filter_by(banned=True).all()}
 
@@ -1624,11 +1609,11 @@ def activity_json(activity_id):
         is_valid_json = False
 
     if is_valid_json:
-        # Escaped: a valid document still carries a peer's strings, and v1.8.10 wrote them in as markup
+        # Escaped: a valid document still carries a peer's strings
         json_html = Markup('<pre><code>\n{}\n</code></pre>').format(pretty_json)
     else:
         # The body did not parse as JSON, so it is the peer's bytes verbatim: escaped directly, not fenced in markdown,
-        # which a backtick in it could close to inject images and links (D1383).
+        # which a backtick in it could close to inject images and links
         json_html = Markup('<pre><code>{}</code></pre>').format(pretty_json)
 
     return render_template('admin/activity_json.html', title=_('Activity JSON'), json_html=json_html,
@@ -1640,12 +1625,12 @@ def activity_json(activity_id):
 @permission_required('change instance settings')
 def activity_replay(activity_id):
     activity = db.session.get(ActivityPubLog, activity_id) or abort(404)
-    # replaying skips signature verification, so never replay something that failed it
+    # Replaying skips signature verification, so never replay something that failed it
     if activity.exception_message and activity.exception_message.startswith(SIGNATURE_FAILURE_MESSAGES):
         return _('Not replayed: this activity failed signature verification when it arrived.'), 400
     if activity.exception_message and activity.exception_message.startswith(UNVERIFIED_LOG_MESSAGES):
         return _('Not replayed: this activity was logged before its signature was checked.'), 400
-    # R-LDDOWNGRADE: accepted on an LD signature, which needs an origin refetch that replay does not do
+    # Accepted on an LD signature, which needs an origin refetch that replay does not do
     if activity.exception_message and activity.exception_message.startswith(LD_SIGNED_LOG_PREFIX):
         return _('Not replayed: this activity was accepted on an LD signature, which replay cannot re-check.'), 400
     request_json = json.loads(activity.activity_json)
@@ -1666,7 +1651,7 @@ def admin_communities():
     if current_user.page_length and current_user.page_length < page_length:
         page_length = current_user.page_length
 
-    communities = without_local_only_actors(Community.query.filter(scope.clause(Community.site_domain_id)), Community)   # F6
+    communities = without_local_only_actors(Community.query.filter(scope.clause(Community.site_domain_id)), Community)
     if search:
         communities = communities.filter(or_(Community.title.ilike(f"%{search}%"), Community.ap_id.ilike(f"%{search}%")))
     communities = communities.order_by(safe_order_by(sort_by, Community, {'title', 'topic_id', 'subscriptions_count',
@@ -1694,7 +1679,7 @@ def admin_communities_no_topic():
     search = request.args.get('search', '')
 
     communities = without_local_only_actors(Community.query.filter(Community.topic_id == None,
-                                                                   scope.clause(Community.site_domain_id)), Community)   # F6
+                                                                   scope.clause(Community.site_domain_id)), Community)
     if search:
         communities = communities.filter(Community.title.ilike(f"%{search}%"))
     communities = communities.order_by(-Community.post_count).paginate(page=page, per_page=1000, error_out=False)
@@ -1716,7 +1701,7 @@ def admin_communities_low_quality():
     search = request.args.get('search', '')
 
     communities = without_local_only_actors(Community.query.filter(Community.low_quality == True,
-                                                                   scope.clause(Community.site_domain_id)), Community)   # F6
+                                                                   scope.clause(Community.site_domain_id)), Community)
     if search:
         communities = communities.filter(Community.title.ilike(f"%{search}%"))
     communities = communities.order_by(-Community.post_count).paginate(page=page, per_page=1000, error_out=False)
@@ -1740,7 +1725,7 @@ def admin_communities_unmoderated():
     search = request.args.get('search', '')
 
     communities = without_local_only_actors(Community.query.filter(Community.un_moderated == True,
-                                                                   scope.clause(Community.site_domain_id)), Community)   # F6
+                                                                   scope.clause(Community.site_domain_id)), Community)
     if search:
         communities = communities.filter(Community.title.ilike(f"%{search}%"))
     communities = communities.order_by(-Community.post_count).paginate(page=page, per_page=1000, error_out=False)
@@ -1771,9 +1756,9 @@ def admin_community_edit(community_id):
     hold_community_text(form, community, current_user)
     if form.validate_on_submit():
         # A local community's name is part of its ActivityPub URLs, so they change together, as in
-        # `admin_community_move` (D1370). A remote community's URLs belong to its own server.
+        # `admin_community_move`. A remote community's URLs belong to its own server.
         if community.is_local() and form.url.data != community.name:
-            home = community.home_domain()   # renamed on its own domain (plan C3)
+            home = community.home_domain()
             base = f"{domain_base_url(home)}/c/{form.url.data}"
             community.ap_profile_id = base
             community.ap_public_url = base
@@ -1783,7 +1768,7 @@ def admin_community_edit(community_id):
             community.ap_domain = domain_authority(home)
         community.name = form.url.data
         community.title = form.title.data
-        link_base = object_base(community)   # a local-only host's links go onto its federating base (plan C3)
+        link_base = object_base(community)   # a local-only host's links go onto its federating base
         community.description = canonicalise_text(form.description.data, link_base)
         community.description_html = markdown_to_html(form.description.data, link_base=link_base)
         community.rules = canonicalise_text(form.rules.data, link_base)
@@ -1792,7 +1777,7 @@ def admin_community_edit(community_id):
         pending = deletion_pending(community.id)
         if pending is None:
             community.banned = form.banned.data
-        else:   # hidden until restored or deleted (usability D8): the box is what a restore puts back
+        else:   # hidden until restored or deleted: the box is what a restore puts back
             pending.was_banned = form.banned.data
         community.local_only = form.local_only.data
         community.restricted_to_mods = form.restricted_to_mods.data
@@ -1803,7 +1788,7 @@ def admin_community_edit(community_id):
         community.content_retention = form.content_retention.data
         community.topic_id = form.topic.data if form.topic.data > 0 else None
         community.default_layout = form.default_layout.data
-        community.posting_warning = sanitise_posting_warning(form.posting_warning.data)  # D1377
+        community.posting_warning = sanitise_posting_warning(form.posting_warning.data)
         community.posting_warning_override = form.posting_warning_override.data
         community.ignore_remote_language = form.ignore_remote_language.data
         community.ignore_remote_gen_ai = form.ignore_remote_gen_ai.data
@@ -1897,15 +1882,12 @@ def admin_community_delete(community_id):
     if not user_access('administer communities pages', current_user.get_id(), on=community):
         return redirect(url_for('auth.permission_denied'))
 
-    # A confirmation page that names the community and what goes with it, the community's name typed back, and a
-    # reason for the modlog. This was one generic "Are you sure?", and a deletion left no record of who or why.
     form = DeleteCommunityForm()
     if form.validate_on_submit():
         if form.confirm_name.data.strip().lower() != community.name.lower():
             form.confirm_name.errors.append(_('That is not the name of this community.'))
         else:
-            # Hidden, then deleted for good after the grace period, unless an admin restores it (usability D8). The
-            # entry's text keeps the name, because Community.delete_dependencies later clears the entry's community.
+            # The entry's text keeps the name, because Community.delete_dependencies later clears the entry's community
             pending = schedule_deletion(community, current_user, form.reason.data)
             flash(_('%(name)s is hidden now, and will be deleted on %(date)s. Until then it can be restored from '
                     'this list.', name=community.display_name(), date=pending.due_at.strftime('%Y-%m-%d')))
@@ -1919,7 +1901,7 @@ def admin_community_delete(community_id):
 @login_required
 @permission_held_anywhere('administer communities pages')
 def admin_community_restore(community_id):
-    """Call off a community's scheduled deletion (usability D8)."""
+    """Call off a community's scheduled deletion."""
     community = db.session.get(Community, community_id) or abort(404)
     if not user_access('administer communities pages', current_user.get_id(), on=community):
         return redirect(url_for('auth.permission_denied'))
@@ -1931,7 +1913,7 @@ def admin_community_restore(community_id):
 
 
 def delete_due_communities() -> int:
-    """The daily job: delete each community whose grace period is over (usability D8). The number handed to the
+    """The daily job: delete each community whose grace period is over. The number handed to the
     deletion."""
     due = [row.community_id for row in CommunityDeletion.query.filter(CommunityDeletion.due_at <= utcnow())]
     for community_id in due:
@@ -1941,6 +1923,7 @@ def delete_due_communities() -> int:
 
 @celery.task
 def delete_due_communities_task():
+    """delete_due_communities as the daily Celery job."""
     with current_app.app_context():
         delete_due_communities()
 
@@ -1958,8 +1941,8 @@ def unsubscribe_everyone_then_delete_task(community_id):
         session = get_task_session()
         try:
             with patch_db_session(session):
-                # db.session throughout, as v1.9.3: the task session under Celery (patch_db_session), and the
-                # request's in debug mode, where delete_dependencies' db.session would not be this session
+                # db.session throughout: the task session under Celery (patch_db_session), and the request's in debug
+                # mode, where delete_dependencies' db.session would not be this session
                 community = db.session.get(Community, community_id)
                 if community is None:   # gone already: deleted another way while it waited
                     return
@@ -2121,13 +2104,13 @@ def admin_topic_delete(topic_id):
     topic.num_communities = topic.communities.count()
     if topic.num_communities == 0:
         # `Topic.parent_id` has no foreign key, so the children move up to where their parent was rather than name a
-        # missing row, which `topic_tree` would never show (D1310).
+        # missing row, which `topic_tree` would never show
         for child in Topic.query.filter(Topic.parent_id == topic.id).all():
             child.parent_id = topic.parent_id
         db.session.delete(topic)
         flash(_('Topic deleted'))
     else:
-        # `Topic.communities` cascades "all, delete-orphan": deleting the topic would delete its communities (D1309).
+        # `Topic.communities` cascades "all, delete-orphan": deleting the topic would delete its communities
         flash(_('Cannot delete topic with communities assigned to it.'), 'error')
     db.session.commit()
 
@@ -2140,6 +2123,10 @@ def admin_topic_delete(topic_id):
 @login_required
 @permission_held_anywhere('administer all users')
 def admin_referrals():
+    """Who referred whom, on the domains the admin may see, newest first; `?by=<user name>` narrows it to one referrer.
+    With an organizer reward it also shows how many of each referrer's members pay, and until when their tier is
+    free.
+    """
     scope = scope_for('administer all users')
     """Who referred whom (spec 2026-10-31 RC13), newest first; `?by=<user name>` narrows it to one referrer."""
     page = request.args.get('page', 1, type=int)
@@ -2151,11 +2138,10 @@ def admin_referrals():
     rows = rows.order_by(desc(Referral.created_at)).paginate(page=page, per_page=100, error_out=False)
     next_url = url_for('admin.admin_referrals', page=rows.next_num, by=referrer_name) if rows.has_next else None
     prev_url = url_for('admin.admin_referrals', page=rows.prev_num, by=referrer_name) if rows.has_prev else None
-    # Each referrer's paying referred members (organizer reward, spec 2026-12-17 D2), in one query for the page. The
-    # count spans every domain, so only a holder on the whole instance is shown it.
+    # The count spans every domain, so only a holder on the whole instance is shown it
     referrers = {row.referrer_id for row in rows.items if row.referrer_id}
     paying = paying_referrals_by(referrers) if scope.unfiltered else None
-    free = free_until_by(referrers) if scope.unfiltered else None   # and until when each is free (D5)
+    free = free_until_by(referrers) if scope.unfiltered else None
     return render_template('admin/referrals.html', title=_('Referrals'), referrals=rows, by=referrer_name,
                            next_url=next_url, prev_url=prev_url, paying=paying, free=free)
 
@@ -2171,7 +2157,6 @@ def admin_users():
     sort_by = request.args.get('sort_by', 'last_seen DESC')
     last_seen = request.args.get('last_seen', 0, type=int)
     verified = request.args.get('verified', '')
-    # Who pays is monetization's business, which is held instance-wide or not at all (not scopable)
     show_subscriptions = user_access('manage monetization', current_user.get_id())
     subscription = request.args.get('subscription', '')
     if subscription not in SUBSCRIPTION_FILTERS or not show_subscriptions:
@@ -2185,7 +2170,7 @@ def admin_users():
         return redirect(url_for('admin.admin_users', page=page, search=search, local_remote=local_remote, sort_by=sort_by_btn,
                                 last_seen=last_seen, verified=verified, subscription=subscription))
 
-    users = without_local_only_actors(User.query.filter_by(deleted=False).filter(scope.clause(User.site_domain_id)), User)   # F6
+    users = without_local_only_actors(User.query.filter_by(deleted=False).filter(scope.clause(User.site_domain_id)), User)
     if local_remote == 'local':
         users = users.filter_by(ap_id=None)
     elif local_remote == 'remote':
@@ -2211,7 +2196,6 @@ def admin_users():
     prev_url = url_for('admin.admin_users', page=users.prev_num, search=search, local_remote=local_remote,
                        sort_by=sort_by, last_seen=last_seen, verified=verified,
                        subscription=subscription) if users.has_prev and page != 1 else None
-    # A remote account can't subscribe here, so only local ones are looked up
     subscriptions = subscription_statuses([user.id for user in users.items if user.is_local()]) \
         if show_subscriptions else {}
 
@@ -2238,7 +2222,6 @@ def admin_content():
         show = request.args.get('show', 'trash')
     days = request.args.get('days', 3, type=int)
 
-    # An unknown `show` is the default, and the last branch below is an `else`, so `title` is always set (D1382).
     if show not in ('trash', 'spammy', 'deleted', 'approval'):
         show = 'trash'
 
@@ -2288,7 +2271,7 @@ def admin_content():
             post_replies = post_replies.filter(PostReply.posted_at > utcnow() - timedelta(days=days))
         post_replies = post_replies.order_by(desc(PostReply.posted_at))
 
-    posts, post_replies = without_local_only(posts, Post), without_local_only(post_replies, PostReply)   # F6
+    posts, post_replies = without_local_only(posts, Post), without_local_only(post_replies, PostReply)
     posts = posts.filter(scope.community_clause(Post.community_id))
     post_replies = post_replies.filter(scope.community_clause(PostReply.community_id))
     if posts_replies == 'posts':
@@ -2333,12 +2316,12 @@ def admin_approve_registrations():
     else:
         disposable_domains = []
 
-    # the onion's accounts are approved on the onion (follow-up F6)
+    # the onion's accounts are approved on the onion
     registrations = without_local_only_actors(UserRegistration.query.join(User, User.id == UserRegistration.user_id)
                                               .filter(scope.clause(User.site_domain_id)), User)
     recently_approved = registrations.filter(UserRegistration.status == 1).order_by(
         desc(UserRegistration.approved_at)).limit(30)
-    registrations = pending_registrations(scope).all()   # what the admin home page counts (D21)
+    registrations = pending_registrations(scope).all()
     return render_template('admin/approve_registrations.html',
                            registrations=registrations, disposable_domains=disposable_domains,
                            recently_approved=recently_approved,
@@ -2352,7 +2335,7 @@ def admin_approve_registrations():
 @permission_held_anywhere('approve registrations')
 def admin_approve_registrations_approve(user_id):
     user = db.session.get(User, user_id) or abort(404)
-    if not user_access('approve registrations', current_user.get_id(), on=user):   # the application's domain (RB13)
+    if not user_access('approve registrations', current_user.get_id(), on=user):
         return redirect(url_for('auth.permission_denied'))
     if approve_registration(user, current_user):
         flash(_('Registration approved.'))
@@ -2365,7 +2348,7 @@ def admin_approve_registrations_approve(user_id):
 @permission_held_anywhere('approve registrations')
 def admin_approve_registrations_denied(user_id):
     user = db.session.get(User, user_id) or abort(404)
-    if not user_access('approve registrations', current_user.get_id(), on=user):   # the application's domain (RB13)
+    if not user_access('approve registrations', current_user.get_id(), on=user):
         return redirect(url_for('auth.permission_denied'))
     if deny_registration(user, current_user):
         flash(_('Registration denied. User removed from the database.'))
@@ -2379,7 +2362,7 @@ def admin_approve_registrations_denied(user_id):
 def admin_user_edit(user_id):
     form = EditUserForm()
     user = db.session.get(User, user_id) or abort(404)
-    if not may_act_on_user(current_user, user, 'administer all users'):   # RB6, and only an Admin edits an Admin
+    if not may_act_on_user(current_user, user, 'administer all users'):   # only an Admin edits an Admin
         return redirect(url_for('auth.permission_denied'))
     if user.is_local() and get_setting('ban_posts', False):
         form.ban_posts.label = Label("ban_posts", _("Manually approve posts"))
@@ -2389,13 +2372,13 @@ def admin_user_edit(user_id):
         user.reposter = form.reposter.data
         user.reposter_override = form.reposter_override.data
         user.suppress_crossposts = form.suppress_crossposts.data
-        # `banned` is shown read-only: banning here skipped the ban flow's reason, modlog entry and federation
+        # `banned` is shown read-only: banning here would skip the ban flow's reason, modlog entry and federation
         user.ban_posts = form.ban_posts.data
         user.ban_comments = form.ban_comments.data
         user.ban_votes = form.ban_votes.data
         for change, wanted in ((account_state.set_login_disabled, form.login_disabled.data),
                                (account_state.set_sensitized, form.sensitized.data)):
-            try:   # each is logged, and refused for oneself, the first account, and a remote login
+            try:
                 change(current_user, user, bool(wanted))
             except account_state.StateRefused as why:
                 flash(str(why), 'warning')
@@ -2403,7 +2386,7 @@ def admin_user_edit(user_id):
         user.hide_nsfl = form.hide_nsfl.data
         user.can_send_pm = form.can_send_pm.data
         user.admin_note = form.admin_note.data
-        try:   # Pixelfed's users/action verify_email and PeerTube's user edit too
+        try:
             shared_admin.set_verified(user, form.verified.data)
         except shared_admin.VerifyRefused as why:
             flash(str(why), 'warning')
@@ -2419,7 +2402,6 @@ def admin_user_edit(user_id):
             user.cover_id = None
             db.session.delete(file)
 
-        # Grants are changed in the Roles panel below the form (app/admin/roles_routes.py), Admin's alone (RB5).
         db.session.commit()
         cache.delete_memoized(low_value_reposters)
         set_setting('admin_ids', None)   # a ban takes an admin off the list: the next request reads it afresh
@@ -2427,7 +2409,7 @@ def admin_user_edit(user_id):
         flash(_('Saved'))
         return redirect(url_for('admin.admin_users', local_remote='local' if user.is_local() else 'remote'))
     elif request.method == 'GET':
-        # GET only: a POST the form refused must show the submission again, not the stored values.
+        # GET only: a POST the form refused must show the submission again, not the stored values
         if not user.is_local():
             flash(_('This is a remote user - most settings here will be regularly overwritten with data from the original server.'), 'warning')
         form.bot.data = user.bot
@@ -2495,11 +2477,11 @@ def admin_user_resend_email(user_id):
         db.session.commit()
 
     try:
-        send_email_verification(user)   # renders under the user's home domain
+        send_email_verification(user)
         message = _("Verification email sent!")
     except Exception:
         # Logged, not shown: a mail failure's text can name the relay, the credentials in use or the recipient's
-        # provider.
+        # provider
         current_app.logger.exception('resend of verification email to user %s failed',
                                      user.id)
         message = _("Problem sending email - see the server log for details.")
@@ -2511,18 +2493,18 @@ def admin_user_resend_email(user_id):
 @login_required
 @permission_held_anywhere('administer all users')
 def admin_users_add():
-    creatable = creatable_domains()   # RB13
+    creatable = creatable_domains()
     if not creatable:
         return redirect(url_for('auth.permission_denied'))
     form = AddUserForm()
-    # A scoped holder's choices are their domains alone, so the form refuses any other. An instance-wide holder may use all.
+    # A scoped holder's choices are their domains alone, so the form refuses any other
     if domains_for('administer all users', current_user.get_id()) is not None:
         form.site_domain.choices = select_choices([(row.id, row.domain) for row in creatable])
     user = User()
     if form.validate_on_submit():
         grants = [db.session.get(Role, role_id) for role_id in form.grants.data or []]
         if grants and not current_user.is_admin():
-            abort(403)   # RB5: only an admin grants roles
+            abort(403)   # only an admin grants roles
         shared_admin.fill_new_account(user, form)
         profile_file = request.files.get('profile_file')
         if profile_file and profile_file.filename != '':
@@ -2531,8 +2513,8 @@ def admin_users_add():
                 user.avatar = file
         banner_file = request.files.get('banner_file')
         if banner_file and banner_file.filename != '':
-            # A banner save_banner_file refuses is its 400, and the account is never made: the avatar already
-            # stored for it, every size and locally or in S3, is deleted again, as nothing will ever refer to it.
+            # A banner save_banner_file refuses is its 400, and the account is never made: the avatar already stored for
+            # it, every size and locally or in S3, is deleted again, as nothing will ever refer to it
             try:
                 file = save_banner_file(banner_file, 'users')
             except Exception:
@@ -2542,7 +2524,7 @@ def admin_users_add():
             if file:
                 user.cover = file
         shared_admin.save_new_account(user, form)
-        for role in grants:   # each one of the form's choices, so a role that exists
+        for role in grants:
             grant_role(current_user, user, role)
 
         flash(_('User added'))
@@ -2560,12 +2542,11 @@ def admin_user_delete(user_id):
         flash(_('This user cannot be deleted.'))
         return redirect(referrer())
     user = db.session.get(User, user_id) or abort(404)
-    if not may_act_on_user(current_user, user, 'administer all users'):   # RB6, and only an Admin deletes an Admin
+    if not may_act_on_user(current_user, user, 'administer all users'):
         return redirect(url_for('auth.permission_denied'))
 
     delete_user_account(user)
 
-    # The deletion itself runs in the background; until it finishes the account is hidden by the ban above
     flash(_('The account is hidden and is being deleted in the background.'))
     return redirect(referrer())
 
@@ -2594,8 +2575,7 @@ def admin_user_delete_task(user_id, current_user_id):
                 user: User = session.get(User, user_id)
                 current_usr = session.get(User, current_user_id)
                 if user:
-                    # Logged for every deletion, local accounts included, and before the row goes, while display_name()
-                    # and link() still have something to read.
+                    # Before the row goes, while display_name() and link() still have something to read
                     add_to_modlog('delete_user', actor=current_usr, target_user=user,
                                   link_text=user.display_name(), link=user.link())
 
@@ -2619,7 +2599,6 @@ def admin_user_delete_task(user_id, current_user_id):
             session.close()
 
 
-# The queue's status filter: which states each choice shows. Open, the default, is what the queue always showed.
 REPORTS_PER_PAGE = 50
 
 
@@ -2628,10 +2607,10 @@ REPORTS_PER_PAGE = 50
 @permission_held_anywhere('administer all users')
 def admin_user_reset_password(user_id):
     user = db.session.get(User, user_id) or abort(404)
-    if not may_act_on_user(current_user, user, 'administer all users'):   # RB6, as editing the account is
+    if not may_act_on_user(current_user, user, 'administer all users'):
         return redirect(url_for('auth.permission_denied'))
     if user.is_local():
-        with home_storefront(user):   # the link lands on the domain the account logs in on (spec 3.2)
+        with home_storefront(user):   # the link lands on the domain the account logs in on
             link = url_for('auth.reset_password', token=user.get_reset_password_token(1200), _external=True)
         flash(Markup(_('Provide this link so they can reset their password, or log out and use it for them. It is valid for 20 minutes:<br>%(link)s',
                        link=escape(link))))
@@ -2651,7 +2630,7 @@ def admin_reports():
     if local_remote not in ('local', 'remote'):
         local_remote = ''
     status = request.args.get('status', 'open')
-    deleted_shown = may_delete_report(current_user)   # the evidence of deleted reports, to an instance-wide holder
+    deleted_shown = may_delete_report(current_user)
     if status not in REPORT_STATUS_FILTERS and not (status == 'deleted' and deleted_shown):
         status = 'open'
     sort = 'oldest' if request.args.get('sort') == 'oldest' else 'newest'
@@ -2665,8 +2644,7 @@ def admin_reports():
             .filter(Report.deleted_at.isnot(None), scope.report_clause())
     else:
         reports = Report.query.filter(Report.status.in_(REPORT_STATUS_FILTERS[status]), scope.report_clause())
-    # The report's own text only (D1384); the suspect's name is not searched, as it is on a different relationship for
-    # each `Report.type`.
+    # The suspect's name is not searched, as it is on a different relationship for each `Report.type`
     if search:
         reports = reports.filter(or_(Report.reasons.ilike(f"%{search}%"),
                                      Report.description.ilike(f"%{search}%")))
@@ -2676,7 +2654,6 @@ def admin_reports():
         reports = reports.filter(Report.source_instance_id.not_in(hosted_instance_ids()))
     if len(report_types) > 0 and -1 not in report_types:
         reports = reports.filter(Report.type.in_(report_types))
-    # Oldest first is how a backlog is worked through; the id breaks ties between reports made in the same instant
     order = (Report.created_at, Report.id) if sort == 'oldest' else (desc(Report.created_at), desc(Report.id))
     reports = reports.order_by(*order).paginate(page=page, per_page=REPORTS_PER_PAGE, error_out=False)
 
@@ -2709,22 +2686,24 @@ def _assignee_names(reports) -> dict:
 
 def _open_report_in_scope(report_id: int, scope) -> Report:
     """The open report `report_id`, if it is about something within `scope`; otherwise a 404, which also answers a
-    report another admin has just closed."""
+    report another admin has just closed. One about the admin themselves, or an account above them, is a 403.
+    """
     report = Report.query.filter(Report.id == report_id, Report.status.in_(REPORT_STATUS_FILTERS['open']),
                                  scope.report_clause()).first()
     if report is None:
         abort(404)
-    if report_admin_refusal(current_user, report) is not None:   # oneself, or an account above them (RB6)
+    if report_admin_refusal(current_user, report) is not None:
         abort(403)
     return report
 
 
-# These two act from the queue itself, with the same effects as the community queue's (app/shared/report.py): a report
-# about an account or a chat has no community. POST only: login_required checks CSRF on a POST.
 @bp.route('/report/<int:report_id>/resolve', methods=['POST'])
 @login_required
 @permission_held_anywhere('administer all users')
 def admin_report_resolve(report_id):
+    """Resolve a report from the queue itself, with the same effects as the community queue's (app/shared/report.py): a
+    report about an account or a chat has no community. POST only, as login_required checks CSRF on a POST.
+    """
     report = _open_report_in_scope(report_id, scope_for('administer all users'))
     resolve_report(report, also_resolve_others=request.form.get('also_resolve_others') == '1', actor=current_user)
     flash(_('Report resolved.'))
@@ -2735,6 +2714,7 @@ def admin_report_resolve(report_id):
 @login_required
 @permission_held_anywhere('administer all users')
 def admin_report_ignore(report_id):
+    """Ignore a report from the queue itself, and new ones about the same thing."""
     report = _open_report_in_scope(report_id, scope_for('administer all users'))
     ignore_report(report, current_user)
     flash(_('Report ignored. New reports about the same thing will be ignored too.'))
@@ -2747,7 +2727,7 @@ def admin_report_ignore(report_id):
 def admin_sign_up_blocks():
     """The IP addresses, e-mail domains and e-mail addresses refused at sign-up and sign-in
     (app.shared.sign_up_blocks), which Mastodon's admin API also manages."""
-    # three forms on one page: the app's CSRF check reads the one unprefixed token each sends, not a form's own
+    # Three forms on one page: the app's CSRF check reads the one unprefixed token each sends, not a form's own
     forms = {'ip': IpBlockForm(prefix='ip', meta={'csrf': False}),
              'domain': EmailDomainBlockForm(prefix='domain', meta={'csrf': False}),
              'email': EmailBlockForm(prefix='email', meta={'csrf': False})}
@@ -2778,6 +2758,7 @@ def admin_sign_up_blocks():
 @login_required
 @permission_required(sign_up_blocks.PERMISSION)
 def admin_sign_up_block_delete(kind, block_id):
+    """Lift one sign-up block. An IP ban that a user ban made is refused."""
     model, remove = {'ip': (IpBan, sign_up_blocks.remove_ip_block),
                      'domain': (EmailDomainBlock, sign_up_blocks.remove_email_domain_block),
                      'email': (CanonicalEmailBlock, sign_up_blocks.remove_email_block)}[kind]
@@ -2785,16 +2766,19 @@ def admin_sign_up_block_delete(kind, block_id):
     try:
         remove(current_user, row)
         flash(_('Unblocked.'))
-    except sign_up_blocks.BlockRefused as why:   # an IP ban a user ban made
+    except sign_up_blocks.BlockRefused as why:
         flash(str(why), 'error')
     return redirect(url_for('admin.admin_sign_up_blocks'))
 
 
 def _report_in_scope(report_id: int, scope, states) -> Report:
+    """The report `report_id` in one of `states`, if it is about something within `scope`, else a 404. One about the
+    admin themselves, or an account above them, is a 403.
+    """
     report = Report.query.filter(Report.id == report_id, Report.status.in_(states), scope.report_clause()).first()
     if report is None:
         abort(404)
-    if report_admin_refusal(current_user, report) is not None:   # oneself, or an account above them (RB6)
+    if report_admin_refusal(current_user, report) is not None:
         abort(403)
     return report
 
@@ -2849,7 +2833,7 @@ def admin_instances():
     sort_by = request.args.get('sort_by', 'domain ASC')
     low_bandwidth = request.cookies.get('low_bandwidth', '0') == '1'
 
-    # off its own domain a local-only domain's row is invisible, to admins too (F6), as the admin APIs list them
+    # Off its own domain a local-only domain's row is invisible, to admins too, as the admin APIs list them
     instances = Instance.query.filter(Instance.id.not_in(hidden_instance_ids()))
 
     if search:
@@ -2903,11 +2887,11 @@ def admin_instance_edit(instance_id):
         del form.hide
     if form.validate_on_submit():
         before = row_snapshot(instance)
-        shared_admin.set_instance_silenced(instance, form.silenced.data, form.trusted.data)   # Pixelfed's too
+        shared_admin.set_instance_silenced(instance, form.silenced.data, form.trusted.data)
         instance.dormant = form.dormant.data
         instance.gone_forever = form.gone_forever.data
         instance.trusted = form.trusted.data
-        instance.posting_warning = sanitise_posting_warning(form.posting_warning.data)  # D1377
+        instance.posting_warning = sanitise_posting_warning(form.posting_warning.data)
         instance.popular = form.popular.data
         instance.admin_note = form.admin_note.data
         if instance_id not in hosted_instance_ids():   # nothing is ever delivered to a domain of our own
@@ -2996,7 +2980,7 @@ def admin_instance_create_offline():
             flash(_("Saved"))
         except Exception:
             # Otherwise the session stays failed for the rest of the request; the commonest cause is the domain already
-            # being here (D1320).
+            # being here
             db.session.rollback()
             flash(_("Problem adding instance to database"))
             
@@ -3016,7 +3000,7 @@ def admin_community_move(community_id, new_owner):
 
     form.new_owner.label.text = _('Set community owner to %(user_name)s', user_name=new_owner_user.link())
 
-    # Spec 3.4, as add_mod_to_community: the moved community federates, and a local-only account cannot own one
+    # The moved community federates, and a local-only account cannot own one
     owner_refused = form.is_submitted() and form.new_owner.data and user_local_only(new_owner_user)
     if owner_refused:
         flash(_('That account is not visible to other servers, so it cannot own a community they follow.'), 'error')
@@ -3029,7 +3013,6 @@ def admin_community_move(community_id, new_owner):
         community.name = form.new_url.data.lower()
         community.private_key = private_key
         community.public_key = public_key
-        # A moved community is the primary domain's: MoveCommunityForm checked its url there
         home = primary_domain()
         base = f"{domain_base_url(home)}/c/{form.new_url.data}"
         community.ap_profile_id = base
@@ -3045,7 +3028,7 @@ def admin_community_move(community_id, new_owner):
             community.user_id = new_owner_user.id
         db.session.commit()
         # An owner is always `is_moderator=True, is_owner=True`; one who is already a member is promoted, not inserted
-        # twice (D1318).
+        # twice
         if form.new_owner.data:
             membership = CommunityMember.query.filter_by(
                 user_id=new_owner_user.id, community_id=community.id).first()
@@ -3331,7 +3314,7 @@ def admin_emoji_filter():
 def masquerade(user_id):
     user = db.session.get(User, user_id)
     if user is not None and user.is_local():
-        # D942: an admin-only audit record, written before the session changes hands
+        # An admin-only audit record, written before the session changes hands
         add_to_modlog('masquerade', actor=current_user, target_user=user,
                       link_text=user.display_name(), link=user.link())
         login_user(user, False)
@@ -3344,7 +3327,7 @@ def masquerade(user_id):
 @permission_required('change instance settings')
 def perf_test():
 
-    # R237: a bounded run -- 1,000,000 iterations unless ?n= asks for fewer; never more
+    # A bounded run: 1,000,000 iterations unless ?n= asks for fewer; never more
     N = min(max(request.args.get('n', 1_000_000, type=int), 1), 1_000_000)
 
     start = time.perf_counter()
@@ -3369,7 +3352,7 @@ def admin_media():
     page = request.args.get('page', 1, int)
     user_id = request.args.get('user_id', 0, int)
     files = without_local_only_actors(File.query.join(user_file).filter(user_file.c.file_id == File.id).join(
-        User, User.id == user_file.c.user_id), User)   # the onion's accounts' files are managed on the onion (F6)
+        User, User.id == user_file.c.user_id), User)   # the onion's accounts' files are managed on the onion
     if user_id:
         files = files.filter(user_file.c.user_id == user_id)
 
@@ -3459,13 +3442,16 @@ def _run_vote_query(sql, params):
 
 def vote_manipulation_findings():
     """The vote findings this storefront's admin is shown: an hour's cache for each set of accounts hidden here, so
-    the onion's, which names its own accounts, is never served on the clearnet (follow-up F6)."""
+    the onion's, which names its own accounts, is never served on the clearnet."""
     return _vote_manipulation_findings(accounts_shown_here_sql(sql_file('vote_targeting')),
                                        accounts_shown_here_sql(sql_file('vote_namesake')))
 
 
 @cache.memoize(timeout=3600)
 def _vote_manipulation_findings(targeting_sql, namesake_sql):
+    """Run the two vote queries and shape their rows for the page. Cached by the queries' text, which names the accounts
+    hidden on a storefront.
+    """
 
     targeting_rows = _run_vote_query(targeting_sql,
                                      {'days': VOTE_TARGETING_DAYS, 'min_votes': 10,
@@ -3598,6 +3584,7 @@ def admin_old_silent_voters():
 @login_required
 @permission_required('view vote analytics')
 def admin_old_silent_voters_weekly():
+    """The old silent voters of the last week, by community, as a page."""
     rows = db.session.execute(text(sql_file('old_voters_by_community_in_the_last_week'))).all()
     return render_template('admin/old_silent_voters.html',
                            rows=rows, title=_('Old silent voters - grouped by community - in the last week'),
@@ -3613,8 +3600,8 @@ def admin_users_mass_ban():
         count = 0
         for ap_id in get_mass_ban_ids(form.users_to_ban.data):
             user_to_ban = find_actor_or_create(ap_id, create_if_not_found=False)
-            # an address can name a community or a feed, and ban_user refuses (403) one this admin may not ban:
-            # each is passed over, not the end of the whole list
+            # An address can name a community or a feed, and ban_user refuses (403) one this admin may not ban: each is
+            # passed over, not the end of the whole list
             if not isinstance(user_to_ban, User) or user_to_ban.banned or not may_ban(current_user, user_to_ban):
                 continue
             # construct form object that ban_user expects
@@ -3653,14 +3640,12 @@ def admin_users_auto_ban():
         if instance_ids := get_setting('auto_ban_instances', []):
             instances = Instance.query.filter(Instance.id.in_(instance_ids)).all()
             form.instances.data = "\n".join([instance.domain for instance in instances])
-        form.keywords.data = get_setting('auto_ban_instances_keywords', '')   # kept even with no instance listed
+        form.keywords.data = get_setting('auto_ban_instances_keywords', '')
 
     return render_template('admin/users_auto_ban.html',
                            form=form,
                            roles_with=roles_with('administer all users'))
 
-
-# Posts hidden from the whole site (app.shared.site_hidden): listed to who may show them again ----------------------
 
 @bp.route('/hidden_posts')
 @login_required
@@ -3689,9 +3674,8 @@ def admin_hidden_post_show(hidden_post_id):
     return redirect(url_for('admin.admin_hidden_posts'))
 
 
-# The server's watched words (app.shared.watched_words): lists whose names tag content for review -------------------
-
 def _words_of(text: str) -> list[str]:
+    """The words or phrases of a textarea, one per line, blank lines left out."""
     return [line for line in (text or '').splitlines() if line.strip()]
 
 
@@ -3717,6 +3701,7 @@ def admin_watched_words():
 @login_required
 @permission_required(watched_words.PERMISSION)
 def admin_watched_words_edit(words_list_id):
+    """Save or delete one watched-word list."""
     row = watched_words.find_list(words_list_id) or abort(404)
     try:
         if request.form.get('delete'):

@@ -1,6 +1,6 @@
-"""Comments in Lemmy's API (spec 2026-11-10-lemmy-v3-design §2, §3): a post's thread, or a comment's, over alpha's
-listing, so what a person sees is what alpha shows them, a comment they may not see a stub in its place; one comment;
-a moderator's distinguishing of their own comment and the list of a comment's votes (W3b)."""
+"""Comments in Lemmy's API: a post's thread, or a comment's, over alpha's listing, so what a person sees is what alpha
+shows them, a comment they may not see a stub in its place; one comment; a moderator's distinguishing of their own
+comment; and the list of a comment's votes."""
 from flask import current_app, jsonify, request
 from marshmallow import EXCLUDE
 
@@ -11,13 +11,14 @@ from app.lemmy import arguments, bp, shapes
 
 LISTED = ('type_', 'sort', 'max_depth', 'page', 'limit', 'community_id', 'post_id', 'parent_id', 'saved_only',
           'liked_only')
-# Jerboa asks for a thread by depth with no limit, as Lemmy answers with up to 300 comments; alpha's pages are
-# PAGE_LENGTH long, so that is read a page at a time, to at most this many
+# Jerboa asks for a thread by depth with no limit, and Lemmy answers up to 300 comments. Alpha's pages are PAGE_LENGTH
+# long, so a thread is read a page at a time, to at most this many.
 WHOLE_THREAD = 300
 
 
 @bp.route('/api/v3/comment/list')
 def comment_list():
+    """A thread or a list of comments."""
     raw = {name: request.args[name] for name in LISTED if request.args.get(name) not in (None, '')}
     data = ListCommentsRequest().load(raw, unknown=EXCLUDE)
     return jsonify(comments=[shapes.comment_view(view) for view in listed_comments(data)[0]])

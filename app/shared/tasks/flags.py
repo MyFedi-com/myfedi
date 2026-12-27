@@ -56,7 +56,7 @@ def report_object(session, user_id, object, summary, instance_ids):
     user = session.get(User, user_id)
     community = object.community
     if community.local_only or community.private or community.is_gone() or \
-            not (community.instance_id and community.instance.online()):   # is_gone: interop C1 item 10
+            not (community.instance_id and community.instance.online()):   # a deleted Group takes nothing
         return
 
     flag_id = activity_id('flag', user)
@@ -71,7 +71,7 @@ def report_object(session, user_id, object, summary, instance_ids):
       'to': to,
       'summary': summary,
       # the reason as the report's text, which is where Mastodon (its comment) and PeerTube (its reason, which it
-      # requires) read it; Lemmy and Mbin read `summary` (spec 2026-12-11-federation-interop-contracts-design.md §5)
+      # requires) read it; Lemmy and Mbin read `summary`
       'content': summary
     }
     # Mastodon files a report against each account a Flag names, with the statuses of theirs it names, and none for a
@@ -88,7 +88,7 @@ def report_object(session, user_id, object, summary, instance_ids):
 
 def _flag_person(user_id, reported_id, named_ids, summary):
     """A Flag to the reported member's instance: their actor followed by `named_ids`, as Mastodon and Lemmy send and
-    read a report (D761 follow-up)."""
+    read a report."""
     with current_app.app_context():
         session = get_task_session()
         try:
@@ -118,8 +118,8 @@ def _flag_person(user_id, reported_id, named_ids, summary):
 
 @celery.task
 def report_chat(send_async, user_id, reported_id, message_ap_ids, summary):
-    """D761: a reported conversation is flagged to the reported member's instance, the object being that
-    member's messages, in the Flag shape report_object sends for a post or reply."""
+    """A reported conversation is flagged to the reported member's instance, the object being that member's messages, in
+    the Flag shape report_object sends for a post or reply."""
     if message_ap_ids:
         _flag_person(user_id, reported_id, message_ap_ids, summary)
 

@@ -1,10 +1,10 @@
-"""A sign-up's emailed code (ruling R5, 2026-11-30): what Pixelfed's in-app sign-up asks for (its AppRegisterController,
-v0.15.2), from PieFed's own mailer. One code per address at a time, kept only as an HMAC of it under the app's secret
-(never the code), for CODE_SECONDS; checked in constant time; MAX_ATTEMPTS wrong tries end it. Sending is limited per
-address (MAX_SENDS a day) and per IP (SEND_LIMIT, stricter than the web form's), checking per IP at the web form's rate
-(CHECK_LIMIT). It is offered only where the web's own sign-up form is: the same registration mode, the same gate on a
-domain that takes no sign-ups, never on the onion (whose sign-up is the web form's proof-of-work and wait), and only
-with the image captcha or none (`offered`)."""
+"""A sign-up's emailed code: what Pixelfed's in-app sign-up asks for (its AppRegisterController, v0.15.2), from PieFed's
+own mailer. One code per address at a time, kept only as an HMAC of it under the app's secret (never the code), for
+CODE_SECONDS; checked in constant time; MAX_ATTEMPTS wrong tries end it. Sending is limited per address (MAX_SENDS a
+day) and per IP (SEND_LIMIT, stricter than the web form's), checking per IP at the web form's rate (CHECK_LIMIT). It is
+offered only where the web's own sign-up form is: the same registration mode, the same gate on a domain that takes no
+sign-ups, never on the onion (whose sign-up is the web form's proof-of-work and wait), and only with the image captcha
+or none (`offered`)."""
 import hashlib
 import hmac
 import secrets
@@ -44,14 +44,17 @@ def offered() -> bool:
 
 
 def normalised(address) -> str:
+    """The address as this module keys it: trimmed and lower case, '' for anything that is no text."""
     return address.strip().lower() if isinstance(address, str) else ''
 
 
 def _key(address: str, kind: str) -> str:
+    """Where one thing about an address is kept, by a digest so that Redis holds no address."""
     return f'signup-{kind}:{hashlib.sha256(address.encode()).hexdigest()}'
 
 
 def _digest(address: str, code: str) -> str:
+    """The HMAC of a code for one address under the app's secret, which is all that is stored of it."""
     return hmac.new(current_app.config['SECRET_KEY'].encode(), f'{address}\n{code}'.encode(), 'sha256').hexdigest()
 
 

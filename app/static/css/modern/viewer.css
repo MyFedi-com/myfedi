@@ -1,5 +1,6 @@
-/* The viewer's own settings win over every theme (MU5). The browser's: reduced motion, more contrast, forced colours.
-   The viewer's text size and font come inline from the page (ui/modern/_viewer_styles.html), in this same layer. */
+/* The viewer's own settings win over every theme, so this layer is last. The browser's: reduced motion, more
+   contrast, forced colours. The viewer's text size and font come inline from the page
+   (ui/modern/_viewer_styles.html), in this same layer. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }

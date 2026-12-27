@@ -1,6 +1,7 @@
-{#- Follow or feature a hashtag, or undo it (spec 2026-12-12-tag-and-server-discovery-design.md): a plain POST that
-    comes back to the page, or with htmx this form swapped for the new state. Takes tag_row, tag_kind ('follow' or
-    'feature'), tag_on (whether the member already does it) and tag_refused (the limit refused it). -#}
+{#- Follow or feature a hashtag, or undo it: a plain POST that comes back to the page, or with htmx this form swapped
+    for the new state. Included by tag/tag.html, tag/tags.html and timeline/timeline.html, and rendered again by the
+    route. Takes tag_row, tag_kind ('follow' or 'feature'), tag_on (whether the member already does it) and tag_refused
+    (the limit refused it). -#}
 {%- set verb = ('un' if tag_on else '') ~ tag_kind %}
 {%- set name = '#' ~ (tag_row.display_as or tag_row.name) %}
 <form method="post" action="{{ url_for('tag.tag_follow_or_feature', tag=tag_row.name, action=verb) }}" class="m-inline-form"

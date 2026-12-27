@@ -1,4 +1,4 @@
-"""A community's post flair."""
+"""A community's post flair, for the API's schemas and views."""
 from sqlalchemy import func
 
 from app.activitypub.objects import normalise_actor_string
@@ -7,6 +7,8 @@ from app.models import Community, CommunityFlair
 
 
 def get_comm_flair_list(community: Community | int | str) -> list:
+    """The flair a community offers, by name. `community` is a row, an id or a name@domain; raises
+    Exception('invalid_request') for a malformed name and NoResultFound for a community nobody holds."""
     if isinstance(community, int):
         community_id = community
         community = db.session.query(Community).filter_by(id=community).one()

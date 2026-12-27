@@ -17,6 +17,7 @@
   </div>
 </form>
 {{ bulk_bar('bulk-users', url_for('admin.admin_users_bulk'), [('delete', _('Delete')), ('ban', _('Ban')), ('verify', _('Mark email verified'))]) }}
+{# A heading that sorts this table: `sorted` with this page's search form filled in. -#}
 {% macro by(key, text, first='DESC', about='') %}{{ sorted('searchUsers', 'sort_by_btn', sort_by, key, text, first, about) }}{% endmacro %}
 {% call table(_('Users'), [_('Select'), by('user_name', _('Name'), 'ASC'), by('banned', _('Banned')), by('reports', _('Reports'), about=_('How often a user has been reported.')), by('attitude', _('Attitude'), about=_('Attitude: Percentage of up votes vs. down votes the account made.')), by('reputation', _('Reputation'), about=_('Reputation: The Karma of the account. Total up votes minus down votes they got.')), by('created', _('Created')), by('last_seen', _('Seen'))] + ([_('Subscription')] if show_subscriptions else []) + [_('Actions')]) %}
 {% for user in users.items -%}

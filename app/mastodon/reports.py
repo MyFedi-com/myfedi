@@ -23,14 +23,17 @@ CATEGORIES = {'spam': 'Spam', 'legal': 'Illegal content', 'violation': 'Breaks t
 
 
 def _refused(reason: str = 'Validation failed'):
+    """A 422 answer."""
     return jsonify({'error': reason}), 422
 
 
 def _not_found():
+    """Mastodon's 404 answer."""
     return jsonify({'error': 'Record not found'}), 404
 
 
 def _person(raw) -> User | None:
+    """The account an id names, or None for one not found or hidden here."""
     raw = str(raw or '')
     if not raw.isdigit() or int(raw) > _PG_INT_MAX:
         return None
@@ -52,7 +55,8 @@ def _report_statuses(rows, reasons: str, description: str, forward: bool):
 @bp.route('/api/v1/reports', methods=['POST'])
 @require_oauth('write:reports')
 def create_report():
-    # a JSON body, a form, or the query string (PixelDroid names its report there), merged
+    """Files a report. Fields come from a JSON body, a form and the query string, merged, as PixelDroid names its report
+    in the query. Only the reported account's own statuses are kept of those named, as Mastodon keeps them."""
     fields = {**request.args.to_dict(flat=False), **request.form.to_dict(flat=False)}
     body = request.get_json(silent=True)
     if isinstance(body, dict):
@@ -75,7 +79,6 @@ def create_report():
         return _refused('Validation failed: unknown category')
     comment = str(one('comment') or '')
     forward = str(one('forward')).lower() in ('true', '1')
-    # the account's own statuses among those named, as Mastodon keeps them; any other is left out
     rows = [row for row in (ids.find_status(str(raw)) for raw in status_ids)
             if row is not None and readable(row, g.oauth_user.id) and row.user_id == person.id]
     try:

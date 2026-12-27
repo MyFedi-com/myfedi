@@ -1,14 +1,15 @@
-"""Which UI a page renders in: the classic UI or the modern one (modern UI spec §3.1, §11; plan P0 task 2).
+"""Which UI a page renders in: the classic UI or the modern one; and what the modern pages need to render: the shell,
+the mode a page is in, and small template helpers.
 
 Worked out once per request (`current_ui`), for HTML pages only: federation, the APIs and feeds never change. In order:
 
-1. The browser's override, the `ui` cookie `POST /ui/switch` sets. A cookie of its own, not the session: visitors never
-   get a session cookie here. It lasts the browser session.
-2. A signed-in member's own choice, `User.ui` ('' is "the domain's default").
-3. The domain's `default_ui`.
-4. Classic.
+- The browser's override, the `ui` cookie `POST /ui/switch` sets. A cookie of its own, not the session: visitors never
+  get a session cookie here. It lasts the browser session.
+- A signed-in member's own choice, `User.ui` ('' is "the domain's default").
+- The domain's `default_ui`.
+- Classic.
 
-`modern` is honoured at steps 1 and 2 only while the domain offers it (`modern_offered`); any unknown value is passed
+`modern` is honoured in the first two only while the domain offers it (`modern_offered`); any unknown value is passed
 over.
 """
 from __future__ import annotations
@@ -41,8 +42,9 @@ def domain_default(domain) -> str:
 
 
 def modern_offered(domain=None) -> bool:
-    """Whether members on `domain` (the request's, by default) may choose the modern UI: the domain offers it, or
-    shows it by default, or the viewer manages the domain and is trying it before it is offered (§11)."""
+    """Whether members on `domain` (the request's, by default) may choose the modern UI: the domain offers it, or shows
+    it by default, or the viewer manages the domain and is trying it before it is offered.
+    """
     domain = domain or storefront.current_storefront()
     if effective(domain).get('offer_modern_ui') or domain_default(domain) == MODERN:
         return True
@@ -52,6 +54,7 @@ def modern_offered(domain=None) -> bool:
 
 
 def _allowed(value, domain) -> bool:
+    """Whether `value` is a UI the viewer may have on `domain`."""
     return value == CLASSIC or (value == MODERN and modern_offered(domain))
 
 
@@ -66,7 +69,7 @@ def resolve() -> str:
     return domain_default(domain)
 
 
-_MEMO = 'pyfedi.ui'   # in the request's environ: one answer per request (g can outlive a request, as in tests)
+_MEMO = 'pyfedi.ui'   # in the request's environ: one answer per request (g can outlive a request)
 
 
 def current_ui() -> str:
@@ -80,6 +83,7 @@ def current_ui() -> str:
 
 
 def is_modern() -> bool:
+    """Whether the viewer is in the modern UI. A route with no classic template asks `modern_page`."""
     return current_ui() == MODERN
 
 
@@ -111,8 +115,6 @@ def forget_choice(response) -> None:
         response.delete_cookie(COOKIE)
 
 
-# Rendering (§3.2, MU11, MU20)
-
 MODERN_DIR = 'ui/modern/'
 SHELL = MODERN_DIR + 'compat_base.html'
 _TEMPLATE_ROOT = os.path.join(os.path.dirname(__file__), 'templates')
@@ -122,13 +124,14 @@ _CLASSIC_BASE = re.compile(r'(?:themes/[^/]+/)?base\.html')
 
 
 def has_modern(template_name: str) -> bool:
+    """Whether the page has been ported: `ui/modern/<name>` exists."""
     return os.path.isfile(os.path.join(_TEMPLATE_ROOT, MODERN_DIR, template_name))
 
 
 def render_modern(template_name: str, context: dict) -> str:
     """Page `template_name` in the modern UI: `ui/modern/<name>` where it has been ported, otherwise the classic
-    template, whose base `modern_name` swaps for the shell. Classic theme overrides and theme code never apply
-    (MU11)."""
+    template, whose base `modern_name` swaps for the shell. Classic theme overrides and theme code never apply.
+    """
     environ = flask.request.environ
     environ[_RENDERING] = environ.get(_RENDERING, 0) + 1
     try:
@@ -140,14 +143,15 @@ def render_modern(template_name: str, context: dict) -> str:
 
 
 def page_is_modern() -> bool:
-    """Whether the page this response is for is a modern one (plan P1 task 1), so `ui/modern/<name>` may answer it.
+    """Whether the page this response is for is a modern one, so `ui/modern/<name>` may answer it.
 
     - A request with `PAGE_HEADER` is: modern templates and scripts send it.
     - Any other request a script made is not (`HX-Request`, or a `Sec-Fetch-Dest` other than a document or iframe): it
       comes from a classic page in the compatibility shell, which can show only the classic fragment.
     - Anything else is a page being loaded, which is modern.
 
-    The header picks a template and nothing else: it must never decide what the sender may see."""
+    The header picks a template and nothing else: it must never decide what the sender may see.
+    """
     headers = flask.request.headers
     if headers.get(PAGE_HEADER) == MODERN:
         return True
@@ -161,8 +165,9 @@ PAGE_HEADERS = (PAGE_HEADER, 'HX-Request', 'Sec-Fetch-Dest')   # what page_is_mo
 
 def vary_on_page(response):
     """An after_request hook: an HTML answer rendered under the modern UI varies on every header `page_is_modern` reads,
-    or a cache could serve a script's classic fragment as the page (security review). It reads only the memo
-    `current_ui` leaves: it runs on error answers too, some with a session that must not be touched (the 429's)."""
+    or a cache could serve a script's classic fragment as the page. It reads only the memo `current_ui` leaves: it runs
+    on error answers too, some with a session that must not be touched (the 429's).
+    """
     if response.mimetype == 'text/html' and has_request_context() and flask.request.environ.get(_MEMO) == MODERN:
         response.vary.update(PAGE_HEADERS)
     return response
@@ -180,8 +185,6 @@ def modern_name(template: str, parent) -> str:
         return template
     return SHELL if _CLASSIC_BASE.fullmatch(template) else template
 
-
-# Scores (MU23)
 
 SCORE_SETTINGS = ('always', 'after_vote')
 
@@ -209,8 +212,9 @@ _MODE = 'pf.mode'      # the request environ key: (mode, where it came from)
 
 
 def claim_mode(mode: str) -> str:
-    """Put this page in `mode` whatever mode the viewer came from (spec §4.3, Q5). Called from the template before the
-    chrome renders; an unknown mode is ignored. Answers ''."""
+    """Put this page in `mode` whatever mode the viewer came from. Called from the template before the chrome renders;
+    an unknown mode is ignored. Answers ''.
+    """
     if mode in MODES and has_request_context():
         flask.request.environ[_MODE] = (mode, 'page')
     return ''
@@ -230,8 +234,9 @@ def _surface_mode(path: str) -> str | None:
 
 
 def current_mode() -> str:
-    """The mode the page is in, for the mode pill (MU24) and the rail: what the page claimed, else the surface its path
-    is, else a member's last mode (a cookie), else Community."""
+    """The mode the page is in, for the mode pill and the rail: what the page claimed, else the surface its path is,
+    else a member's last mode (a cookie), else Community.
+    """
     if not has_request_context():
         return 'community'
     claimed = flask.request.environ.get(_MODE)
@@ -251,8 +256,8 @@ def remember_mode(response):
     """An after_request hook: a member's modern HTML page that is a mode's surface remembers that mode, in a session
     cookie, for the pages that belong to none."""
     claimed = flask.request.environ.get(_MODE) if has_request_context() else None
-    # status first: an error answer (a 429's) never reaches current_user and its session; an answer a shared cache may
-    # keep never carries a Set-Cookie (security review)
+    # Status first: an error answer (a 429's) never reaches current_user and its session; an answer a shared cache may
+    # keep never carries a Set-Cookie
     if (claimed and response.mimetype == 'text/html' and response.status_code == 200
             and 'public' not in (response.headers.get('Cache-Control') or '')
             and current_user.is_authenticated and flask.request.cookies.get(MODE_COOKIE) != claimed[0]):
@@ -284,13 +289,14 @@ def page_language() -> str:
 
 
 def is_microblog_post(post) -> bool:
-    """Whether a post's home mode is Microblog (spec §4.1, §4.3): it is in a microblogs community."""
+    """Whether a post's home mode is Microblog: it is in a microblogs community."""
     return post.community is not None and post.community.kind == COMMUNITY_KIND_MICROBLOGS
 
 
 def sees_deleted(item) -> bool:
     """Whether the viewer sees a deleted post's or reply's author and words: staff only, as _post_full.html's
-    `sees_deleted_original` (D1085). True for anything not deleted."""
+    `sees_deleted_original`. True for anything not deleted.
+    """
     if not item.deleted:
         return True
     if not current_user.is_authenticated:
@@ -352,6 +358,7 @@ def link_timestamps(body_html) -> markupsafe.Markup:
 
 
 def _stamp_link(match) -> str:
+    """One time found by `link_timestamps`, as its link."""
     hours, minutes, seconds = match.groups()
     total = (int(hours or 0) * 60 + int(minutes)) * 60 + int(seconds)
     return f'<a class="m-time" href="?t={total}" data-t="{total}">{match.group(0)}</a>'
@@ -382,7 +389,6 @@ def viewer_caption(captions):
     return next((c for c in captions if c.language.split('-')[0].lower() == language), captions[0])
 
 
-# An `@import url("...")` in one of the modern UI's own stylesheets.
 _IMPORT = re.compile(r'@import url\("([^"]+)"\)')
 
 

@@ -1,3 +1,5 @@
+{# Why an app cannot be authorised (oauth_server's authorize), shown here because its redirect address cannot be
+   trusted. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

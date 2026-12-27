@@ -1,15 +1,8 @@
-{#- What the pages for finding things share (communities, topics, feeds, servers, linked sites, hashtags). Import
-    `with context`.
-
-    crumbs(items, here)          the way back: items are (url, text), a text alone where there is no url; `here` is this page
-    find(label, value, fields={}, clear='')
-                                 a search box named `search`, with the hidden inputs in `fields` and a Clear link
-    post_feed(posts, empty)      posts as the feeds show them, a microblog note as a note, or `empty`
-    tree(items, key, base)       topics or feeds under their parents, each a link
-    side_links(label, items)     a plain list of (url, text)
--#}
+{#- What the pages for finding things share (communities, topics, feeds, servers, linked sites, hashtags). Import `with
+    context`. -#}
 {% from 'ui/modern/_components/note.html' import note with context %}
 
+{# The way back: `items` are (url, text), a text alone where the url is empty; `here` is this page. -#}
 {% macro crumbs(items, here) -%}
 <nav class="m-breadcrumbs" aria-label="{{ _('Breadcrumbs') }}">
   <ol>
@@ -19,6 +12,7 @@
 </nav>
 {%- endmacro %}
 
+{# A search box named `search`, with the hidden inputs in `fields` and a Clear link to `clear`. -#}
 {% macro find(label, value, fields={}, clear='') -%}
 <form class="m-tag-search" method="get" role="search">
   {%- for name, given in fields.items() %}{% for one in ([given] if given is string or given is number else given) %}<input type="hidden" name="{{ name }}" value="{{ one }}">{% endfor %}{% endfor %}
@@ -29,6 +23,7 @@
 </form>
 {%- endmacro %}
 
+{# Posts as the feeds show them, a microblog post as a note, or the words `empty`. `tiles` lays them out as a grid. -#}
 {% macro post_feed(posts, empty, tiles=false) -%}
 {% set shown_posts = posts | list if posts else [] -%}
 {% if shown_posts -%}
@@ -40,6 +35,7 @@
 {%- endif %}
 {%- endmacro %}
 
+{# Topics under their parents, each a link. `items` are topic_tree's. -#}
 {% macro tree(items) -%}
 <ul class="m-tree">
   {%- for item in items %}

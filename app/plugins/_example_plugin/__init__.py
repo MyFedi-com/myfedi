@@ -1,3 +1,7 @@
+"""A working example of most of the plugin hooks, to copy when writing a plugin. Each handler prints what it was given,
+and only when debug logging is on. load_plugins skips folders whose name starts with an underscore, so rename the copy.
+"""
+
 from app.plugins.hooks import debug_logging_enabled, hook
 
 
@@ -72,7 +76,7 @@ def plugin_info():
         "name": "Example Plugin",
         "version": "1.0.0",
         "description": "A simple example plugin that demonstrates hook usage",
-        "license": "AGPL-3.0",                      # Must be AGPL-compatible
-        "source_url": "https://github.com/...",     # Required
+        "license": "AGPL-3.0",  # Must be AGPL-compatible
+        "source_url": "https://github.com/...",  # Required
         "author": "PieFed Team"
     }

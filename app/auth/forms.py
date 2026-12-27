@@ -18,8 +18,7 @@ def account_with_address(email: str) -> User | None:
     return User.query.filter(func.lower(User.email) == func.lower(email.strip())).order_by(User.deleted, User.id).first()
 
 
-# The one answer for an address that may not sign up, whatever the reason (an account has it, an admin blocks it, it is
-# a role address): it never says which.
+# One answer whatever the reason (an account has it, an admin blocks it, it is a role address): it never says which
 ADDRESS_REFUSED = _l('This email address cannot be registered at this time.')
 
 
@@ -39,7 +38,7 @@ class LoginForm(FlaskForm):
                              render_kw={'title': _l('Minimum length 8, maximum 128')})
     low_bandwidth_mode = BooleanField(_l('Low bandwidth mode'))
     timezone = HiddenField(render_kw={'id': 'timezone'})
-    # Onion only (app/onion_guard.py, prepare_onion_proof and onion_proof_refused): rendered and read only there
+    # Rendered and read on the onion only (app/onion_guard.py)
     pow_token = HiddenField()
     pow_nonce = HiddenField()
     wait_token = HiddenField()
@@ -57,8 +56,8 @@ class TotpLoginForm(FlaskForm):
 class RegistrationForm(FlaskForm):
     user_name = StringField(_l('User name'), validators=[DataRequired(), Length(min=3, max=50)],
                             render_kw={'autofocus': True, 'autocomplete': 'username'})
-    # D1134: the honeypot. Its name means nothing to an autofiller, and the template hides it from people, screen
-    # readers and the tab order; a registration that fills it is refused.
+    # The honeypot. Its name means nothing to an autofiller, and the template hides it from people, screen readers and
+    # the tab order; a registration that fills it is refused.
     hp_field = StringField(render_kw={'autocomplete': 'off', 'tabindex': '-1', 'aria-hidden': 'true'})
     real_email = EmailField(_l('Email'), validators=[DataRequired(), Email(), Length(min=5, max=255)], render_kw={'autocomplete': 'email'})
     password = PasswordField(_l('Password'), validators=[DataRequired(), Length(min=8, max=129)],
@@ -67,15 +66,14 @@ class RegistrationForm(FlaskForm):
                               render_kw={'autocomplete': 'new-password', 'title': _l('Minimum length 8, maximum 128')})
     question = TextAreaField(_l('Why would you like to join this site?'), validators=[DataRequired(), Length(min=1, max=512)])
     terms = BooleanField(_l('I agree to the terms of service & privacy policy (see links in footer)'), validators=[DataRequired()])
-    # A paid domain's tiers (paid membership plan M3): filled, and checked, by register_on_paid_domain
+    # A paid domain's tiers: filled, and checked, by register_on_paid_domain
     tier = RadioField(_l('Tier'), coerce=int, choices=[], validate_choice=False, validators=[Optional()])
-    # The same choice as three questions, where the tiers allow it (app/payments/tier_choice.py)
     tier_name = RadioField(_l('Tier'), choices=[], validate_choice=False, validators=[Optional()])
     tier_period = RadioField(_l('Period'), choices=[], validate_choice=False, validators=[Optional()])
     tier_method = RadioField(_l('Method'), choices=[], validate_choice=False, validators=[Optional()])
     captcha = CaptchaField(_l('Enter captcha code below'), validators=[DataRequired()])
     timezone = HiddenField(render_kw={'id': 'timezone'})
-    # On the onion, as on LoginForm, and wherever the admin picked the proof-of-work for registration (usability A11)
+    # Rendered and read on the onion, and wherever the admin picked the proof-of-work for registration
     pow_token = HiddenField()
     pow_nonce = HiddenField()
     wait_token = HiddenField()
@@ -84,7 +82,7 @@ class RegistrationForm(FlaskForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        if not captcha_enabled() or captcha_kind() == 'proof':   # off, or the proof-of-work in its place
+        if not captcha_enabled() or captcha_kind() == 'proof':
             delattr(self, 'captcha')
 
     def validate_real_email(self, email):
@@ -98,10 +96,9 @@ class RegistrationForm(FlaskForm):
         if '@' in user_name.data:
             raise ValidationError(_l('User names cannot contain @.'))
 
-        # Allow alphanumeric characters and underscores (a-z, A-Z, 0-9, _).
         validate_user_name_charset(user_name)
 
-        # a name is unique on the domain the account will belong to, the one being registered on
+        # A name is unique on the domain the account will belong to, the one being registered on
         domain = current_storefront()
         user = User.query.filter(local_named(User, user_name.data.strip(), domain)).first()
         if user is not None:
@@ -161,6 +158,8 @@ class ResetPasswordForm(FlaskForm):
 
 
 class ChangeEmailForm(FlaskForm):
+    """Confirms a change of email address, once its link has been opened."""
+
     submit = SubmitField(_l('Yes, use this address'))
 
 
@@ -205,5 +204,5 @@ class ChooseTopicsForm(FlaskForm):
 class RegisterByMastodonForm(FlaskForm):
     email = EmailField(_l('Email'), validators=[DataRequired(), Email()], render_kw={'autofocus': True})
     submit = SubmitField(_l("Set email"))
-    # The route checks the address, not this form (D1141): somebody whose account already exists submits it too, and
-    # their own address is not a duplicate.
+    # The route checks the address, not this form: somebody whose account already exists submits it too, and their own
+    # address is not a duplicate

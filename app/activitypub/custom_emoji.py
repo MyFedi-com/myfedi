@@ -1,4 +1,4 @@
-"""Custom emoji carried by ActivityPub objects (spec 2026-12-10-mastodon-custom-emoji).
+"""Custom emoji carried by ActivityPub objects.
 
 Mastodon, Misskey, Akkoma, Pleroma, GoToSocial and PieFed put an `Emoji` entry in the `tag` of each object that uses
 one. They are stored under the author's instance, and remote content is drawn with its own instance's emoji only.
@@ -15,10 +15,10 @@ from app.storefront import hosted_instance_ids
 from app.utils import emoji_url_filtered, forget_emoji, instance_emoji, get_setting, instance_allowed, \
     instance_banned
 
-EMOJI_TAGS_MAX = 64                                  # the most Emoji tags read from one object
-EMOJI_PER_INSTANCE_MAX = 2000                        # the most emoji learned from one instance
-_SHORTCODE_RE = re.compile(r':?([A-Za-z0-9_+-]{1,48}):?')   # fits Emoji.token, String(50), with its colons
-_URL_MAX = 1024                                      # Emoji.url
+EMOJI_TAGS_MAX = 64
+EMOJI_PER_INSTANCE_MAX = 2000
+_SHORTCODE_RE = re.compile(r':?([A-Za-z0-9_+-]{1,48}):?')   # fits Emoji.token, String, with its colons
+_URL_MAX = 1024                                      # the width of Emoji.url
 _URL_BAD_RE = re.compile(r'[\s"\'<>`\\]')
 # When a relayed reaction's origin fails to answer it is left alone for a while, per relay and reactor's instance, so
 # one relay's made-up ids never hold back another's. The schedule is that of outbound delivery retries (signature.py);
@@ -28,11 +28,13 @@ RELAYED_FETCH_BACKOFF_MAX = 15360
 
 
 def _icon_url(icon) -> str | None:
+    """The image address of an Emoji tag's `icon`, or None unless it is an https URL with no character that could break
+    out of the attribute it is drawn in, and fits its column."""
     if isinstance(icon, list):
         icon = icon[0] if icon else None
     if isinstance(icon, dict):
         icon = icon.get('url')
-        if isinstance(icon, dict):          # Link object
+        if isinstance(icon, dict):
             icon = icon.get('href')
     if not isinstance(icon, str) or len(icon) > _URL_MAX or not icon.lower().startswith('https://') \
             or _URL_BAD_RE.search(icon):
@@ -60,7 +62,9 @@ def emoji_tags(obj) -> dict:
 
 
 def _learns_for(instance_id, session) -> bool:
-    if not instance_id or instance_id in hosted_instance_ids():   # ours are the admin's list (row 1)
+    """Whether emoji are learned from this instance: not one hosted here, whose emoji are the admin's list, and not one
+    this server does not federate with."""
+    if not instance_id or instance_id in hosted_instance_ids():
         return False
     instance = session.get(Instance, instance_id)
     if instance is None or not instance.domain:
@@ -114,6 +118,7 @@ def remote_emoji(obj, instance_id, session=None) -> dict:
 
 
 def _relayed_fetch_key(relay_host, instance_id) -> str:
+    """The Redis key of the failed-fetch count for one relay and one reactor's instance."""
     return f'emoji-relay-fetch:{relay_host}:{instance_id}'
 
 

@@ -1,5 +1,4 @@
-"""Favourite emoji in a member's settings, and the emoji search the reaction picker uses (spec
-2026-12-10-favourite-emoji-design.md)."""
+"""Favourite emoji in a member's settings, and the emoji search the reaction picker uses."""
 from flask import flash, redirect, request, url_for
 from flask_babel import _
 from flask_login import current_user
@@ -29,13 +28,17 @@ def _sources(*lists) -> dict:
 
 
 def _query() -> str:
+    """The search text of this request, cut to the longest allowed."""
     return (request.values.get('q') or '').strip()[:QUERY_MAX]
 
 
 @bp.route('/user/settings/emoji', methods=['GET', 'POST'])
 @login_required
-@limiter.limit('120 per minute', key_func=lambda: f'emoji-search:{current_user.id}')   # its search, as the picker's
+@limiter.limit('120 per minute', key_func=lambda: f'emoji-search:{current_user.id}')   # the picker's search too
 def user_favourite_emoji():
+    """Settings → Favourite emoji: add, remove and reorder them, and search for more. Each change redirects back to the
+    same search.
+    """
     query = _query()
     if request.method == 'POST':
         action, emoji_id = request.form.get('action'), _emoji_id()

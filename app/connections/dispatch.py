@@ -1,4 +1,4 @@
-"""Sending, editing and deleting a post's copies on connected accounts (spec §5, §7, §8).
+"""Sending, editing and deleting a post's copies on connected accounts.
 
 A row of social_crosspost follows one copy:
 
@@ -6,19 +6,19 @@ A row of social_crosspost follows one copy:
     queued   to send          editing  to edit            deleting  to delete
     sending  being sent, edited or deleted by a worker that claimed it
     processing  the service is finishing it (an Instagram container): the sweep asks how it is getting on, at no
-             cost of an attempt, for up to half an hour (spec 19.4)
+             cost of an attempt, for up to half an hour
     sent     the copy is there
     failed   could not be sent (last_error says why); the author may retry
     skipped  never sent, for a reason the author is shown (an NSFW post on a service that takes none)
     deleted  the copy is gone, or was never made before the post went
-    manual   the service cannot delete it: the author deletes it there by hand (Instagram Login, C6)
+    manual   the service cannot delete it: the author deletes it there by hand (Instagram Login)
     unconfirmed  its publishing call went out and no answer came back, on a service that cannot be asked again
-             safely: it may be there. Never retried by itself; the author is told, checks, and may retry (spec 19.2)
+             safely: it may be there. Never retried by itself; the author is told, checks, and may retry
 
 Work is claimed by moving `next_attempt_at` an hour ahead in one conditional UPDATE, so the per-minute sweep (`flask
-send-queue`) and an immediate task never do the same row twice, and a worker that died leaves the row to the sweep
-an hour later. A transient failure sets the next attempt by backoff; five failed sends make the row `failed`. What a
-send did so far (`progress`) is kept on the row across attempts, so a retry carries on rather than starting over.
+send-queue`) and an immediate task never do the same row twice, and a worker that died leaves the row to the sweep an
+hour later. A transient failure sets the next attempt by backoff; five failed sends make the row `failed`. What a send
+did so far (`progress`) is kept on the row across attempts, so a retry carries on rather than starting over.
 """
 from contextlib import contextmanager
 from datetime import timedelta
@@ -43,23 +43,22 @@ from app.tables.connections import SocialConnection, SocialCrosspost
 from app.utils import get_task_session, patch_db_session
 
 MAX_ATTEMPTS = 5
-BACKOFF = (60, 300, 900, 3600)   # seconds before the 2nd, 3rd, 4th and 5th tries
+BACKOFF = (60, 300, 900, 3600)
 LEASE = timedelta(hours=1)
 SENT_STATES = ('sent', 'editing', 'deleting')
 WORK = {'queued': 'send', 'processing': 'resume', 'editing': 'edit', 'deleting': 'delete'}
-POLL = timedelta(seconds=30)    # between asks while the service works on a copy (the sweep runs each minute)
-PROCESSING_LIMIT = 30 * 60      # seconds a copy may stay processing before it fails
-# sends at once per service kind and app (spec 19.6, as Postiz caps each provider's queue); others wait a minute
+POLL = timedelta(seconds=30)   # how often to ask about a copy the service is working on
+PROCESSING_LIMIT = 30 * 60   # seconds before a copy still processing fails
+# Sends at once per service kind and app; others wait a minute
 SLOTS = {'facebook': 4, 'instagram': 4, 'youtube': 2, 'bluesky': 4, 'bluesky_hosted': 4}
-SLOT_HOLD = 2 * 3600            # seconds a slot count lives unused: a worker that died gives its slot back by then
+SLOT_HOLD = 2 * 3600   # seconds: a worker that died gives its slot back by then
 BUSY_WAIT = timedelta(minutes=1)
 
 
-# --- what the post paths call ---
 
 def form_choice(input, web: bool) -> list[int] | None:
-    """The accounts the author ticked: a web form's `crosspost_to` (none ticked is none), an API body's
-    `crosspost_to` list, or None for an API call that does not say, which means each connection's default (C3)."""
+    """The accounts the author ticked: a web form's `crosspost_to` (none ticked is none), an API body's `crosspost_to`
+    list, or None for an API call that does not say, which means each connection's default."""
     if web:
         field = getattr(input, 'crosspost_to', None)
         return [int(value) for value in (field.data or [])] if field is not None else []
@@ -92,8 +91,8 @@ def record_choices(post: Post, chosen: list[int] | None) -> None:
 
 
 def post_published(post: Post, template: Post | None = None) -> None:
-    """The post is published now: its waiting rows go, or are dropped or skipped (spec §5). A repeating schedule's
-    new occurrence takes the template post's choices, which stay waiting for the next one."""
+    """The post is published now: its waiting rows go, or are dropped or skipped. A repeating schedule's new occurrence
+    takes the template post's choices, which stay waiting for the next one."""
     if template is not None:
         for row in SocialCrosspost.query.filter_by(post_id=template.id, state='waiting'):
             db.session.add(SocialCrosspost(post_id=post.id, connection_id=row.connection_id, service=row.service,
@@ -112,13 +111,14 @@ def post_published(post: Post, template: Post | None = None) -> None:
             row.state, row.variant, row.next_attempt_at = 'queued', row.connection.variant, utcnow()
             queued.append(row)
     db.session.commit()
-    streaming_publish.post_published(post)   # Mastodon's streams: committed above
+    streaming_publish.post_published(post)
     for row in queued:
         run(row.id)
 
 
 def post_edited(post: Post) -> None:
-    """C4: each copy is edited where the service allows it, or deleted when the post may no longer go there."""
+    """The post was edited: each copy is edited where the service allows it, or deleted when the post may no longer go
+    there."""
     work = []
     for row in SocialCrosspost.query.filter_by(post_id=post.id, state='sent').with_for_update().populate_existing().all():
         service = SERVICES.get(row.service)
@@ -138,15 +138,16 @@ def post_edited(post: Post) -> None:
 
 
 def post_gone(post: Post) -> None:
-    """The post was deleted or removed: its copies are deleted, and copies not made yet never will be."""
+    """The post was deleted or removed: its copies are deleted, and copies not made yet never will be. An unconfirmed
+    copy may be there under an id never learnt, so its author is asked to look."""
     work = []
     for row in SocialCrosspost.query.filter_by(post_id=post.id).with_for_update().populate_existing().all():
         if row.state in ('sent', 'editing'):
             row.state, row.next_attempt_at, row.attempts = 'deleting', utcnow(), 0
             work.append(row)
-        elif row.state in ('waiting', 'queued', 'failed', 'processing'):   # nothing of it is public yet
+        elif row.state in ('waiting', 'queued', 'failed', 'processing'):
             row.state = 'deleted'
-        elif row.state == 'unconfirmed':   # it may be there, under an id never learnt
+        elif row.state == 'unconfirmed':
             service = SERVICES.get(row.service)
             row.state, row.next_attempt_at = 'manual', None
             row.last_error = _('If it was posted on %(service)s, delete it there by hand.',
@@ -157,12 +158,13 @@ def post_gone(post: Post) -> None:
 
 
 def post_restored(post: Post) -> None:
-    """The post is back: its deleted copies are sent again as new posts (spec §7)."""
+    """The post is back: its deleted copies are sent again as new posts. Those of a post that is not published yet wait
+    for that."""
     for row in SocialCrosspost.query.filter_by(post_id=post.id, state='deleted').all():
         row.state, row.remote_id, row.remote_url, row.last_error, row.attempts = 'waiting', None, None, None, 0
-        row.progress = None   # a new copy: nothing of the deleted one's sending carries over
+        row.progress = None
     db.session.commit()
-    if post.status == POST_STATUS_PUBLISHED:   # a scheduled or processing post keeps them waiting for its publish
+    if post.status == POST_STATUS_PUBLISHED:
         post_published(post)
 
 
@@ -174,9 +176,9 @@ def retry(row: SocialCrosspost) -> None:
 
 
 def disconnect(connection: SocialConnection) -> None:
-    """Revoke the tokens at the service (best effort) and forget the connection. The copies stay where they are:
-    a member who wants them gone deletes the post first (spec §4). An account PieFed hosts is deleted from its PDS
-    (ATProto spec §8): only the member can still reach it, through PieFed."""
+    """Revoke the tokens at the service (best effort) and forget the connection. A revoke that fails never keeps a
+    member connected. The copies stay where they are: a member who wants them gone deletes the post first. An account
+    PieFed hosts is deleted from its PDS: only the member can still reach it, through PieFed."""
     if connection.variant == bluesky_hosted.HOSTED:
         bluesky_hosted.delete_account(connection)
         return
@@ -185,7 +187,7 @@ def disconnect(connection: SocialConnection) -> None:
         try:
             with for_domain(connection.user.site_domain_id):
                 service.revoke(open_tokens(connection))
-        except Exception as failure:   # a revoke never keeps a member connected
+        except Exception as failure:
             current_app.logger.info(f'connections: revoke of {connection.service} connection {connection.id} '
                                     f'failed: {type(failure).__name__}')
     db.session.delete(connection)
@@ -193,9 +195,9 @@ def disconnect(connection: SocialConnection) -> None:
 
 
 def reconnect_domain(domain_id: int, kind: str, app) -> int:
-    """C11: mark the domain's members' connections under `kind` made with another app than `app` (or with any, when the
-    domain has none left) as needing to connect again. A new Bluesky key changes no client, so it marks none. Returns
-    how many were newly marked."""
+    """The domain's app changed: mark the domain's members' connections under `kind` made with another app than `app`
+    (or with any, when the domain has none left) as needing to connect again. A new Bluesky key changes no client, so it
+    marks none. Returns how many were newly marked."""
     if kind == 'bluesky':
         return 0
     marked = 0
@@ -214,7 +216,7 @@ def reconnect_domain(domain_id: int, kind: str, app) -> int:
 
 
 def purge_user(user) -> None:
-    """An account is purged: each copy is deleted now, one try each, then every connection goes (spec §7)."""
+    """An account is purged: each copy is deleted now, one try each, then every connection goes."""
     rows = SocialCrosspost.query.join(Post, Post.id == SocialCrosspost.post_id).filter(
         Post.user_id == user.id, SocialCrosspost.state.in_(SENT_STATES)).all()
     for row in rows:
@@ -226,9 +228,9 @@ def purge_user(user) -> None:
         disconnect(connection)
 
 
-# --- the work ---
 
 def run(row_id: int) -> None:
+    """Start a row's work: queued, or at once in debug mode. The row must be committed first."""
     if current_app.debug:
         crosspost_task(row_id)
     else:
@@ -237,6 +239,7 @@ def run(row_id: int) -> None:
 
 @celery.task
 def crosspost_task(row_id: int) -> None:
+    """One row's work in a worker, with a session of its own."""
     session = get_task_session()
     try:
         with patch_db_session(session):
@@ -285,34 +288,37 @@ def perform(row_id: int) -> None:
             work in ('send', 'resume') and not enabled(service, connection.user.site_domain_id)):
         _give_up(row, work, _('This account is no longer connected.'))
         return
-    if not service.sendable(connection):   # a hosted Bluesky account waiting for its slot, or turned off
+    if not service.sendable(connection):
         _give_up(row, work, _('This account is not active just now.'))
         return
-    with for_domain(connection.user.site_domain_id):   # the member's home domain's app (C10)
+    with for_domain(connection.user.site_domain_id):
         _perform(row_id, work, service, connection)
 
 
 def _perform(row_id: int, work: str, service, connection) -> None:
+    """The claimed row's work, in its member's domain. It goes back to wait, at no cost of an attempt, while the service
+    has asked for a pause or takes no more at once. A connection made with an app the domain no longer uses needs
+    reconnecting."""
     row = db.session.get(SocialCrosspost, row_id)
     kind = service.kind_of(connection.variant)
     app = current(kind) if kind in KINDS else None
     if kind in KINDS and (app is None or (kind != 'bluesky' and connection.app_client_id
                                           and app.client_id != connection.app_client_id)):
         message = _('This account was connected through an app this site no longer uses: connect it again.')
-        needs_reconnecting(connection, service, message)   # C11, met at the next call
+        needs_reconnecting(connection, service, message)
         _give_up(row, work, message)
         return
-    if app is not None and connection.app_client_id is None:   # connected before apps were recorded: it is this app's
+    if app is not None and connection.app_client_id is None:   # no app recorded: it is this app's
         connection.app_client_id = app.client_id
         db.session.commit()
     until = service.paused_until(connection)
-    if until is not None:   # the service's allowance is nearly spent: wait, at no cost of an attempt (spec 18.3)
+    if until is not None:
         row.next_attempt_at = until
         row.last_error = _('Waiting: %(service)s asked for a pause.', service=service.label)
         db.session.commit()
         return
     with _slot(kind, app) as free:
-        if not free:   # as many copies as this service takes at once are on their way: wait, at no cost (spec 19.6)
+        if not free:
             row.next_attempt_at = utcnow() + BUSY_WAIT
             row.last_error = _('Waiting: other copies are on their way to %(service)s.', service=service.label)
             db.session.commit()
@@ -345,7 +351,7 @@ def _attempt(row_id: int, work: str, service, connection) -> None:
         post = row.post
         if work in ('send', 'resume'):
             reason = refusal(post, connection, service)
-            if reason is not None:   # it changed since it was queued: private, removed, no longer fitting
+            if reason is not None:
                 row.state, row.next_attempt_at = 'skipped', None
                 row.last_error = (_('Not sent: this post may no longer go there.') if reason == DROP else reason)[:255]
                 db.session.commit()
@@ -373,7 +379,7 @@ def _attempt(row_id: int, work: str, service, connection) -> None:
         else:
             row.state = 'deleted'
         row.next_attempt_at, row.last_error = None, None
-        row.attempts += work != 'resume'   # asking how a copy is getting on costs nothing
+        row.attempts += work != 'resume'   # asking how a copy is getting on is no attempt
     except QuotaWait as wait:
         row = db.session.get(SocialCrosspost, row_id)
         row.next_attempt_at, row.last_error = wait.until, wait.message

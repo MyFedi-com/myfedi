@@ -1,8 +1,9 @@
-"""RFC 9421 HTTP Message Signatures and RFC 9530 Content-Digest: the subset the fediverse uses (S5).
+"""RFC 9421 HTTP Message Signatures and RFC 9530 Content-Digest: the subset the fediverse uses.
+app.activitypub.signature is the caller.
 
-Signing covers "@method" "@target-uri" "@authority", plus "content-digest" when there is a body, with
-rsa-v1_5-sha256. Verification also accepts rsa-pss-sha512 and ed25519, any covered header field, and "@path".
-Nothing here touches Flask: callers pass the method, the target URI, the headers and the body.
+Signing covers "@method" "@target-uri" "@authority", plus "content-digest" when there is a body, with rsa-v1_5-sha256.
+Verification also accepts rsa-pss-sha512 and ed25519, any covered header field, and "@path". Nothing here touches Flask:
+callers pass the method, the target URI, the headers and the body.
 """
 import base64
 import hashlib
@@ -39,12 +40,15 @@ class _Parser:
         self.pos = 0
 
     def _peek(self) -> str:
+        """The next character, or '' at the end."""
         return self.text[self.pos:self.pos + 1]
 
     def _fail(self, what: str):
+        """Raise the format error for what was expected here."""
         raise VerificationFormatError(f'Malformed structured field: {what} at {self.pos}')
 
     def _match(self, pattern, what: str) -> str:
+        """Consume and return what `pattern` matches here; `what` names it in the error."""
         found = pattern.match(self.text, self.pos)
         if not found:
             self._fail(what)
@@ -52,10 +56,13 @@ class _Parser:
         return found.group()
 
     def _skip(self, chars: str = ' '):
+        """Skip any of `chars`: spaces, or optional whitespace between members."""
         while self._peek() and self._peek() in chars:
             self.pos += 1
 
     def dictionary(self) -> dict:
+        """The whole text as {key: (value, params, raw)}, `raw` being the member as received. A bare key or a trailing
+        comma is refused."""
         members = {}
         self._skip()
         while self.pos < len(self.text):
@@ -78,7 +85,8 @@ class _Parser:
         return members
 
     def _inner_list(self):
-        self.pos += 1   # '('
+        """An inner list as ([(item, params), ...], params); the '(' has been seen but not consumed."""
+        self.pos += 1
         items = []
         while True:
             self._skip()
@@ -90,9 +98,11 @@ class _Parser:
                 self._fail('expected " " or ")"')
 
     def _item(self):
+        """A bare item with its parameters."""
         return self._bare(), self._params()
 
     def _params(self) -> dict:
+        """The ';'-parameters here, a key without a value as True."""
         params = {}
         while self._peek() == ';':
             self.pos += 1
@@ -105,6 +115,7 @@ class _Parser:
         return params
 
     def _bare(self):
+        """One bare item, its kind told by its first character."""
         char = self._peek()
         if char == '"':
             return self._string()
@@ -115,6 +126,7 @@ class _Parser:
         return self._match(_TOKEN, 'item')
 
     def _string(self) -> str:
+        """A quoted string: printable ASCII, a backslash allowed only before a quote or another backslash."""
         self.pos += 1
         out = []
         while True:
@@ -136,6 +148,7 @@ class _Parser:
                 out.append(char)
 
     def _bytes(self) -> bytes:
+        """A ':'-delimited base64 byte sequence, decoded."""
         end = self.text.find(':', self.pos + 1)
         if end < 0:
             self._fail('unterminated byte sequence')
@@ -143,7 +156,7 @@ class _Parser:
         self.pos = end + 1
         try:
             return base64.b64decode(encoded, validate=True)
-        except ValueError:   # binascii.Error, or a plain ValueError for non-ASCII input
+        except ValueError:
             self._fail('bad base64')
 
 
@@ -172,6 +185,7 @@ def _split(url: str):
 
 
 def _authority(url: str) -> str:
+    """The "@authority" component: the lowercased host, with its port unless that is the scheme's default."""
     parts, port = _split(url)
     host = (parts.hostname or '').lower()
     if ':' in host:
@@ -182,6 +196,7 @@ def _authority(url: str) -> str:
 
 
 def _component_value(name: str, method: str, url: str, headers: Mapping[str, str]) -> str:
+    """The value of one covered component: a derived one ("@...") from the method and URL, else a header's."""
     if name == '@method':
         return method   # as sent on the wire, untransformed (RFC 9421 section 2.2.1)
     if name == '@target-uri':
@@ -214,6 +229,7 @@ def normalise_covered(covered) -> frozenset[str]:
 
 
 def content_digest(body: bytes) -> str:
+    """The Content-Digest header value for `body`."""
     return 'sha-256=:' + base64.b64encode(hashlib.sha256(body).digest()).decode('ascii') + ':'
 
 
@@ -235,6 +251,7 @@ def check_content_digest(headers: Mapping[str, str], body: bytes) -> None:
 
 
 def _covered(value) -> list[str]:
+    """The component names of a Signature-Input member. Component parameters and duplicates are refused."""
     if not isinstance(value, list):
         raise VerificationFormatError('Signature-Input member is not an inner list')
     names = []
@@ -250,6 +267,7 @@ def _covered(value) -> list[str]:
 
 
 def _check_created(params: dict, now: int) -> None:
+    """Refuse a signature with no `created` time, or one outside the window."""
     created = params.get('created')
     if not isinstance(created, int):
         raise VerificationFormatError('Signature-Input has no created time')
@@ -260,6 +278,7 @@ def _check_created(params: dict, now: int) -> None:
 
 
 def _load_public_key(public_key_pem: str):
+    """The public key in `public_key_pem`; an unusable one raises UnusableKeyError, for which the key is refetched."""
     try:
         return serialization.load_pem_public_key(public_key_pem.encode('ascii'))
     except (ValueError, TypeError, AttributeError, UnsupportedAlgorithm):
@@ -267,10 +286,12 @@ def _load_public_key(public_key_pem: str):
 
 
 def _pkcs1v15_sha256():
+    """Padding and hash of rsa-v1_5-sha256."""
     return padding.PKCS1v15(), hashes.SHA256()
 
 
 def _pss_sha512():
+    """Padding and hash of rsa-pss-sha512."""
     return padding.PSS(mgf=padding.MGF1(hashes.SHA512()), salt_length=64), hashes.SHA512()
 
 
@@ -280,6 +301,8 @@ RSA_SCHEMES = {'rsa-v1_5-sha256': (_pkcs1v15_sha256,), 'rsa-pss-sha512': (_pss_s
 
 
 def _verify_signature(key, alg, signature: bytes, data: bytes) -> None:
+    """Raise unless `signature` over `data` verifies under `key` by `alg`, or, with no `alg`, by a scheme that fits the
+    key."""
     if isinstance(key, ed25519.Ed25519PublicKey):
         if alg not in (None, 'ed25519'):
             raise UnusableKeyError(f'Algorithm {alg} does not match an ed25519 key')
@@ -301,8 +324,7 @@ def _verify_signature(key, alg, signature: bytes, data: bytes) -> None:
     raise KeyMismatchError('Signature mismatch')
 
 
-# The verification rules above, shared with the draft-cavage verifier (HttpSignature.verify_signature): `alg` None takes
-# the scheme from the key
+# Shared with the draft-cavage verifier (HttpSignature.verify_signature)
 verify_signature_bytes = _verify_signature
 
 
@@ -345,7 +367,7 @@ def verify(method: str, url: str, headers: Mapping[str, str], body: bytes, publi
             if missing:
                 raise VerificationError('unsigned required component: ' + ' '.join(sorted(missing)))
             result = CoveredComponents(covered)
-            result.created = params['created']   # an int: _check_created passed
+            result.created = params['created']
             return result
         except VerificationError as e:
             error = e
@@ -378,6 +400,7 @@ def parse_key_id(headers: Mapping[str, str]) -> str | None:
 
 
 def _sf_string(value: str) -> str:
+    """`value` as a quoted structured-field string, for the headers this server signs."""
     if not all(' ' <= char <= '~' for char in value):
         raise ValueError('A structured-field string must be printable ASCII')
     return '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"'
@@ -385,6 +408,7 @@ def _sf_string(value: str) -> str:
 
 @lru_cache(maxsize=256)
 def _private_key(private_key_pem: str):
+    """A parsed private key, cached as parsing one is slow next to signing."""
     return serialization.load_pem_private_key(private_key_pem.encode('ascii'), password=None)
 
 

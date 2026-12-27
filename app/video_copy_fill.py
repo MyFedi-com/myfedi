@@ -1,18 +1,22 @@
-"""Making a copy of another server's video (spec 2026-12-22-c2s-video-copies-design V4, V5): a Celery task, queued
-once per post by a reader's play (app/video_copy_routes.py).
+"""Making a copy of another server's video: a Celery task, queued once per post by a reader's play
+(app/video_copy_routes.py).
 
-At most VIDEO_COPY_AT_ONCE copies are made at once across every worker (Redis slots, as the onion proxy's), one per
-post and one fetch per remote host at a time (the host of what is fetched: a fediverse video's object, then the file
-it names); a task that finds no slot queues itself again REQUEUE_SECONDS later, at
-most MAX_REQUEUES times, and is then dropped (the next play queues it afresh). Every fetch is the onion proxy's guarded
-one (`fetch_guarded`: each hop checked against the SSRF guard and the bans, no cookie, no Referer, the pinned client,
-the throughput floor and the disk reserve), held to VIDEO_COPY_MAX_BYTES and BACKGROUND_SECONDS. A fediverse video's
-object is fetched again from its id and names its files; one is chosen by its height (`chosen_file`). The file is
-probed and kept as it is when it plays everywhere (one video stream, H.264 in yuv420p at a profile every player
-decodes, AAC or no sound, MP4, short side at most VIDEO_COPY_MAX_SIDE), else transcoded to that with the upload
-renditions' limits and stopped past VIDEO_COPY_MAX_BYTES. A copy that fails is not kept and
-the post is remembered as failed for the onion proxy's hour (V5); one that would not fit in VIDEO_COPY_CAP_BYTES is not
-started, which says nothing of the post and is not remembered.
+At most VIDEO_COPY_AT_ONCE copies are made at once across every worker (Redis slots, as the onion proxy's), one per post
+and one fetch per remote host at a time (the host of what is fetched: a fediverse video's object, then the file it
+names); a task that finds no slot queues itself again REQUEUE_SECONDS later, at most MAX_REQUEUES times, and is then
+dropped (the next play queues it afresh).
+
+Every fetch of a file is the onion proxy's guarded one (`fetch_guarded`: each hop checked against the SSRF guard and the
+bans, no cookie, no Referer, the pinned client, the throughput floor and the disk reserve), held to VIDEO_COPY_MAX_BYTES
+and BACKGROUND_SECONDS. A fediverse video's object is fetched again from its id (`fetch_object_capped`) and names its
+files; one is chosen by its height (`chosen_file`).
+
+The file is probed and kept as it is when it plays everywhere (one video stream, H.264 in yuv420p at a profile every
+player decodes, AAC or no sound, MP4, short side at most VIDEO_COPY_MAX_SIDE), else transcoded to that with the upload
+renditions' limits and stopped past VIDEO_COPY_MAX_BYTES.
+
+A copy that fails is not kept and the post is remembered as failed for the onion proxy's hour; one that would not fit in
+VIDEO_COPY_CAP_BYTES is not started, which says nothing of the post and is not remembered.
 """
 import math
 import os
@@ -40,9 +44,9 @@ from app.utils import get_task_session, patch_db_session
 from app.video_copy import (MAKING_SECONDS, copies_total, copy_dir, copy_path, evict, is_copyable, is_dead,
                             is_federated_video, remember_dead, source_of, source_path)
 
-SLOT_KEY = 'video_copy:slot:{}'         # one of VIDEO_COPY_AT_ONCE
-MAKING_KEY = 'video_copy:making:{}'     # the one task making this post's copy
-HOST_KEY = 'video_copy:host:{}'         # the one fetch from this remote host
+SLOT_KEY = 'video_copy:slot:{}'
+MAKING_KEY = 'video_copy:making:{}'
+HOST_KEY = 'video_copy:host:{}'
 QUEUED_KEY = 'video_copy:queued:{}'     # one queued task per post in QUEUED_SECONDS
 HOLD_SECONDS = MAKING_SECONDS + SLOT_SLACK   # a slot outlives its copy, and frees itself if a worker dies
 # The H.264 profiles every player decodes (8-bit 4:2:0), as ffprobe names them; the transcode makes Main
@@ -63,6 +67,7 @@ class HostSlot:
         self.held = None
 
     def take(self, url: str) -> None:
+        """Hold the slot of `url`'s host, or raise HostBusy. No slot is held after a refusal."""
         key = host_key(url)
         if self.held is not None and self.held[0] == key:
             return
@@ -73,15 +78,14 @@ class HostSlot:
         self.held = (key, token)
 
     def release(self) -> None:
+        """Give back the slot held, if any."""
         if self.held is not None:
             give_back(*self.held, self.client)
             self.held = None
 
 
-# ---------------------------------------------------------------------------------------------- choosing the file
-
-
 def _bare_type(value) -> str | None:
+    """A media type without its parameters, lower-cased; None for anything but a string."""
     return value.split(';')[0].strip().lower() if isinstance(value, str) else None
 
 
@@ -99,6 +103,7 @@ def _links(obj: dict) -> tuple[list[dict], list[dict]]:
 
 
 def _whole(value) -> bool:
+    """Whether a peer's value is a positive whole number (a bool is not)."""
     return type(value) is int and value > 0
 
 
@@ -122,9 +127,10 @@ def _pick(links: list[dict], max_side: int) -> str | None:
 
 
 def chosen_file(obj: dict, max_side: int) -> tuple[str, bool] | None:
-    """V4: the file to copy of a Video object, and whether it is one of an HLS playlist's (which must then prove to
-    have sound). Its own `url` Links first (PeerTube's web videos, which carry their sound); an HLS playlist's `tag`
-    Links only when it has none. None when it names no `video/mp4` file."""
+    """The file to copy of a Video object, and whether it is one of an HLS playlist's (which must then prove to have
+    sound). Its own `url` Links first (PeerTube's web videos, which carry their sound); an HLS playlist's `tag` Links
+    only when it has none. None when it names no `video/mp4` file.
+    """
     direct, playlist = _links(obj)
     if (href := _pick(direct, max_side)) is not None:
         return href, False
@@ -150,9 +156,6 @@ def _file_url(url: str, federated: bool, host: HostSlot) -> tuple[str, bool]:
     return chosen
 
 
-# ----------------------------------------------------------------------------------------- fetching and probing
-
-
 def _store(response: httpx.Response, temporary: pathlib.Path, deadline: float) -> str:
     """Stream a video answer to `temporary` under VIDEO_COPY_MAX_BYTES, the deadline, the throughput floor and the
     disk reserve."""
@@ -168,6 +171,7 @@ def _is_picture(stream: dict) -> bool:
 
 
 def _video_streams(probe) -> list[dict]:
+    """Every video stream ffprobe found, cover art included."""
     return [stream for stream in probe['streams'] if isinstance(stream, dict) and stream.get('codec_type') == 'video']
 
 
@@ -212,6 +216,7 @@ def plays_as_is(probe, max_side: int) -> bool:
 
 
 def _seconds(probe: dict) -> int:
+    """The probed duration in whole seconds, rounded up, for the transcode's time limit; 0 when it is not known."""
     try:
         duration = float(probe['format']['duration'])
     except (KeyError, TypeError, ValueError, OverflowError):
@@ -247,13 +252,18 @@ def _playable(fetched: pathlib.Path, temporaries: list, from_playlist: bool = Fa
 
 
 def _temporary(directory: pathlib.Path, temporaries: list) -> pathlib.Path:
+    """A path for a new temporary file, noted in `temporaries` for the caller to delete. Its name is one
+    app.video_copy's eviction cleans up after a worker that died.
+    """
     path = directory / f'.tmp-{uuid.uuid4().hex}'
     temporaries.append(path)
     return path
 
 
 def _still_wanted(post_id: int, url: str) -> bool:
-    """Whether the post is still V1 with the url the copy was made from: it may have been deleted or edited meanwhile."""
+    """Whether the post may still have a copy, and its url is the one the copy was made from: it may have been deleted
+    or edited meanwhile.
+    """
     post = db.session.get(Post, post_id, populate_existing=True)
     wanted = is_copyable(post) and post.url == url
     db.session.commit()
@@ -262,12 +272,14 @@ def _still_wanted(post_id: int, url: str) -> bool:
 
 def make_copy(post_id: int, url: str, federated: bool, directory: pathlib.Path,
               host: HostSlot | None = None) -> pathlib.Path | None:
-    """V4 and V5: the copy of post `post_id` (from `url`, a fediverse object's id when `federated`) in `directory`, or
-    None. Raises only HostBusy, when another fetch from a host it must fetch from is under way. A refusal or a failure
-    is remembered for an hour (`remember_dead`); a failure of the directory or its disk (NoRoom included) is not, since
-    it says nothing about the post. Each fetch holds its host's slot in `host`, given back once the fetching is over.
-    Beside the copy is the url it was made from (`source_path`), in place before the copy is. No temporary file is
-    left behind."""
+    """The copy of post `post_id` (from `url`, a fediverse object's id when `federated`) in `directory`, or None. Raises
+    only HostBusy, when another fetch from a host it must fetch from is under way.
+
+    A refusal or a failure is remembered for an hour (`remember_dead`); a failure of the directory or its disk (NoRoom
+    included) is not, since it says nothing about the post. Each fetch holds its host's slot in `host`, given back once
+    the fetching is over. Beside the copy is the url it was made from (`source_path`), in place before the copy is. No
+    temporary file is left behind.
+    """
     host = host if host is not None else HostSlot(app_pkg.redis_client)
     temporaries = []
     started = monotonic()
@@ -312,9 +324,6 @@ def make_copy(post_id: int, url: str, federated: bool, directory: pathlib.Path,
                 temporary.unlink(missing_ok=True)
 
 
-# ------------------------------------------------------------------------------------------------- the task
-
-
 def usable_dir() -> pathlib.Path | None:
     """VIDEO_COPY_DIR when it is set and is a writable directory, else None (warned once a process when it is set)."""
     global _absent_logged
@@ -330,7 +339,7 @@ def usable_dir() -> pathlib.Path | None:
 
 
 def _has_room(directory: pathlib.Path) -> bool:
-    """V6: whether a copy of the largest size fits under VIDEO_COPY_CAP_BYTES, after an eviction when it does not."""
+    """Whether a copy of the largest size fits under VIDEO_COPY_CAP_BYTES, after an eviction when it does not."""
     config = current_app.config
     needed, cap = config['VIDEO_COPY_MAX_BYTES'], config['VIDEO_COPY_CAP_BYTES']
     total = copies_total(directory)
@@ -341,6 +350,7 @@ def _has_room(directory: pathlib.Path) -> bool:
 
 
 def _take_copy_slot() -> tuple[str, str] | None:
+    """One of the VIDEO_COPY_AT_ONCE slots, as its key and token for `give_back`, or None when none is free."""
     for slot in range(current_app.config['VIDEO_COPY_AT_ONCE']):
         key = SLOT_KEY.format(slot)
         token = take_slot(key, HOLD_SECONDS, app_pkg.redis_client)
@@ -350,10 +360,12 @@ def _take_copy_slot() -> tuple[str, str] | None:
 
 
 def host_key(url: str) -> str:
+    """The slot key of `url`'s host."""
     return HOST_KEY.format(urlsplit(url).hostname or '')
 
 
 def _requeue(post_id: int, attempt: int) -> None:
+    """Queue the task again for later, or drop it after MAX_REQUEUES or when Redis cannot answer."""
     if attempt >= MAX_REQUEUES:
         current_app.logger.info(f'video copy: post {post_id} was not copied, no slot came free')
         return
@@ -366,6 +378,9 @@ def _requeue(post_id: int, attempt: int) -> None:
 
 
 def _copy(post_id: int, attempt: int) -> None:
+    """`copy_task`'s work: every check that the copy is still wanted and not already made, the slots, then `make_copy`.
+    The slots are given back whatever happens.
+    """
     directory = usable_dir()
     if directory is None:
         return
@@ -422,6 +437,7 @@ def copy_task(post_id: int, attempt: int = 0) -> None:
 
 
 def _queued_key(post_id: int) -> str:
+    """The key that keeps a post from being queued twice."""
     return QUEUED_KEY.format(int(post_id))
 
 

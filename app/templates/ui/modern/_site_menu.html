@@ -1,11 +1,9 @@
-{#- The site menu: the account (log in and join, or log out) and what used to be the footer's links, in a menu
-    beside the mode pill. A <details>, so it opens and
-    closes with scripts off (MU1); modern_chrome.js only closes it on Escape and on a click outside. It carries a
-    switch to classic, since the phone's tab bar hides the rail's. -#}
+{#- The site menu, included by _chrome.html beside the mode pill: the account (log in and join, or log out), the links
+    about the site, and a switch to classic, since the phone's tab bar hides the rail's. A disclosure, so it opens and
+    closes with scripts off; modern_chrome.js only closes it on Escape and on a click outside. -#}
 <details class="m-site-menu" id="m-site-menu">
   <summary class="m-tool" title="{{ _('Site menu') }}"><svg class="m-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg><span class="m-visually-hidden">{{ _('Site menu') }}</span></summary>
   <div class="m-site-menu-panel">
-    {#- the account: who is signed in and the way out, or the ways in #}
     {%- if current_user.is_authenticated %}
     <p class="m-site-menu-who">{{ _('Signed in as %(name)s', name=current_user.display_name()) }}</p>
     <ul class="m-site-menu-list m-site-menu-account">

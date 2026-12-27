@@ -1,8 +1,6 @@
-"""Posts in Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §3, §4): reading, listing, writing, voting, saving,
-hiding and moderating them, and the person's own lists of what they saved, liked, read and hid. Each is over v3's
-functions or alpha's handlers, so a listing is what alpha's is for the same person and every write goes through
-app/shared.
-"""
+"""Posts in Lemmy 1.0's API: reading, listing, writing, voting, saving, hiding and moderating them, and the person's own
+lists of what they saved, liked, read and hid. Each is over v3's functions or alpha's handlers, so a listing is what
+alpha's is for the same person and every write goes through app/shared."""
 from flask import request
 from marshmallow import EXCLUDE
 
@@ -29,11 +27,12 @@ from app.shared.post import mute_thread
 from app.utils import authorise_api_user
 
 DEFAULT_LIMIT = 20
-MAX_MARKED = 50   # posts marked read in one request: as v3's hide (app.lemmy.actions.MAX_POSTS)
-CONTENT_TYPES = ('all', 'posts', 'comments')   # PersonContentType
+MAX_MARKED = 50
+CONTENT_TYPES = ('all', 'posts', 'comments')
 
 
 def integer_field(fields: dict, name: str) -> int:
+    """A required integer field; raises invalid_request for one missing or of another type, true and false included."""
     value = fields.get(name)
     if not isinstance(value, int) or isinstance(value, bool):
         raise Exception('invalid_request')
@@ -41,6 +40,7 @@ def integer_field(fields: dict, name: str) -> int:
 
 
 def _flag(name: str) -> bool:
+    """Whether the query sets the flag `name`."""
     return request.args.get(name) == 'true'
 
 
@@ -52,6 +52,7 @@ def _person_id(auth: str | None, given: dict):
 
 
 def _post_response(alpha: dict):
+    """PostResponse, from alpha's."""
     return answer({'post_view': shapes.post_view(alpha['post_view'])})
 
 
@@ -63,8 +64,8 @@ def get_post():
 
 @bp.route('/post/list')
 def list_posts():
-    """PagedResponse<PostView>: GetPosts as alpha's ListPostsRequest, a creator and a multi-community (a feed, spec §9
-    V2) found by id or name."""
+    """PagedResponse<PostView>: GetPosts as alpha's ListPostsRequest, a creator and a multi-community (a feed) found by
+    id or name."""
     auth = arguments.auth()
     raw = arguments.query(('community_id', 'community_name', 'creator_id', 'creator_username', 'multi_community_id',
                            'multi_community_name', 'search_term'))
@@ -90,16 +91,19 @@ def list_posts():
 
 @bp.route('/post', methods=['POST'])
 def create_post():
+    """A new post, in alpha's rate limit bucket."""
     return _post_response(post_created())
 
 
 @bp.route('/post', methods=['PUT'])
 def edit_post():
+    """An author's edit of their post."""
     return _post_response(post_edited())
 
 
 @bp.route('/post', methods=['DELETE'])
 def delete_post():
+    """An author deletes their post, or restores it."""
     return _post_response(post_post_delete(arguments.auth(), arguments.body(DeletePostRequest)))
 
 
@@ -113,6 +117,7 @@ def vote_score(fields: dict) -> int:
 
 @bp.route('/post/like', methods=['POST'])
 def like_post():
+    """Votes on a post, or takes the vote back."""
     fields = arguments.fields()
     data = {'post_id': integer_field(fields, 'post_id'), 'score': vote_score(fields)}
     return _post_response(post_post_like(arguments.auth(), data))
@@ -120,6 +125,7 @@ def like_post():
 
 @bp.route('/post/save', methods=['PUT'])
 def save_post():
+    """Saves a post, or unsaves it."""
     return _post_response(put_post_save(arguments.auth(), arguments.body(SavePostRequest)))
 
 
@@ -140,6 +146,7 @@ def hide_post():
 
 @bp.route('/post/mark_as_read', methods=['POST'])
 def mark_post_read():
+    """Marks one post read or unread: PostResponse."""
     data = arguments.body(MarkPostAsReadRequest)
     if 'post_id' not in data:
         raise Exception('invalid_request')
@@ -159,16 +166,17 @@ def mark_posts_read():
 
 @bp.route('/post/site_metadata')
 def site_metadata():
+    """The title, description and image of a link, for the post form."""
     return answer({'metadata': link_metadata()})
 
 
-# PostNotificationsMode: `mute` the post's thread (R4, app.shared.post.mute_thread), the others alpha's post subscription
-# with any mute lifted
 SUBSCRIBED = {'all_comments': True, 'replies_and_mentions': False}
 
 
 @bp.route('/post/notifications', methods=['PUT'])
 def post_notifications():
+    """Lemmy's PostNotificationsMode: `mute` mutes the post's thread; the others subscribe to the post or unsubscribe,
+    with any mute lifted."""
     fields = arguments.fields()
     mode = fields.get('mode')
     if mode != 'mute' and mode not in SUBSCRIBED:
@@ -184,15 +192,15 @@ def post_notifications():
     try:
         put_post_subscribe(arguments.auth(), data)
     except Exception:
-        if not was_muted:   # unmuting was the change asked; the subscription was as asked already
+        if not was_muted:  # lifting the mute was the change asked; alpha refuses a subscription already as asked
             raise
     return success()
 
 
 @bp.route('/post/mod_edit', methods=['PUT'])
 def mod_edit_post():
-    """A moderator's edit (ModEditPost): its NSFW mark by alpha's moderator handler, its tags (PieFed's flair, spec §9
-    V3) by alpha's flair handler, each with its own checks. PostResponse."""
+    """A moderator's edit (ModEditPost): its NSFW mark by alpha's moderator handler, its tags (PieFed's flair) by
+    alpha's flair handler, each with its own checks. PostResponse."""
     fields = arguments.fields()
     post_id = integer_field(fields, 'post_id')
     if 'nsfw' not in fields and 'tags' not in fields:
@@ -208,7 +216,7 @@ def mod_edit_post():
 
 def _content(listed: dict) -> dict:
     """PagedResponse<PostCommentCombinedView> of the person's own posts or comments `listed` names (alpha's
-    saved_only or liked_only), by the query's type_: both merge a page of each, newest first (spec §4)."""
+    saved_only or liked_only), by the query's type_: both merge a page of each, newest first."""
     content = request.args.get('type_') or 'all'
     if content not in CONTENT_TYPES:
         raise Exception('invalid_request')
@@ -231,13 +239,14 @@ def _content(listed: dict) -> dict:
 
 @bp.route('/account/saved')
 def list_saved():
+    """The posts and comments the person saved."""
     return answer(_content({'saved_only': True}))
 
 
 @bp.route('/account/liked')
 def list_liked():
     """What the person upvoted (alpha's liked_only): PieFed lists no downvotes, so `disliked_only` is refused and
-    `all` is the upvoted (spec §7)."""
+    `all` is the upvoted."""
     if request.args.get('like_type') == 'disliked_only':
         authorise_api_user(arguments.auth())
         raise Exception('not_supported')
@@ -247,7 +256,8 @@ def list_liked():
 
 
 def _own_posts(query):
-    """PagedResponse<PostView> of the person's read or hidden posts, each one they may still read (alpha's view)."""
+    """PagedResponse<PostView> of the person's read or hidden posts, as alpha's view; one they may no longer read, such
+    as a private community's they left, is skipped."""
     user_id = authorise_api_user(arguments.auth())
     page, limit = paging.page(), paging.limit(DEFAULT_LIMIT)
     rows = query(user_id).limit(limit + 1).offset((page - 1) * limit).all()
@@ -263,9 +273,11 @@ def _own_posts(query):
 
 @bp.route('/account/read')
 def list_read():
+    """The posts the person has read."""
     return _own_posts(reads_inbox.read_posts_of)
 
 
 @bp.route('/account/hidden')
 def list_hidden():
+    """The posts the person hid."""
     return _own_posts(reads_inbox.hidden_posts_of)

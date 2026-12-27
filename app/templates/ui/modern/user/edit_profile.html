@@ -1,10 +1,12 @@
-{#- Edit your profile (user.edit_profile; plan P1 task 13): classic user/edit_profile.html's fields through the modern
-    field component, the profile fields in a disclosure, and the two irreversible actions each behind its own
-    disclosure, as classic has them behind accordions. P4 adds the profile's look (layout, picture shape, focal points,
-    banner description), its pinned posts and its featured section, each change a plain form. -#}
+{#- Edit your profile (user.edit_profile): the profile fields in a disclosure, the two irreversible actions each behind
+    its own, and the profile's look (layout, picture shape, focal points, banner description), its pinned posts and its
+    featured section, each change a plain form. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{# The field `name`, or nothing when this form does not have it. -#}
 {% macro maybe(name, hint='') -%}{% if name in form %}{{ field(form[name], hint=hint) }}{% endif %}{%- endmacro %}
+{# A form's fields without its CSRF token, with ids that start with `kind`: several forms on this page share field
+    names. -#}
 {% macro plain_form(f, kind) -%}{% for item in f if item.type not in ('CSRFTokenField',) %}{{ field(item, id=kind ~ '-' ~ item.id) }}{% endfor %}{%- endmacro %}
 {% block app_content %}
 <div class="m-page">

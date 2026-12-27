@@ -30,7 +30,6 @@ LEGEND = [
     ('untested', 'no driver for this step yet'),
     ('blocked', 'not tried, because a step it needs did not pass'),
 ]
-# an access status from the outcomes of the steps that reach a feature
 NOT_YET = ('untested', 'untestable', 'blocked')
 
 
@@ -76,10 +75,12 @@ def app_report(features: dict, name: str, app: dict) -> dict:
 
 
 def _cell(text: str) -> str:
+    """Text made safe for a Markdown table cell."""
     return text.replace('|', '\\|').replace('\n', ' ')
 
 
 def render(matrix: dict[str, dict], features: dict) -> str:
+    """The whole of BEHAVIOR.md."""
     lines = ['# Client-app behavior matrix', '',
              'Written by `python3 -m interop.apps.report` from `matrix.json` and `features.json`; do not edit by hand. '
              'The gate (`python3 -m interop.apps.matrix`, after `interop/run.sh apps`) passes only when every app does '
@@ -122,6 +123,7 @@ def render(matrix: dict[str, dict], features: dict) -> str:
 
 
 def main(argv: list[str]) -> int:
+    """Write BEHAVIOR.md, or with --check only say whether it is up to date."""
     text = render(load_matrix(), load_features())
     if argv[:1] == ['--check']:
         if not BEHAVIOR.exists() or BEHAVIOR.read_text() != text:

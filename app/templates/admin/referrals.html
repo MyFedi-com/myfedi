@@ -1,3 +1,5 @@
+{# Admin list of who referred whom, newest first (admin.admin_referrals). `paying` is None, and its columns are left
+   out, for a viewer whose permission is limited to some domains. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

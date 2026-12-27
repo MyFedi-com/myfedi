@@ -1,6 +1,6 @@
-"""The discovery directory section of community and people search (interop D24, goal (b)): shown on the first
-page below the local results, leaving out what this server already knows. NSFW entries need the viewer's
-permission; a host banned since the last refresh is hidden."""
+"""The discovery directory section of community and people search: shown on the first page below the local results,
+leaving out what this server already knows. NSFW entries need the viewer's permission; a host banned since the last
+refresh is hidden."""
 from sqlalchemy import exists, func, or_
 
 from app.extensions import db
@@ -11,12 +11,13 @@ from app.tables.discovery import DiscoveryEntry
 from app.utils import blocked_or_banned_instances
 
 FALLBACK_LIMIT = 20
-# Pages of limit*2 rows read while the instance filter drops rows. The filter (wildcard bans, allowlist mode)
-# is host_is_excluded's, which SQL cannot repeat exactly, so it runs on each page instead of in the query.
+# Pages read while the instance filter drops rows: host_is_excluded (wildcard bans, allowlist mode) cannot be repeated
+# exactly in SQL.
 FALLBACK_PAGES = 5
 
 
 def _contains_pattern(q: str) -> str:
+    """An ILIKE pattern for text that contains `q` literally, its wildcards escaped."""
     escaped = q.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
     return f'%{escaped}%'
 
@@ -42,8 +43,7 @@ def discovery_fallback(kind: str, q: str, allow_nsfw: bool, limit: int = FALLBAC
     query = db.session.query(DiscoveryEntry).filter(
         DiscoveryEntry.kind == kind,
         or_(DiscoveryEntry.name.ilike(pattern, escape='\\'), DiscoveryEntry.actor_url.ilike(pattern, escape='\\')))
-    # Opening an entry creates its row here; from then on it is a local result, so it is not offered twice.
-    # ap_profile_id is stored lower-cased (actor_json_to_model), so only the entry side is folded and the index serves.
+    # ap_profile_id is stored lower-cased, so only the entry side is folded and the index serves.
     known = Community if kind == KIND_COMMUNITY else User
     query = query.filter(~exists().where(known.ap_profile_id == func.lower(DiscoveryEntry.actor_url)))
     if not allow_nsfw:
@@ -51,7 +51,7 @@ def discovery_fallback(kind: str, q: str, allow_nsfw: bool, limit: int = FALLBAC
     if host:
         query = query.filter(func.lower(DiscoveryEntry.host) == host.lower())
     blocked = _viewer_blocked_hosts(viewer_id)
-    # id breaks ties, so that consecutive pages neither repeat nor skip a row
+    # id breaks ties, so that pages neither repeat nor skip a row
     query = query.order_by(DiscoveryEntry.followers.desc(), DiscoveryEntry.name, DiscoveryEntry.id)
     page_size = limit * 2
     found = []

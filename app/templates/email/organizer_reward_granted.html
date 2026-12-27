@@ -1,3 +1,5 @@
+{# Tells a member that their membership is free while enough of the members they referred pay
+   (send_organizer_reward_email). -#}
 <p>{{ _('Hello %(name)s,', name=user.display_name()) }}</p>
 <p>{{ _('Because %(num)d of the members you referred are paying, your subscription %(plan)s is free until %(date)s. Nothing is charged for it until then.', num=threshold, plan=plan, date=date) }}</p>
 <p>{{ _('While at least %(num)d of them keep paying, the period after that will be free too. We will tell you if it is not.', num=threshold) }}</p>

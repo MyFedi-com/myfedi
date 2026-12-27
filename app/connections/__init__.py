@@ -1,9 +1,9 @@
-"""Connected accounts (spec docs/superpowers/specs/2026-11-13-connected-accounts-design.md).
+"""Connected accounts (design: docs/superpowers/specs/2026-11-13-connected-accounts-design.md).
 
-A member links their account to accounts on other services, and their posts are published there too, reshaped for
-each. This package holds what every service shares: the Service interface and its registry, which services are on,
-sealed tokens (tokens.py), which posts go where (eligibility.py) and the sending, editing and deleting of copies
-(dispatch.py). Each service is a module that registers one Service subclass.
+A member links their account to accounts on other services, and their posts are published there too, reshaped for each.
+This package holds what every service shares: the Service interface and its registry, which services are on, sealed
+tokens (tokens.py), which posts go where (eligibility.py) and the sending, editing and deleting of copies (dispatch.py).
+Each service is a module that registers one Service subclass.
 """
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -34,13 +34,13 @@ class Transient(ServiceError):
 
 
 class MaybeSent(Transient):
-    """The request went out and no answer came back (a read timeout, a dropped connection, the call's deadline):
-    the service may have acted on it (spec 19.2). Worth trying again where doing it twice does no harm."""
+    """The request went out and no answer came back (a read timeout, a dropped connection, the call's deadline): the
+    service may have acted on it. Worth trying again where doing it twice does no harm."""
 
 
 class Unconfirmed(ServiceError):
-    """A copy's publishing call went out and no answer came back, and the service has no way to make it safe to
-    send again (spec 19.2): it may be there. Never retried by itself; the author checks and may retry."""
+    """A copy's publishing call went out and no answer came back, and the service has no way to make it safe to send
+    again: it may be there. Never retried by itself; the author checks and may retry."""
 
 
 @contextmanager
@@ -62,7 +62,7 @@ class AuthFailed(ServiceError):
 
 
 class QuotaWait(ServiceError):
-    """An allowance is spent (YouTube's daily uploads, spec §8): wait until `until`, which costs no attempt."""
+    """An allowance is spent (YouTube's daily uploads): wait until `until`, which costs no attempt."""
 
     def __init__(self, message: str, until: datetime):
         super().__init__(message)
@@ -71,60 +71,72 @@ class QuotaWait(ServiceError):
 
 @dataclass
 class Sent:
+    """A copy is there: the service's id for it, by which it is edited and deleted, and its address where there is
+    one."""
     remote_id: str
     remote_url: str | None = None
 
 
 class Progress:
-    """What a send has done so far, kept on its row across attempts (spec 19.2): Bluesky's record key, YouTube's
-    upload address. `save()` stores `data` at once, before the call it guards, so a worker that dies mid-call
-    leaves it for the next attempt."""
+    """What a send has done so far, kept on its row across attempts: Bluesky's record key, YouTube's upload address.
+    `save()` stores `data` at once, before the call it guards, so a worker that dies mid-call leaves it for the next
+    attempt."""
 
     def __init__(self, data: dict | None = None, save=None):
         self.data = dict(data or {})
         self._save = save
 
     def save(self) -> None:
+        """Store `data` now. Call it before the call to the service that `data` must survive."""
         if self._save is not None:
             self._save(dict(self.data))
 
 
 @dataclass
 class Pending:
-    """The service is still working on the copy (an Instagram container, spec 19.4): `data` is what `resume` needs to
-    carry on, kept in the row's progress until the sweep asks again."""
+    """The service is still working on the copy (an Instagram container): `data` is what `resume` needs to carry on,
+    kept in the row's progress until the sweep asks again."""
     data: dict
 
 
 @dataclass
 class Account:
-    """An account a member chose at the service's sign-in, ready to be stored as a SocialConnection."""
+    """An account a member chose at the service's sign-in, ready to be stored as a SocialConnection. `identity` says
+    that a Bluesky sign-in granted what a member's identity needs."""
     remote_id: str
     remote_name: str
     tokens: dict
     variant: str | None = None
-    identity: bool = False    # a Bluesky sign-in that granted what a member's identity needs (ATProto spec §5)
+    identity: bool = False
 
 
 class Service:
-    """One service. A subclass sets the names and implements the calls; the defaults are what most services need."""
-    name = ''                 # SocialConnection.service
-    label = ''                # shown to members
-    variants: tuple = ()      # ways to connect (C6); () means one way
-    hint_label = ''           # when set, the Connect button has a text box for it (Bluesky's handle or server)
-    takes_nsfw = False        # NSFW/NSFL posts go here (spec §5 default: Bluesky only, with self-labels)
-    can_edit = False          # copies are edited when the post is (C4)
-    default_on = True         # a new connection is ticked on the post form until the member says otherwise (C3)
-    forget_after = None       # a timedelta: a connection needing reconnecting this long is deleted, and one that works
-    #                           is checked each day (account_name), where the service's rules ask it (YouTube, spec 20)
-    ticks_microblog = False   # ticked on every local microblog post whatever default_on says (ATProto spec A5)
+    """One service. A subclass sets the names and implements the calls; the defaults are what most services need.
+
+    `name` is SocialConnection.service and `label` what members see. `variants` are the ways to connect, an empty one
+    meaning a single way. With `hint_label` set, the Connect button has a text box for it (Bluesky's handle or server).
+    `takes_nsfw` lets NSFW and NSFL posts go here, and `can_edit` says that copies are edited when the post is.
+    `default_on` ticks a new connection on the post form until the member says otherwise; `ticks_microblog` ticks it on
+    every local microblog post whatever `default_on` says. `forget_after` is for a service whose rules limit how long a
+    member's data is kept (YouTube): a connection that has needed reconnecting this long is deleted, and one that works
+    is checked each day (account_name).
+    """
+    name = ''
+    label = ''
+    variants: tuple = ()
+    hint_label = ''
+    takes_nsfw = False
+    can_edit = False
+    default_on = True
+    forget_after = None
+    ticks_microblog = False
 
     def configured(self) -> bool:
         """The admin's app credentials for this service are set."""
         raise NotImplementedError
 
     def fits(self, post) -> bool:
-        """The post has the shape this service takes (spec §1 table)."""
+        """The post has the shape this service takes."""
         raise NotImplementedError
 
     def fits_type(self, post_type: int) -> bool:
@@ -144,6 +156,8 @@ class Service:
         return True
 
     def can_delete(self, variant: str | None) -> bool:
+        """Whether copies made under `variant` can be deleted through the API. Where they cannot, the author is told to
+        do it by hand."""
         return True
 
     def kind_of(self, variant: str | None) -> str:
@@ -151,6 +165,7 @@ class Service:
         return self.name
 
     def variant_label(self, variant: str | None) -> str:
+        """What members see for a connection made this way."""
         return self.label
 
     def account_name(self, tokens: dict) -> str:
@@ -167,6 +182,7 @@ class Service:
         raise NotImplementedError
 
     def expired(self, tokens: dict) -> bool:
+        """Whether to refresh before using the tokens: a minute before they run out, so they last the call."""
         expires_at = tokens.get('expires_at')
         return expires_at is not None and datetime.now().timestamp() >= expires_at - 60
 
@@ -175,8 +191,8 @@ class Service:
         raise AuthFailed('This connection has expired.')
 
     def send(self, post, tokens: dict, connection, progress: Progress | None = None) -> 'Sent | Pending':
-        """Make the copy, or start it and answer Pending when the service finishes it later (spec 19.4). `progress`
-        carries what earlier attempts at this copy did (spec 19.2)."""
+        """Make the copy, or start it and answer Pending when the service finishes it later. `progress` carries what
+        earlier attempts at this copy did."""
         raise NotImplementedError
 
     def resume(self, post, tokens: dict, connection, progress: Progress) -> 'Sent | Pending':
@@ -184,17 +200,19 @@ class Service:
         raise Permanent('This service finishes its copies at once.')
 
     def edit(self, post, tokens: dict, remote_id: str) -> None:
+        """Make the copy say what the post says now. Only called where `can_edit`."""
         raise Permanent('Copies on this service cannot be edited.')
 
     def delete(self, tokens: dict, remote_id: str) -> None:
+        """Delete the copy at the service."""
         raise NotImplementedError
 
     def revoke(self, tokens: dict) -> None:
         """End the tokens at the service, if it can. Best effort: a failure here never keeps a member connected."""
 
     def paused_until(self, connection) -> datetime | None:
-        """Until when work for this connection waits, because the service's allowance for its app or account is
-        nearly spent (spec 18.3); None to go ahead."""
+        """Until when work for this connection waits, because the service's allowance for its app or account is nearly
+        spent; None to go ahead."""
         return None
 
 
@@ -202,25 +220,29 @@ SERVICES: dict[str, Service] = {}
 
 
 def register(service: Service) -> Service:
+    """Put a service in SERVICES. Each service's module calls it once, as it is imported."""
     SERVICES[service.name] = service
     return service
 
 
 def setting_name(service_name: str) -> str:
+    """The site setting that switches a service on for the whole instance."""
     return f'connections_enabled_{service_name}'
 
 
 def sealing_available() -> bool:
+    """Whether there is a valid key to seal tokens with. Without one no service is on."""
     return keyring(KEY) is not None
 
 
 def service_label(service_name: str, variant: str | None = None) -> str:
+    """What members see for a service, or its bare name when it is no longer registered."""
     service = SERVICES.get(service_name)
     return service.variant_label(variant) if service is not None else service_name
 
 
 def main_domain() -> str:
-    """The instance's main public domain: every connect and callback runs there (spec §3)."""
+    """The instance's main public domain: every connect and callback runs there."""
     return current_app.config['SERVER_NAME']
 
 

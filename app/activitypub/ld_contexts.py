@@ -25,7 +25,7 @@ SECURITY_V1_CONTEXT = json.loads(
 BUNDLED_LD_CONTEXTS = {
     'https://www.w3.org/ns/activitystreams': ACTIVITYSTREAMS_CONTEXT,
     'https://w3id.org/security/v1': SECURITY_V1_CONTEXT,
-    # the same context at the CCG's own address, which some servers name instead (upstream v1.9.3 bundles both)
+    # the same context at the CCG's own address, which some servers name instead
     'https://w3c-ccg.github.io/security-vocab/contexts/security-v1.jsonld': SECURITY_V1_CONTEXT,
 }
 
@@ -44,9 +44,7 @@ def ld_document_loader(url, options=None):
     return bundled_document(url)
 
 
-# What an LD signature covers, and the gate that refuses a document whose JSON says more than its signed graph
-
-# The extension terms pyfedi declares in its outgoing @context, sent by `default_context`; Lemmy declares the same map
+# The extension terms sent in outgoing @contexts by `default_context`; Lemmy declares the same map
 PYFEDI_CONTEXT_TERMS = {
     "lemmy": "https://join-lemmy.org/ns#",
     "litepub": "http://litepub.social/ns#",
@@ -69,8 +67,8 @@ PYFEDI_CONTEXT_TERMS = {
     "identifier": "sc:identifier"
 }
 
-# Mastodon's inline term map: CONTEXT_EXTENSION_MAP in its app/helpers/context_helper.rb (main, 2026-10). A Mastodon
-# document carries the subset its object uses.
+# Mastodon's inline term map: CONTEXT_EXTENSION_MAP in its app/helpers/context_helper.rb. A Mastodon document carries
+# the subset its object uses.
 MASTODON_CONTEXT_TERMS = {
     "toot": "http://joinmastodon.org/ns#",
     "schema": "http://schema.org#",
@@ -145,6 +143,7 @@ class LDCoverageError(ValueError):
 
 
 def _process_context(active_ctx, local_ctx):
+    """`active_ctx` extended by a raw @context value, through pyld with the bundled documents alone."""
     return jsonld.JsonLdProcessor().process_context(active_ctx, local_ctx, _LD_OPTIONS)
 
 
@@ -201,6 +200,8 @@ def _check_context_entries(local_ctx) -> list[dict]:
 
 
 def _check_inline_term(term: str, definition: dict) -> None:
+    """Refuse an inline term that redefines a known one, maps outside the known namespaces, or gives a known IRI another
+    name. `definition` is pyld's, once processed."""
     shape = _shape(definition)
     if term in CANONICAL_LD_TERMS:
         if shape not in CANONICAL_LD_TERMS[term]:
@@ -220,6 +221,8 @@ def _is_compact_iri(item: str, active_ctx) -> bool:
 
 
 def _check_iri_values(key: str, value, active_ctx) -> None:
+    """Refuse a value of an '@id'-typed term that is not an absolute IRI in full, as the graph drops it or cannot tell
+    the spelling."""
     for item in value if isinstance(value, list) else [value]:
         if isinstance(item, str) and not _ABSOLUTE_IRI.fullmatch(item):
             raise LDCoverageError(f'{key!r} value {item!r} is not an absolute IRI, so the signature does not cover it')
@@ -228,6 +231,7 @@ def _check_iri_values(key: str, value, active_ctx) -> None:
 
 
 def _check_type_values(key: str, value, active_ctx) -> None:
+    """Refuse a `type` that is neither a defined term nor an absolute IRI, or that spells a defined one another way."""
     for item in value if isinstance(value, list) else [value]:
         definition = active_ctx['mappings'].get(item) if isinstance(item, str) else None
         if definition is not None:
@@ -241,6 +245,8 @@ def _check_type_values(key: str, value, active_ctx) -> None:
 
 
 def _check_node(node, active_ctx) -> None:
+    """Apply check_ld_coverage's rules to `node` and everything in it, each object under the @contexts in force there.
+    """
     if isinstance(node, list):
         for item in node:
             _check_node(item, active_ctx)
@@ -283,8 +289,8 @@ def _check_node(node, active_ctx) -> None:
 def check_ld_coverage(document: dict) -> None:
     """Raise LDCoverageError for a document whose JSON an LD signature does not actually cover.
 
-    An RsaSignature2017 signs the document's RDF graph, but pyfedi reads the JSON keys, so every key and value it
-    could read must be pinned to the graph:
+    An RsaSignature2017 signs the document's RDF graph, but pyfedi reads the JSON keys, so every key and value it could
+    read must be pinned to the graph:
 
     1. Every @context, nested ones included, is a bundled URL (BUNDLED_LD_CONTEXTS) or an inline term map, which
        Mastodon sends with every LD-signed activity. A term of an inline map that is already defined
@@ -297,10 +303,9 @@ def check_ld_coverage(document: dict) -> None:
        defined term's IRI are refused, as the graph cannot tell the spellings apart and pyfedi's string comparisons
        can.
 
-    This is defence in depth, not proof that the JSON equals the graph (ruling R-LDDOWNGRADE). Node merging, ordering,
-    multiplicity, shape and renames between non-canonical terms remain possible. They can change an activity's
-    type-specific fields but not post content or addressing, which verify_ld_accepted_activity and
-    verify_announced_inner take from the origin.
+    This is defence in depth, not proof that the JSON equals the graph. Node merging, ordering, multiplicity, shape and
+    renames between non-canonical terms remain possible. They can change an activity's type-specific fields but not post
+    content or addressing, which verify_ld_accepted_activity and verify_announced_inner take from the origin.
     """
     try:
         _check_node(document, _process_context(None, None))

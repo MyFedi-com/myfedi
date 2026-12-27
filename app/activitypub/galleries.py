@@ -1,4 +1,4 @@
-"""Stores the pictures of a peer's post as its gallery."""
+"""Stores the pictures of a peer's post as its gallery, on creation and on an Update."""
 from __future__ import annotations
 
 from flask import current_app
@@ -50,7 +50,7 @@ def gallery_attachments(request_json: dict, primary_urls) -> list:
                       'width': _as_int(attachment.get('width'), None),
                       'height': _as_int(attachment.get('height'), None)})
     if has_link and len(found) < 2:
-        return []  # a link post with its one preview image (Mbin): the image is not an album
+        return []  # a link post with its one preview image (Mbin)
     return found[:MAX_GALLERY_IMAGES]
 
 
@@ -64,12 +64,11 @@ def gallery_image_is_blocked(image: dict) -> bool:
 
 
 def set_post_gallery(post: Post, request_json: dict, low_quality: bool = False, images: list = None):
-    """Make `post.gallery` the album `request_json` carries, replacing what it held (spec 2026-11-01).
+    """Make `post.gallery` the album `request_json` carries, replacing what it held.
 
     An image post with two or more pictures becomes a gallery post holding all of them, the post's image first, at
-    post_file weights 0, 1, 2, ... (G-1, G-2); with one it is an image post with no gallery. A link post keeps the
-    images beside its link (Friendica) at weights 1, 2, ... `images` is gallery_attachments' answer when the caller
-    already has it.
+    post_file weights 0, 1, 2, ...; with one it is an image post with no gallery. A link post keeps the images beside
+    its link (Friendica) at weights 1, 2, ... `images` is gallery_attachments' answer when the caller already has it.
 
     An image matching a blocked one is not stored, but its url is kept (a post_file row of GALLERY_BLOCKED_WEIGHT) so
     that an unchanged album is not rebuilt.
@@ -92,8 +91,7 @@ def set_post_gallery(post: Post, request_json: dict, low_quality: bool = False, 
     else:
         images = []
 
-    # Rows of an earlier blocked image weigh GALLERY_BLOCKED_WEIGHT: an image in that memory is not hashed
-    # again, and an album that is otherwise unchanged is left alone
+    # Rows of an earlier blocked image weigh GALLERY_BLOCKED_WEIGHT, so an image known to be blocked is not hashed again
     rows = db.session.execute(post_file.select().where(post_file.c.post_id == post.id)).all()
     old_files = {file.id: file for file in File.query.filter(File.id.in_([row.file_id for row in rows])).all()}
     known_blocked = {old_files[row.file_id].source_url: old_files[row.file_id]
@@ -101,13 +99,13 @@ def set_post_gallery(post: Post, request_json: dict, low_quality: bool = False, 
     incoming_urls = {extra['url'] for extra in images}
     wanted = [extra for extra in images if extra['url'] not in known_blocked]
 
-    # The same images in the same order (an Update editing the text, or the alt
-    # text): keep the files, which are already sized and hashed
+    # The same images in the same order (an Update editing the text, or the alt text): keep the files, which are already
+    # sized and hashed
     current = post.gallery.all()
     if [file.source_url for file in current] == [extra['url'] for extra in wanted]:
         for file, extra in zip(current, wanted):
             file.alt_text = extra['alt_text']
-        for url in set(known_blocked) - incoming_urls:  # no longer in the album: forget it
+        for url in set(known_blocked) - incoming_urls:
             forget = known_blocked[url]
             db.session.execute(post_file.delete().where(post_file.c.file_id == forget.id))
             db.session.delete(forget)

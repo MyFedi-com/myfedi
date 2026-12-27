@@ -1,11 +1,9 @@
-{#- One comment and its replies (plan P1 task 4; mockup Thread). Included with the page's context, as classic's
-    post/_post_reply_teaser.html is: post_reply, children, and the page's names (teaser, disable_voting, no_collapse,
-    show_deleted, no_content_filter, recently_upvoted_replies, recently_downvoted_replies, can_upvote_here,
-    can_downvote_here, communities_banned_from_list, banned_from_community, user_notes, user_flair, user_pronouns,
-    mods, THREAD_CUTOFF_DEPTH, locale).
-
-    The thread is nested lists. Each comment is an article whose byline is a plain header (its links are not inside
-    a control), and a <details> beside it folds the text, the actions and the replies: collapsing works without
+{#- One comment and its replies. Included with the page's context, as classic's post/_post_reply_teaser.html is:
+    post_reply, children, and the page's names (teaser, disable_voting, no_collapse, show_deleted, no_content_filter,
+    recently_upvoted_replies, recently_downvoted_replies, can_upvote_here, can_downvote_here,
+    communities_banned_from_list, banned_from_community, user_notes, user_flair, user_pronouns, THREAD_CUTOFF_DEPTH,
+    locale). The thread is nested lists. Each comment is an article whose byline is a plain header (its links are not
+    inside a control), and a <details> beside it folds the text, the actions and the replies: collapsing works without
     scripts, and a collapsed comment (low score, deleted, the viewer's threshold) starts closed, as in classic. Below
     THREAD_CUTOFF_DEPTH the replies are a "Continue this thread" link, which htmx swaps for them in place. -#}
 {% from 'ui/modern/_components/people.html' import username, community_link with context -%}
@@ -49,12 +47,11 @@
       <p class="m-hint">{{ _('Deleted by the author') if post_reply.deleted_by == post_reply.user_id else _('Deleted by a moderator') }}</p>
     {%- else -%}
       {%- if v.cw %}<details class="m-cw"><summary>{{ v.cw }}</summary>{% endif -%}
-      {%- if is_tube_post(post_reply.post) %}{{ v.body_html | community_links | feed_links | person_links | timestamps }}{# P3: times seek the player #}
+      {%- if is_tube_post(post_reply.post) %}{{ v.body_html | community_links | feed_links | person_links | timestamps }}
       {%- else %}{{ v.body_html | community_links | feed_links | person_links | safe }}{% endif %}
       {{ quote(post_reply) }}
       {%- if v.cw %}</details>{% endif -%}
       {%- if translatable(post_reply, v, post_reply.post) %}
-      {#- in the viewer's own language on request: the body, in place, the button with it; scripts only #}
       <button type="button" class="m-link-button m-note-translate m-needs-script"
               hx-post="{{ url_for('post.post_reply_translate', post_reply_id=post_reply.id) ~ ('?lang=' ~ v.code if v.others else '') }}"
               hx-target="#m-comment-body-{{ post_reply.id }}" hx-swap="innerHTML">{{ _('Translate') }}</button>

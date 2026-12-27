@@ -1,4 +1,6 @@
 #!/bin/bash
+# Updates an install that runs under systemd, without Docker: stops the services, pulls, installs requirements, migrates,
+# starts them again. If the pull fails the services stay stopped.
 
 sudo systemctl stop celery.service
 sudo systemctl stop pyfedi.service

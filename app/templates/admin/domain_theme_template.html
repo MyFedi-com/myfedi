@@ -1,3 +1,5 @@
+{# Adds or edits one template override of a domain's theme (admin.admin_domain_theme_template). `names` are the
+   templates an override may replace. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

@@ -1,23 +1,10 @@
-{#- What the admin pages are made of. Import `with context`.
-
-    admin_menu(active_child)      the sections, then the pages of the section this page is in (app/admin/navigation.py)
-    domain_picker(action='')      the domain a page is about (app/admin/picker.py); Show is for browsers without scripts
-    table(label, heads, id='')    a table that scrolls in its own box; `heads` are texts, or cells sorted() wrote; the
-                                  caller writes the rows
-    sorted(form_id, name, now, key, text, first='DESC')
-                                  a heading that sorts: a button of the search form `form_id`, sending `name`
-    bulk_bar(form_id, url, actions) and bulk_box(form_id, row_id, label)
-                                  act on several rows (app/admin/bulk_routes.py); a confirmation page always follows
-    choose(name, id, label, options, now)
-                                  a labelled select for a filter form
-    tenant_field(f, hint='', more={}, label='')
-                                  a field of a per-domain settings page, from the page's own `tenant`, `editable`,
-                                  `inherited`, `instance_wide` and `needs` (see classic's admin/_tenant_field.html)
--#}
+{#- What the admin pages are made of; admin/_page.html imports it all for them. Import `with context`. -#}
 {% from 'ui/modern/_components/form.html' import field with context %}
 {% from 'ui/modern/_components/settings.html' import token with context %}
 {% from 'ui/modern/_components/layout.html' import tabs with context %}
 
+{# The sections, then the pages of the section this page is in (app/admin/navigation.py). `active_child` names the page;
+    nothing for someone with no admin page to open. -#}
 {% macro admin_menu(active_child=none) -%}
 {% if admin_menu_first() -%}
 {% set sections = admin_navigation(active_child) -%}
@@ -33,6 +20,8 @@
 {%- endif %}
 {%- endmacro %}
 
+{# The domain a page is about (app/admin/picker.py). admin_domain_picker.js sends it on a change; Show is for browsers
+    without scripts. -#}
 {% macro domain_picker(action='') -%}
 {% set picker = admin_picker() -%}
 {% if picker and picker.offered -%}
@@ -50,6 +39,7 @@
 {%- endif %}
 {%- endmacro %}
 
+{# A table that scrolls in its own box. `heads` are texts, or cells `sorted` wrote; the caller writes the rows. -#}
 {% macro table(label, heads, id='') -%}
 <div class="m-table-scroll" role="region" aria-label="{{ label }}" tabindex="0">
 <table class="m-table m-table-text"{% if id %} id="{{ id }}"{% endif %}>
@@ -59,11 +49,15 @@
 </div>
 {%- endmacro %}
 
+{# A heading that sorts: a button of the search form `form_id`, sending `name`. `first` is the direction of the first
+    press. -#}
 {% macro sorted(form_id, name, now, key, text, first='DESC', about='') -%}
 {% set other = 'ASC' if first == 'DESC' else 'DESC' -%}
 <th scope="col"{% if now in (key ~ ' ASC', key ~ ' DESC') %} aria-sort="{{ 'ascending' if now == key ~ ' ASC' else 'descending' }}"{% endif %}><button type="submit" form="{{ form_id }}" class="m-link-button" name="{{ name }}" value="{{ key }} {{ other if now == key ~ ' ' ~ first else first }}"{% if about %} title="{{ about }}"{% endif %}>{{ text }}</button></th>
 {%- endmacro %}
 
+{# The form that acts on several rows, by their `bulk_box`es (app/admin/bulk_routes.py). A confirmation page always
+    follows. -#}
 {% macro bulk_bar(form_id, url, actions) -%}
 <form method="post" action="{{ url }}" id="{{ form_id }}" class="m-row">
   {{ token() }}<input type="hidden" name="back" value="{{ request.full_path.rstrip('?') }}">
@@ -73,14 +67,18 @@
   <button type="submit" class="m-button m-button-secondary">{{ _('Apply to selected') }}</button>
 </form>
 {%- endmacro %}
+{# One row's checkbox for the `bulk_bar` of the same `form_id`, which need not surround it. -#}
 {% macro bulk_box(form_id, row_id, label) -%}
 <label class="m-check"><input type="checkbox" class="m-checkbox" name="ids" value="{{ row_id }}" form="{{ form_id }}"> <span class="m-visually-hidden">{{ label }}</span></label>
 {%- endmacro %}
 
+{# A labelled select for a filter form. -#}
 {% macro choose(name, id, label, options, now) -%}
 <div class="m-field"><label class="m-label" for="{{ id }}">{{ label }}</label><select class="m-input" name="{{ name }}" id="{{ id }}">{% for value, text in options %}<option value="{{ value }}"{% if value == (now if now is not none else '') %} selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
 {%- endmacro %}
 
+{# A field of a per-domain settings page, from the page's own `tenant`, `editable`, `inherited`, `instance_wide` and
+    `needs`. It is disabled for someone who may not change it, and its hint says what a blank inherits. -#}
 {% macro tenant_field(f, hint='', more={}, label='') -%}
 {% set texts = ('StringField', 'TextAreaField', 'EmailField') -%}
 {% set wide = f.name in (instance_wide or ()) -%}

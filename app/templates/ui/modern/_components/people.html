@@ -1,17 +1,9 @@
-{#- People and places (plan P1 task 4): avatars, names with their marks, community names. Import `with context`.
-
-    avatar(user_or_community, size='')    an image when there is one and the page is not low bandwidth, else initials.
-                                           Decorative: the name beside it says who it is. size: '' (44 px) or 'small'.
-    username(user, op_id=none, mod_ids=none, user_notes=none, pronouns=none, flair=none)
-                                           the name as a link, with the instance for a remote account, and its marks:
-                                           OP, Mod, New here, Bot, Bluesky, a low reputation warning, the viewer's note.
-                                           Each mark is text, never only an icon or a colour. A hover card
-                                           (user.user_preview) loads when a pointer rests on the name; the profile
-                                           the name links to holds all it says (hovercard.js).
-    community_link(community)              the name as a link to /c/<name>, with its instance when shown.
--#}
+{#- People and places: avatars, names with their marks, community names. Import `with context`. -#}
+{# The first letter of a name, for an avatar without an image. -#}
 {% macro initials(name) -%}{{ (name or '?')[:1] | upper }}{%- endmacro %}
 
+{# A person's or a community's image when there is one and the page is not low bandwidth, else an initial. Decorative:
+    the name beside it says who it is. `size` is '' or 'small'. -#}
 {% macro avatar(who, size='') -%}
 {% set url = (who.avatar_thumbnail() if who.avatar_id is defined and who.avatar_id else '') if who.user_name is defined
              else (who.icon_image('tiny') if who.icon_id else '') -%}
@@ -21,6 +13,9 @@
 </span>
 {%- endmacro %}
 
+{# The name as a link, with the instance for a remote account, and its marks: OP, Mod, New here, Bot, Bluesky, a low
+    reputation warning, the viewer's note. Each mark is text, never only an icon or a colour. A hover card
+    (user.user_preview) loads when a pointer rests on the name; the profile the name links to holds all it says. -#}
 {% macro username(user, op_id=none, mod_ids=none, user_notes=none, pronouns=none, flair=none) -%}
 <span class="m-name">
   {%- if user.deleted -%}
@@ -51,6 +46,7 @@
 </span>
 {%- endmacro %}
 
+{# A community's name as a link to its page, with its instance when shown. -#}
 {% macro community_link(community) -%}
 <a class="m-community-link" href="/c/{{ community_href(community) }}">{{ community.title }}{% if not community.is_local() and instance_details_shown() %}<span class="m-name-domain">@{{ community.ap_domain }}</span>{% endif %}</a>
 {%- endmacro %}

@@ -15,6 +15,13 @@ from app.visibility import is_open
 
 
 def archive_post(post_id: int, s3_connection):
+    """Move a post's text and replies into a gzipped JSON file, in S3 or the media folder, and delete its replies.
+
+    An archive is a public file whose name can be guessed, so a post that is not public or is local-only, or whose
+    thread holds a local-only reply, is left in the database. A reply somebody bookmarked keeps its row. The post's
+    thumbnail and medium-sized pictures are deleted even when its text is too short to be worth archiving. Runs in its
+    own session.
+    """
     session = get_task_session()
     try:
         with patch_db_session(session):
@@ -27,38 +34,29 @@ def archive_post(post_id: int, s3_connection):
             if post is None:
                 return
 
-            # Archiving moves the text out of the database, so a second run would overwrite the archive with an empty
-            # one and lose it for good (D1335).
+            # A second run would overwrite the archive with an empty one and lose the text for good
             if post.archived:
                 return
 
-            # A post that is not public stays in the database: its text is for its followers, and an archive is a file
-            # anyone can read who guesses its name, post_<id>.json.gz
             if not is_open(post):
                 return
 
-            # Spec §3.4: an archive is a public file (under S3_PUBLIC_URL or app/static/media/archived), so a
-            # local-only post, or a thread holding a local-only reply, stays in the database instead
             if post.local_only or session.query(PostReply.id).filter(PostReply.post_id == post.id,
                                                                      PostReply.local_only.is_(True)).first():
                 return
 
-            # Delete thumbnail and medium sized versions if post has an image
             if post.image_id is not None:
 
                 image_file = session.get(File, post.image_id)
                 if image_file:
 
-                    # Delete thumbnail
                     if image_file.thumbnail_path:
                         if image_file.thumbnail_path.startswith('app/'):
-                            # Local file deletion
                             try:
                                 os.unlink(image_file.thumbnail_path)
                             except (OSError, FileNotFoundError):
                                 pass
                         elif store_files_in_s3() and s3_key_from_url(image_file.thumbnail_path):
-                            # S3 file deletion
                             try:
                                 s3_connection.delete_object(
                                     Bucket=current_app.config['S3_BUCKET'],
@@ -67,16 +65,13 @@ def archive_post(post_id: int, s3_connection):
                                 pass
                         image_file.thumbnail_path = None
 
-                    # Delete medium sized version (file_path)
                     if image_file.file_path:
                         if image_file.file_path.startswith('app/'):
-                            # Local file deletion
                             try:
                                 os.unlink(image_file.file_path)
                             except (OSError, FileNotFoundError):
                                 pass
                         elif store_files_in_s3() and s3_key_from_url(image_file.file_path):
-                            # S3 file deletion
                             try:
                                 s3_connection.delete_object(
                                     Bucket=current_app.config['S3_BUCKET'],
@@ -87,7 +82,7 @@ def archive_post(post_id: int, s3_connection):
 
                 session.commit()
 
-            if post.reply_count == 0 and (post.body is None or len(post.body) < 200):  # don't save to json when the url of the json will be longer than the savings from removing the body
+            if post.reply_count == 0 and (post.body is None or len(post.body) < 200):  # not worth the url
                 return
 
             save_this = {}
@@ -100,16 +95,14 @@ def archive_post(post_id: int, s3_connection):
             post.body = None
             post.body_html = None
             if post.reply_count:
-                # Get replies sorted by 'hot' with scores preserved - keep hierarchical structure
-                hot_replies = post_replies(post, 'hot', None, db_only=True)  # No viewer to get all replies
+                hot_replies = post_replies(post, 'hot', None, db_only=True)
 
-                # Serialization of hierarchical tree
                 def serialize_tree(reply_tree):
                     result = []
                     for reply_dict in reply_tree:
                         comment = reply_dict['comment']
                         if comment.visibility not in (VISIBILITY_PUBLIC, VISIBILITY_UNLISTED):
-                            # D18: an archive keeps the position of a non-public reply, never its content
+                            # the archive keeps the position of a non-public reply, never its content
                             result.append({
                                 'id': int(comment.id),
                                 'parent_id': int(comment.parent_id) if comment.parent_id else None,
@@ -149,7 +142,7 @@ def archive_post(post_id: int, s3_connection):
                             'author_indexable': bool(comment.author.indexable) if comment.author else True,
                             'author_deleted': bool(comment.author.deleted) if comment.author else False,
                             'author_user_name': comment.author.user_name if comment.author else False,
-                            # the domain a local author's name is on (C1): read back, the author links by it
+                            # the domain a local author's name is on: read back, the author links by it
                             'author_site_domain_id': comment.author.site_domain_id if comment.author else None,
                             'author_ap_id': comment.author.ap_id if comment.author else False,
                             'author_ap_profile_id': comment.author.ap_profile_id if comment.author else False,
@@ -166,8 +159,6 @@ def archive_post(post_id: int, s3_connection):
                 save_this['replies'] = serialize_tree(hot_replies)
 
             if store_files_in_s3():
-                # upload orjson(save_this) to a file in S3 named f'archived/{filename}'
-                # save url to  new file into s3_url variable
                 s3_key = f'archived/{filename}.gz'
                 json_data = orjson.dumps(save_this)
                 compressed_data = gzip.compress(json_data)
@@ -192,8 +183,7 @@ def archive_post(post_id: int, s3_connection):
 
             session.commit()
 
-            # Delete all post_replies associated with the post
-            # First, get all reply IDs that have bookmarks by users other than the reply author
+            # Replies bookmarked by somebody stay
             bookmarked_reply_ids = set(
                 session.execute(text('''
                     SELECT DISTINCT prb.post_reply_id

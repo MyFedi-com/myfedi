@@ -1,3 +1,2 @@
-{#- A reply's or post's preview (post.preview; plan P1 task 8): the rendered Markdown only. Classic's out-of-band
-    "Update preview" button is not needed: the modern Preview button stays where it is. -#}
+{#- The preview of a post or reply being written (post.preview): the rendered Markdown only. Takes `preview`. -#}
 <div class="m-prose">{{ preview | community_links | feed_links | person_links | safe }}</div>

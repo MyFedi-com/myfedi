@@ -1,4 +1,4 @@
-{#- The site's own words, for a side column. -#}
+{#- The site's own words, as a side card of cms_page.html and keyboard_shortcuts.html. -#}
 {% from 'ui/modern/_components/layout.html' import side_card with context %}
 {% call side_card(_('About %(site_name)s', site_name=branding.name), 'about_site') %}
 <div class="m-prose"><p><strong>{{ branding.description|safe }}</strong></p>

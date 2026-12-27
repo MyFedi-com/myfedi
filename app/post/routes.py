@@ -56,8 +56,8 @@ from app.post.forms import NewReplyForm, ReportPostForm, MeaCulpaForm, CrossPost
 from app.post.util import post_replies, get_comment_branch, url_needs_archive, \
     generate_archive_link, body_has_no_archive_link, retrieve_archived_post, user_flair_on_post, user_pronouns_on_post, form_tags_string, NEEDS_LOGIN, deleted_post_state, post_refusal
 from app.post.util import post_type_to_form_url_type
-# The module, not the names: app.shared.post reaches this file through a blueprint
-# package before they are defined (import cycle: app.shared.post)
+# The module, not the names: app.shared.post reaches this file through a blueprint package before they are
+# defined.
 import app.shared.post as shared_post
 import app.shared.site_hidden as site_hidden
 import app.shared.reply as shared_reply
@@ -66,8 +66,8 @@ from app.shared.reply import make_reply, edit_reply, bookmark_reply, remove_book
     delete_reply, mod_remove_reply, vote_for_reply, lock_post_reply, report_reply, choose_answer, unchoose_answer, \
     set_collapse_post_reply
 from app.shared.site import block_remote_instance
-# The module, not the names: app.shared.community reaches this file through a blueprint
-# package before they are defined (import cycle: app.shared.community)
+# The module, not the names: app.shared.community reaches this file through a blueprint package before they are
+# defined.
 from app.shared.media import episode_form_wanted, episode_of, media_of
 from app.atproto import identity as atproto_identity
 from app.connections.dispatch import post_published
@@ -104,7 +104,6 @@ def visibility_name(post) -> str:
         name = _('Followers only')
     else:
         name = _('Unlisted') if post.visibility == VISIBILITY_UNLISTED else _('Public')
-    # so is whether it federates (spec 2026-11-22-private-microblogs)
     return _('%(visibility)s, private: this server only', visibility=name) if post.local_only else name
 
 
@@ -119,30 +118,30 @@ def can_view_private(community):
 
 
 def refuse_private_community(post):
-    """Abort with a 403 for a private community's post, unless the reader is a member (D1078)."""
+    """Abort with a 403 for a private community's post, unless the reader is a member."""
     if not can_view_private(post.community):
         abort(403)
 
 
 def refuse_invisible(obj):
-    """Interop D7: 404 for followers-only content, to anyone but the author's accepted local followers, and for
-    content hidden here (`hidden_here`, follow-up F6). Not 403, which would confirm that the object exists."""
+    """404 for followers-only content, to anyone but the author's accepted local followers, and for
+    content hidden here (`hidden_here`). Not 403, which would confirm that the object exists."""
     if hidden_here(obj) or not can_view(obj, current_user.get_id()):
         abort(404)
 
 
 def refuse_local_only_comment(comment):
-    """§3.4: 404 for a local-only comment, to a reader who is not logged in and, off its own domain, to everyone
-    (`hidden_here`, follow-up F6)."""
+    """404 for a local-only comment, to a reader who is not logged in and, off its own domain, to everyone
+    (`hidden_here`)."""
     if hidden_here(comment):
         abort(404)
 
 
 def refuse_invisible_unless_moderating(obj):
-    """refuse_invisible for a moderation action (removal, restore, lock, sticky, purge, image block). A moderator
-    or admin of the content's community may act on a followers-only object they cannot view, so a report can be
-    actioned (D19, D22). What the route then shows them must stay neutral."""
-    if hidden_here(obj):   # no exception for a moderator or an admin (owner ruling, follow-up F6)
+    """refuse_invisible for a moderation action (removal, restore, lock, sticky, purge, image block). A moderator or
+    admin of the content's community may act on a followers-only object they cannot view, so a report can be actioned.
+    What the route then shows them must stay neutral."""
+    if hidden_here(obj):  # no exception for a moderator or an admin
         abort(404)
     if current_user.is_authenticated and can_moderate_at_all(obj.community, current_user):
         return
@@ -160,7 +159,7 @@ def refuse_invisible_ids(post_id=None, reply_id=None):
 def post_and_reply_or_404(post_id: int, reply_id: int, moderating: bool = False) -> tuple[Post, PostReply]:
     """The post and the comment a URL names, each past `refuse_invisible` (with `moderating`, past
     `refuse_invisible_unless_moderating`), and 404 when the comment is another post's: routes test permissions against
-    the post and its community, which would mean nothing for an unrelated comment (D1077, D1120)."""
+    the post and its community, which would mean nothing for an unrelated comment."""
     refuse = refuse_invisible_unless_moderating if moderating else refuse_invisible
     post = db.session.get(Post, post_id) or abort(404)
     refuse(post)
@@ -172,8 +171,8 @@ def post_and_reply_or_404(post_id: int, reply_id: int, moderating: bool = False)
 
 
 def refused_media_change(post, url_field) -> bool:
-    """Whether an edit tries to change a media post's media, which is refused with a flashed message (A13.7).
-    `url_field` is the form's read-only URL field, or None for a post that has no media."""
+    """Whether an edit tries to change a media post's media, which is refused with a flashed message. `url_field` is the
+    form's read-only URL field, or None for a post that has no media."""
     if url_field is None:
         return False
     if request.files.get('image_file'):
@@ -186,9 +185,7 @@ def refused_media_change(post, url_field) -> bool:
 
 
 def refuse_unpublished_post(post):
-    """404 for an unpublished post, except to its author and moderators (D1084, D1089). Every page that shows a
-    post must call this.
-    """
+    """404 for an unpublished post, except to its author and moderators. Every page that shows a post must call this."""
     if post.status >= POST_STATUS_PUBLISHED:
         return
     if current_user.is_anonymous or not (current_user.id == post.user_id or
@@ -212,7 +209,7 @@ def show_post(post_id: int, sort, low_bandwidth, autoplay):
         post = db.session.get(Post, post_id) or abort(404)
         community: Community = post.community
 
-        deleted = deleted_post_state(post)   # the refusals themselves are post_refusal's, shared with links to a post
+        deleted = deleted_post_state(post)
         if deleted == 'author':
             flash(_('This post has been deleted by the author.'), 'warning')
         elif deleted == 'staff':
@@ -316,20 +313,20 @@ def show_post(post_id: int, sort, low_bandwidth, autoplay):
 
         og_image = post.image.source_url if post.image_id else None
         description = shorten_string(markdown_to_text(post.body), 150) if post.body else None
-        # A link preview shows no more than a teaser does: a warned post's warning, and no sensitive image
+        # A link preview shows no more than a teaser does: a warned post's warning, and no sensitive image.
         if post.content_warning:
             description = post.content_warning
         if post.content_warning or post.nsfw or post.nsfl:
             og_image = None
-        # D1085: a post its author deleted keeps its comments, but its title and body are a placeholder for anyone
-        # but its moderators and the admins -- here for the page title and link previews, in _post_full.html for the page
+        # A post its author deleted keeps its comments, but its title and body are a placeholder for anyone but its
+        # moderators and the admins: here for the page title and link previews, in _post_full.html for the page.
         page_title = post.title
         if post.deleted and post.deleted_by == post.user_id and not (
                 is_moderator or community.is_owner() or user_access('administer all communities', current_user.get_id(), on=post)):
             page_title = _('deleted by author')
             og_image = description = None
         else:
-            # Search engines want 25 characters or more: a short or missing text starts with what the post is and where
+            # Search engines want 25 characters or more: a short or missing text starts with what the post is and where.
             description = page_description(description, post_context(page_title, community.title))
 
         # Breadcrumbs
@@ -385,8 +382,8 @@ def show_post(post_id: int, sort, low_bandwidth, autoplay):
             recently_downvoted_replies = []
             reply_collapse_threshold = -10
 
-        # fep-2345 - fediverse:creator tag. C1 item 1: every other type (image, video) federates as a plain Page
-        # (post_to_page), and is named only when the author is ours.
+        # fep-2345, the fediverse:creator tag. Every other type (image, video) federates as a plain Page (post_to_page),
+        # and is named only when the author is ours.
         if post.type == POST_TYPE_ARTICLE or post.type == POST_TYPE_LINK or post.type == POST_TYPE_POLL or post.type == POST_TYPE_EVENT or post.is_microblog() or post.author.is_local():
             creator = '@' + post.author.lemmy_link()
         else:
@@ -454,9 +451,9 @@ def show_post(post_id: int, sort, low_bandwidth, autoplay):
         else:
             is_dead = False
 
-        ap_alternate = None if post.local_only else clean_ap_url(post.profile_id())   # 404 to every other server
-        # Another server's post is noindex: its canonical names its origin, but search engines indexed the copy here
-        # anyway and left this site's own pages out (owner ruling 2026-12-20).
+        ap_alternate = None if post.local_only else clean_ap_url(post.profile_id())  # 404 to every other server
+        # Another server's post is noindex: its canonical names its origin, but search engines index the copy here
+        # anyway and leave this site's own pages out.
         response = render_template('post/post.html', title=page_title, post=post, is_moderator=is_moderator,
                                    is_owner=community.is_owner(), is_dead=is_dead,
                                    community=post.community, community_flair=shared_flair.get_comm_flair_list(community),
@@ -493,8 +490,9 @@ def show_post(post_id: int, sort, low_bandwidth, autoplay):
                                    user_pronouns=user_pronouns_on_post(post),
                                    hide_community_actions = community.name == MICROBLOGS_COMMUNITY_NAME,
                                    )
-        # `add`, not `set`, which would replace the other Link headers (D1086)
-        response.headers.add('Link',   # the id's domain, the post's owner's (plan C3): its fetch answers there
+        # `add`, not `set`, which would replace the other Link headers. The address is on the id's domain, the post's
+        # owner's: its fetch answers there.
+        response.headers.add('Link',
                              f'<{object_base(post)}/post/{post.id}>; rel="alternate"; type="application/activity+json"')
         oembed_url = url_for('post.post_oembed', post_id=post.id, _external=True)
         response.headers.add('Link', f'<{oembed_url}>; rel="alternate"; type="application/json+oembed"')
@@ -514,7 +512,7 @@ def show_post(post_id: int, sort, low_bandwidth, autoplay):
 def post_lazy_replies(post_id, nonce):
     post = db.session.get(Post, post_id) or abort(404)
 
-    # the refusals of `show_post`, which defers long threads to this route (D1106)
+    # the refusals of `show_post`, which defers long threads to this route
     refuse_post_page(post)
 
     sort = request.args.get('sort', 'hot') if post.archived is None else 'hot'  # archived posts can only show comments sorted by 'hot'
@@ -594,7 +592,7 @@ def post_embed(post_id):
                 else:
                     flash(_('This post has been deleted and is only visible to staff and admins.'), 'warning')
 
-        # the refusals of `show_post`: the embed is the post in a frame (D1089)
+        # the refusals of `show_post`: the embed is the post in a frame
         refuse_post_page(post)
 
         # If nothing has changed since their last visit, return HTTP 304
@@ -614,12 +612,12 @@ def post_embed(post_id):
 @bp.route('/post/<int:post_id>/embed_code', methods=['GET', 'HEAD'])
 @block_bots
 @login_required_if_private_instance
-@check_anoobis   # its URL is in the page's hx-get, which crawlers follow as a link
+@check_anoobis  # its URL is in the page's hx-get, which crawlers follow as a link
 def post_embed_code(post_id):
     post = db.session.get(Post, post_id) or abort(404)
     community = post.community
 
-    # this page names the post (D1089)
+    # this page names the post
     refuse_post_page(post)
 
     # Breadcrumbs
@@ -688,10 +686,10 @@ def post_oembed(post_id):
 def oembed_document(post):
     """`post`'s oEmbed, refused (aborted) where its page would refuse the reader: the web's oembed link, and
     Mastodon's /api/oembed (app.mastodon.discover)."""
-    # link previews show this JSON to anyone (D1119)
+    # link previews show this JSON to anyone
     refuse_post_page(post)
 
-    # D1085: the page's placeholder title for a post its author deleted, with the same exception for its viewers
+    # the page's placeholder title for a post its author deleted, with the same exception for its viewers
     title = post.title
     if post.deleted and post.deleted_by == post.user_id and not (
             post.community.is_moderator() or post.community.is_owner() or user_access('administer all communities', current_user.get_id(), on=post)):
@@ -712,7 +710,7 @@ def oembed_document(post):
     return oembed
 
 
-# Votes are POST-only: login_required validates CSRF only for POST (D1021).
+# Votes are POST-only: login_required validates CSRF only for POST.
 VOTE_DIRECTIONS = ('upvote', 'downvote', 'reversal')
 
 
@@ -724,7 +722,7 @@ def known_vote_direction(vote_direction: str) -> None:
 
 @bp.route('/post/<int:post_id>/<vote_direction>/<federate>', methods=['POST'])
 @bp.route('/post/<int:post_id>/<vote_direction>/<federate>/<emoji>', methods=['POST'])
-@fragment_or_back(to_post)   # modern UI P1: a plain form POST goes back to the page
+@fragment_or_back(to_post)
 @login_required
 @validation_required
 @approval_required
@@ -739,10 +737,10 @@ def post_vote(post_id: int, vote_direction, federate, emoji=None):
 
 
 def _boost(post_id: int, undo: bool):
-    """Boost or take back a boost of a post the viewer may see (modern UI P2 task 3). The shared code refuses a post
+    """Boost or take back a boost of a post the viewer may see. The shared code refuses a post
     that cannot be boosted (banned, blocked by its author, not open); that is a 403 here."""
     refuse_invisible_ids(post_id=post_id)
-    if not undo:   # a scheduled or held post is not there yet: 404, as on its page (security review)
+    if not undo:  # a scheduled or held post is not there yet: 404, as on its page
         refuse_unpublished_post(db.session.get(Post, post_id))
     try:
         (shared_post.unboost_post if undo else shared_post.boost_post)(post_id, SRC_WEB)
@@ -754,11 +752,12 @@ def _boost(post_id: int, undo: bool):
 
 
 @bp.route('/post/<int:post_id>/boost', methods=['POST'])
-@fragment_or_back(to_post)   # modern UI: a plain form POST goes back to the page
+@fragment_or_back(to_post)
 @login_required
 @validation_required
 @approval_required
 def post_boost(post_id: int):
+    """Boosts a post as the signed-in member, telling their followers."""
     return _boost(post_id, undo=False)
 
 
@@ -768,11 +767,12 @@ def post_boost(post_id: int):
 @validation_required
 @approval_required
 def post_unboost(post_id: int):
+    """Takes back the signed-in member's boost of a post."""
     return _boost(post_id, undo=True)
 
 
 @bp.route('/comment/<int:comment_id>/<vote_direction>/<federate>', methods=['POST'])
-@fragment_or_back(to_comment)   # modern UI P1: a plain form POST goes back to the page
+@fragment_or_back(to_comment)
 @login_required
 @validation_required
 @approval_required
@@ -813,8 +813,8 @@ def comment_emoji_reaction(comment_id, vote_direction, federate):
 
 
 def _emoji_list():
-    """The reaction picker's contents: the member's favourite emoji (spec 2026-12-10-favourite-emoji), the standard
-    Unicode set, and a search of every custom emoji the site knows (user.emoji_search)."""
+    """The reaction picker's contents: the member's favourite emoji, the standard Unicode set, and a search of every
+    custom emoji the site knows (user.emoji_search)."""
     return render_template('post/emoji_list.html', favourites=favourite_emoji(current_user.id),
                            nonce=g.get('nonce', ''))
 
@@ -826,6 +826,7 @@ def _emoji_list():
 @validation_required
 @approval_required
 def post_emoji_list(post_id):
+    """The reaction picker for a post, loaded into the page when it opens."""
     return _emoji_list()
 
 
@@ -837,10 +838,10 @@ def comment_emoji_list(comment_id):
     return _emoji_list()
 
 
-# F10: the same three decorators as the vote routes, so an unverified or unapproved
-# account cannot cast an emoji upvote either; login_required also checks CSRF
+# the same three decorators as the vote routes, so an unverified or unapproved account cannot cast an emoji upvote
+# either; login_required also checks CSRF
 @bp.route('/post/<int:post_id>/emoji_set', methods=['POST'])
-@fragment_or_back(to_post)   # modern UI: a plain form POST goes back to the page
+@fragment_or_back(to_post)
 @login_required
 @validation_required
 @approval_required
@@ -856,7 +857,7 @@ def post_emoji_set(post_id):
 
 
 @bp.route('/comment/<int:comment_id>/emoji_set', methods=['POST'])
-@fragment_or_back(to_comment)   # modern UI: a plain form POST goes back to the page
+@fragment_or_back(to_comment)
 @login_required
 @validation_required
 @approval_required
@@ -879,7 +880,6 @@ def poll_vote(post_id):
     post = db.session.get(Post, post_id) or abort(404)
     refuse_invisible(post)
     poll_data = db.session.get(Poll, post_id) or abort(404)
-    # absent when nobody ticked a choice (D1122)
     if poll_data.mode == 'single':
         try:
             votes = int(request.form.get('poll_choice'))
@@ -903,7 +903,7 @@ def continue_discussion(post_id, comment_id):
     post = db.session.get(Post, post_id) or abort(404)
     comment = db.session.get(PostReply, comment_id) or abort(404)
 
-    # Permissions are tested against the post, so the comment must be of the same conversation (D1077).
+    # Permissions are tested against the post, so the comment must be of the same conversation.
     if comment.post_id != post.id:
         abort(404)
 
@@ -1019,7 +1019,7 @@ def continue_discussion_ajax(post_id, comment_id, nonce):
     refuse_invisible(post)
     comment = db.session.get(PostReply, comment_id) or abort(404)
 
-    # the comment must be of that post (D1077)
+    # the comment must be of that post, whose permissions are the ones tested
     if comment.post_id != post.id:
         abort(404)
     refuse_local_only_comment(comment)
@@ -1090,7 +1090,7 @@ def add_reply(post_id: int, comment_id: int):
     in_reply_to = db.session.get(PostReply, comment_id) or abort(404)
     refuse_invisible(in_reply_to)
 
-    # Permissions are tested against the post, so the parent must be in the same conversation (D1077).
+    # Permissions are tested against the post, so the parent must be in the same conversation.
     if in_reply_to.post_id != post.id:
         abort(404)
 
@@ -1159,7 +1159,7 @@ def add_reply_inline(post_id: int, comment_id: int, nonce):
     in_reply_to = db.session.get(PostReply, comment_id) or abort(404)
     refuse_invisible(in_reply_to)
 
-    # Permissions are tested against `post.community`, so the parent must be in the same conversation (D1077, D1092).
+    # Permissions are tested against `post.community`, so the parent must be in the same conversation.
     if in_reply_to.post_id != post.id:
         abort(404)
 
@@ -1208,19 +1208,17 @@ def add_reply_inline(post_id: int, comment_id: int, nonce):
                                quoted_text=quoted_text)
     else:
         content = request.form.get('body', '').strip()
-        # absent, empty or not a number (D1093)
         try:
             language_id = int(request.form.get('language_id'))
         except (TypeError, ValueError):
             language_id = None
-        # an unknown language, or a number out of int4's range, counts as none
         if language_id is None or not 0 < language_id < 2 ** 31 or db.session.get(Language, language_id) is None:
             language_id = current_user.language_id or g.site.language_id
 
         if content == '':
             return f'<div id="reply_to_{comment_id}" class="hidable"></div>'  # do nothing, just hide the form
         try:
-            base = owner_base(current_user)   # the author's federating base names the comment (plan C3)
+            base = owner_base(current_user)  # the author's federating base names the comment
             reply = new_reply(current_user, post, in_reply_to=in_reply_to,
                                   body=piefed_markdown_to_lemmy_markdown(content, base),
                                   body_html=markdown_to_html(content, link_base=base), notify_author=True,
@@ -1254,11 +1252,11 @@ def cancel_inline(comment_id:int):
 @bp.route('/post/<int:post_id>/<string:offer_markdown_source>/options_menu', methods=['GET'])
 @block_bots
 @login_required_if_private_instance
-@check_anoobis   # its URL is in the page's hx-get, which crawlers follow as a link
+@check_anoobis  # its URL is in the page's hx-get, which crawlers follow as a link
 def post_options(post_id: int, offer_markdown_source: str):
     post = db.session.get(Post, post_id) or abort(404)
 
-    # the menu names the post and offers its actions (D1123)
+    # the menu names the post and offers its actions
     refuse_private_community(post)
     refuse_invisible(post)
 
@@ -1280,12 +1278,12 @@ def post_options(post_id: int, offer_markdown_source: str):
 @bp.route('/post/<int:post_id>/comment/<int:comment_id>/options_menu', methods=['GET'])
 @block_bots
 @login_required_if_private_instance
-@check_anoobis   # its URL is in the page's hx-get, which crawlers follow as a link
+@check_anoobis
 def post_reply_options(post_id: int, comment_id: int):
     post = db.session.get(Post, post_id) or abort(404)
     post_reply = db.session.get(PostReply, comment_id) or abort(404)
 
-    # the comment must be of that post (D1077)
+    # the comment must be of that post, whose permissions are the ones tested
     if post_reply.post_id != post.id:
         abort(404)
 
@@ -1315,7 +1313,7 @@ def post_source(post_id: int, state: str):
     
     post = db.session.get(Post, post_id)
 
-    # A post this reader may not see, or with no body, gets the same answer as one that does not exist (D1112).
+    # A post this reader may not see, or with no body, gets the same answer as one that does not exist.
     if post is not None and (post.body is None or
                              not can_view_private(post.community) or
                              not can_view(post, current_user.get_id())):
@@ -1383,13 +1381,13 @@ def post_edit(post_id: int):
         abort(404)
 
     del form.communities
-    del form.visibility     # Amendment B: visibility is fixed at creation
-    del form.private_microblog     # and so is whether it federates (spec 2026-11-22-private-microblogs)
+    del form.visibility
+    del form.private_microblog
     if 'episode_number' in form and not episode_form_wanted(post.community, post):
         del form.episode_number, form.season, form.explicit
 
     media_url_field = None
-    if media_of(post) is not None:   # A13.7: the media's URL is shown, not edited
+    if media_of(post) is not None:
         media_url_field = form.video_url if post_type == POST_TYPE_VIDEO else form.link_url
         media_url_field.render_kw = {**(media_url_field.render_kw or {}), 'readonly': True}
 
@@ -1425,9 +1423,8 @@ def post_edit(post_id: int):
 
         if form.validate_on_submit() and not refused_media_change(post, media_url_field):
             try:
-                # A13.6/A13.7: video is uploaded only with a new post, never by an edit
+                # video is uploaded only with a new post, never by an edit
                 uploaded_file = request.files.get('image_file') if post_type == POST_TYPE_IMAGE or post_type == POST_TYPE_EVENT else None
-                # a gallery's pictures, slot by slot (spec 2026-11-01 G-6)
                 album = gallery_form_pictures(form, post) if post_type == POST_TYPE_GALLERY else None
                 shared_post.edit_post(form, post, post_type, SRC_WEB, uploaded_file=uploaded_file, album=album)
                 flash(Markup(_('Your changes have been saved. <a href="/post/%(post_id)d/edit">Edit it</a> if you notice any typos!')))
@@ -1443,7 +1440,6 @@ def post_edit(post_id: int):
             form.title.data = post.title
             form.body.data = post.body
             form.notify_author.data = post.notify_author
-            # a community's own mark cannot be taken off its posts (D1096)
             form.nsfw.data = post.nsfw or post.community.nsfw
             form.nsfl.data = post.nsfl or post.community.nsfl
             form.ai_generated.data = post.ai_generated
@@ -1504,12 +1500,11 @@ def post_edit(post_id: int):
                 event = Event.query.filter_by(post_id=post.id).first()
                 # event.start / event.end are stored as naive UTC - show them in the event's timezone
                 event_tz = ZoneInfo(event.timezone) if event.timezone else ZoneInfo('UTC')
-                # a federated event may lack either time; the field is then left empty
                 form.start_datetime.data = _in_event_timezone(event.start, event_tz)
                 form.end_datetime.data = _in_event_timezone(event.end, event_tz)
                 form.event_timezone.data = event.timezone
                 form.max_attendees.data = event.max_attendees
-                form.more_info_url.data = event.more_info_url  # R223
+                form.more_info_url.data = event.more_info_url
                 form.online.data = event.online
                 if event.online:
                     form.online_link.data = event.online_link
@@ -1561,7 +1556,7 @@ def post_delete(post_id: int):
                                                   actor=community.link()))
             if can_view(post, current_user.id):
                 title = _('Are you sure you want to delete the post "%(post_title)s"?', post_title=post.title)
-            else:  # a moderator acting on a post they may not see (D19) is not told what it says
+            else:  # a moderator acting on a post they may not see is not told what it says
                 title = _('Are you sure you want to delete this post?')
             return render_template('generic_form.html', title=title, form=form)
     else:
@@ -1579,7 +1574,7 @@ def post_restore(post_id: int):
         elif shared_post.can_mod_post(post, current_user, 'remove and restore content'):
             shared_post.mod_restore_post(post.id, '', SRC_WEB, None)
         else:
-            abort(403)  # D421: an author may not undo a moderator's removal
+            abort(403)  # an author may not undo a moderator's removal
 
         flash(_('Post has been restored.'))
     return redirect(post.slug if post.slug else url_for('activitypub.post_ap', post_id=post.id))
@@ -1592,13 +1587,13 @@ def post_purge(post_id: int):
     refuse_invisible_unless_moderating(post)
     if not post.deleted:
         abort(404)
-    if shared_post.may_purge_post(post, current_user):   # Lemmy's admin/purge/post asks the same
+    if shared_post.may_purge_post(post, current_user):
         shared_post.purge_post(post)
         flash(_('Post purged.'))
     else:
         abort(401)
 
-    if not can_view(post, current_user.id):  # a moderator who may not see the post is not shown who wrote it (D19)
+    if not can_view(post, current_user.id):  # a moderator who may not see the post is not shown who wrote it
         return redirect(url_for('activitypub.community_profile',
                                 actor=post.community.link()))
     return redirect(url_for('user.show_profile_by_id', user_id=post.user_id))
@@ -1630,7 +1625,7 @@ def translated(item, target: str) -> dict:
 def post_teaser_translate(post_id: int):
     post = db.session.get(Post, post_id) or abort(404)
     refuse_invisible(post)
-    refuse_private_community(post)  # D1124
+    refuse_private_community(post)
     if current_app.config['TRANSLATE_ENDPOINT']:
         recipient_language = get_recipient_language(current_user.id)
         v = variants.shown(post)
@@ -1649,10 +1644,9 @@ def post_teaser_translate(post_id: int):
                                              target=recipient_language)
         post_url = post.slug if post.slug else f"/post/{post.id}"
         # an autoescaped template: the title is the translator's answer and a remote community's slug is the peer's
-        # (D1381)
         return render_template('post/_translated_teaser.html', post=post, post_url=post_url, title=result_title,
                                preview=Markup(preview), language=recipient_language)
-    return _('Translation is not configured on this instance.')  # D1126
+    return _('Translation is not configured on this instance.')
 
 
 @bp.route('/post/<int:post_id>/translate', methods=['POST'])
@@ -1661,14 +1655,14 @@ def post_translate(post_id: int):
     post = db.session.get(Post, post_id) or abort(404)
     refuse_invisible(post)
 
-    # Translation returns the post's text, and sends it to the LibreTranslate endpoint (D1124).
+    # Translation returns the post's text, and sends it to the LibreTranslate endpoint.
     refuse_private_community(post)
 
     if current_app.config['TRANSLATE_ENDPOINT']:
         recipient_language = get_recipient_language(current_user.id)
         done = translated(post, recipient_language)
         result, result_title = done['body_html'], done['title']
-        # The translator's answer is not trusted: the body is sanitised, and the template escapes the title (D1381).
+        # The translator's answer is not trusted: the body is sanitised, and the template escapes the title.
         return render_template('post/_translated_post.html', post=post, body=Markup(allowlist_html(result)),
                                title=result_title, language=recipient_language)
     return _('Translation is not configured on this instance.')
@@ -1679,13 +1673,13 @@ def post_translate(post_id: int):
 def post_reply_translate(post_reply_id: int):
     post_reply = db.session.get(PostReply, post_reply_id) or abort(404)
     refuse_invisible(post_reply)
-    refuse_private_community(post_reply.post)  # D1124
+    refuse_private_community(post_reply.post)
     if current_app.config['TRANSLATE_ENDPOINT']:
         recipient_language = get_recipient_language(current_user.id)
         result = translated(post_reply, recipient_language)['body_html']
         return render_template('post/_translated_reply.html', post_reply=post_reply, language=recipient_language,
                                body=Markup(allowlist_html(result)))
-    return _('Translation is not configured on this instance.')  # D1126
+    return _('Translation is not configured on this instance.')
 
 
 @bp.route('/post/<int:post_id>/reminder', methods=['GET', 'POST'])
@@ -1728,8 +1722,8 @@ def post_reply_reminder(post_reply_id: int):
         db.session.add(reminder)
         db.session.commit()
         flash(_('Reminder added for %(when)s', when=str(remind_at)))
-        # form.referrer.data is already referrer()'s second source (the field is named
-        # `referrer`), and passing it as the default too would re-inject it unchecked.
+        # The default must not be form.referrer.data: referrer() already checks that field, and as the default it would
+        # be used unchecked.
         return redirect(referrer())
     else:
         form.referrer.data = request.referrer
@@ -1741,7 +1735,7 @@ def post_reply_reminder(post_reply_id: int):
 
 
 @bp.route('/post/<int:post_id>/bookmark', methods=['POST'])
-@fragment_or_back(to_post)   # modern UI P1: a plain form POST goes back to the page
+@fragment_or_back(to_post)
 @login_required
 def post_bookmark(post_id: int):
     refuse_invisible_ids(post_id=post_id)
@@ -1754,7 +1748,7 @@ def post_bookmark(post_id: int):
 
 
 @bp.route('/post/<int:post_id>/remove_bookmark', methods=['POST'])
-@fragment_or_back(to_post)   # modern UI P1: a plain form POST goes back to the page
+@fragment_or_back(to_post)
 @login_required
 def post_remove_bookmark(post_id: int):
     refuse_invisible_ids(post_id=post_id)
@@ -1767,7 +1761,7 @@ def post_remove_bookmark(post_id: int):
 
 
 @bp.route('/post/<int:post_id>/comment/<int:comment_id>/bookmark', methods=['POST'])
-@fragment_or_back(to_comment)   # modern UI P1: a plain form POST goes back to the page
+@fragment_or_back(to_comment)
 @login_required
 def post_reply_bookmark(post_id: int, comment_id: int):
     refuse_invisible_ids(post_id=post_id, reply_id=comment_id)
@@ -1781,7 +1775,7 @@ def post_reply_bookmark(post_id: int, comment_id: int):
 
 
 @bp.route('/post/<int:post_id>/comment/<int:comment_id>/remove_bookmark', methods=['POST'])
-@fragment_or_back(to_comment)   # modern UI P1: a plain form POST goes back to the page
+@fragment_or_back(to_comment)
 @login_required
 def post_reply_remove_bookmark(post_id: int, comment_id: int):
     refuse_invisible_ids(post_id=post_id, reply_id=comment_id)
@@ -1818,8 +1812,8 @@ def post_report(post_id: int):
 
 
 def flash_with_undo(message: str, unblock_url: str):
-    """Flash `message` with an Undo button that posts to `unblock_url` and returns to the page the block was made
-    on. The unblock routes check `redirect` with safe_redirect_target."""
+    """Flash `message` with an Undo button that posts to `unblock_url` and returns to the page the block was made on.
+    The unblock routes check `redirect` with safe_redirect_target."""
     back = request.headers.get('HX-Current-Url') or request.referrer or ''
     action = unblock_url + ('?' + urlencode({'redirect': back}) if back else '')
     flash(Markup('{message} <form method="post" action="{action}" class="d-inline"><input type="hidden" '
@@ -1866,7 +1860,7 @@ def post_block_domain(post_id: int):
     post = db.session.get(Post, post_id) or abort(404)
     refuse_invisible(post)
 
-    # only a link post has a domain (D1099)
+    # only a link post has a domain
     if post.domain_id is None:
         abort(404)
 
@@ -1926,7 +1920,7 @@ def post_block_instance(post_id: int):
     post = db.session.get(Post, post_id) or abort(404)
     refuse_invisible(post)
 
-    # A post may have no instance, and `block_remote_instance` refuses the caller's own (D1101).
+    # A post may have no instance, and `block_remote_instance` refuses the caller's own.
     if post.instance_id is None or post.instance_id == current_user.instance_id:
         abort(404)
 
@@ -1954,7 +1948,7 @@ def post_mea_culpa(post_id: int):
     post = db.session.get(Post, post_id) or abort(404)
     refuse_invisible(post)
 
-    # only the author: this marks the post and turns its comments off (D1097)
+    # only the author: this marks the post and turns its comments off
     if post.user_id != current_user.id:
         abort(401)
 
@@ -1970,7 +1964,7 @@ def post_mea_culpa(post_id: int):
     return render_template('post/post_mea_culpa.html', title=_('I changed my mind'), form=form, post=post)
 
 
-# POST only: login_required validates CSRF only for POST, and this has no confirmation form (D1021).
+# POST only: login_required validates CSRF only for POST, and this has no confirmation form.
 @bp.route('/post/<int:post_id>/sticky/<mode>', methods=['POST'])
 @login_required
 def post_sticky(post_id: int, mode):
@@ -1985,7 +1979,7 @@ def post_sticky(post_id: int, mode):
     return redirect(referrer(post.slug if post.slug else url_for('activitypub.post_ap', post_id=post.id)))
 
 
-# POST only, as post_sticky (D976).
+# POST only, as post_sticky.
 @bp.route('/post/<int:post_id>/instance_sticky/<mode>', methods=['POST'])
 @login_required
 def post_instance_sticky(post_id: int, mode):
@@ -2047,8 +2041,7 @@ def post_set_flair(post_id):
     refuse_invisible(post)
     if post.user_id == current_user.id or post.community.is_moderator(current_user) or user_access('moderate all communities', current_user.get_id(), on=post):
 
-        # POST only: this branch resets the post's flair and marks from `request.form`, which a GET does not carry
-        # (D1090).
+        # POST only: this branch resets the post's flair and marks from `request.form`, which a GET does not carry.
         if request.headers.get("HX-Request") and request.method == 'POST':
             curr_url = request.headers.get("HX-Current-Url") or ''
             flair_sent = []
@@ -2063,7 +2056,6 @@ def post_set_flair(post_id):
             comm_flair = CommunityFlair.query.filter(CommunityFlair.community_id == post.community_id).\
                 order_by(CommunityFlair.flair).all()
 
-            # flair from another community is ignored (app.shared.post.apply_post_labels writes and records it)
             shared_post.apply_post_labels(post, current_user, request.form.get('nsfw') == '1',
                                           request.form.get('nsfl') == '1', request.form.get('ai_generated') == '1',
                                           [flair for flair in flair_objs if flair in comm_flair])
@@ -2114,7 +2106,7 @@ def post_flair_list(post_id):
 
         flair_choices = flair_for_form(post.community.id)
         if not flair_choices:
-            flair_objs = None   # the NSFW/NSFL/AI checkboxes are still offered
+            flair_objs = None  # the NSFW/NSFL/AI checkboxes are still offered
         else:
             flair_objs = [db.session.get(CommunityFlair, choice[0]) for choice in flair_choices]
 
@@ -2127,7 +2119,7 @@ def post_flair_list(post_id):
 
 
 @bp.route('/post/<int:post_id>/approve', methods=['POST'])
-@fragment_or_back('/admin/content')   # modern UI: a plain form POST goes back to the queue
+@fragment_or_back('/admin/content')
 @login_required
 def post_approve(post_id):
     post = db.session.get(Post, post_id) or abort(404)
@@ -2146,7 +2138,7 @@ def post_approve(post_id):
     task_selector('make_post', post_id=post.id)
 
     notify_about_post(post)
-    post_published(post)   # connected accounts: the author's choices go now
+    post_published(post)
 
     return _('Done')
 
@@ -2202,14 +2194,14 @@ def post_move(post_id: int):
 @bp.route("/post/search_community_suggestions", methods=['POST'])
 @login_required
 def post_search_community_suggestions():
-    # a private community's existence is not disclosed (D1111)
+    # a private community's existence is not disclosed
     q = request.form.get("which_community") or request.form.get("community") or ""
     q = q.lower()
 
     if not q or len(q) < 2:
         return ""
 
-    joined = shown_here(joined_communities(current_user.get_id()))   # follow-up F6
+    joined = shown_here(joined_communities(current_user.get_id()))
     moderating = shown_here(moderating_communities(current_user.get_id()))
     comms = []
     already_added = set()
@@ -2242,8 +2234,7 @@ def post_search_community_suggestions():
         for c in db_comms:
             comms.append(c.lemmy_link().replace('!', ''))
 
-    # A remote community's name is not filtered, and this string never goes through Jinja, so it is escaped here
-    # (D1375).
+    # A remote community's name is not filtered, and this string never goes through Jinja, so it is escaped here.
     return "".join(f"<option value='{escape(c)}'>" for c in comms)
 
 
@@ -2252,7 +2243,6 @@ def post_search_community_suggestions():
 def post_reply_report(post_id: int, comment_id: int):
     post, post_reply = post_and_reply_or_404(post_id, comment_id)
 
-    # the report page names the post
     refuse_private_community(post)
 
     form = ReportPostForm()
@@ -2316,7 +2306,7 @@ def post_reply_block_user(post_id: int, comment_id: int):
 def post_reply_block_instance(post_id: int, comment_id: int):
     post, post_reply = post_and_reply_or_404(post_id, comment_id)
 
-    # A reply may have no instance, and the caller's own is refused (D1101).
+    # A reply may have no instance, and the caller's own is refused.
     if post_reply.instance_id is None or post_reply.instance_id == current_user.instance_id:
         abort(404)
 
@@ -2368,7 +2358,6 @@ def post_reply_source(post_id: int, comment_id: int, state: str):
     
     post_reply = db.session.get(PostReply, comment_id)
 
-    # a reply this reader may not see, or with no body, is as one that does not exist (D1112)
     if post_reply is not None and (post_reply.body is None or
                                    not can_view_private(post_reply.community) or
                                    not can_view(post_reply, current_user.get_id())):
@@ -2396,11 +2385,10 @@ def post_reply_source(post_id: int, comment_id: int, state: str):
 @bp.route("/post/<int:post_id>/comment/<int:comment_id>/edit_inline", methods=["GET", "POST"])
 @login_required
 def post_reply_edit_inline(post_id: int, comment_id: int):
-    # This should be an htmx request, if not, redirect to the old form (v1.8.10 built the redirect and dropped it)
     if not request.headers.get('HX-Request'):
         return redirect(url_for('post.post_reply_edit', post_id=post_id, comment_id=comment_id))
 
-    # as the full edit page: hidden or unviewable content is 404, and the comment must be the post's (D1077)
+    # as the full edit page: hidden or unviewable content is 404, and the comment must be the post's
     post, post_reply = post_and_reply_or_404(post_id, comment_id)
     form = EditReplyForm()
     form.language_id.choices = select_choices(languages_for_form())
@@ -2517,7 +2505,6 @@ def post_reply_delete(post_id: int, comment_id: int):
                     delete_reply(post_reply.id, SRC_WEB, None)
                     num_deleted = 1
                 else:
-                    # Moderator or admin is deleting the reply: the check above let nobody else this far
                     if form.reason.data:
                         reason = 'Deleted by mod: ' + form.reason.data
                     else:
@@ -2545,7 +2532,7 @@ def post_reply_restore(post_id: int, comment_id: int):
         elif shared_post.can_mod_post(post, current_user, 'remove and restore content'):
             was_mod_deletion = True
         else:
-            abort(403)  # D421: an author may not undo a moderator's removal
+            abort(403)  # an author may not undo a moderator's removal
         post_reply.deleted = False
         post_reply.deleted_by = None
         if not post_reply.author.bot:
@@ -2557,8 +2544,8 @@ def post_reply_restore(post_id: int, comment_id: int):
         db.session.commit()
         flash(_('Comment restored.'))
 
-        # Federate un-delete (E9: not to a local community's followers for a followers-only reply, which never
-        # reached them; a remote community, its home, is still sent it -- R-a)
+        # Not to a local community's followers for a followers-only reply, which never reached them; a remote community,
+        # its home, is still sent it.
         if not post.community.local_only and (is_open(post_reply) or not post.community.is_local()):
             delete_json = {
                 "actor": current_user.public_url(),
@@ -2626,7 +2613,7 @@ def post_reply_purge(post_id: int, comment_id: int):
 
     if not post_reply.deleted:
         abort(404)
-    if shared_reply.may_purge_reply(post_reply, current_user):   # Lemmy's admin/purge/comment asks the same
+    if shared_reply.may_purge_reply(post_reply, current_user):
         if not post_reply.has_replies():
             shared_reply.purge_reply(post_reply)
             flash(_('Comment purged.'))
@@ -2638,8 +2625,8 @@ def post_reply_purge(post_id: int, comment_id: int):
     return redirect(post.slug if post.slug else url_for('activitypub.post_ap', post_id=post.id))
 
 
-@bp.route('/post/<int:post_id>/notification', methods=['POST'])  # POST only: CSRF (D994 sibling)
-@fragment_or_back(to_post)   # modern UI P1: a plain form POST goes back to the page
+@bp.route('/post/<int:post_id>/notification', methods=['POST'])  # POST only: CSRF
+@fragment_or_back(to_post)
 @login_required
 def post_notification(post_id: int):
     refuse_invisible_ids(post_id=post_id)
@@ -2649,10 +2636,10 @@ def post_notification(post_id: int):
         abort(404)
 
 
-@bp.route('/post/<int:post_id>/mute', methods=['POST'])  # POST only: CSRF
+@bp.route('/post/<int:post_id>/mute', methods=['POST'])
 @login_required
 def post_thread_mute(post_id: int):
-    """R4: the post's thread muted, or unmuted, for the person's notifications (app.shared.post.mute_thread): the toggle
+    """The post's thread muted, or unmuted, for the person's notifications (app.shared.post.mute_thread): the toggle
     beside the replies bell, swapped in place by htmx, or back to the post without it."""
     refuse_invisible_ids(post_id=post_id)
     post = Post.query.filter_by(id=post_id, deleted=False).first()
@@ -2664,8 +2651,8 @@ def post_thread_mute(post_id: int):
     return redirect(url_for('activitypub.post_ap', post_id=post.id))
 
 
-@bp.route('/post_reply/<int:post_reply_id>/notification', methods=['POST'])  # POST only: CSRF (D994 sibling)
-@fragment_or_back(to_reply)   # modern UI P1: a plain form POST goes back to the page
+@bp.route('/post_reply/<int:post_reply_id>/notification', methods=['POST'])  # POST only: CSRF
+@fragment_or_back(to_reply)
 @login_required
 def post_reply_notification(post_reply_id: int):
     refuse_invisible_ids(reply_id=post_reply_id)
@@ -2735,8 +2722,6 @@ def post_block_image_purge_posts(post_id: int):
 
         flash(_('%(count)s posts deleted.', count=len(post_ids)))
 
-        # `?referrer=` arrives from the hidden field the block-image form
-        # forwards; user-supplied either way. See the sibling site above.
         ref = safe_redirect_target(request.args.get('referrer'), '')
         if ref and '/post/' not in ref:
             return redirect(ref)
@@ -2746,7 +2731,7 @@ def post_block_image_purge_posts(post_id: int):
 
     posts = Post.query.filter(Post.id.in_(posts_with_blocked_images()), Post.deleted == False).\
         order_by(desc(Post.posted_at)).all()
-    # D2: an admin may act on a followers-only post they cannot view, but the page (its <head>'s oEmbed link names the
+    # an admin may act on a followers-only post they cannot view, but the page (its <head>'s oEmbed link names the
     # post's title) does not describe it to them
     return render_template('post/post_block_image_purge_posts.html',
                            post=post if can_view(post, current_user.id) else None, posts=posts,
@@ -2764,7 +2749,7 @@ def post_view_voting_activity(post_id: int):
 
         post_title = post.title
         upvoters = (
-            without_local_only_actors(db.session.query(User, PostVote), User)   # no voter hidden here (follow-up F6)
+            without_local_only_actors(db.session.query(User, PostVote), User)
             .join(PostVote, PostVote.user_id == User.id)
             .filter(PostVote.post_id == post_id, PostVote.effect == 1.0)
             .order_by(PostVote.created_at)
@@ -2794,7 +2779,7 @@ def post_reply_view_voting_activity(comment_id: int):
 
         reply_text = post_reply.body
         upvoters = (
-            without_local_only_actors(db.session.query(User, PostReplyVote), User)   # no voter hidden here (follow-up F6)
+            without_local_only_actors(db.session.query(User, PostReplyVote), User)
             .join(PostReplyVote, PostReplyVote.user_id == User.id)
             .filter(PostReplyVote.post_reply_id == comment_id, PostReplyVote.effect == 1.0)
             .order_by(PostReplyVote.created_at)
@@ -2832,7 +2817,7 @@ def post_fixup_from_remote(post_id: int):
             post.domain_id = post.image_id = post.url = None
             db.session.commit()
             update_json = {'type': 'Update', 'object': remote_post_json}
-            if update_post_from_activity(post, update_json) is False:   # refused, so the post stays as it was
+            if update_post_from_activity(post, update_json) is False:
                 post.domain_id, post.image_id, post.url = before
                 db.session.commit()
             elif before[1]:
@@ -2847,15 +2832,15 @@ def post_fixup_from_remote(post_id: int):
 def post_cross_post(post_id: int):
     post = db.session.get(Post, post_id) or abort(404)
 
-    # the page names the post (D1109)
+    # the page names the post, and a followers-only post is never cross-posted
     refuse_post_page(post)
     if not is_open(post):
-        abort(404)      # a followers-only post is never cross-posted
+        abort(404)
 
     form = CrossPostForm()
 
     if form.validate_on_submit():
-        # search_for_community needs a server, and this form's suggestions omit a local community's (D1114)
+        # search_for_community needs a server, and this form's suggestions omit a local community's
         search = form.which_community.data.lower().strip()
         if '@' not in search:
             search += f'@{current_app.config["SERVER_NAME"]}'
@@ -2884,7 +2869,7 @@ def post_cross_post(post_id: int):
         breadcrumb.url = '/communities'
         breadcrumbs.append(breadcrumb)
 
-        # a cookie may hold anything, or an id that no longer resolves (D1110)
+        # a cookie may hold anything, or an id that no longer resolves
         remembered = request.cookies.get('cross_post_community_id')
         if remembered:
             try:
@@ -2912,7 +2897,7 @@ def preview():
     if preview_top:
         oob_target = oob_target + "top_"
 
-    if preview_type and preview_type.startswith("comment"):   # no type is no preview kind, not a 500
+    if preview_type and preview_type.startswith("comment"):
         oob_target = oob_target + "comment_preview_"
         if preview_top:
             target_id = "#textarea_comment_to_preview"
@@ -2950,7 +2935,7 @@ def show_post_ical(post_id: int):
         if post.type != POST_TYPE_EVENT:
             abort(404)
 
-        # This route has no access decorator, and a post may claim to be an event without an Event row (D1105).
+        # This route has no access decorator, and a post may claim to be an event without an Event row.
         refuse_post_page(post)
         if post.event is None:
             abort(404)
@@ -2970,8 +2955,8 @@ def show_post_ical(post_id: int):
                                       f"BEGIN:VCALENDAR\nX-WR-CALNAME:{escape(post.title)}\nX-WR-TIMEZONE:UTC")
         resp = make_response(ical_data)
         resp.headers['Content-Disposition'] = 'inline; filename="' + slugify(post.title) + '.ics"'
-        # cache for 1 hour; only in the reader's own cache when logged in, since that calendar can hold local-only
-        # events (and private-instance ones) a shared cache would replay to the next reader of the URL
+        # only in the reader's own cache when logged in: that calendar can hold local-only (and private-instance) events
+        # a shared cache would replay to the next reader of the URL
         resp.headers['Cache-Control'] = f"{'private' if current_user.is_authenticated else 'public'}, max-age=3600"
         resp.mimetype = 'text/calendar'
         return resp
@@ -3000,7 +2985,7 @@ def _ai_verdict(answer) -> dict | None:
 @bp.route('/post/<int:post_id>/check_ai', methods=['POST'])
 @login_required
 def post_check_ai(post_id):
-    # login_required because this sends an outbound request to the detector (D1107)
+    # login_required because this sends an outbound request to the detector
     post = db.session.get(Post, post_id) or abort(404)
     refuse_invisible(post)
     refuse_private_community(post)
@@ -3019,7 +3004,7 @@ def post_check_ai(post_id):
                 verdicts.append(dict(attachment, label='Link', offer_flag=False))
             return render_template('post/_ai_check_result.html', post=post, blocked=False, verdicts=verdicts)
 
-        # no verdict (D1113)
+        # no verdict
         return ''
     else:
         return _('Not configured.')
@@ -3051,7 +3036,7 @@ def post_set_read(post_id):
 @bp.route('/post_reply/<int:post_reply_id>/check_ai', methods=['POST'])
 @login_required
 def post_reply_check_ai(post_reply_id):
-    # login_required because this sends an outbound request to the detector (D1107)
+    # login_required because this sends an outbound request to the detector
     post_reply = db.session.get(PostReply, post_reply_id) or abort(404)
     refuse_invisible(post_reply)
     refuse_private_community(post_reply.post)
@@ -3065,7 +3050,7 @@ def post_reply_check_ai(post_reply_id):
                 return render_template('post/_ai_check_result.html', post_reply=post_reply, blocked=False, reply=True,
                                        verdicts=[dict(verdict, label=None, offer_flag=False)])
 
-            # no verdict (D1113)
+            # no verdict
             return ''
         else:
             return _('Body text is too short to be sure.')
@@ -3074,22 +3059,22 @@ def post_reply_check_ai(post_reply_id):
 
 
 @bp.route('/post_reply/<int:post_reply_id>/choose_answer', methods=['POST'])
-@fragment_or_back(to_reply)   # modern UI: a plain form POST goes back to the page
+@fragment_or_back(to_reply)
 @login_required
 def post_reply_choose_answer(post_reply_id):
     post_reply = db.session.get(PostReply, post_reply_id) or abort(404)
     refuse_invisible(post_reply)
-    choose_answer(post_reply_id, src=SRC_WEB)   # signed in: login_required refused anyone else
+    choose_answer(post_reply_id, src=SRC_WEB)
     return _('Done')
 
 
 @bp.route('/post_reply/<int:post_reply_id>/unchoose_answer', methods=['POST'])
-@fragment_or_back(to_reply)   # modern UI: a plain form POST goes back to the page
+@fragment_or_back(to_reply)
 @login_required
 def post_reply_unchoose_answer(post_reply_id):
-    post_reply = db.session.get(PostReply, post_reply_id) or abort(404)  # D1357
+    post_reply = db.session.get(PostReply, post_reply_id) or abort(404)
     refuse_invisible(post_reply)
-    unchoose_answer(post_reply_id, src=SRC_WEB)   # signed in: login_required refused anyone else
+    unchoose_answer(post_reply_id, src=SRC_WEB)
     return _('Done')
 
 
@@ -3101,14 +3086,12 @@ def post_share_mastodon(post_id):
     form = ShareMastodonForm()
     if form.validate_on_submit():
         # the value becomes the redirect's host, so it must be a bare hostname: no scheme, path, credentials or port
-        # (D1121)
         domain = form.domain.data.strip().lower()
         if not re.fullmatch(r'[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+',
                             domain):
             flash(_('That is not a domain name.'), 'error')
             return redirect(url_for('post.post_share_mastodon', post_id=post.id))
 
-        # `post.slug` is None until the post has one
         post_url = post.slug if post.slug else url_for('activitypub.post_ap',
                                                        post_id=post.id)
         # encoded: a title with & or # in it would otherwise end the text early or start the fragment
@@ -3122,7 +3105,7 @@ def post_share_mastodon(post_id):
     return render_template('generic_form.html', form=form, title=_('Share on Mastodon'))
 
 
-MAX_MEASURED_DIMENSION = 100_000   # pixels; past any real image or video
+MAX_MEASURED_DIMENSION = 100_000
 
 
 @bp.route('/post_image/<int:fid>/set_dimensions', methods=['POST'])

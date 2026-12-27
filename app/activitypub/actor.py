@@ -20,12 +20,12 @@ from app.models import User, Community, Feed, Blocklist
 from app.local_names import find_local_user, local_named  # noqa: F401 -- find_local_user is this module's too
 from app.storefront import acting_domain
 from app.utils import utcnow, low_value_reposters
-import app.shared.blocklist as shared_blocklist   # the module: it reaches this one through app.activitypub
+import app.shared.blocklist as shared_blocklist
 
 
 def schedule_actor_refresh(actor, override=False):
-    """Schedule an async refresh of actor data if needed. A gone Group is never refetched (final review M3): its
-    origin answers 410, which stamps no ap_fetched_at, so every lookup would schedule one more wasted fetch."""
+    """Schedule an async refresh of actor data if needed. A gone Group is never refetched: its origin answers 410, which
+    stamps no ap_fetched_at, so every lookup would schedule one more wasted fetch."""
     if isinstance(actor, Community) and actor.is_gone():
         return
     if not actor.is_local() and (
@@ -46,7 +46,7 @@ def schedule_actor_refresh(actor, override=False):
 
 
 def fetch_remote_actor_data(url: str, retry=False, retry_count=1):
-    """Fetch actor data. Only a housekeeping Celery task passes retry: the inbox and web requests must not sleep (D775)."""
+    """Fetch actor data. Only a housekeeping Celery task passes retry: the inbox and web requests must not sleep."""
     if not retry:
         retry_count = 0
     for attempt in range(retry_count + 1):
@@ -61,7 +61,7 @@ def fetch_remote_actor_data(url: str, retry=False, retry_count=1):
 
             elif response.status_code == 401:
                 signed_response = None
-                try:   # MissingInstanceKey is caught below with the rest: no key, no signed fetch
+                try:   # a missing key is caught below with the rest: no key, no signed fetch
                     private_key, key_id = instance_actor_signing(acting_domain())
                     signed_response = signed_get_request(url, private_key, key_id)
                     try:
@@ -105,7 +105,7 @@ def fetch_remote_actor_data(url: str, retry=False, retry_count=1):
 
 
 def fetch_actor_from_webfinger(address: str, server: str, retry=False):
-    """Fetch actor data using webfinger protocol. Sleeps and retries only when retry is passed (D775)."""
+    """Fetch actor data using webfinger protocol. Sleeps and retries only when retry is passed."""
     try:
         webfinger_data = get_request(f"https://{server}/.well-known/webfinger",
                                      params={'resource': f"acct:{address}@{server}"}, retry=retry)
@@ -171,7 +171,7 @@ def create_actor_from_remote(actor_address: str, community_only=False,
             return None
         actor_json = fetch_actor_from_webfinger(address, server, retry=retry)
         if actor_json:
-            handle = canonical_handle(actor_json, address, server)   # interop C1 item 9
+            handle = canonical_handle(actor_json, address, server)
             if handle is None:
                 return None
             address, server, actor_json = handle   # the origin's document, never an alias's copy
@@ -179,7 +179,7 @@ def create_actor_from_remote(actor_address: str, community_only=False,
     if actor_json:
         actor_model = actor_json_to_model(actor_json, address, server)
         if community_only and isinstance(actor_model, User):
-            actor_model = podcast_community_for(actor_model)  # D24: a podcast's Community twin, None once banned
+            actor_model = podcast_community_for(actor_model)  # a podcast's Community twin, None once banned
 
         if community_only and not isinstance(actor_model, Community):
             return None

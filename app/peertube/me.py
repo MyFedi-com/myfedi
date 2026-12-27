@@ -1,6 +1,6 @@
-"""The signed-in person as PeerTube's apps read and change it (spec 2026-11-09-peertube-login-design §3): GET and PUT
-users/me. Every field the official app requires is there; each setting PieFed has not got is PeerTube's default,
-the welcome and setup prompts answered as already seen."""
+"""The signed-in person as PeerTube's apps read and change it: GET and PUT users/me. Every field the official app
+requires is there; each setting PieFed has not got is PeerTube's default, the welcome and setup prompts answered as
+already seen."""
 import hashlib
 
 from flask import g, jsonify, request
@@ -25,14 +25,12 @@ PASSWORD_REFUSALS = {'incorrect_login': 'The current password is not right',
                      'missing_totp_secret': 'No two-factor request is waiting',
                      'totp_already_enabled': 'Two-factor authentication is already on',
                      'couldnt_update_user': 'The first account cannot be deleted'}
-# R1: a request that is not re-authenticated (no current password, a wrong one, no code or a wrong one) is forbidden
+# Refusals that mean the request was not re-authenticated: a 403
 REAUTHENTICATION_REFUSALS = ('incorrect_login', 'missing_totp_token', 'incorrect_totp_token')
 
 MAX_DISPLAY_NAME, MAX_DESCRIPTION = 120, 5000
 NSFW_POLICIES = {0: 'display', 1: 'do_not_list'}   # PieFed's hide_nsfw; its blur and fade are PeerTube's blur
-# PeerTube's notification settings mapped onto PieFed's switches (R6, spec 2026-11-30-peertube-pixelfed-completion
-# §12.4): the events PieFed makes a notification of (the web bit, 1), each also emailed (2) exactly when the person's
-# unread digest is on (`email_unread`, which mails every kind); the rest it never notifies of (0)
+# The events PieFed makes a notification of, then those it never does
 NOTIFIED_EVENTS = ('newCommentOnMyVideo', 'commentMention', 'newFollow', 'abuseAsModerator',
                    'videoAutoBlacklistAsModerator', 'newUserRegistration')
 SILENT_EVENTS = ('newVideoFromSubscription', 'blacklistOnMyVideo', 'myVideoPublished', 'myVideoImportFinished',
@@ -43,12 +41,14 @@ WEB, EMAIL = 1, 2
 
 
 def notification_settings(user: User) -> dict:
+    """PeerTube's notification settings from PieFed's: a kind PieFed notifies of is on, and emailed when the person's
+    unread digest is on, the one switch there is; the rest are off."""
     notified = WEB | (EMAIL if user.email_unread else 0)
     return {**dict.fromkeys(NOTIFIED_EVENTS, notified), **dict.fromkeys(SILENT_EVENTS, 0)}
 
 def owned_channels(user: User) -> list[Community]:
     """The person's channels in PeerTube's terms: the communities they own, and the video communities they may upload
-    to as a moderator (app.shared.media.can_upload_media, W2.3), so the app offers each one an upload goes to."""
+    to as a moderator (app.shared.media.can_upload_media), so the app offers each one an upload goes to."""
     mine = db.session.query(Community).join(CommunityMember, CommunityMember.community_id == Community.id).filter(
         CommunityMember.user_id == user.id, CommunityMember.is_banned == False,
         or_(CommunityMember.is_owner == True,
@@ -59,12 +59,13 @@ def owned_channels(user: User) -> list[Community]:
 
 
 def _role(user: User) -> dict:
+    """PeerTube's role: Administrator for an admin, else User."""
     return {'id': 0, 'label': 'Administrator'} if user.is_admin() else {'id': 2, 'label': 'User'}
 
 
 def me(user: User, with_email: bool) -> dict:
-    """`with_email` only for a token from this domain's PeerTube local client, which the person gave their password
-    to: another app's token reads users/me too but was never trusted with the address (security review 2026-11-09)."""
+    """`with_email` only for a token from this domain's PeerTube local client, which the person gave their password to:
+    another app's token reads users/me too but was never trusted with the address."""
     when = entities.timestamp(user.created or entities.EPOCH)
     return {
         'id': user.id, 'username': user.user_name, 'email': (user.email or '') if with_email else '',
@@ -85,10 +86,12 @@ def me(user: User, with_email: bool) -> dict:
 @bp.route('/api/v1/users/me')
 @signed_in()
 def get_me():
+    """The person as the app sees them, with their address only for PeerTube's own local client."""
     return jsonify(me(g.oauth_user, g.oauth_token.app.client_id == tokens.local_client_id()))
 
 
 def _text(fields: dict, name: str, limit: int) -> str | None:
+    """`fields[name]` trimmed, None when absent; ValueError when it is not text within `limit`."""
     value = fields.get(name)
     if value is None:
         return None
@@ -101,14 +104,15 @@ def _text(fields: dict, name: str, limit: int) -> str | None:
 @signed_in('write')
 def update_me():
     """The display name and description change; PeerTube's player and modal settings, which PieFed has not got, are
-    taken and left as they are, as PeerTube leaves a field it does not know."""
+    taken and left as they are, as PeerTube leaves a field it does not know. A new password needs the current one, and
+    the two-factor code when that is on."""
     fields = _fields()
     try:
         display_name = _text(fields, 'displayName', MAX_DISPLAY_NAME)
         description = _text(fields, 'description', MAX_DESCRIPTION)
     except ValueError as invalid:
         return problem(400, 'invalid_request', f'{invalid} is too long or not text')
-    if 'password' in fields:   # PeerTube's change-password form: re-authenticated first (R1, app.shared.account)
+    if 'password' in fields:
         try:
             shared_account.change_password(g.oauth_user, fields.get('currentPassword'), fields.get('password'),
                                            code=_otp(fields))
@@ -122,10 +126,10 @@ def update_me():
 @bp.route('/api/v1/users/me', methods=['DELETE'])
 @signed_in('write')
 def delete_me():
-    """The person's own account deleted, as its settings page deletes it (app.shared.account.delete_account), only by
-    a request that re-authenticates (R1): `currentPassword` and, with two-factor login on, its code (`x-peertube-otp`
-    or `otpToken`). PeerTube's own form sends no password, so it is refused (403) and the account stays; the first
-    account is never deleted."""
+    """The person's own account deleted, as its settings page deletes it (app.shared.account.delete_account), only by a
+    request that re-authenticates: `currentPassword` and, with two-factor login on, its code (`x-peertube-otp` or
+    `otpToken`). PeerTube's own form sends no password, so it is refused (403) and the account stays; the first account
+    is never deleted."""
     fields = _fields()
     try:
         shared_account.delete_account(g.oauth_user, fields.get('currentPassword'), _otp(fields))
@@ -140,8 +144,9 @@ def _otp(fields: dict):
 
 
 def _refusal(refused: Exception):
-    """A refusal in PeerTube's problem shape: 403 when the request was not re-authenticated (R1), 400 otherwise."""
-    if isinstance(refused, HTTPException):   # the limiter's 429 stays a 429, not a wrong password
+    """A refusal in PeerTube's problem shape: 403 when the request was not re-authenticated, 400 otherwise. A rate
+    limit's 429 is raised again as itself."""
+    if isinstance(refused, HTTPException):
         raise refused
     reason = str(refused)
     status, code = (403, 'forbidden') if reason in REAUTHENTICATION_REFUSALS + ('couldnt_update_user',) \
@@ -150,7 +155,7 @@ def _refusal(refused: Exception):
 
 
 def _own(user_id: int):
-    """Two-factor login is set up for oneself alone, by any app the request re-authenticates (R1)."""
+    """Two-factor login is set up for oneself alone, by any app the request re-authenticates."""
     if user_id != g.oauth_user.id:
         return problem(403, 'forbidden', 'You can only change your own account')
     return None
@@ -191,7 +196,7 @@ def two_factor_confirm(user_id):
         shared_account.totp_enable(g.oauth_user, fields.get('otpToken'))
     except HTTPException:
         raise
-    except Exception as refused:   # a code from the new secret: no re-authentication, which the request had
+    except Exception as refused:
         return problem(400, 'invalid_request', PASSWORD_REFUSALS.get(str(refused), str(refused)))
     return '', 204
 
@@ -214,6 +219,7 @@ def two_factor_disable(user_id):
 
 
 def _fields() -> dict:
+    """The request's JSON object, or its form when it sent none."""
     body = request.get_json(silent=True)
     return body if isinstance(body, dict) else request.form.to_dict()
 
@@ -226,18 +232,19 @@ def get_notification_settings():
 
 
 def _bitmask(value) -> int | None:
+    """A setting's value as its bits, or None when it is not one."""
     return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= WEB | EMAIL else None
 
 
 @bp.route('/api/v1/users/me/notification-settings', methods=['PUT'])
 @signed_in('write')
 def update_notification_settings():
-    """Only what a switch changes (R6): the email bit of the notified events, all together, sets `email_unread`.
-    Anything else is refused, and nothing changes."""
+    """Only what a switch changes: the email bit of the notified events, all together, sets `email_unread`. Anything
+    else is refused, and nothing changes."""
     body = request.get_json(silent=True)
     if isinstance(body, dict):
         fields = body
-    elif not request.is_json:   # a form's values are text
+    elif not request.is_json:
         fields = {name: int(value) if value.isdigit() else value for name, value in request.form.to_dict().items()}
     else:
         fields = None

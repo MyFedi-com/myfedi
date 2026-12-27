@@ -1,4 +1,5 @@
-{# A post's gallery: a gallery post's pictures (spec 2026-11-01 G-7), or the images beside a link #}
+{# A post's pictures, each a link to the full image that the lightbox opens: a gallery post's, or the images beside a
+   link. Included by post/_post_full.html. #}
 {% set blur_images = post.blur_images(current_user) -%}
 {% for gallery_image in post.gallery_pictures() -%}
     <a href="{{ gallery_image.view_url(resize=low_bandwidth) }}" rel="nofollow ugc" class="post_gallery_image" data-caption="{{ gallery_image.alt_text if gallery_image.alt_text }}">

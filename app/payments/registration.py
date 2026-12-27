@@ -1,8 +1,8 @@
-"""A paid domain's first fee (M10). The account is made pending and can't log in, and only a verified webhook activates it.
+"""A paid domain's first fee. The account is made pending and can't log in, and only a verified webhook activates it.
 
-No mail goes out until the fee is paid, so an unpaid signup can't be used to send mail to a stranger (plan S13). Somebody
-who abandons the provider's page comes back by logging in: the right password leads to a new checkout, with no session
-(S14). Whoever doesn't pay is removed by `remove_unpaid_registrations` (S16).
+No mail goes out until the fee is paid, so an unpaid signup can't be used to send mail to a stranger. Somebody who
+abandons the provider's page comes back by logging in: the right password leads to a new checkout, with no session.
+Whoever doesn't pay is removed by `remove_unpaid_registrations`.
 """
 from datetime import timedelta
 
@@ -23,12 +23,12 @@ from app.storefront import current_storefront, paid_registration
 from app.usage_stats import mark_error_page
 from app.utils import get_task_session, patch_db_session, render_template
 
-UNPAID_ACCOUNT_HOURS = 48   # a checkout lasts less (Adapter.checkout), so nobody can pay for an account that is gone
+UNPAID_ACCOUNT_HOURS = 48   # a checkout lasts less, so nobody can pay for an account that is gone
 
 
 def registration_tiers() -> list[Offer]:
     """What signing up here may pay for, while it can be paid for: every subscription on offer here in the group of the
-    domain's own (paid membership plan M3). None on any other kind of domain, or while its own isn't on offer."""
+    domain's own. None on any other kind of domain, or while its own isn't on offer."""
     storefront = current_storefront()
     if not paid_registration(storefront):
         return []
@@ -40,7 +40,7 @@ def registration_tiers() -> list[Offer]:
 
 
 def joinable_tier_ids(site) -> frozenset[int]:
-    """The offers a visitor here is asked to join for, not to log in for (plan M6): the tiers, while registering is open."""
+    """The offers a visitor here is asked to join for, not to log in for: the tiers, while registering is open."""
     if site is None or site.registration_mode == 'Closed':
         return frozenset()
     return frozenset(offer.id for offer in registration_tiers())
@@ -55,13 +55,12 @@ def registration_offer(chosen: int | None = None) -> Offer | None:
 
 def registration_checkout(user: User):
     """To the provider's page, for a pending account, for the tier it chose. What registering and logging in both lead
-    to."""
+    to. The code given at registering is reserved for this checkout; one that can no longer be used is explained, and
+    the full price applies. A provider that is down is a 503 page, its reason only in the log."""
     offer = registration_offer(user.pending_offer_id)
     try:
         if offer is None:
             raise ProviderError('nothing to pay for')
-        # The code given at /register, reserved for this checkout; one that can no longer be used is told, with why
-        # and its date, and the full price applies (D1; plan 2026-11-16 X5)
         code = db.session.get(PromoCode, user.pending_promo_code_id) if user.pending_promo_code_id else None
         discount = code if code is not None and usable(code) and reserve(user, code, offer) is not None else None
         lapsed = lapse_of(code, user, offer) or Lapsed(code.code, 'not_for_this', None) \
@@ -72,14 +71,14 @@ def registration_checkout(user: User):
             offer, user, url_for('payments.result', result='success', _external=True),
             url_for('payments.result', result='failure', _external=True), discount=discount)
         if lapsed is not None:
-            user.pending_promo_code_id = None   # held no longer
+            user.pending_promo_code_id = None
             db.session.commit()
         return render_template('payments/summary.html', title=_('Before you pay'),
                                summary=summarise(offer, user, discount, url, lapsed), pay_url=url, back_url=None)
-    except ProviderError as error:   # the joiner sees only that it is down; the log says why, for the operator
+    except ProviderError as error:
         current_app.logger.warning(f'Registration checkout for offer {offer.id if offer else None} '
                                    f'({offer.provider_kind if offer else None}) by user {user.id} failed: {error}')
-        mark_error_page()   # a 503: not a visit, so no usage beacon
+        mark_error_page()
         return render_template('generic_message.html', title=_('Create new account'),
                                message=_('The payment provider is unavailable at the moment. Your account is saved: log in '
                                          'within two days to try again.')), 503

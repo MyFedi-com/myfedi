@@ -1,4 +1,4 @@
-"""An admin's text for an email, filled in for one recipient (spec 2026-11-24-admin-messaging D5-D9)."""
+"""An admin's text for an email, filled in for one recipient."""
 import html
 import re
 from typing import NamedTuple
@@ -11,23 +11,22 @@ from app.tables.admin_messages import EmailTemplate
 from app.storefront_links import storefront_html
 from app.utils import markdown_to_html
 
-# `{{` and `}}` are literal braces (D6); `{name}` is a placeholder. One pattern, so a scan left to right sees `{{name}}`
-# as two literal braces round a word, not as a placeholder.
+# `{{` and `}}` are literal braces; `{name}` is a placeholder. One pattern, so a scan left to right sees `{{name}}` as
+# two literal braces round a word, not as a placeholder.
 _TOKEN = re.compile(r'\{\{|\}\}|\{([a-z_]+)\}')
-# What Markdown leaves of a placeholder it percent-encoded inside a link (D7).
+# What Markdown leaves of a placeholder it percent-encoded inside a link
 _ENCODED = re.compile(r'%7B([a-z_]+)%7D', re.IGNORECASE)
-# HTML as tags and the text between them, to tell an attribute's value from text (D7).
 _TAG = re.compile(r'(<[^>]*>)')
 _ANCHOR_OPEN = re.compile(r'<a[\s>]', re.IGNORECASE)
 _ANCHOR_CLOSE = re.compile(r'</a\s*>', re.IGNORECASE)
 # What may follow a link that stands on its own in the text: a space, the end, or a full stop and the like before one
 _AFTER_ALONE = re.compile(r'(\s|$|[.,;:!?](\s|$))')
-LINKS = ('url', 'secret')   # placeholder kinds that are links
+LINKS = ('url', 'secret')
 
 
 def secret_fits(text: str, start: int, end: int) -> bool:
-    """Whether a secret link (one that carries a token, D23) at text[start:end] stands as a link of its own: on its own
-    between spaces, or the whole target of a Markdown link that is not an image. Anywhere else it could be sent to
+    """Whether a secret link (one that carries a sign-in token) at text[start:end] stands as a link of its own: on its
+    own between spaces, or the whole target of a Markdown link that is not an image. Anywhere else it could be sent to
     somebody else's server, inside their URL or in an image's address."""
     before, after = text[:start], text[end:]
     if before.endswith('](') and after.startswith(')'):
@@ -37,6 +36,7 @@ def secret_fits(text: str, start: int, end: int) -> bool:
 
 
 class Mail(NamedTuple):
+    """One recipient's finished email: its subject and both parts."""
     subject: str
     text_body: str
     html_body: str
@@ -50,11 +50,12 @@ class Value(NamedTuple):
 
 
 def placeholders_in(text: str) -> set:
+    """The names of the placeholders `text` uses."""
     return {match.group(1) for match in _TOKEN.finditer(text or '') if match.group(1)}
 
 
 def problems(placeholders: tuple, subject: str, body: str) -> list:
-    """Why this text cannot be saved (D6): placeholders it may not use, and required ones it leaves out."""
+    """Why this text cannot be saved:: placeholders it may not use, and required ones it leaves out."""
     allowed = {p.name for p in placeholders}
     used = placeholders_in(subject) | placeholders_in(body)
     found = [f'{{{name}}} is not a placeholder this email has' for name in sorted(used - allowed)]
@@ -72,8 +73,8 @@ def problems(placeholders: tuple, subject: str, body: str) -> list:
 
 
 def fill_text(text: str, values: dict, kinds: dict | None = None) -> str:
-    """The subject or the text part: values as they are. A secret link anywhere but as a link of its own is left out
-    (D23): what saving refuses, kept out of a row written some other way too."""
+    """The subject or the text part: values as they are. A secret link anywhere but as a link of its own is left out:
+    what saving refuses, kept out of a row written some other way too."""
     kinds = kinds or {}
 
     def one(match):
@@ -89,6 +90,7 @@ def fill_text(text: str, values: dict, kinds: dict | None = None) -> str:
 
 
 def _escaped(values: dict, name: str, original: str) -> str:
+    """The value of `name` for the HTML part, escaped unless code made its HTML; `original` when it has none."""
     value = values.get(name)
     if value is None:
         return original
@@ -97,7 +99,7 @@ def _escaped(values: dict, name: str, original: str) -> str:
 
 def _in_tag(chunk: str, values: dict, kinds: dict) -> str:
     """A tag with values put in its attributes. A secret link only as the whole href of a link, and nowhere else in a
-    tag: not in an image's address, not inside another URL (D23)."""
+    tag: not in an image's address, not inside another URL."""
     anchor = _ANCHOR_OPEN.match(chunk) is not None
 
     def href(match):
@@ -119,8 +121,8 @@ def _in_tag(chunk: str, values: dict, kinds: dict) -> str:
 
 
 def fill_html(rendered: str, values: dict, kinds: dict) -> str:
-    """Rendered HTML with values put in (D7): escaped in a tag's attributes and in text; a link on its own in text
-    becomes a link to itself, one already inside a link stays text."""
+    """Rendered HTML with values put in: escaped in a tag's attributes and in text; a link on its own in text becomes a
+    link to itself, one already inside a link stays text."""
     out, in_anchor = [], False
     for chunk in _TAG.split(rendered):
         if chunk.startswith('<') and chunk.endswith('>'):
@@ -145,30 +147,31 @@ def fill_html(rendered: str, values: dict, kinds: dict) -> str:
 
 def compose(subject: str, body: str, placeholders: tuple, values: dict, unsubscribe_url: str | None = None,
             unsubscribe_label: str | None = None) -> Mail:
-    """An admin's subject and Markdown body for one recipient, in the layout round every such email (D9). Call it
-    under the recipient's storefront: links move onto their domain."""
+    """An admin's subject and Markdown body for one recipient, in the layout round every such email. Call it under the
+    recipient's storefront: links move onto their domain."""
     kinds = {p.name: p.kind for p in placeholders}
     allowed = {p.name for p in placeholders}
     values = {name: value for name, value in values.items() if name in allowed}
-    # The HTML's own braces are rendered first and filled after, so a value is never read as Markdown (D7).
+    # The HTML's own braces are rendered first and filled after, so a value is never read as Markdown.
     content_html = fill_html(storefront_html(markdown_to_html(body)) or '', values, kinds)
     content_text = fill_text(body, values, kinds)
     text_body = render_template('email/override.txt', content=content_text, unsubscribe_url=unsubscribe_url,
                                 unsubscribe_label=unsubscribe_label)
     html_body = render_template('email/override.html', content=content_html, unsubscribe_url=unsubscribe_url,
                                 unsubscribe_label=unsubscribe_label)
-    # never a secret link in the subject (D23), which saving refuses too
+    # Never a secret link in the subject, which saving refuses too
     in_subject = {name: value for name, value in values.items() if kinds.get(name) != 'secret'}
     return Mail(fill_text(subject, in_subject).replace('\n', ' ').strip(), text_body, html_body)
 
 
 def override(key: str) -> EmailTemplate | None:
+    """The admin's text for the built-in email `key`, or None when the bundled one is used."""
     return db.session.get(EmailTemplate, key)
 
 
 def overridden(key: str, values: dict, unsubscribe_url: str | None = None,
                unsubscribe_label: str | None = None) -> Mail | None:
-    """The email `key` in the admin's words for one recipient, or None to send the bundled one (D3)."""
+    """The email `key` in the admin's words for one recipient, or None to send the bundled one."""
     row = override(key)
     if row is None:
         return None

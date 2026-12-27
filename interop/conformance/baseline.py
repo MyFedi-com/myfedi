@@ -5,25 +5,27 @@ import sys
 from pathlib import Path
 from typing import Literal
 
-Outcome = Literal['passed', 'failed', 'skipped', 'error', 'inapplicable', 'cantTell', 'missing']   # inapplicable and cantTell are
-# EARL's own, for aptest; missing is a test a feditest plan names that its session never ran
+Outcome = Literal['passed', 'failed', 'skipped', 'error', 'inapplicable', 'cantTell', 'missing']
+# inapplicable and cantTell are EARL's own, for aptest; missing is a test a feditest plan names that its session never ran
 
 BASELINE = Path(__file__).with_name('baseline.json')
 EARL_OUTCOMES: dict[str, Outcome] = {
     'passed': 'passed', 'failed': 'failed', 'inapplicable': 'inapplicable', 'cantTell': 'cantTell',
 }
-TESTS_DIR = '/opt/feditest-tests-fediverse/tests/'   # the pinned feditest-tests-fediverse checkout in the runner image
+TESTS_DIR = '/opt/feditest-tests-fediverse/tests/'
 TAP_LINE = re.compile(r'^(not ok|ok)\b\s*(?:\d+)?\s*(?:-\s*)?(.*)$')
 TAP_SKIP = re.compile(r'\s+#\s*SKIP\b.*$', re.IGNORECASE)
 
 
 def parse_tap(text: str, prefix: str) -> dict[str, Outcome]:
+    """Outcomes from a TAP report, by `prefix`/name. Not for FediTest's own TAP, which reports a skipped test as ok:
+    parse_feditest_json reads its JSON."""
     results: dict[str, Outcome] = {}
     for line in text.splitlines():
         if line.startswith('Bail out!'):
             results[f'{prefix}/__bail__'] = 'error'
             continue
-        match = TAP_LINE.match(line)   # indented YAML diagnostics and '#' comments do not match
+        match = TAP_LINE.match(line)
         if not match:
             continue
         name = match.group(2)
@@ -102,19 +104,24 @@ def parse_feditest_locations(text: str, prefix: str) -> dict[str, str]:
 
 
 def parse_aptest_ndjson(text: str, actor: str) -> dict[str, Outcome]:
+    """Outcomes from activitypub-testing's report on one actor, one EARL assertion a line. An outcome this gate does
+    not know counts as an error."""
     results: dict[str, Outcome] = {}
     for line in text.splitlines():
         if not line.strip():
             continue
         assertion = json.loads(line)
         test = assertion['test']
-        slug = test.get('slug') or test['url'].rstrip('/').rsplit('/', 1)[-1]   # 0.16.1 writes slug; the EARL test url ends in it too
-        outcome = re.split(r'[#/]', assertion['result']['outcome'])[-1]   # a URI such as earl:passed, or the short name
+        slug = test.get('slug') or test['url'].rstrip('/').rsplit('/', 1)[-1]
+        outcome = re.split(r'[#/]', assertion['result']['outcome'])[-1]   # a URI, or the short name
         results[f'aptest/{actor}/{slug}'] = EARL_OUTCOMES.get(outcome, 'error')
     return results
 
 
 def compare(results: dict[str, Outcome], baseline: dict[str, dict], locations: dict[str, str] | None = None) -> list[str]:
+    """What keeps the gate from passing, one line each; an empty list is a pass. A baselined test must still end
+    exactly as its entry says, so an entry that is no longer needed is reported too. No results at all is a problem,
+    never a pass."""
     if not results:
         return ['no results']
     problems = []
@@ -140,10 +147,12 @@ def compare(results: dict[str, Outcome], baseline: dict[str, dict], locations: d
 
 
 class MalformedResults(Exception):
+    """A result file that is not what its suite writes. The gate fails on it instead of reading it as no failures."""
     pass
 
 
 def collect(results_dir: Path) -> tuple[dict[str, Outcome], dict[str, str]]:
+    """Every outcome in the results directory, and where each failed FediTest test failed. Raises MalformedResults."""
     results: dict[str, Outcome] = {}
     locations: dict[str, str] = {}
     for path in sorted(results_dir.glob('*.json')):
@@ -151,7 +160,7 @@ def collect(results_dir: Path) -> tuple[dict[str, Outcome], dict[str, str]]:
             try:
                 results |= parse_feditest_json(path.read_text(), path.stem)
                 locations |= parse_feditest_locations(path.read_text(), path.stem)
-            except (ValueError, KeyError, TypeError, IndexError) as e:   # json.JSONDecodeError is a ValueError
+            except (ValueError, KeyError, TypeError, IndexError) as e:
                 raise MalformedResults(f'{path.name}: not a feditest transcript ({type(e).__name__}: {e})') from e
     for path in sorted(results_dir.glob('aptest-*.ndjson')):
         try:
@@ -162,6 +171,8 @@ def collect(results_dir: Path) -> tuple[dict[str, Outcome], dict[str, str]]:
 
 
 def main(argv: list[str]) -> int:
+    """Compare the results directory named by the first argument with baseline.json, print each problem, and return the
+    exit code."""
     try:
         results, locations = collect(Path(argv[0]))
     except MalformedResults as e:

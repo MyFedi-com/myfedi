@@ -8,11 +8,12 @@ from app.payments.reward_notices import stop_again
 from app.utils import get_task_session, patch_db_session
 
 RETRY_SECONDS = 300
-MAX_RETRIES = 12   # an hour of retries: long enough for a provider's outage, and failing loudly after
+MAX_RETRIES = 12   # an hour of retries, long enough for most outages
 
 
 @celery.task(bind=True, max_retries=MAX_RETRIES, default_retry_delay=RETRY_SECONDS)
 def cancel_at_provider_task(self, kind: str, reference: str):
+    """Tell a provider to stop charging, retrying for an hour. Queue it with `cancel_at_provider`."""
     with current_app.app_context():
         session = get_task_session()
         try:
@@ -26,6 +27,8 @@ def cancel_at_provider_task(self, kind: str, reference: str):
 
 
 def cancel_at_provider(kind: str, reference: str) -> None:
+    """Tell a provider to stop charging for a subscription that has already ended here. Call it after the commit. In
+    debug mode it runs at once."""
     if current_app.debug:
         cancel_at_provider_task(kind, reference)
     else:
@@ -48,6 +51,7 @@ def stop_renewal_again_task(self, kind: str, reference: str):
 
 
 def stop_renewal_again(kind: str, reference: str) -> None:
+    """Queue `stop_renewal_again_task`, or run it at once in debug mode. Call it after the commit."""
     if current_app.debug:
         stop_renewal_again_task(kind, reference)
     else:

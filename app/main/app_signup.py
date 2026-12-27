@@ -1,4 +1,4 @@
-"""The web step of Pixelfed's in-app sign-up (ruling R5; Pixelfed v0.15.2's AppRegisterController::index, store,
+"""The web step of Pixelfed's in-app sign-up (Pixelfed v0.15.2's AppRegisterController::index, store,
 resendVerification, resendVerificationStore).
 
 The app opens /i/app-email-verify (or /i/app-email-resend) in a browser, the person gives their address, with the
@@ -19,15 +19,18 @@ from app.main import bp
 from app.shared import signup_code
 from app.utils import CaptchaField, captcha_enabled, render_template
 
-APP_RETURN = 'pixelfed://verifyEmail'   # Pixelfed's LEGACY_REDIRECT_URI, the one its app listens for
+APP_RETURN = 'pixelfed://verifyEmail'  # Pixelfed's LEGACY_REDIRECT_URI, the one its app listens for
 TITLE = _l('Sign up in the app')
 
 
 class AppSignupForm(FlaskForm):
+    """The web step of Pixelfed's in-app sign-up: the address a code is mailed to. It asks for the application answer
+    and the image captcha only when the site does."""
+
     email = EmailField(_l('Email'), validators=[DataRequired(), Email(), Length(min=5, max=255)],
                        filters=[lambda value: value.strip() if isinstance(value, str) else value],
                        render_kw={'autocomplete': 'email'})
-    # the web form's honeypot (D1134): hidden from people, filled by bots
+    # the web form's honeypot: hidden from people, filled by bots
     hp_field = StringField(render_kw={'autocomplete': 'off', 'tabindex': '-1', 'aria-hidden': 'true'})
     question = TextAreaField(_l('Why would you like to join this site?'),
                              validators=[DataRequired(), Length(min=1, max=512)])
@@ -35,8 +38,9 @@ class AppSignupForm(FlaskForm):
     submit = SubmitField(_l('Send me a code'))
 
     def __init__(self, *args, **kwargs):
+        """Drops the fields this site does not ask for."""
         super().__init__(*args, **kwargs)
-        if not captcha_enabled():   # signup_code.offered() leaves only the image captcha or none
+        if not captcha_enabled():  # signup_code.offered() leaves only the image captcha or none
             delattr(self, 'captcha')
         if g.site.registration_mode != 'RequireApplication':
             delattr(self, 'question')
@@ -45,10 +49,12 @@ class AppSignupForm(FlaskForm):
 @bp.route('/i/app-email-verify', methods=['GET', 'POST'])
 @bp.route('/i/app-email-resend', methods=['GET', 'POST'])
 def app_signup_code():
+    """The page Pixelfed's app opens to verify an address or to ask for the code again; it mails a code and links back
+    into the app. 404 when the site does not offer in-app sign-up, and for anyone signed in."""
     if not signup_code.offered() or current_user.is_authenticated:
         abort(404)
     form = AppSignupForm()
-    if request.method == 'GET' and isinstance(request.args.get('email'), str):   # the app's resend names it
+    if request.method == 'GET' and isinstance(request.args.get('email'), str):
         form.email.data = request.args['email'][:255]
     if not form.validate_on_submit():
         return render_template('auth/app_signup.html', title=TITLE, form=form)

@@ -1,10 +1,10 @@
-"""Web Push (owner ruling 2026-11-09: push notifications, a clearnet-only feature): a message encrypted for one
-subscription (RFC 8291's aes128gcm, RFC 8188) and signed by this server's VAPID key (RFC 8292), sent to the push
-service the app chose. Built on `cryptography` and PyJWT, which PieFed already has, and sent through PieFed's own
-outbound checks, so a subscription's endpoint can never reach an address the server's own fetches may not.
+"""Web Push: a message encrypted for one subscription (RFC 8291's aes128gcm, RFC 8188) and signed by this server's VAPID
+key (RFC 8292), sent to the push service the app chose. Built on `cryptography` and PyJWT, and sent through the app's
+own outbound checks, so a subscription's endpoint can never reach an address the server's own fetches may not.
 
 The VAPID key pair is made once and kept in the settings table (`vapid_private_key`); its public half is what
-/api/v2/instance and every subscription answer as `server_key`."""
+/api/v2/instance and every subscription answer as `server_key`.
+"""
 import base64
 import os
 import struct
@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDFExpand
 
-import app.extensions as app_pkg   # its pinned outbound client (app/pinned_http.py)
+import app.extensions as app_pkg
 from app.pinned_http import fetch_deadline
 from app.storefront import domain_for_host
 from app.utils import get_setting, is_invalid_get_request_uri, set_setting
@@ -29,10 +29,12 @@ TIMEOUT_SECONDS = 10
 
 
 def b64(data: bytes) -> str:
+    """Unpadded base64url, as RFC 8291 and RFC 8292 write keys."""
     return base64.urlsafe_b64encode(data).rstrip(b'=').decode()
 
 
 def unb64(text: str) -> bytes:
+    """The bytes of base64url text, padded or not."""
     return base64.urlsafe_b64decode(text + '=' * (-len(text) % 4))
 
 
@@ -44,10 +46,12 @@ def _extract(salt: bytes, ikm: bytes) -> bytes:
 
 
 def _expand(prk: bytes, info: bytes, length: int) -> bytes:
+    """HKDF-Expand (RFC 5869) with SHA-256."""
     return HKDFExpand(hashes.SHA256(), length, info).derive(prk)
 
 
 def _point(key) -> bytes:
+    """A public key as an uncompressed P-256 point."""
     return key.public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
 
 
@@ -115,8 +119,8 @@ def send(endpoint: str, p256dh: str, auth: str, payload: bytes, subject: str) ->
     not sent to, answered 410 so the caller forgets it."""
     if not acceptable_endpoint(endpoint):
         return 410
-    # the pinned client (R162): it connects to the address the guard checked, so a name that answers differently the
-    # second time (DNS rebinding) reaches nothing the check refused; and the whole exchange is held to a deadline
+    # The pinned client connects to the address the guard checked, so a name that answers differently the second time
+    # (DNS rebinding) reaches nothing the check refused; and the whole exchange is held to a deadline
     with fetch_deadline(TIMEOUT_SECONDS):
         response = app_pkg.httpx_client.post(
             endpoint, content=encrypt(payload, p256dh, auth), timeout=TIMEOUT_SECONDS, follow_redirects=False,

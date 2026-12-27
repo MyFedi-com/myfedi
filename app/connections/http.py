@@ -1,9 +1,9 @@
-"""Calls to a connected service, and what their answers mean (spec §8).
+"""Calls to a connected service, and what their answers mean.
 
-Every call goes through the shared pinned client (R162) with PieFed's user agent. An answer becomes a Transient (429,
-5xx, a network failure: worth trying again), an AuthFailed (401, 403: the member must connect again) or a Permanent
-(any other 4xx). A network failure after the request went out is a MaybeSent, a Transient the service may have acted on
-(spec 19.2). The service's own error text is kept, trimmed, for the author; no call puts a token in a URL.
+Every call goes through the shared pinned client with PieFed's user agent. An answer becomes a Transient (429, 5xx, a
+network failure: worth trying again), an AuthFailed (401, 403: the member must connect again) or a Permanent (any other
+4xx). A network failure after the request went out is a MaybeSent, a Transient the service may have acted on. The
+service's own error text is kept, trimmed, for the author; no call puts a token in a URL.
 
 An answer may come compressed (gzip or deflate). Raw and inflated bytes are both capped, so a decompression bomb is
 refused with no more than the cap held.
@@ -20,18 +20,20 @@ from app.capped_fetch import user_agent
 
 TIMEOUT = 30               # seconds, per read
 DEADLINE = 30              # seconds for a whole call
-MAX_BYTES = 1_000_000      # an answer larger than this is refused: what PieFed reads back is small JSON
-ACCEPT_ENCODING = 'gzip, deflate'   # what zlib inflates with a bounded output; not br, whose binding cannot bound it
-# failures before any of the request left: it cannot have been acted on (the pinned transport's refusals are these too)
+MAX_BYTES = 1_000_000   # what PieFed reads back is small JSON
+ACCEPT_ENCODING = 'gzip, deflate'   # zlib inflates these with a bounded output; not br, whose binding cannot bound it
+# Failures before any of the request left, the pinned transport's refusals included: it cannot have been acted on
 NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout, httpx.UnsupportedProtocol, httpx.ProxyError)
 
 
 def _retry_after(response: httpx.Response) -> int | None:
+    """How many seconds the service asks us to wait, or None. A date in the header counts as none."""
     value = response.headers.get('Retry-After', '')
     return int(value) if value.isdigit() else None
 
 
 def _message(response: httpx.Response) -> str:
+    """The status, with the service's own words where its JSON has any."""
     try:
         body = response.json()
     except ValueError:
@@ -59,6 +61,7 @@ def check(response: httpx.Response) -> httpx.Response:
 
 
 def _too_large(max_bytes: int) -> Permanent:
+    """The refusal of an answer past the cap."""
     return Permanent(f'The answer was larger than {max_bytes} bytes.')
 
 
@@ -78,6 +81,7 @@ class _BoundedInflater:
         return decompressobj(zlib.MAX_WBITS if wrapped else -zlib.MAX_WBITS)
 
     def feed(self, data: bytes) -> None:
+        """Inflate the next bytes. Raises Permanent past the cap, or for what is no such stream."""
         if not data:
             return
         self.fed = True
@@ -93,7 +97,9 @@ class _BoundedInflater:
             raise Permanent('The answer could not be decoded.') from None
 
     def finish(self) -> bytes:
-        if not self.fed:   # no body at all, as a 204 has, whatever its header says
+        """Everything inflated. Raises Permanent for a stream that ended part way; no body at all, as a 204 has, is
+        empty whatever its header says."""
+        if not self.fed:
             return b''
         if not self.decoder.eof:
             raise Permanent('The answer ended part way through.')
@@ -128,7 +134,7 @@ def fetch(method: str, url: str, max_bytes: int = MAX_BYTES, seconds: float = DE
                     inflater.feed(chunk)
     except NOT_SENT as failure:
         raise Transient(f'Could not reach the service ({type(failure).__name__}).') from None
-    except httpx.TransportError as failure:   # sent, or partly: the service may have acted on it (spec 19.2)
+    except httpx.TransportError as failure:
         raise MaybeSent(f'No answer came back from the service ({type(failure).__name__}).') from None
     content = bytes(raw) if inflater is None else inflater.finish()
     headers = [(name, value) for name, value in response.headers.items()
@@ -137,4 +143,5 @@ def fetch(method: str, url: str, max_bytes: int = MAX_BYTES, seconds: float = DE
 
 
 def call(method: str, url: str, **kwargs) -> httpx.Response:
+    """`fetch`, then `check`: for a caller that wants only a success."""
     return check(fetch(method, url, **kwargs))

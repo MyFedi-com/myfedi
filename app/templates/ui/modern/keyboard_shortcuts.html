@@ -1,6 +1,7 @@
-{#- main.keyboard_shortcuts -#}
+{#- The keyboard shortcuts, by where they work (main.keyboard_shortcuts). -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/settings.html' import section with context %}
+{# A table of (what it does, key), headed `about`. -#}
 {% macro keys(rows, about) -%}
 <table class="m-table m-table-text"><thead><tr><th scope="col">{{ about }}</th><th scope="col">{{ _('Key') }}</th></tr></thead>
   <tbody>{% for name, key in rows %}<tr><th scope="row">{{ name }}</th><td><kbd>{{ key }}</kbd></td></tr>{% endfor %}</tbody></table>

@@ -31,6 +31,7 @@ def any_email_blocks() -> bool:
 
 
 def _blocked(domain: str | None, digest: str | None) -> bool:
+    """Whether an admin blocks `domain`, a domain above it, or the address with this canonical `digest`."""
     if domain is None or not any_email_blocks():
         return False
     domains = email_address.domain_and_parents(domain)

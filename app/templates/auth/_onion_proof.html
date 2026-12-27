@@ -1,9 +1,9 @@
-{# Onion login and registration only (spec 3.7a A): the challenge onion_pow.js solves before the form is sent, and,
-   for a browser without JavaScript (or without crypto.subtle), a link to the timed wait step. After a refused proof
-   that link is shown outright: <noscript> is not rendered where an extension, not the browser, blocks scripts.
-   Every URL is relative.
-   autocomplete=off: Firefox would otherwise restore the old hidden values on reload, beside the new challenge's
-   data attributes. -#}
+{# The proof of work of the login and registration forms on the onion, and of clearnet registration where the admin
+   chose it over the image captcha (onion_guard.proof_asked): the challenge onion_pow.js solves before the form is
+   sent, and, for a browser without JavaScript (or without crypto.subtle), a link to the timed wait step. After a
+   refused proof that link is shown outright: <noscript> is not rendered where an extension, not the browser, blocks
+   scripts. Every URL is relative. autocomplete=off: Firefox would otherwise restore the old hidden values on reload,
+   beside the new challenge's data attributes. -#}
 {% if onion_proof -%}
     {{ form.pow_token(autocomplete='off') }}
     {{ form.pow_nonce(autocomplete='off', **{'data-salt': onion_proof.salt, 'data-bits': onion_proof.bits}) }}

@@ -37,8 +37,8 @@ def refuse_new_oauth_account():
     only, so a new one is refused on any other storefront, and on the primary one when registration is closed to
     the public. An existing account's login is not asked this."""
     if referral_mode_on(g.site):
-        # Spec 2026-10-31 RC5: only with the code a referral link left in the session, valid for a default-domain
-        # account (RC10) -- OAuth makes no other kind
+        # Only with the code a referral link left in the session, valid for a default-domain account: OAuth makes no
+        # other kind
         if not current_storefront().is_primary or oauth_referrer() is None:
             flash(_('Account registrations need a referral code. Open your referral link, then sign up.'), 'error')
             return redirect(url_for('auth.login'))
@@ -62,13 +62,13 @@ def handle_user_verification(user, oauth_id_key, token, ip, country, user_info):
         email = user_info.get('email')
         username = user_info.get('username', '')
 
-        # Mastodon's `accounts/verify_credentials` gives no email (D1143).
+        # Mastodon's `accounts/verify_credentials` gives no email
         if not email:
             flash(_('That account did not give us an email address, so it '
                     'cannot be used to sign up here.'), 'error')
             return redirect(url_for('auth.login'))
 
-        refusal = refuse_banned_visitor(email)  # D1142
+        refusal = refuse_banned_visitor(email)
         if refusal is not None:
             return refusal
 
@@ -87,7 +87,6 @@ def handle_user_verification(user, oauth_id_key, token, ip, country, user_info):
         if g.site.registration_mode == 'RequireApplication' and g.site.application_question:
             task_selector('check_application', application_id=user.registration_application.id)
             return redirect(url_for('auth.please_wait'))
-        # Where the local registration path sends a new account too.
         return redirect(url_for('auth.filter_selection'))
     else:
         # Handle existing user
@@ -95,7 +94,7 @@ def handle_user_verification(user, oauth_id_key, token, ip, country, user_info):
 
 
 def email_already_registered(email):
-    """Whether an account already holds this address (D1141).
+    """Whether an account already holds this address.
 
     Login by email, the reset-password request and the resend-verification form all look an account up by address and
     take the first, so two accounts must never share one.
@@ -105,11 +104,11 @@ def email_already_registered(email):
 
 def refuse_banned_visitor(email: str | None = None):
     """A response when this visitor may not register (banned by IP address or cookie, or the address is blocked),
-    otherwise None (D1142). Both new-account sites call it."""
+    otherwise None. Both new-account sites call it."""
     if user_ip_banned() or user_cookie_banned():
         flash(_('You have been banned.'), 'error')
         return redirect(url_for('auth.login'))
-    if email and email_blocked(email):   # an admin refuses the address or its domain (app.shared.sign_up_blocks)
+    if email and email_blocked(email):
         flash(str(ADDRESS_REFUSED), 'error')
         return redirect(url_for('auth.login'))
     return None
@@ -139,7 +138,7 @@ def initialize_new_user(email, username, oauth_id_key, user_info, ip, country):
     setattr(user, oauth_id_key, user_info['id'])  # Assign OAuth provider ID
     db.session.add(user)
     if referral_mode_on(g.site):
-        referrer = oauth_referrer()   # asked by refuse_new_oauth_account already; asked again for the row lock
+        referrer = oauth_referrer()   # asked again for the row lock
         if referrer is None:
             db.session.rollback()
             raise ValueError('referral-mode OAuth signup without a usable referral code')
@@ -230,7 +229,7 @@ def handle_oauth_authorize(provider, user_info_endpoint, oauth_id_key, form_clas
     if user:
         if not user.is_ban_exempt() and (user.banned or user_ip_banned() or user_cookie_banned()):
             return handle_banned_user(user, ip)
-        elif user.login_disabled or user_email_blocked(user):   # an admin's disable or address block
+        elif user.login_disabled or user_email_blocked(user):
             flash(_('Your login has been disabled.'), 'error')
             return redirect(url_for('auth.login'))
         elif user.deleted:
@@ -263,10 +262,9 @@ def finalize_user_login(user, token, ip, country):
 
 def find_new_username(email: str) -> str:
     """The user name an OAuth signup gets: the email's local part, made to meet the rules
-    `RegistrationForm.validate_user_name` enforces (D1139, D1140). A name taken already gets a random number."""
+    `RegistrationForm.validate_user_name` enforces. A name taken already gets a random number."""
     base = re.sub(r'[^a-z0-9_]', '', email.lower().split('@')[0])
-    # Length(min=3) is the form's rule. A base that fails it, the reserved list or the blocked words is replaced
-    # outright.
+    # The form's rules. A base that fails them is replaced outright.
     if len(base) < 3 or base in RESERVED_USER_NAMES or \
             actor_contains_blocked_words(base):
         base = gibberish(10)

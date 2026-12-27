@@ -1,6 +1,6 @@
-"""People, search, resolving an object and the instances known, in Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design
-§3): a person, their posts and comments, the people list, a person's note, search, resolve_object and
-federated_instances, over alpha's handlers and v3's resolve, so what a person is shown is what alpha shows them."""
+"""People, search, resolving an object and the instances known, in Lemmy 1.0's API: a person, their posts and comments,
+the people list, a person's note, search, resolve_object and federated_instances, over alpha's handlers and v3's
+resolve, so what a person is shown is what alpha shows them."""
 from flask import request
 from marshmallow import EXCLUDE
 
@@ -21,16 +21,16 @@ from app.models import Feed
 from app.utils import authorise_api_user, feed_readable_by
 
 DEFAULT_LIMIT = 20
-CONTENT = {'all': ('posts', 'comments'), 'posts': ('posts',), 'comments': ('comments',)}   # PersonContentType
-PERSON_SORTS = {'new': 'New', 'old': 'Old', 'post_score': 'Top', 'comment_score': 'Top'}   # alpha's nearest
+CONTENT = {'all': ('posts', 'comments'), 'posts': ('posts',), 'comments': ('comments',)}
+PERSON_SORTS = {'new': 'New', 'old': 'Old', 'post_score': 'Top', 'comment_score': 'Top'}
 PERSON_LISTINGS = {'all': 'All', 'local': 'Local'}
-# SearchType as alpha's kinds (users and multi-communities are named apart in Lemmy's answer)
 SEARCHED = {'all': ('Communities', 'Posts', 'Users', 'Comments'), 'comments': ('Comments',), 'posts': ('Posts',),
             'communities': ('Communities',), 'users': ('Users',), 'multi_communities': ()}
-FEDERATED = ('all', 'linked', 'allowed', 'blocked')   # GetFederatedInstancesKind
+FEDERATED = ('all', 'linked', 'allowed', 'blocked')
 
 
 def _viewer() -> int | None:
+    """The signed-in person's id; None for a request without a token."""
     auth = arguments.auth()
     return authorise_api_user(auth) if auth else None
 
@@ -74,7 +74,7 @@ def combined(posts: list, comments: list) -> list:
 @bp.route('/person/content')
 def person_content():
     """PagedResponse<PostCommentCombinedView>: a page of the person's posts and the same page of their comments,
-    merged newest first (spec §4), as alpha lists them to the viewer."""
+    merged newest first, as alpha lists them to the viewer."""
     kinds = CONTENT.get(request.args.get('type_') or 'all')
     if kinds is None:
         raise Exception('invalid_request')
@@ -123,6 +123,7 @@ def _feeds_matching(term: str) -> list:
 
 
 def _creator() -> int | None:
+    """The id of the person whose posts and comments a search is narrowed to, or None."""
     if request.args.get('creator_id'):
         if not request.args['creator_id'].isdigit():
             raise Exception('invalid_request')
@@ -194,6 +195,7 @@ def resolve_any_object():
 
 
 def _instance(alpha: dict) -> dict:
+    """Instance, from alpha's."""
     return {'id': alpha['id'], 'domain': alpha['domain'], 'published_at': alpha['published'],
             'updated_at': alpha.get('updated'), 'software': alpha.get('software'), 'version': alpha.get('version')}
 

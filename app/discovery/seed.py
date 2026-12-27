@@ -1,7 +1,6 @@
-"""Local validation data for discovery and Castopod (interop D24), read from app/discovery/fixtures with no fetch. The
-directory rows and the podcast go through the same code as a real refresh and federation. One credit is verified, a
-seeded remote account whose profile links the podcast; the rest are names only.
-"""
+"""Local validation data for discovery and Castopod, read from app/discovery/fixtures with no fetch. The directory rows
+and the podcast go through the same code as a real refresh and federation. One credit is verified, a seeded remote
+account whose profile links the podcast; the rest are names only."""
 import json
 from pathlib import Path
 
@@ -18,17 +17,19 @@ FIXTURES = Path(__file__).resolve().parent / 'fixtures'
 EPISODE_URL = 'https://pod.example/@mypodcast/episodes/ep-1'
 EPISODE_NOTE_ID = 'https://pod.example/@mypodcast/posts/1'
 PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
-SEEDED_HOST_PROFILE = 'https://social.example/@ann'   # the feed href that stands for the seeded fixture account
+SEEDED_HOST_PROFILE = 'https://social.example/@ann'   # the feed href that stands for the seeded account
 SEEDED_HOST_NAME = 'ann'
 SEEDED_HOST_DOMAIN = 'people.example'
 SEEDED_HOST_ACTOR = f'https://{SEEDED_HOST_DOMAIN}/users/{SEEDED_HOST_NAME}'
 
 
 def _json(fixtures: Path, name: str):
+    """A fixture file, decoded."""
     return json.loads((fixtures / name).read_text())
 
 
 def fixture_entries(fixtures: Path = FIXTURES) -> list[dict]:
+    """The fixture directories' entries, normalised by each source's own code."""
     entries = [peertube.channel_to_entry(c) for c in _json(fixtures, 'sepiasearch.json')['data']]
     entries += [mastodon.account_to_entry(a, 'mastodon.example') for a in _json(fixtures, 'mastodon_directory.json')]
     entries += [pixelfed.profile_to_entry(p, 'pixelfed.example')
@@ -38,6 +39,8 @@ def fixture_entries(fixtures: Path = FIXTURES) -> list[dict]:
 
 
 def _instance(domain: str, software: str) -> Instance:
+    """The Instance for a fixture domain. Created before any actor, so that find_instance_id does not fetch the peer's
+    nodeinfo."""
     instance = db.session.query(Instance).filter_by(domain=domain).first()
     if instance is None:   # created first, so find_instance_id does not fetch the peer's nodeinfo
         instance = Instance(domain=domain, software=software)
@@ -78,6 +81,8 @@ def _seeded_credits(credits: list, podcast) -> list:
 
 
 def seed_podcast(fixtures: Path = FIXTURES):
+    """Create the fixture podcast, its community and one episode post with credits, or return the post when it is there
+    already. None when the podcast has no usable community."""
     existing = Post.get_by_ap_id(EPISODE_NOTE_ID)
     if existing is not None:
         return existing
@@ -86,7 +91,7 @@ def seed_podcast(fixtures: Path = FIXTURES):
     community = podcast_community_for(podcast)
     if community is None:
         return None
-    # The content does not open with the episode link, so no episode audio fetch is started
+    # Not opening with the episode link, so that no episode audio fetch starts
     activity = {'id': f'{EPISODE_NOTE_ID}/activity', 'type': 'Create', 'to': [PUBLIC], 'cc': [],
                 'object': {'id': EPISODE_NOTE_ID, 'type': 'Note', 'attributedTo': podcast.ap_profile_id,
                            'to': [PUBLIC], 'cc': [],
@@ -99,6 +104,7 @@ def seed_podcast(fixtures: Path = FIXTURES):
 
 
 def seed_from_fixtures(fixtures: Path = FIXTURES) -> dict:
+    """Load every fixture into the database and return what was made, for `flask discovery-seed-fixtures`."""
     entries = clean_entries(fixture_entries(fixtures), lambda host: host_is_excluded(host, frozenset()))
     count = upsert_entries(entries, utcnow())
     post = seed_podcast(fixtures)

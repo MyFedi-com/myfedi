@@ -1,7 +1,7 @@
-{#- One notification (plan P1 task 12): the base every type's template extends. A list item, marked unread in words
-    as well as by its look; `heading` is the line that names it (by default its title, a link to it), `detail` what
-    the type adds. The read and delete controls are forms (app/ui_actions.py), which htmx swaps in place. The read
-    and unread routes render the type's template again, so a row is its own fragment. -#}
+{#- One notification: the base every type's template extends. A list item, marked unread in words as well as by its
+    look; `heading` is the line that names it (by default its title, a link to it), `detail` what the type adds. The
+    read and delete controls are forms (app/ui_actions.py), which htmx swaps in place. The read and unread routes render
+    the type's template again, so a row is its own fragment. Takes `notification`. -#}
 <li class="m-notif{{ ' m-notif-unread' if not notification.read }}" id="notification_{{ notification.id }}">
   <div class="m-notif-body">
     <p class="m-notif-heading">

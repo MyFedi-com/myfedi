@@ -1,4 +1,6 @@
-"""Reads an HTTP Accept header."""
+"""Reads an HTTP Accept header as RFC 9110 defines it, for the code that decides whether a request asks for ActivityPub
+or another machine format.
+"""
 from __future__ import annotations
 
 import re

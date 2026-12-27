@@ -1,19 +1,18 @@
-"""ATProto records into PieFed (ATProto spec 2026-11-23 §7): what the consumer (app.atproto.jetstream) and a follow's
-backfill hand over.
+"""ATProto records into PieFed: what the consumer (app.atproto.jetstream) and a follow's backfill hand over.
 
 A post goes through the same code as a Mastodon Note (create_post, create_post_reply). A top-level post goes to the
-local microblogs community; a reply goes under its parent, fetched from its author's PDS when missing, at most
-MAX_HOPS toward the root. A repost is a boost, a delete deletes, and a quoted post becomes the Note's `quote`.
+local microblogs community; a reply goes under its parent, fetched from its author's PDS when missing, at most MAX_HOPS
+toward the root. A repost is a boost, a delete deletes, and a quoted post becomes the Note's `quote`.
 
-What answers our own records comes back to them: a reply to a member's copied post or sent reply lands under it, a
-like is the actor's upvote, a repost a boost, and a follow of a member's identity makes the actor their follower.
-Other likes are dropped. A member's own Bluesky accounts are never actors here (app.atproto.imports handles them).
+What answers our own records comes back to them: a reply to a member's copied post or sent reply lands under it, a like
+is the actor's upvote, a repost a boost, and a follow of a member's identity makes the actor their follower. Other likes
+are dropped. A member's own Bluesky accounts are never actors here (app.atproto.imports handles them).
 
-Self-labels make a post NSFW (`porn`, `sexual`, `nudity`) or NSFL (`graphic-media`); `!no-unauthenticated`, on the
-post or its author, hides it from readers who are not signed in.
+Self-labels make a post NSFW (`porn`, `sexual`, `nudity`) or NSFL (`graphic-media`); `!no-unauthenticated`, on the post
+or its author, hides it from readers who are not signed in.
 
-Every record is kept in `atproto_record` by its at:// URI, so one delivered twice is made once and its delete finds
-what it made. A record under a URI PieFed made itself is its echo and is skipped.
+Every record is kept in `atproto_record` by its at:// URI, so one delivered twice is made once and its delete finds what
+it made. A record under a URI PieFed made itself is its echo and is skipped.
 """
 import html
 from datetime import datetime, timezone
@@ -43,10 +42,6 @@ MAX_HOPS = 20
 NSFW = {'porn', 'sexual', 'nudity'}
 NSFL = {'graphic-media'}
 
-
-# --------------------------------------------------------------------------
-# a record's shape
-# --------------------------------------------------------------------------
 
 def html_of(text: str, facets) -> str:
     """The post's text as HTML: its links and mentions as links, in the UTF-8 byte ranges its facets name; anything
@@ -84,10 +79,12 @@ def html_of(text: str, facets) -> str:
 
 
 def _escape(part: bytes) -> str:
+    """A slice of the post's UTF-8 text as safe HTML; a facet may cut a character in two, whose bytes are replaced."""
     return html.escape(part.decode(errors='replace'), quote=False)
 
 
 def labels_of(record: dict) -> set[str]:
+    """A record's self-labels."""
     return actors.self_labels(record)
 
 
@@ -107,6 +104,7 @@ def mentioned(facets) -> dict:
 
 
 def tags_of(facets) -> list[str]:
+    """The hashtags a post's facets name, without the '#', in order."""
     tags = []
     for facet in facets if isinstance(facets, list) else []:
         for feature in (facet.get('features') or []) if isinstance(facet, dict) else []:
@@ -161,8 +159,8 @@ def quoted_of(embed) -> str | None:
 
 
 def quote_of(embed) -> str | None:
-    """The address a quote post's `quote` names (spec 2026-10-12 C2, which shows it as a card when PieFed has it):
-    a member's post or reply when the quoted record is ours, else the quoted post's bsky.app address."""
+    """The address a quote post's `quote` names, which PieFed shows as a card when it has it: a member's post or reply
+    when the quoted record is ours, else the quoted post's bsky.app address."""
     uri = quoted_of(embed)
     if uri is None:
         return None
@@ -207,10 +205,6 @@ def activity_of(user: User, uri: str, record: dict, pds: str, parent: str | None
     return {'id': f'{url}#create', 'type': 'Create', 'actor': user.ap_profile_id, 'object': note, 'to': [PUBLIC]}
 
 
-# --------------------------------------------------------------------------
-# what is here already
-# --------------------------------------------------------------------------
-
 def ours(uri: str) -> bool:
     """A record PieFed made itself: a post's copy, or an identity's own write. It comes back as an echo."""
     return SocialCrosspost.query.filter_by(remote_id=uri).first() is not None or \
@@ -229,8 +223,8 @@ def mine(uri: str):
 
 
 def ours_did(did: str) -> bool:
-    """A member's own Bluesky account (any connection): what it does outside PieFed is theirs to import (A7, P5),
-    never an ATProto actor of its own here."""
+    """A member's own Bluesky account (any connection): what it does outside PieFed is theirs to import, never an
+    ATProto actor of its own here."""
     return SocialConnection.query.filter_by(service='bluesky', remote_id=did).first() is not None
 
 
@@ -241,6 +235,7 @@ def stored(uri: str):
 
 
 def _keep(uri: str, cid, did: str, collection: str, **targets) -> None:
+    """Keep the record's row, with what it made here in `targets`; one already kept is left alone."""
     rkey = uri.rsplit('/', 1)[-1]
     if AtprotoRecord.query.filter_by(uri=uri).first() is None:
         db.session.add(AtprotoRecord(uri=uri, cid=cid, did=did, collection=collection, rkey=rkey, direction='in',
@@ -249,19 +244,16 @@ def _keep(uri: str, cid, did: str, collection: str, **targets) -> None:
 
 
 def blocked(user: User | None) -> bool:
+    """Whether nothing of this actor's is taken: unknown, banned, deleted, or the network blocked here."""
     return user is None or user.banned or user.deleted or actors.instance().defederated
 
-
-# --------------------------------------------------------------------------
-# records in
-# --------------------------------------------------------------------------
 
 def post(did: str, rkey: str, record: dict, cid=None, hops: int = MAX_HOPS):
     """A post record into PieFed: the Post or PostReply made (or there already), or None when it is not taken."""
     uri = f'at://{did}/{POST}/{rkey}'
     if not isinstance(record, dict) or ours(uri):
         return None
-    if ours_did(did):   # a member's own account: what it wrote elsewhere may be theirs to bring in (A7)
+    if ours_did(did):   # what a member wrote elsewhere may be theirs to bring in
         return imports.imported(did, rkey, record)
     existing = stored(uri)
     if existing is not None:
@@ -283,7 +275,8 @@ def post(did: str, rkey: str, record: dict, cid=None, hops: int = MAX_HOPS):
     if made is None:
         return None
     labels = labels_of(record)
-    made.requires_login = actors.NO_UNAUTHENTICATED in labels   # the record's own ask; its account's is the user's
+    # The record's own ask; its account's is kept on the user
+    made.requires_login = actors.NO_UNAUTHENTICATED in labels
     made.local_only = made.local_only or login_only(made, user)
     if isinstance(made, Post):
         made.nsfw = made.nsfw or bool(labels & NSFW)
@@ -297,9 +290,9 @@ def post(did: str, rkey: str, record: dict, cid=None, hops: int = MAX_HOPS):
 
 
 def login_only(content, user: User) -> bool:
-    """Whether readers who are not signed in may not see it (`!no-unauthenticated`, §7): its own ask, its account's,
-    or, for a reply, the post it is under being hidden from them. Such content is stamped local_only, which every
-    list, page and the API already keep from such readers; PieFed never federates a Bluesky record anyway."""
+    """Whether readers who are not signed in may not see it (`!no-unauthenticated`): its own ask, its account's, or, for
+    a reply, the post it is under being hidden from them. Such content is stamped local_only, which every list, page
+    and the API already keep from such readers; PieFed never federates a Bluesky record anyway."""
     if content.requires_login or user.requires_login:
         return True
     return isinstance(content, PostReply) and content.post is not None and bool(content.post.local_only)
@@ -338,8 +331,8 @@ def repost(did: str, rkey: str, record: dict, cid=None) -> Post | None:
 
 
 def like(did: str, rkey: str, record: dict, cid=None):
-    """A like of one of our records (a member's post's copy, or a reply their identity sent), as the actor's upvote
-    of it here. Any other like is dropped (§7). The Post or PostReply voted on, or None."""
+    """A like of one of our records (a member's post's copy, or a reply their identity sent), as the actor's upvote of
+    it here. Any other like is dropped. The Post or PostReply voted on, or None."""
     uri = f'at://{did}/{LIKE}/{rkey}'
     subject = (record or {}).get('subject') if isinstance(record, dict) else None
     subject_uri = subject.get('uri') if isinstance(subject, dict) else None
@@ -374,7 +367,7 @@ def follow(did: str, rkey: str, record: dict, cid=None) -> User | None:
             instance_banned(user.instance.domain) or refuses_remote_contact(member, user):
         return None
     if UserFollower.query.filter_by(local_user_id=member.id, remote_user_id=user.id, is_inward=True).first() is None:
-        approves = member.ap_manually_approves_followers is not False   # as an ActivityPub Follow is (None: asks)
+        approves = member.ap_manually_approves_followers is not False   # None asks too, as for an ActivityPub Follow
         db.session.add(UserFollower(local_user_id=member.id, remote_user_id=user.id, is_inward=True,
                                     is_accepted=None if approves else True))
         db.session.add(Notification(
@@ -391,7 +384,7 @@ def follow(did: str, rkey: str, record: dict, cid=None) -> User | None:
 def delete(did: str, collection: str, rkey: str) -> bool:
     """The author deleted a record: what PieFed made of it goes. Whether anything did."""
     uri = f'at://{did}/{collection}/{rkey}'
-    if collection == POST and imports.deleted(did, rkey):   # a post the member wrote there and brought in
+    if collection == POST and imports.deleted(did, rkey):
         return True
     row = AtprotoRecord.query.filter_by(uri=uri, direction='in').first()
     user = actors.actor_for(did, fetch_new=False)
@@ -417,8 +410,8 @@ def delete(did: str, collection: str, rkey: str) -> bool:
 
 
 def backfill(user: User, limit: int) -> int:
-    """The actor's latest posts that answer nobody, read from its PDS (§7: when someone here first follows it).
-    How many were taken."""
+    """The actor's latest posts that answer nobody, read from its PDS when someone here first follows it. How many were
+    taken."""
     did = actors.did_of(user)
     pds = pds_of(did_document(did))
     answer = call('GET', f'{pds}/xrpc/com.atproto.repo.listRecords',
@@ -433,9 +426,10 @@ def backfill(user: User, limit: int) -> int:
     return taken
 
 
-# Named after app.atproto.actors, which queues it by this name (`followed`): this module imports that one.
+# Under app.atproto.actors' name, which queues it by this name (`followed`), as this module imports that one
 @celery.task(name='app.atproto.actors.backfill_task')
 def backfill_task(actor_id: int, limit: int = actors.FOLLOW_BACKFILL) -> None:
+    """`backfill` in a worker; a failure is logged and not retried."""
     session = get_task_session()
     try:
         with patch_db_session(session):
@@ -449,10 +443,6 @@ def backfill_task(actor_id: int, limit: int = actors.FOLLOW_BACKFILL) -> None:
     finally:
         session.close()
 
-
-# --------------------------------------------------------------------------
-# the consumer's events
-# --------------------------------------------------------------------------
 
 def handle(event: dict) -> None:
     """One Jetstream event: a commit to a collection PieFed takes, or an identity or account event (lifecycle)."""
@@ -489,6 +479,7 @@ def handle(event: dict) -> None:
 
 @celery.task
 def event_task(event: dict) -> None:
+    """`handle` in a worker; a failure is logged and not retried."""
     session = get_task_session()
     try:
         with patch_db_session(session):

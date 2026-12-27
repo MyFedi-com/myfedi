@@ -12,6 +12,7 @@ from interop.conformance.piefed_mapping import libpq_dsn
 
 
 def query(sql):
+    """Run one SQL statement in PieFed's database, committed, and return its rows, if it has any."""
     with closing(psycopg2.connect(libpq_dsn(os.environ['DATABASE_URL']))) as conn, conn:
         with conn.cursor() as cur:
             cur.execute(sql)
@@ -26,6 +27,7 @@ def follows():
 
 
 def main():
+    """Undo the follows, age bob, and wait until PieFed holds no follow between the two."""
     mastodon = Mastodon(tokens()['mastodon_bob'])
     alice = mastodon.resolve_account('alice@piefed.test')
     mastodon.unfollow(alice['id'])
@@ -34,7 +36,7 @@ def main():
     for remote_user_id, is_inward in follows():
         if not is_inward:
             piefed.unfollow_user(remote_user_id)
-    piefed.resolve('@bob@mastodon.test')   # PieFed knows him from here on
+    piefed.resolve('@bob@mastodon.test')   # makes his row, which the UPDATE below needs
     query("UPDATE \"user\" SET created = now() - interval '30 days' WHERE user_name = 'bob' AND ap_domain = 'mastodon.test'")
     wait_for(lambda: not follows())
 

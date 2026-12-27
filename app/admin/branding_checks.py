@@ -7,7 +7,7 @@ from app.branding import ends_inside_markup, offsite_references
 
 def offsite_by_field(own_host: str, css: str = '', sidebar_html: str = '', about_html: str = '',
                      logos: list[str] = (), description: str = '', dark_logos: list[str] = ()) -> dict[str, list[str]]:
-    """Each branding form field with an off-site reference (spec §3.4), and its references. The sidebar and About are
+    """Each branding form field with an off-site reference, and its references. The sidebar and About are
     checked as the HTML their Markdown becomes; the tagline as the HTML it is stored as; the CSS as HTML too, for
     markup that would load were its style element ever closed (app/branding.py)."""
     found = {'description': offsite_references(html=description, own_host=own_host),
@@ -20,7 +20,7 @@ def offsite_by_field(own_host: str, css: str = '', sidebar_html: str = '', about
 
 
 def flash_offsite_warning(found: dict[str, list[str]]) -> None:
-    """Advise, off the onion, that a saved branding loads from another site (spec §3.4): nothing is refused."""
+    """Advise, off the onion, that a saved branding loads from another site: nothing is refused."""
     if found:
         references = list(dict.fromkeys(reference for field in found.values() for reference in field))
         flash(_("Saved, but visitors' browsers will load these from another site: %(references)s",

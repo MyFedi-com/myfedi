@@ -1,3 +1,5 @@
+# TLS and routing for the interop harness: one site per *.test name of compose.interop.yaml, with certificates from
+# Caddy's own CA, which trust_ca.sh makes the containers trust.
 {
 	local_certs
 	skip_install_trust
@@ -7,13 +9,12 @@ piefed.test {
 	reverse_proxy piefed-web:5000
 }
 
-# a second, public domain of the same PieFed (multi-domain storefronts): piefed.test is private (R219), and an app
+# a second, public domain of the same PieFed (multi-domain storefronts): piefed.test is private, and an app
 # with no account, such as NewPipe, can browse only a public one
 tube.test {
 	reverse_proxy piefed-web:5000
 }
 
-# Bluesky (connected accounts): the PLC directory, the PDS and its handle hosts, and the spike's OAuth client
 plc.test {
 	reverse_proxy plc:2582
 }
@@ -22,8 +23,7 @@ pds.test, *.pds.test {
 	reverse_proxy pds:3000
 }
 
-# ATProto (spec 2026-11-23): handles PieFed's PDS issues under its own domains answer /.well-known/atproto-did from
-# the PDS; Jetstream reads the PDS; appview.test is the spike's stand-in AppView (bluesky-runner)
+# Handles the PDS issues under PieFed's own domains: /.well-known/atproto-did is answered by the PDS
 *.piefed.test, *.tube.test {
 	reverse_proxy pds:3000
 }
@@ -32,6 +32,7 @@ jetstream.test {
 	reverse_proxy jetstream:8080
 }
 
+# spike_atproto.py's stand-in AppView
 appview.test {
 	reverse_proxy bluesky-runner:8701
 }
@@ -66,12 +67,10 @@ s3.test {
 	file_server
 }
 
-# the stand-in for Relay by Loops (interop/relay_standin.py)
 relay.test {
 	reverse_proxy loops-relay:8080
 }
 
-# the client-app harness's web apps (interop/apps/README.md)
 voyager.test {
 	reverse_proxy voyager-web:5314
 }
@@ -93,7 +92,7 @@ elk.test {
 }
 
 # Jerboa's default instance, on the emulator's network alone. On a fresh install Jerboa asks lemmy.ml's nodeinfo before
-# anything else and nothing catches its failure: offline, the request's timeout killed the app. Here it is told Lemmy
+# anything else and nothing catches its failure: offline, the request's timeout kills the app. Here it is told Lemmy
 # and finds nothing else (a 404 it does catch), so it starts and its login can be reached.
 lemmy.ml {
 	header Content-Type application/json
@@ -102,9 +101,8 @@ lemmy.ml {
 }
 
 # Android's connectivity check, which the emulator is pointed at (apps/android/boot.sh): a network whose check fails is
-# "No internet" to Android, and apps hold back on it (AntennaPod's feed refresh, which WorkManager runs only on a
-# validated network, so its gpodder sync never got past "Waiting for subscriptions refresh"; the PeerTube app's
-# greyed-out buttons). Answered as Google's own: 204, over plain HTTP and HTTPS.
+# "No internet" to Android, and apps hold back on it (AntennaPod's feed refresh, which its gpodder sync waits
+# for; the PeerTube app's greyed-out buttons). Answered as Google's own: 204, over plain HTTP and HTTPS.
 http://connectivity.test, https://connectivity.test {
 	respond /generate_204 204
 	respond 404

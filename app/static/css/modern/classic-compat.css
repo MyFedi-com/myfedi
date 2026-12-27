@@ -1,4 +1,4 @@
-/* Compatibility-shell pages only (modern UI spec §3.2, MU20): Bootstrap and the classic stylesheet in the bottom
+/* Compatibility-shell pages only (ui/modern/compat_base.html): Bootstrap and the classic stylesheet in the bottom
    layer, so modern chrome and tokens always win over them. Their own rules still lay out the classic page's content.
    Then a few token-coloured touches inside the content, so unported pages carry the theme's colours. */
 @import url("/bootstrap/static/css/bootstrap.min.css") layer(classic);
@@ -28,12 +28,13 @@
   .m-compat-content .btn-primary { background: var(--m-color-accent); border-color: var(--m-color-accent); color: var(--m-color-accent-text); }
   .m-compat-content a:not(.btn) { color: var(--m-color-link); }
   .m-compat-content .text-muted, .m-compat-content .text-body-secondary { color: var(--m-color-text-muted) !important; }
-  /* The modern reset (a later layer than Bootstrap's) zeroes these margins, which ran every classic page's headings,
-     paragraphs and tables together. Bootstrap's own spacing again; its !important mt-/mb- utilities still win. */
+  /* The modern reset (a later layer than Bootstrap's) zeroes these margins, which would run a classic page's
+     headings, paragraphs and tables together. Bootstrap's own spacing again; its !important mt-/mb- utilities still
+     win. */
   .m-compat-content :is(h1, h2, h3, h4, h5, h6) { margin: 0 0 0.5rem; }
   .m-compat-content :is(p, dl, blockquote, figure) { margin: 0 0 1rem; }
   .m-compat-content dd { margin: 0 0 0.5rem; }
-  /* Bootstrap's grey outline button text is too faint on a dark scheme: an <a class="btn"> took it, a <button> did not */
+  /* Bootstrap's grey outline button text is too faint on a dark scheme. */
   .m-compat-content .btn-outline-secondary { --bs-btn-color: var(--m-color-text); }
   /* Bootstrap's blue and red outline buttons, and the file picker's button, are fixed colours that fade on a dark
      scheme: the theme's link, accent and danger colours instead, which every token set keeps readable. */

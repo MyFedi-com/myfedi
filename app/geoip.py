@@ -14,7 +14,6 @@ import maxminddb
 from flask import current_app
 
 _lock = threading.Lock()
-# path -> (the file's identity when opened, its open reader or None when it could not be opened)
 _readers: dict[str, tuple[tuple, object]] = {}
 
 

@@ -8,6 +8,7 @@ from app.models import CommunityFlair, Tag, utcnow
 
 
 def end_poll_date(end_choice):
+    """When a poll closes, from the choice made on the form ('30m' to '7d'); ValueError for any other."""
     delta_mapping = {
         '30m': timedelta(minutes=30),
         '1h': timedelta(hours=1),
@@ -25,6 +26,8 @@ def end_poll_date(end_choice):
 
 
 def tags_from_string_old(tags: str) -> List[Tag]:
+    """The hashtags of a comma-separated field, made when new, each once whatever its case and with or without its '#'.
+    """
     return_value = []
     if tags is None:
         return []
@@ -37,7 +40,7 @@ def tags_from_string_old(tags: str) -> List[Tag]:
     tag_list = [tag.strip() for tag in tag_list]
     seen = set()
     for tag in tag_list:
-        if tag == '':       # `,news`, `news,,sport` and `,` leave an empty tag
+        if tag == '':
             continue
         if tag[0] == '#':
             tag = tag[1:]
@@ -53,12 +56,14 @@ def tags_from_string_old(tags: str) -> List[Tag]:
 
 
 def flair_from_form(tag_ids) -> List[CommunityFlair]:
+    """The flair rows a form's ids name; none for no choice."""
     if tag_ids is None:
         return []
     return CommunityFlair.query.filter(CommunityFlair.id.in_(tag_ids)).all()
 
 
 def flairs_from_string(flairs: str, community_id: int) -> List[Tag]:
+    """The community's flair named in a comma-separated field. Names the community does not have are left out."""
     return_value = []
     if flairs is None:
         return []

@@ -1,4 +1,4 @@
-"""The user's referral code page (spec docs/superpowers/specs/2026-10-31-referral-codes-design.md)."""
+"""The settings pages of a member's referral code and of the codes an admin made for them to hand out."""
 from flask import abort, flash, make_response, redirect, url_for
 from flask_babel import _
 from flask_login import current_user
@@ -20,6 +20,7 @@ from app.utils import get_setting, login_required, render_template
 
 
 def _available_or_404():
+    """Refuse a member who may not have a referral code of their own."""
     if not referrals_available(current_user):
         abort(404)
 
@@ -27,25 +28,27 @@ def _available_or_404():
 @bp.route('/user/settings/referrals', methods=['GET'])
 @login_required
 def user_referrals():
+    """The referral page: the member's own code with its link, QR code, use and limits, and the codes assigned to them.
+    A member with assigned codes alone sees just those. The link registers people on this domain when it takes the
+    code.
+    """
     if not referral_page_available(current_user):
         abort(404)
     assigned = [_assigned(row) for row in assigned_codes(current_user)]
-    if not referrals_available(current_user):   # only codes made for them to hand out
+    if not referrals_available(current_user):
         db.session.commit()
         return render_template('user/referrals.html', title=_('Referral code'), user=current_user, own=False,
                                assigned=assigned)
-    # The domain the link registers people on: this one, where a code makes the account (RC9, RC10 2026-11-19)
     domain = referral_domain(current_user)
     link = referral_link(current_user, domain) if current_user.referral_code else None
     charges = paid_registration(domain)
     benefit = None
-    if charges:   # what joining there with it gives: its own gift or discount, or a new code's (plan 2026-11-16 X1)
+    if charges:
         row = referral_gift_code(current_user)
         benefit = benefit_on(current_user, row, domain) if row is not None else default_referral_benefit(domain)
         db.session.commit()
     per_code, per_user = caps(current_user)
-    # An organizer sees how many of the members they referred pay, against the number that makes their tier free,
-    # never who (spec 2026-12-17 D2, RC13)
+    # An organizer sees how many of the members they referred pay, never who
     organizer = qualifies_for_quota(current_user)
     code_left, lifetime_left = remaining_signups(current_user)
     return render_template('user/referrals.html', title=_('Referral code'), user=current_user, own=True, link=link,
@@ -63,13 +66,13 @@ def user_referrals():
 
 def _assigned_link(row: PromoCode) -> str | None:
     """Where a code made for the member is used to join: /register on the domain they are on when the code admits
-    there, else on one it does (`join_domain`, owner 2026-11-20). None when it admits nowhere."""
+    there, else on one it does (`join_domain`). None when it admits nowhere."""
     domain = join_domain(row)
     return domain_base_url(domain) + url_for('auth.register', code=row.code) if domain is not None else None
 
 
 def _assigned(row: PromoCode) -> dict:
-    """One code made for the member to hand out, as their referral page shows it (owner 2026-11-16)."""
+    """One code made for the member to hand out, as their referral page shows it."""
     if row.kind in DISCOUNT_KINDS:
         gives, can_be_used = _gives(Benefit(discount=row)), discount_usable(row)
     else:
@@ -100,6 +103,7 @@ def _gives(benefit) -> str | None:
 @bp.route('/user/settings/referrals/generate', methods=['POST'])
 @login_required
 def user_referrals_generate():
+    """Make the member's referral code, or replace it, which ends the old one's links."""
     _available_or_404()
     regenerating = bool(current_user.referral_code)
     generate_code(current_user)
@@ -112,6 +116,7 @@ def user_referrals_generate():
 @bp.route('/user/settings/referrals/qr.png', methods=['GET'])
 @login_required
 def user_referrals_qr_png():
+    """The member's referral link as a downloadable QR code."""
     _available_or_404()
     if not current_user.referral_code:
         abort(404)
@@ -125,7 +130,7 @@ def user_referrals_qr_png():
 @bp.route('/user/settings/referrals/codes/<int:code_id>/qr.png', methods=['GET'])
 @login_required
 def user_assigned_code_qr_png(code_id):
-    """The QR code of a code made for the member, to join with (owner 2026-11-16)."""
+    """The QR code of a code made for the member, to join with."""
     row = next((row for row in assigned_codes(current_user) if row.id == code_id), None)
     link = _assigned_link(row) if row is not None else None
     if link is None:
@@ -140,7 +145,7 @@ def user_assigned_code_qr_png(code_id):
 @bp.route('/user/settings/referrals/codes/<int:code_id>/delete', methods=['POST'])
 @login_required
 def user_assigned_code_delete(code_id):
-    """Delete a gift code an admin made for the member to hand out (owner 2026-11-19). Whoever used it keeps what it
+    """Delete a gift code an admin made for the member to hand out. Whoever used it keeps what it
     gave. Their referral page, if it has nothing left to show, gives way to their settings."""
     row = next((row for row in assigned_codes(current_user) if row.id == code_id), None)
     if not gift_deletable(row):

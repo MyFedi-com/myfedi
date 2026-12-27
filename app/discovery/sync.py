@@ -1,6 +1,6 @@
-"""Proactive sync of PeerTube channels and Castopod podcasts (interop D24,
-docs/superpowers/specs/2026-10-05-proactive-discovery-sync-design.md). Each remote host's top N directory entries
-are followed by the instance actor and polled daily; the rest are left alone."""
+"""Proactive sync of PeerTube channels and Castopod podcasts
+(docs/superpowers/specs/2026-10-05-proactive-discovery-sync-design.md). Each remote host's top N directory entries are
+followed by the instance actor and polled daily; the rest are left alone."""
 
 from datetime import timedelta
 
@@ -33,6 +33,7 @@ def sync_per_host() -> int:
 
 
 def sync_platforms() -> list:
+    """The platforms the admin chose to sync, unknown ones dropped; none when the setting is no list."""
     value = get_setting('discovery_sync_platforms', list(SYNC_PLATFORMS))
     if not isinstance(value, list):
         return []
@@ -69,6 +70,8 @@ def forget_synced_community(community) -> None:
 
 
 def desired_entries() -> dict:
+    """{host: [DiscoveryEntry, ...]}: each host's top sync_per_host() communities by followers. Not NSFW, on no blocked
+    host, and not banned, remotely deleted or removed by an admin here."""
     per_host, platforms = sync_per_host(), sync_platforms()
     if per_host == 0 or not platforms:
         return {}
@@ -92,18 +95,19 @@ def desired_entries() -> dict:
     return {host: entries for host, entries in desired.items() if entries}
 
 
-ERROR_LIMIT = 255   # discovery_sync.last_error
+ERROR_LIMIT = 255   # the length of discovery_sync.last_error
 
 
 def _unusable(community) -> bool:
+    """Whether the community is missing, banned here or deleted by its server, so never synced."""
     return community is None or community.banned or community.ap_deleted_at is not None
 
 
 @celery.task
-@acting_as_primary()   # instance-level: the primary domain's, whoever queued it (plan C3)
+@acting_as_primary()
 def poll_synced_community(community_id: int) -> None:
-    """Re-walk one synced outbox, newest first, up to the first post already here. Failures are recorded on the row
-    and left for tomorrow's run: no retry here (D738/D775)."""
+    """Re-walk one synced outbox, newest first, up to the first post already here. Failures are recorded on the row and
+    left for tomorrow's run: no retry here. Runs as the primary domain, whoever queued it."""
     row = db.session.get(DiscoverySync, community_id)
     if row is None:
         return
@@ -116,8 +120,8 @@ def poll_synced_community(community_id: int) -> None:
         current_app.logger.info(f'discovery sync: poll of community {community_id} failed: {type(error).__name__}')
         db.session.rollback()
         outcome = f'{type(error).__name__}: {error}'
-    row = db.session.get(DiscoverySync, community_id)   # the backfill ran on its own task session
-    if row is None:   # a concurrent reconcile dropped it mid-poll
+    row = db.session.get(DiscoverySync, community_id)   # again: a reconcile may have dropped it mid-poll
+    if row is None:
         return
     row.last_polled_at = utcnow()
     row.last_error = outcome[:ERROR_LIMIT] if outcome else None
@@ -127,6 +131,7 @@ def poll_synced_community(community_id: int) -> None:
 
 
 def _host(url: str) -> str:
+    """The host of a stored actor URL, lower-cased, to space polls by."""
     return url.split('/')[2].lower() if url.count('/') >= 2 else ''
 
 
@@ -140,28 +145,33 @@ def drop_row(row) -> None:
 
 
 def _exclude_alias(entry) -> None:
+    """Exclude this entry's URL too: it is another name for a community an admin deleted."""
     if db.session.get(DiscoveryExclusion, entry.actor_url.lower()) is None:
         db.session.add(DiscoveryExclusion(actor_url=entry.actor_url.lower()))
     db.session.commit()
 
 
 def _unresolved(entry, why: str) -> bool:
+    """Log why an entry did not resolve and stamp it, so that it is not fetched again until _retry_due. Returns False,
+    for _add."""
     current_app.logger.info(f'discovery sync: {entry.actor_url} {why}')
-    entry.unresolved_at = utcnow()   # rests UNRESOLVED_RETRY_DAYS, then waits for its night (_retry_due)
+    entry.unresolved_at = utcnow()
     db.session.commit()
     return False
 
 
 def _add(entry, held) -> bool:
-    if is_hosted_uri(entry.actor_url):   # a community of ours is neither fetched nor followed by ourselves (C4)
+    """Resolve a directory entry to a community, sync it and follow it; False when it is not added. One of our own
+    communities is neither fetched nor followed, and one an admin deleted never comes back, by whatever URL it is
+    listed."""
+    if is_hosted_uri(entry.actor_url):
         return False
     community = db.session.query(Community).filter(Community.ap_profile_id == entry.actor_url.lower()).first()
     if community is None:
-        # Read the canonical id before any lookup can create the community an admin deleted.
+        # The canonical id is read before any lookup can re-create the community an admin deleted.
         document = remote_object_to_json(entry.actor_url)
         if not isinstance(document, dict):
-            # find_actor_or_create would GET the same URL again, unsigned then signed on a 401 and without redirects
-            # like this fetch, so a second try only doubles the time spent on a dead entry.
+            # find_actor_or_create would only fetch the same dead URL again
             return _unresolved(entry, 'could not be fetched')
         canonical = document.get('id')
         if isinstance(canonical, str) and db.session.get(DiscoveryExclusion, canonical.lower()) is not None:
@@ -170,16 +180,15 @@ def _add(entry, held) -> bool:
         community = find_actor_or_create(entry.actor_url, community_only=True)
         if not isinstance(community, Community):
             return _unresolved(entry, 'did not resolve to a community')
-    if _unusable(community):   # an alias URL resolves to a banned or deleted community the desired set cannot see
+    if _unusable(community):   # reached by an alias URL, which desired_entries could not match
         return False
-    # The pre-check and find_actor_or_create fetch the actor document separately, so a remote answering with another id
-    # the second time passes the pre-check. This check uses the stored ap_profile_id and fails closed: never synced or
-    # followed. What remains is a re-created, unsynced row, which any search can already produce. Building from the
-    # pre-fetched document would skip find_actor_or_create's Castopod twin handling, so that is not done.
+    # The remote may have answered find_actor_or_create with another id than the pre-check saw, so the stored one is
+    # checked too. Building from the pre-fetched document instead would skip find_actor_or_create's Castopod twin
+    # handling.
     if community.ap_profile_id and db.session.get(DiscoveryExclusion, community.ap_profile_id.lower()) is not None:
-        _exclude_alias(entry)   # an admin deleted it: what exists is left alone, only not synced
+        _exclude_alias(entry)
         return False
-    if db.session.get(DiscoverySync, community.id) is not None:   # another entry already resolved to this community
+    if db.session.get(DiscoverySync, community.id) is not None:
         return False
     if not community.post_count:
         queue_backfill(community.id)
@@ -199,6 +208,8 @@ def _retry_due(entry, now, retry_after) -> bool:
 
 
 def reconcile_sync() -> dict:
+    """Keep exactly the desired communities followed: drop the rest, re-send unanswered Follows and add new ones,
+    bounded per host and per run. A failing host does not stop the others. Returns the counts and the failed hosts."""
     desired = desired_entries()
     wanted = {entry.actor_url.lower() for entries in desired.values() for entry in entries}
     summary = {'added': 0, 'dropped': 0, 'refollowed': 0, 'failed_hosts': []}
@@ -216,7 +227,7 @@ def reconcile_sync() -> dict:
             held[row.follow_target.lower()] = row
     now = utcnow()
     retry_after = now - timedelta(days=UNRESOLVED_RETRY_DAYS)
-    run_added = 0   # adds commit one by one, so they count even if their host later fails
+    run_added = 0   # adds commit one by one, so they count even when their host later fails
     for host in sorted(desired):
         try:
             added = 0
@@ -227,7 +238,7 @@ def reconcile_sync() -> dict:
                         if send_instance_follow(row, db.session.get(Community, row.community_id)):
                             summary['refollowed'] += 1
                 elif entry.unresolved_at is not None and not _retry_due(entry, now, retry_after):
-                    continue   # found not to resolve: not fetched again before its rest is over and its night comes
+                    continue
                 elif added < ADDS_PER_HOST_PER_RUN and run_added < ADDS_PER_RUN and _add(entry, held):
                     added += 1
                     run_added += 1
@@ -244,7 +255,7 @@ def enqueue_polls() -> int:
     per_host = {}
     queued = 0
     for row in db.session.query(DiscoverySync).order_by(DiscoverySync.community_id).all():
-        if backfill_in_progress(row.community_id):   # the first backfill is still running
+        if backfill_in_progress(row.community_id):
             continue
         slot = per_host.get(_host(row.follow_target), 0)
         per_host[_host(row.follow_target)] = slot + 1
@@ -257,10 +268,12 @@ def enqueue_polls() -> int:
 
 
 @celery.task
-@acting_as_primary()   # instance-level: the primary domain's, whoever queued it (plan C3)
+@acting_as_primary()
 def reconcile_sync_task() -> dict:
+    """The whole sync for the admin's button: channels and podcasts, then Pixelfed people, and their polls. Runs as the
+    primary domain, whoever queued it."""
     summary = reconcile_sync()
     enqueue_polls()
-    summary['people'] = reconcile_people()   # Pixelfed seeding (spec 2026-10-29), on the same schedule
+    summary['people'] = reconcile_people()
     enqueue_person_polls()
     return summary

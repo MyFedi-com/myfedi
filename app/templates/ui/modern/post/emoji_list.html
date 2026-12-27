@@ -1,5 +1,5 @@
-{#- post.post_emoji_list and post.comment_emoji_list on a modern page: the member's favourite emoji (spec 2026-12-10-favourite-emoji), for the
-    reaction picker, which fetches it when first opened. Each is a submit button of the picker's form. -#}
+{#- The member's favourite emoji (post.post_emoji_list, post.comment_emoji_list), for the reaction picker, which fetches
+    it when first opened. Each is a submit button of the picker's form. -#}
 {% if favourites -%}
 <div class="m-emoji-grid" role="group" aria-label="{{ _('Favourite emoji') }}">
   {%- for emoji in favourites %}<button type="submit" name="emoji" value="{{ emoji.token }}" title="{{ emoji.token }}"><img src="{{ emoji.url }}" width="24" height="24" alt="{{ emoji.token }}" loading="lazy" referrerpolicy="no-referrer"></button>{% endfor -%}

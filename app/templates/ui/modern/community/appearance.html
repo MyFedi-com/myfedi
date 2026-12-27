@@ -1,12 +1,15 @@
-{#- A local community's appearance (theme_routes.community_appearance; modern UI spec §7, MU8, plan P5 task 4): the
-    header style, the banner's description and focal point, the page's default sort, layout and mode; the sidebar's
-    boxes, each moved or hidden with its own small form; the community's theme, as radio cards (custom theme tokens
-    spec §3.3); and a link to the community's own token set (colours, type), which wins over the theme. -#}
+{#- A local community's appearance (theme_routes.community_appearance): the header style, the banner's description and
+    focal point, the page's default sort, layout and mode; the sidebar's boxes, each moved or hidden with its own small
+    form; the community's theme, as radio cards; and a link to the community's own token set (colours, type), which wins
+    over the theme. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/theme_cards.html' import theme_cards with context %}
 {% set context_tokens = ('community', community.id) %}
+{# The CSRF token each of this page's forms carries. -#}
 {% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}
+{# What is wrong with the setting `key`, from `errors`; `select` points to it by id. -#}
 {% macro error(key) %}{% if errors.get(key) %}<p class="m-error" id="{{ key }}-error">{{ errors[key] }}</p>{% endif %}{% endmacro %}
+{# A labelled select for the setting `key`, showing its value in `values` and its error. -#}
 {% macro select(key, label, options) -%}
 <div class="m-field"><label class="m-label" for="{{ key }}">{{ label }}</label>
   <select class="m-input" id="{{ key }}" name="{{ key }}"{% if errors.get(key) %} aria-invalid="true" aria-describedby="{{ key }}-error"{% endif %}>

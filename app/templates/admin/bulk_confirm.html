@@ -1,10 +1,11 @@
+{# The one confirmation a bulk action asks for (_confirm_or_run in app/admin/bulk_routes.py): how many rows, which,
+   and a reason where the action needs one. Nothing has been done yet; its form posts the same ids back. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}
     {% extends "base.html" -%}
 {% endif -%}
 
-{# The one confirmation a bulk action asks for (usability D19, app/admin/bulk_routes.py): how many, and which. #}
 {% block app_content %}
 {% include 'admin/_tabbed_nav.html' %}
 <div class="row">

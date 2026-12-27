@@ -1,4 +1,4 @@
-"""Discovery routes on the main blueprint (interop D24)."""
+"""Discovery routes on the main blueprint."""
 from flask import abort, flash, redirect, request, url_for
 from flask_babel import _
 from flask_login import current_user
@@ -23,21 +23,22 @@ from app.utils import login_required, show_ban_message
 @bp.route('/discovery/<int:entry_id>/resolve', methods=['POST'])
 @login_required
 def discovery_resolve(entry_id):
-    """Fetch a directory entry's actor (find_actor_or_create, with its usual guards) and open its page here,
-    where the ordinary Join or Follow button is. This is the first time anything is fetched from it."""
-    if current_user.banned:   # as retrieve_remote_post refuses: a banned user cannot make this server fetch
+    """Fetch a directory entry's actor (find_actor_or_create, with its usual guards) and open its page here, where the
+    ordinary Join or Follow button is. This is the first time anything is fetched from it, so a banned user is refused,
+    and so is a host banned since the last refresh."""
+    if current_user.banned:
         return show_ban_message()
     entry = db.session.get(DiscoveryEntry, entry_id)
     if entry is None:
         abort(404)
-    if host_is_excluded(entry.host, frozenset()):   # banned (or off the allowlist) since the last refresh
+    if host_is_excluded(entry.host, frozenset()):
         flash(_('%(name)s is on an instance this site does not federate with.', name=entry.name), 'warning')
         return _back_to_search(entry)
     known = entry.kind == KIND_COMMUNITY and \
         db.session.query(Community.id).filter(Community.ap_profile_id == entry.actor_url.lower()).first() is not None
     actor = find_actor_or_create(entry.actor_url, community_only=entry.kind == KIND_COMMUNITY)
     if isinstance(actor, Community):
-        if not known:   # created by this fetch: fill it as adding a community by name does
+        if not known:
             queue_backfill(actor.id)
         return redirect(url_for('activitypub.community_profile', actor=actor.link()))
     if isinstance(actor, User):
@@ -57,16 +58,17 @@ def _back_to_search(entry):
                             instance_domain=instance_domain if is_hostname(instance_domain) else 'all', q=q))
 
 
-bp.app_template_global('podcast_byline')(podcast_byline)   # D24: the post byline for a podcast episode
-bp.app_template_global('backfill_in_progress')(backfill_in_progress)   # D24: an empty community being filled
-bp.app_template_global('community_platform')(platform_of)   # D24: 'peertube', 'castopod' or None, for the list badge
+bp.app_template_global('podcast_byline')(podcast_byline)
+bp.app_template_global('backfill_in_progress')(backfill_in_progress)
+bp.app_template_global('community_platform')(platform_of)   # 'peertube', 'castopod' or None, for the list badge
 
 
 @bp.route('/discovery/video/resolve', methods=['POST'])
 @login_required
 def discovery_video_resolve():
-    """Open a wider-network search result here (interop D24): fetch the video through the authenticated resolve path
-    (PERM-1) and go to its post. The url came from the viewer's form, so it gets the same check as a search result's."""
+    """Open a wider-network search result here: fetch the video through the authenticated resolve path and go to its
+    post. The url came from the viewer's form, so it gets the same check as a search result's. One on our own domains
+    opens the local post and is never fetched; a banned user is refused."""
     if current_user.banned:
         return show_ban_message()
     q = (request.form.get('q') or '').strip() or None
@@ -75,7 +77,7 @@ def discovery_video_resolve():
         abort(400)
     url, host = cleaned
     back = redirect(url_for('search.run_search', q=q, external='1'))
-    if is_hosted_uri(url):   # a result on one of our own domains: the local post here, never fetched (follow-up F2)
+    if is_hosted_uri(url):
         post = hosted_post_for_viewer(url)
         if post is None:
             flash(_('That video was not found.'), 'warning')
@@ -86,6 +88,6 @@ def discovery_video_resolve():
         return back
     post = resolve_remote_post_from_search(url)
     if post is None:
-        flash(_("Couldn't reach that server. Please try again later."), 'warning')   # D720
+        flash(_("Couldn't reach that server. Please try again later."), 'warning')
         return back
     return redirect(url_for('activitypub.post_ap', post_id=post.id))

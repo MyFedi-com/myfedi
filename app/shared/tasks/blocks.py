@@ -104,7 +104,7 @@ def ban_person(session, user_id, mod_id, community_id, expiry, reason: str, remo
         community = session.get(Community, community_id)
         communities = [community] if community.is_local() else []
         if community.local_only or community.private or community.is_gone() or \
-                not (community.instance_id and community.instance.online()):   # is_gone: interop C1 item 10
+                not (community.instance_id and community.instance.online()):   # a deleted Group takes nothing
             return
         cc = [community.public_url()]
         target = community.public_url()

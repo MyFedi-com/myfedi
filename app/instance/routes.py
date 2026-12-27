@@ -139,7 +139,6 @@ def instance_people(instance_domain):
     page = request.args.get('page', 1, type=int)
     low_bandwidth = request.cookies.get('low_bandwidth', '0') == '1'
     search = request.args.get('q')
-    # Galleries: the Pixelfed accounts known here (spec 2026-10-30 G3); any other value lists everyone
     filter_by = 'galleries' if request.args.get('filter') == 'galleries' else ''
     instance = None
 
@@ -162,7 +161,6 @@ def instance_people(instance_domain):
     # Pagination
     people = people.paginate(page=page, per_page=100 if current_user.is_authenticated and not low_bandwidth else 50,
                              error_out=False)
-    # Interop D24: below the local results, offer opt-in directory people this server does not know
     discovered = discovery_fallback(KIND_PERSON, search, allow_nsfw=viewer_allows_nsfw(current_user, g.site),
                                     viewer_id=current_user.id if current_user.is_authenticated else None,
                                     host=instance.domain if instance else None) \
@@ -190,7 +188,7 @@ def instance_people_top():
     people = User.query.filter_by(deleted=False, banned=False, searchable=True, bot=False, bot_override=False)
     people = people.filter(User.post_count > 1, User.post_reply_count > 1, User.reputation > 1,
                            User.last_seen > utcnow() - timedelta(days=3), User.avatar_id != None)
-    people = without_local_only_actors(people, User)   # a logged-out visitor sees no local-only account
+    people = without_local_only_actors(people, User)
     if instance_ids := silenced_instances():
         people = people.filter(or_(User.instance_id.not_in(instance_ids), User.instance_id == None))
     if search:
@@ -233,15 +231,15 @@ def instance_add_people():
                 flash(_('Could not read this file; export it again as a UTF-8 CSV'), 'error')
                 return render_template('instance/add_people.html', title=_('Add people'), form=form)
 
-        to_follow = to_follow[:IMPORT_MAX_ENTRIES]  # D1046's cap: each handle is a remote lookup
+        to_follow = to_follow[:IMPORT_MAX_ENTRIES]  # each handle is a remote lookup
         if current_app.debug:
             bulk_follow(current_user.id, to_follow)
         else:
             bulk_follow.delay(current_user.id, to_follow)
         flash(_('%(num)d people will be followed. Please wait a few minutes while this happens in the background.',
                 num=len(to_follow)))
-        # form.referrer.data is already referrer()'s second source (the field is named
-        # `referrer`), and passing it as the default too would re-inject it unchecked.
+        # The default must not be form.referrer.data: referrer() already checks that field, and as the default it would
+        # be used unchecked.
         return redirect(referrer())
 
     form.referrer.data = request.referrer
@@ -259,7 +257,6 @@ def instance_posts(instance_domain):
         abort(404)
 
     if current_user.is_anonymous:
-        # D806: Post.private is left out, as the search and domain listings do
         posts = Post.query.filter(Post.instance_id == instance.id, Post.from_bot == False, Post.nsfw == False,
                                   Post.nsfl == False, Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
                                   Post.private == False, listable_clause(Post))
@@ -295,7 +292,7 @@ def instance_posts(instance_domain):
         if blocked_accounts:
             posts = posts.filter(Post.user_id.not_in(blocked_accounts))
         content_filters = user_filters_home(current_user.id)
-    posts = without_local_only(posts, Post)   # every reader: off the onion its posts are no one's (F6)
+    posts = without_local_only(posts, Post)  # for every reader: off the onion its posts are no one's
 
     # Sorting
     posts = posts.order_by(desc(Post.posted_at))
@@ -347,7 +344,7 @@ def instance_posts(instance_domain):
 def instance_block(instance_id):
     instance = db.session.get(Instance, instance_id) or abort(404)
     block_remote_instance(instance_id, SRC_WEB)
-    if instance_id != current_user.instance_id:  # the viewer's own instance was refused with its own flash
+    if instance_id != current_user.instance_id:
         flash(_('Content from %(instance_domain)s will be hidden.', instance_domain=instance.domain))
 
     if request.headers.get('HX-Request'):
@@ -369,8 +366,7 @@ def instance_unblock(instance_id):
 
     if request.headers.get('HX-Request'):
         resp = make_response()
-        # HX-Current-Url is optional; without this the header would be the
-        # STRING 'None' and htmx would navigate to a page of that name
+        # HX-Current-Url is optional; without a default the header would be the string 'None' and htmx would go there
         resp.headers["HX-Redirect"] = request.headers.get(
             'HX-Current-Url', url_for("instance.instance_overview", instance_domain=instance.domain))
 

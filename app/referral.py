@@ -1,9 +1,9 @@
-"""Referral-code registration (spec docs/superpowers/specs/2026-10-31-referral-codes-design.md).
+"""Referral-code registration.
 
-While `Site.registration_mode` is 'ReferralCode', an account is created only from a signup carrying a valid code,
-and is approved without the application queue. A user's code is `uuid5(NS, f"{user_name}:{nonce}")` with
-`NS = uuid5(NAMESPACE_DNS, SERVER_NAME)`: the random per-user nonce is what makes it unguessable (a bare
-`uuid5(NS, user_name)` can be computed by anyone), and regenerating replaces the nonce, which revokes the old code.
+While `Site.registration_mode` is 'ReferralCode', an account is created only from a signup carrying a valid code, and is
+approved without the application queue. A user's code is `uuid5(NS, f"{user_name}:{nonce}")` with `NS =
+uuid5(NAMESPACE_DNS, SERVER_NAME)`: the random per-user nonce is what makes it unguessable (a bare `uuid5(NS,
+user_name)` can be computed by anyone), and regenerating replaces the nonce, which revokes the old code.
 """
 import io
 import secrets
@@ -33,20 +33,22 @@ DEFAULT_PROMPT = 'Enter your referral code'
 
 
 def referral_mode_on(site) -> bool:
+    """Whether `site` opens accounts by referral code."""
     return site is not None and site.registration_mode == REFERRAL_MODE
 
 
 def referral_namespace() -> uuid.UUID:
+    """The uuid5 namespace of this site's codes, so the same name and nonce give another code elsewhere."""
     return uuid.uuid5(uuid.NAMESPACE_DNS, current_app.config['SERVER_NAME'])
 
 
 def derive_code(user_name: str, nonce: str) -> str:
+    """The code of a user name and nonce. To give somebody a code, call `generate_code`, which keeps the nonce."""
     return str(uuid.uuid5(referral_namespace(), f'{user_name}:{nonce}'))
 
 
 def generate_code(user: User) -> str:
-    """Give `user` a fresh code, replacing (and so revoking) any earlier one, its gift kept (paid membership G2). The
-    caller commits."""
+    """Give `user` a fresh code, replacing (and so revoking) any earlier one, its gift kept. The caller commits."""
     user.referral_nonce = secrets.token_hex(16)
     user.referral_code = derive_code(user.user_name, user.referral_nonce)
     referral_gift_code(user)
@@ -54,7 +56,9 @@ def generate_code(user: User) -> str:
 
 
 def may_generate(user: User) -> bool:
-    """RC8: a local, verified, not banned or deleted account that the 'Who can generate' setting allows."""
+    """Whether `user` may have a referral code: a local, verified, not banned or deleted account that the 'Who can
+    generate' setting allows.
+    """
     if user is None or user.ap_id is not None or user.banned or user.deleted or not user.verified:
         return False
     who = get_setting(GENERATORS_SETTING, DEFAULT_GENERATORS)
@@ -66,6 +70,7 @@ def may_generate(user: User) -> bool:
 
 
 def uses_of_current_code(user: User) -> int:
+    """How many accounts were made with the user's current code; a revoked code's are not counted."""
     if not user.referral_code:
         return 0
     return db.session.query(func.count(Referral.id)).filter(Referral.referrer_id == user.id,
@@ -73,13 +78,15 @@ def uses_of_current_code(user: User) -> int:
 
 
 def lifetime_referrals(user: User) -> int:
+    """How many accounts were made with any code the user has had."""
     return db.session.query(func.count(Referral.id)).filter(Referral.referrer_id == user.id).scalar()
 
 
 def caps(user: User | None = None) -> tuple[int, int]:
     """(max signups per code, max referrals per user); 0 is unlimited. The site's pair, or for a member who qualifies
-    for the organizer quota (spec 2026-12-17 D3, OR2, OR8) the organizer quota and lifetime cap, which only ever raise
-    a cap: one the site leaves unlimited stays so, and one already higher stays as it is."""
+    for the organizer quota (app.organizer_reward) the organizer quota and lifetime cap, which only ever raise a cap:
+    one the site leaves unlimited stays so, and one already higher stays as it is.
+    """
     per_code, per_user = int(get_setting(MAX_PER_CODE_SETTING, 0) or 0), int(get_setting(MAX_PER_USER_SETTING, 0) or 0)
     if user is not None and qualifies_for_quota(user):
         organizer_lifetime = lifetime_cap()
@@ -90,7 +97,9 @@ def caps(user: User | None = None) -> tuple[int, int]:
 
 def remaining_signups(user: User) -> tuple[int | None, int | None]:
     """(signups left on the current code, signups left in total); None is unlimited. The code can never take more than
-    the lifetime cap has left, so its figure is the lower of the two. Admins are exempt (RC4)."""
+    the lifetime cap has left, so its figure is the lower of the two. Holders of 'exempt from account limits' have no
+    caps.
+    """
     if user_access('exempt from account limits', user.id):
         return None, None
     per_code, per_user = caps(user)
@@ -107,6 +116,7 @@ def under_caps(user: User) -> bool:
 
 
 def normalise_code(text: str | None) -> str | None:
+    """A typed code in the form it is stored in, or None for text that is no UUID."""
     try:
         return str(uuid.UUID((text or '').strip()))
     except ValueError:
@@ -123,22 +133,22 @@ def referrer_for(text: str | None, storefront: DomainInfo) -> User | None:
     user = User.query.filter(User.referral_code == code).with_for_update(of=User).first()
     if user is None or not may_generate(user):
         return None
-    # RC10 (2026-11-19): a code works on any storefront that takes one, and the account is made there. Checked here,
-    # not left to callers, so the API and the web form refuse alike (security review 2026-11-19)
+    # Checked here, not left to callers, so the API and the web form refuse alike
     if not takes_referral_codes(storefront):
         return None
     return user if under_caps(user) else None
 
 
 def benefit_on(referrer: User, code: PromoCode, domain: DomainInfo):
-    """What `referrer`'s code row gives someone joining `domain` (RC10, 2026-11-19): its own gift or discount on the
-    referrer's home domain, where it was chosen from that domain's tiers; on any other, the site's default there,
-    worked out without being kept, so the code's own choice survives a use elsewhere."""
+    """What `referrer`'s code row gives someone joining `domain`: its own gift or discount on the referrer's home
+    domain, where it was chosen from that domain's tiers; on any other, the site's default there, worked out without
+    being kept, so the code's own choice survives a use elsewhere.
+    """
     benefit = referral_benefit(code, domain) if domain.id == referrer.home_domain().id \
         else default_referral_benefit(domain)
     # A gift admits as a membership of `domain`: of a tier not sold there it gives nothing, and the signup is refused,
-    # rather than an account made for free on a paid domain (security review 2026-11-20). Not stored: a tier missing
-    # for a while (its provider down) must not replace the code's own choice.
+    # rather than an account made for free on a paid domain. Not stored: a tier missing for a while (its provider down)
+    # must not replace the code's own choice.
     if benefit is not None and benefit.offer is not None and not tier_sold_on(benefit.offer, domain):
         return None
     return benefit
@@ -146,74 +156,80 @@ def benefit_on(referrer: User, code: PromoCode, domain: DomainInfo):
 
 def record_referral(referrer: User, referred: User) -> Referral:
     """Add the who-referred-whom row for `referred`, made with `referrer`'s current code, and where `referred`'s domain
-    charges, the gift that code gives (paid membership PM3, G2, G4; plan 2026-11-16 R1, R4). A code that gives a
-    discount gave it at registration, held for the first payment. The caller commits."""
+    charges, the gift that code gives. A code that gives a discount gave it at registration, held for the first payment.
+    Raises GiftUnavailable when the code gives nothing here, and the caller must roll the account back. The caller
+    commits.
+    """
     row = Referral(referrer_id=referrer.id, referred=referred, code=referrer.referral_code, created_at=utcnow())
     db.session.add(row)
     code = referral_gift_code(referrer)
     if code is None or not paid_registration(referred.home_domain()):
         return row
     benefit = benefit_on(referrer, code, referred.home_domain())
-    # Nothing to give (X2), or a gift or a discount it can no longer give, refuses the account rather than letting it
-    # in for free, which complimentary membership would then make free for good (R5, X2; audit
-    # 2026-11-16): the caller rolls back, as for a gift code typed at registration
+    # Nothing to give, or a gift or a discount it can no longer give, refuses the account rather than letting it in for
+    # free, which complimentary membership would then make free for good
     if benefit is None or not usable(code):
         raise GiftUnavailable()
-    # A discount is held for a paying account's first payment (R4): an account made without going to payment (the API's
-    # signup, which has no checkout) cannot take one, or it would be in for free (security review 2026-11-19)
+    # A discount is held for a paying account's first payment: an account made without going to payment (the API's
+    # signup, which has no checkout) cannot take one, or it would be in for free
     if benefit.discount is not None and referred.registration_pending_since is None:
         raise GiftUnavailable()
     db.session.flush()   # the gift's subscription, or the use, names the new account
     if benefit.offer is not None:
         if start_gift(referred, code, commit=False, offer=benefit.offer, periods=benefit.periods) is None:
             raise GiftUnavailable()
-    else:   # a use of the referral code, as a gift is (R5)
+    else:   # a use of the referral code, as a gift is
         db.session.add(PromoCodeUse(promo_code_id=code.id, user_id=referred.id, used_at=utcnow()))
     return row
 
 
 def referral_discount(referrer: User, domain: DomainInfo) -> PromoCode | None:
-    """The discount code `referrer`'s referral code gives, if it gives one (R1, R4). The discount's own limits are the
-    caller's to ask, since one past them refuses the registration rather than admitting for free (R5). The referral
-    code's own (its switch, last day and uses) are asked here: past them it gives no discount, as it would give no
-    gift, and the caller refuses. Under referrer_for's lock on the referrer, so its uses can't be overtaken."""
+    """The discount code `referrer`'s referral code gives on `domain`, if it gives one. No limit is asked here. The
+    discount's own are the caller's to ask, since one past them refuses the registration rather than admitting for free;
+    the referral code's own (its switch, last day and uses) are `referral_discount_refused`'s.
+    """
     code = referral_gift_code(referrer)
     benefit = benefit_on(referrer, code, domain) if code is not None else None
     return benefit.discount if benefit is not None else None
 
 
 def referral_discount_refused(referrer: User, domain: DomainInfo) -> bool:
-    """Whether `referrer`'s referral code gives a discount on `domain` but is past its own limits (security review
-    2026-11-16)."""
+    """Whether `referrer`'s referral code gives a discount on `domain` but is past its own limits, so the caller must
+    refuse the signup. Ask it under referrer_for's lock on the referrer, so its uses can't be overtaken.
+    """
     code = referral_gift_code(referrer)
     return code is not None and referral_discount(referrer, domain) is not None and not usable(code)
 
 
 def takes_referral_codes(storefront: DomainInfo) -> bool:
-    """Whether a referral code can be used to join on `storefront`: one whose signup a code opens (RC11, RC11a). A
-    domain where joining is paid for takes one too (owner 2026-11-20; was the primary domain alone, G4): there it
-    admits with what it gives on that domain (`benefit_on`), and one that gives nothing there admits nobody."""
+    """Whether a referral code can be used to join on `storefront`: one whose signup a code opens. A domain where
+    joining is paid for takes one too: there it admits with what it gives on that domain (`benefit_on`), and one that
+    gives nothing there admits nobody.
+    """
     return signup_open_to(storefront, True)
 
 
 def referral_domain(user: User) -> DomainInfo:
-    """RC9 (2026-11-19): the storefront `user`'s link registers people on: the one this request came in on, which is
-    where a code makes the account (RC10), when it takes codes; else the referrer's home storefront."""
+    """The storefront `user`'s link registers people on: the one this request came in on, which is where a code makes
+    the account, when it takes codes; else the referrer's home storefront.
+    """
     here = current_storefront()
     return here if takes_referral_codes(here) else user.home_domain()
 
 
 def referral_link(user: User, domain: DomainInfo | None = None) -> str:
-    """RC9: the registration URL on `domain` (by default `referral_domain(user)`)."""
+    """The registration URL on `domain` (by default `referral_domain(user)`), carrying the user's code."""
     domain = domain or referral_domain(user)
     return domain_base_url(domain) + url_for('auth.register', ref=user.referral_code)
 
 
 def referral_qr_svg(link: str) -> str:
+    """The link as an inline SVG QR code, for the settings page."""
     return segno.make(link, error='m').svg_inline(scale=5, title='QR code', border=2, dark='#000', light='#fff')
 
 
 def referral_qr_png(link: str) -> bytes:
+    """The link as a PNG QR code, to download."""
     out = io.BytesIO()
     segno.make(link, error='m').save(out, kind='png', scale=8, border=2)
     return out.getvalue()
@@ -225,8 +241,9 @@ def referrals_available(user) -> bool:
 
 
 def assigned_codes(user) -> list[PromoCode]:
-    """The gift and discount codes an admin made for `user` to hand out (owner 2026-11-16), oldest first. Not
-    referrals: ordinary codes, listed on the referral page. Its callers are signed in."""
+    """The gift and discount codes an admin made for `user` to hand out, oldest first. Not referrals: ordinary codes,
+    listed on the referral page. Its callers are signed in.
+    """
     return PromoCode.query.filter_by(assigned_to=user.id).order_by(PromoCode.created_at, PromoCode.id).all()
 
 

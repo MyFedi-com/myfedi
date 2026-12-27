@@ -1,11 +1,10 @@
-"""A person's relations to others from a Mastodon app (plan W1.3): follow, unfollow, block and unblock, the
-Relationship between the viewer and others, and the requests to follow the viewer. Each runs through the shared
-function the web and the alpha API use (app.shared.user).
+"""A person's relations to others from a Mastodon app: follow, unfollow, block and unblock, the Relationship between the
+viewer and others, and the requests to follow the viewer. Each runs through the shared function the web and the alpha
+API use (app.shared.user).
 
-A mute (owner ruling 2026-11-08) takes the account out of the viewer's timelines, and with `notifications` out of
-their notifications, for `duration` seconds (0: until unmuted). A follow is `requested` until a local account that
-approves its followers, or a remote one's server, accepts it.
-"""
+A mute takes the account out of the viewer's timelines, and with `notifications` out of their notifications, for
+`duration` seconds (0: until unmuted). A follow is `requested` until a local account that approves its followers, or a
+remote one's server, accepts it."""
 from flask import g, jsonify, request
 
 from app.extensions import db
@@ -24,13 +23,15 @@ _PG_INT_MAX = 2 ** 31 - 1
 
 
 def _not_found():
+    """Mastodon's 404 answer."""
     return jsonify({'error': 'Record not found'}), 404
 
 
 def _person(account_id: int) -> User | None:
+    """The account an id names, or None for nobody's, a deleted one's or one hidden here alike."""
     if account_id > _PG_INT_MAX:
         return None
-    person = found_here(User, account_id)   # nobody's, or hidden here: one answer
+    person = found_here(User, account_id)
     return person if person is not None and not person.deleted else None
 
 
@@ -49,6 +50,7 @@ def _inward(user_id: int, follower_id: int):
 
 
 def _blocks(blocker_id: int, blocked_id: int) -> bool:
+    """Whether one person blocks the other."""
     return db.session.query(UserBlock.id).filter_by(blocker_id=blocker_id, blocked_id=blocked_id).first() is not None
 
 
@@ -59,9 +61,10 @@ def _mute(muter_id: int, muted_id: int):
 
 
 def relationship(me: User, other_id: int) -> dict:
+    """Mastodon's Relationship of `me` to another account."""
     mine = _outward(me.id, other_id)
     mute = _mute(me.id, other_id)
-    theirs = _outward(other_id, me.id) or _inward(me.id, other_id)   # theirs is a row of its own when they are local
+    theirs = _outward(other_id, me.id) or _inward(me.id, other_id)  # a local follower's row is their own
     return {'id': str(other_id), 'following': bool(mine and mine.is_accepted is True), 'showing_reblogs': True,
             'notifying': False, 'languages': None,
             'followed_by': bool(theirs and theirs.is_accepted is True),
@@ -87,6 +90,7 @@ def _note(me_id: int, other_id: int) -> str:
 
 
 def _act(account_id: int, action):
+    """Runs one of app.shared.user's functions on the account, and answers the Relationship after it."""
     person = _person(account_id)
     if person is None:
         return _not_found()
@@ -101,28 +105,33 @@ def _act(account_id: int, action):
 @bp.route('/api/v1/accounts/<int:account_id>/follow', methods=['POST'])
 @require_oauth('write:follows')
 def follow(account_id):
+    """Follows an account, or asks to."""
     return _act(account_id, shared_user.follow_user)
 
 
 @bp.route('/api/v1/accounts/<int:account_id>/unfollow', methods=['POST'])
 @require_oauth('write:follows')
 def unfollow(account_id):
+    """Unfollows an account."""
     return _act(account_id, shared_user.unfollow_user)
 
 
 @bp.route('/api/v1/accounts/<int:account_id>/block', methods=['POST'])
 @require_oauth('write:blocks')
 def block(account_id):
+    """Blocks an account."""
     return _act(account_id, shared_user.block_another_user)
 
 
 @bp.route('/api/v1/accounts/<int:account_id>/unblock', methods=['POST'])
 @require_oauth('write:blocks')
 def unblock(account_id):
+    """Unblocks an account."""
     return _act(account_id, shared_user.unblock_another_user)
 
 
 def _fields() -> dict:
+    """The request's fields: a JSON object or a form."""
     body = request.get_json(silent=True) if request.is_json else request.form
     return body if isinstance(body, dict) else {}
 
@@ -138,6 +147,7 @@ def _seconds(value) -> int:
 @bp.route('/api/v1/accounts/<int:account_id>/mute', methods=['POST'])
 @require_oauth('write:mutes')
 def mute(account_id):
+    """Mutes an account, with its notifications unless `notifications` is false."""
     fields = _fields()
     notifications = str(fields.get('notifications', True)).lower() not in ('false', '0')
     return _act(account_id, lambda person_id, src, auth: shared_user.mute_user(
@@ -147,12 +157,14 @@ def mute(account_id):
 @bp.route('/api/v1/accounts/<int:account_id>/unmute', methods=['POST'])
 @require_oauth('write:mutes')
 def unmute(account_id):
+    """Unmutes an account."""
     return _act(account_id, shared_user.unmute_user)
 
 
 @bp.route('/api/v1/mutes')
 @require_oauth('read:mutes')
 def mutes():
+    """The accounts the person mutes, all on one page."""
     people = User.query.filter(User.id.in_(shared_user.muted_ids(g.oauth_user.id)), User.deleted == False).all()
     page = Page(g.oauth_user, [])
     page.authors.update({person.id: person for person in people})
@@ -162,6 +174,7 @@ def mutes():
 @bp.route('/api/v1/accounts/relationships')
 @require_oauth('read:follows')
 def relationships():
+    """The Relationship to each account `id[]` names, without those not found."""
     wanted = request.args.getlist('id[]') or request.args.getlist('id')
     answer = []
     for raw in dict.fromkeys(wanted):
@@ -173,8 +186,8 @@ def relationships():
 @bp.route('/api/v1/accounts/<int:account_id>/remove_from_followers', methods=['POST'])
 @require_oauth('write:follows')
 def remove_from_followers(account_id):
-    """R3: the account no longer follows the viewer (app.shared.user.remove_follower: a remote one's server gets a
-    Reject of its Follow). Mastodon answers the Relationship whether or not they followed."""
+    """The account no longer follows the viewer (app.shared.user.remove_follower: a remote one's server gets a Reject of
+    its Follow). Mastodon answers the Relationship whether or not they followed."""
     person = _person(account_id)
     if person is None:
         return _not_found()
@@ -186,6 +199,7 @@ def remove_from_followers(account_id):
 @bp.route('/api/v1/follow_requests')
 @require_oauth('read:follows')
 def follow_requests():
+    """The people asking to follow the person, all on one page."""
     people = shared_user.follow_requests_of(g.oauth_user)
     page = Page(g.oauth_user, [])
     page.authors.update({person.id: person for person in people})
@@ -193,6 +207,7 @@ def follow_requests():
 
 
 def _answer(account_id: int, accept: bool):
+    """Accepts or rejects a request to follow the person."""
     if account_id > _PG_INT_MAX or not shared_user.answer_follow_request(g.oauth_user, account_id, accept):
         return _not_found()
     db.session.expire_all()
@@ -202,10 +217,12 @@ def _answer(account_id: int, accept: bool):
 @bp.route('/api/v1/follow_requests/<int:account_id>/authorize', methods=['POST'])
 @require_oauth('write:follows')
 def authorize_follow_request(account_id):
+    """Accepts a follow request."""
     return _answer(account_id, True)
 
 
 @bp.route('/api/v1/follow_requests/<int:account_id>/reject', methods=['POST'])
 @require_oauth('write:follows')
 def reject_follow_request(account_id):
+    """Rejects a follow request."""
     return _answer(account_id, False)

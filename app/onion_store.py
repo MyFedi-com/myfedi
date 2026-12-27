@@ -1,5 +1,4 @@
-"""Onion state lives in a RAM-only Redis (onion unlinkability spec 2026-10-26, goal 7 and section 5, "The main Redis
-rule" and "The RAM-only store").
+"""Onion state lives in a RAM-only Redis.
 
 The main Redis (`CACHE_REDIS_URL`) persists to disk, so nothing an onion request does may write a key there, or change
 one's value or TTL. Its state goes to `app.onion_redis_client` (`ONION_REDIS_URL`) instead, a Redis run with no
@@ -159,16 +158,20 @@ class OnionRoutedStorage(Storage):
                  **options):
         super().__init__(uri, **options)
         self.main = storage_from_string(main)
-        self.onion = storage_from_string(onion, **(onion_options or {}))   # its timeouts (ONION_REDIS_TIMEOUT)
-        self.clock = clock      # injectable, so a test needs no sleep
+        self.onion = storage_from_string(onion, **(onion_options or {}))
+        self.clock = clock
         self.fallback_warned_at: float | None = None
         self.onion_fallback: MemoryStorage | None = None   # made on the first failure: it starts a timer thread
 
     @property
     def base_exceptions(self):
+        """The main storage's errors, which Flask-Limiter handles; the onion's are handled in `_onion`."""
         return self.main.base_exceptions
 
     def _onion(self, method: str, *args):
+        """Call `method` on the onion storage, or on this process's memory when that storage raises. Never on the main
+        one, which persists to disk.
+        """
         try:
             return getattr(self.onion, method)(*args)
         except self.onion.base_exceptions:
@@ -181,20 +184,25 @@ class OnionRoutedStorage(Storage):
             return getattr(self.onion_fallback, method)(*args)
 
     def _route(self, method: str, *args):
+        """Call `method` on the storage this request's buckets belong in."""
         if is_onion_request():
             return self._onion(method, *args)
         return getattr(self.main, method)(*args)
 
     def incr(self, key: str, expiry: int, amount: int = 1) -> int:
+        """Count a hit in the request's storage."""
         return self._route('incr', key, expiry, amount)
 
     def get(self, key: str) -> int:
+        """A bucket's count in the request's storage."""
         return self._route('get', key)
 
     def get_expiry(self, key: str) -> float:
+        """When a bucket ends, from the request's storage."""
         return self._route('get_expiry', key)
 
     def clear(self, key: str) -> None:
+        """Forget a bucket in the request's storage."""
         return self._route('clear', key)
 
     def check(self) -> bool:

@@ -1,13 +1,13 @@
-"""Facebook Pages (spec 2026-11-13-connected-accounts-design.md §2, §6; ruling C1: Pages only).
+"""Facebook Pages as a connected service; profiles and groups are not offered.
 
 Facebook Login for Business with the Page permissions: the member signs in, PieFed swaps the code for a user token,
-lengthens it, and lists the Pages the member may post to; one is connected (a sign-in with several asks which). A
-Page token made from a long-lived user token does not expire. Every Graph call carries appsecret_proof.
+lengthens it, and lists the Pages the member may post to; one is connected (a sign-in with several asks which). A Page
+token made from a long-lived user token does not expire. Every Graph call carries appsecret_proof.
 
-What a post becomes (§6): the Page post's message is the post's text and its link back; a link post passes its link,
-so Facebook draws the card; one picture is a photo post, a gallery a post with up to ten photos uploaded unpublished
-and attached. An uploaded video goes as text and link. A content warning sends the warning and the link only.
-Edits change the message (C4); deletes delete.
+What a post becomes: the Page post's message is the post's text and its link back; a link post passes its link, so
+Facebook draws the card; one picture is a photo post, a gallery a post with up to ten photos uploaded unpublished and
+attached. An uploaded video goes as a Page video with that text as its description. A content warning sends the warning
+and the link only. Edits change the message; deletes delete.
 """
 import hashlib
 import hmac
@@ -31,22 +31,22 @@ from app.constants import POST_TYPE_LINK
 from app.media_paths import media_of
 
 SCOPES = 'pages_show_list,pages_manage_posts,pages_read_engagement'
-MAX_MESSAGE = 60_000          # a Page post's message (Facebook's limit is 63,206)
+MAX_MESSAGE = 60_000   # Facebook's limit is 63,206
 MAX_PHOTOS = 10
-MAX_PHOTO_BYTES = 4_000_000   # Facebook takes photos up to 4 MB
+MAX_PHOTO_BYTES = 4_000_000
 MAX_PHOTO_SIDE = 4096
-AUTH_CODES = {190, 102, 10, 200, 210, 230}           # the token, or a permission, is gone: reconnect
-LATER_CODES = {1, 2, 4, 9, 17, 32, 341, 368, 613, 9007, 80001}   # temporary, a rate limit, or media not ready yet
+AUTH_CODES = {190, 102, 10, 200, 210, 230}   # Graph: the token or a permission is gone, so reconnect
+LATER_CODES = {1, 2, 4, 9, 17, 32, 341, 368, 613, 9007, 80001}   # Graph: temporary, rate limited or media not ready
 RATE_CODES = {4, 17, 32, 613, 80001, 80002, 80003, 80004, 80005, 80006, 80008, 80009, 80014}   # Graph's rate limits
-USAGE_LIMIT = 90              # percent of a Graph allowance past which PieFed pauses (spec 18.3)
-APP_PAUSE = 3600              # seconds: the whole app's pause, as Graph's own app limit window
-UNNAMED_PAUSE = 900           # seconds: a rate limit that names no account pauses the app this long
-MAX_VIDEO_BYTES = 10 * 1024 ** 3   # a Page video
+USAGE_LIMIT = 90              # percent of an allowance past which PieFed pauses
+APP_PAUSE = 3600   # seconds, as long as Graph's own window for an app
+UNNAMED_PAUSE = 900           # seconds, for a rate limit that names no account
+MAX_VIDEO_BYTES = 10 * 1024 ** 3
 VIDEO_PREFIX = 'video:'
 
 
 def meta_app() -> App:
-    """The Meta app this call runs under: the context domain's own, or the instance's (spec 18)."""
+    """The Meta app this call runs under: the context domain's own, or the instance's."""
     app = current('facebook')
     if app is None:
         raise Permanent(_('No Facebook app is set up here.'))
@@ -54,11 +54,13 @@ def meta_app() -> App:
 
 
 def meta_app_id() -> str | None:
+    """The context's Meta app id, or None without an app: what the app's pause is kept by."""
     app = current('facebook')
     return app.client_id if app is not None else None
 
 
 def graph_url(path: str) -> str:
+    """A Graph API address in the configured version."""
     version = current_app.config.get('FACEBOOK_GRAPH_VERSION') or 'v27.0'
     return f'https://graph.facebook.com/{version}/{path.lstrip("/")}'
 
@@ -74,14 +76,14 @@ def graph(method: str, path: str, token: str | None, params: dict | None = None,
     fields = {**(params or {}), **kwargs.pop('data', {})}
     if token:
         fields.update(access_token=token, appsecret_proof=proof(token))
-    if method != 'POST':   # Graph's method override: tokens and secrets stay in a body, out of any URL
+    if method != 'POST':   # Graph's method override keeps tokens and secrets in a body, out of any URL
         fields['method'] = method.lower()
     return answer_of(fetch('POST', graph_url(path), data=fields, **kwargs), 'Facebook')
 
 
-# --- pausing before Graph refuses (spec 18.3, taken from Mixpost) ---
 
 def _pause_key(scope: str, ident) -> str:
+    """The Redis key of one pause."""
     return f'connections:pause:meta:{scope}:{ident}'
 
 
@@ -103,6 +105,7 @@ def paused_until(object_id: str | None) -> datetime | None:
 
 
 def _usage(value: str | None):
+    """A usage header as JSON, or None for one missing or malformed."""
     try:
         return json.loads(value) if value else None
     except ValueError:
@@ -110,6 +113,7 @@ def _usage(value: str | None):
 
 
 def _over(usage) -> bool:
+    """Whether one set of usage figures is past USAGE_LIMIT."""
     return isinstance(usage, dict) and any(
         isinstance(usage.get(name), (int, float)) and usage[name] > USAGE_LIMIT
         for name in ('call_count', 'total_cputime', 'total_time'))
@@ -144,7 +148,7 @@ def answer_of(response, who: str) -> dict:
         return body
     error = body.get('error') if isinstance(body, dict) else None
     error = error if isinstance(error, dict) else {}
-    if error.get('code') in RATE_CODES and not noted:   # a limit whose headers named nothing: hold the app a while
+    if error.get('code') in RATE_CODES and not noted:   # a limit whose headers named nothing
         pause('app', meta_app_id(), UNNAMED_PAUSE)
     message = f"{who}: {str(error.get('error_user_msg') or error.get('message') or f'HTTP {response.status_code}')[:200]}"
     code = error.get('code')
@@ -191,6 +195,7 @@ def pages_of(user_token: str, fields: str, scope: str) -> list[dict]:
 
 
 def message_of(post) -> str:
+    """The Page post's text with the link back. A post with a content warning gives the warning and the link alone."""
     link = post.ap_id
     if post.content_warning:
         return f'CW: {cut(post.content_warning, 500)}\n\n{link}'
@@ -198,29 +203,36 @@ def message_of(post) -> str:
 
 
 def _photo(file) -> bytes | None:
+    """A picture as a JPEG Facebook takes, or None when it cannot be read."""
     data = image_bytes(file)
     jpeg = as_jpeg(data, MAX_PHOTO_BYTES, MAX_PHOTO_SIDE) if data else None
     return jpeg[0] if jpeg else None
 
 
 class FacebookService(Service):
+    """Facebook Pages as a connected service. Each connection is one Page, with that Page's own token."""
     name = 'facebook'
     label = 'Facebook Page'
     can_edit = True
 
     def configured(self) -> bool:
+        """A Meta app is set for the context's domain or the instance."""
         return current('facebook') is not None
 
     def fits(self, post) -> bool:
+        """Every post fits: one with nothing Facebook takes goes as text and a link."""
         return True
 
     def authorize_url(self, variant, state, redirect_uri, pending, hint=''):
+        """Facebook's own dialog, where the member also chooses the Pages."""
         version = current_app.config.get('FACEBOOK_GRAPH_VERSION') or 'v27.0'
         return f'https://www.facebook.com/{version}/dialog/oauth?' + urlencode({
             'client_id': meta_app().client_id, 'redirect_uri': redirect_uri, 'state': state,
             'scope': SCOPES, 'response_type': 'code'})
 
     def finish(self, variant, args, redirect_uri, pending):
+        """The code for a long-lived user token, then each Page the member may post to with its own token, which does
+        not expire."""
         app_id, secret = meta_app().client_id, meta_app().get('client_secret')
         short = graph('GET', 'oauth/access_token', None, {'client_id': app_id, 'client_secret': secret,
                                                           'redirect_uri': redirect_uri, 'code': args.get('code', '')})
@@ -241,11 +253,12 @@ class FacebookService(Service):
         return accounts
 
     def paused_until(self, connection):
+        """When the app's or this Page's pause ends, or None."""
         return paused_until(connection.remote_id)
 
     def send(self, post, tokens, connection, progress=None):
-        """Unpublished photos and video parts may be sent twice harmlessly; the call that publishes may not, so
-        no answer to it makes the copy unconfirmed (spec 19.2)."""
+        """Unpublished photos and video parts may be sent twice harmlessly; the call that publishes may not, so no
+        answer to it makes the copy unconfirmed."""
         page, token = connection.remote_id, tokens['page_token']
         if uploaded_video(post) and not post.content_warning:
             return self._send_video(post, page, token)
@@ -270,8 +283,8 @@ class FacebookService(Service):
         return Sent(remote_id=str(post_id), remote_url=f'https://www.facebook.com/{post_id}')
 
     def _send_video(self, post, page: str, token: str) -> Sent:
-        """The stored video by Graph's chunked upload (spec 18.3, as Mixpost does it): start, then each chunk Graph
-        asks for by its offsets, then finish with the post's text as the description."""
+        """The stored video by Graph's chunked upload: start, then each chunk Graph asks for by its offsets, then finish
+        with the post's text as the description."""
         mime = (media_of(post) or {}).get('mime') or 'video/mp4'
         with StoredVideo(post, MAX_VIDEO_BYTES) as video:
             size = os.fstat(video.fileno()).st_size
@@ -297,6 +310,7 @@ class FacebookService(Service):
         return Sent(remote_id=f'{VIDEO_PREFIX}{video_id}', remote_url=f'https://www.facebook.com/{page}/videos/{video_id}')
 
     def edit(self, post, tokens, remote_id):
+        """Change the text: a video's is its description, and its pictures stay as they were."""
         if remote_id.startswith(VIDEO_PREFIX):
             graph('POST', remote_id.removeprefix(VIDEO_PREFIX), tokens['page_token'],
                   data={'description': message_of(post)})
@@ -304,9 +318,11 @@ class FacebookService(Service):
             graph('POST', remote_id, tokens['page_token'], data={'message': message_of(post)})
 
     def delete(self, tokens, remote_id):
+        """Delete the Page post or the video."""
         graph('DELETE', remote_id.removeprefix(VIDEO_PREFIX), tokens['page_token'])
 
     def revoke(self, tokens):
+        """Take back every permission the member gave the app, which ends all their tokens for it."""
         if tokens.get('user_token') and tokens.get('user_id'):
             graph('DELETE', f"{tokens['user_id']}/permissions", tokens['user_token'])
 

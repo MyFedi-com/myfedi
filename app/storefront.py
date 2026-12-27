@@ -1,7 +1,11 @@
-"""The domains this site answers on (spec 2026-10-17 §3.1).
+"""The domains this site answers on, which of them a request came in on, and what a URL of ours is named on.
 
 `SERVER_NAME` stays the canonical federation domain. With an empty `site_domain` table it is the one, synthesised
 primary domain.
+
+Two questions are kept apart. A visitor's link is on the current storefront (`storefront_url`, `storefront_link`); a
+stored or federated URL is on its owner's domain (`domain_base_url`, `federating_base`), whatever host the request came
+in on, and never on a local-only domain such as the onion.
 """
 from __future__ import annotations
 
@@ -33,22 +37,27 @@ import app.domain_config as domain_config
 
 
 class DomainInfo(NamedTuple):
+    """One hosted domain, as `domain_rows` caches it. `id` is its site_domain row, None only for the synthesised
+    default; `instance_id` its instance row, PRIMARY_INSTANCE_ID for the primary.
+
+    `paid_membership` to `referral_codes` are its own columns (OWN_COLUMNS), never inherited; accounts made before
+    `paid_since` never lapse, and `referral_codes` is whether a valid code opens signup where it is not open to the
+    public. Who may register and who may read are its configuration's `registration_mode` and `private_instance`
+    (app.domain_config), which a sister inherits. `is_default` marks the default domain, whose configuration fills every
+    other domain's blank settings.
+    """
     domain: str
     scheme: str
     federates: bool
     is_primary: bool
     is_onion: bool
-    id: int | None   # the site_domain row; None only for the synthesised default
-    instance_id: int   # the domain's instance row; PRIMARY_INSTANCE_ID for the primary (spec 2026-10-19 §3.1)
-    # Its own columns (OWN_COLUMNS), never inherited. Who may register and who may read are its configuration's
-    # `registration_mode` and `private_instance` (app.domain_config), which a sister inherits.
-    paid_membership: bool = False   # its members pay a subscription (paid membership plan M1)
+    id: int | None
+    instance_id: int
+    paid_membership: bool = False
     registration_offer_id: int | None = None
     lapse_grace_days: int = 7
-    paid_since: datetime | None = None   # accounts made before it never lapse (plan M2)
-    referral_codes: bool = True   # whether a valid referral code opens signup where it is not open to the public (RC11a)
-    # The default domain: its configuration is the row with no domain, every other domain's blank setting (spec
-    # 2026-12-05-default-domain-design.md, DD2). The primary unless the admin chose another.
+    paid_since: datetime | None = None
+    referral_codes: bool = True
     is_default: bool = False
 
 
@@ -56,41 +65,43 @@ class DomainInfo(NamedTuple):
 PRIMARY_INSTANCE_ID = 1
 
 
-# Referral-code registration (app/referral.py): signup needs a referral code, so it is closed to the public
+# Signup needs a referral code (app/referral.py), so it is closed to the public
 REFERRAL_MODE = 'ReferralCode'
 
 def registration_mode_of(storefront: DomainInfo) -> str:
-    """Who may register on `storefront` (spec 2026-11-20-multitenant-domain-config MT6): its `registration_mode`, a
-    sister's blank one being the default domain's."""
+    """Who may register on `storefront`: its `registration_mode`, a sister's blank one being the default domain's."""
     return domain_config.effective(storefront)['registration_mode']
 
 
 def public_registration_open(storefront: DomainInfo) -> bool:
-    """Whether anyone may sign up on `storefront` for free, by any way in: its members do not pay (paid membership plan
-    M1, M5) and its registration mode is not 'Closed'. What the mode asks (an application, a referral code) still
-    applies."""
+    """Whether anyone may sign up on `storefront` for free, by any way in: its members do not pay and its registration
+    mode is not 'Closed'. What the mode asks (an application, a referral code) still applies.
+    """
     return not paid_registration(storefront) and registration_mode_of(storefront) != 'Closed'
 
 
 def signup_open_to(storefront: DomainInfo, referral_codes: bool) -> bool:
     """Whether `storefront` takes sign-ups at all: open to the public, or, with `referral_codes` (its mode is
-    referral-code mode), opened by a valid code (spec 2026-10-31 RC11), which each domain may refuse (RC11a)."""
+    referral-code mode), opened by a valid code, which each domain may refuse.
+    """
     return public_registration_open(storefront) or (referral_codes and storefront.referral_codes)
 
 
 def paid_registration(storefront: DomainInfo) -> bool:
-    """Whether signing up on `storefront` costs a first fee (M10): its members pay (`paid_membership`, never inherited).
-    Only `/register` can take it; to every other way of making an account a paid domain is closed (plan S9)."""
+    """Whether signing up on `storefront` costs a first fee: its members pay (`paid_membership`, never inherited). Only
+    `/register` can take it; to every other way of making an account a paid domain is closed.
+    """
     return storefront.paid_membership
 
 
 def registration_mode_on(storefront: DomainInfo) -> str:
     """`storefront`'s registration mode as it offers it to clients: 'Closed' where public sign-up is not open.
-    Referral-code mode is offered as 'RequireApplication' (spec 2026-10-31 RC6): clients that know only Lemmy's three
-    modes then show the question field the code is typed into."""
+    Referral-code mode is offered as 'RequireApplication': clients that know only Lemmy's three modes then show the
+    question field the code is typed into.
+    """
     mode = registration_mode_of(storefront)
     referral_codes = mode == REFERRAL_MODE
-    # A paid domain in referral-code mode still admits a code (paid membership plan M4)
+    # A paid domain in referral-code mode still admits a code
     if not public_registration_open(storefront) and not (paid_registration(storefront) and referral_codes):
         return 'Closed'
     return 'RequireApplication' if referral_codes else mode
@@ -103,9 +114,9 @@ def open_registrations(storefront: DomainInfo) -> bool:
 
 def nodeinfo_open_registrations(storefront: DomainInfo) -> bool:
     """NodeInfo's `openRegistrations`, what server directories show: whether anyone may sign up on `storefront` on the
-    web, paying where its members pay (a visitor without a code can; paid membership plan M4). So a paid domain is open
-    here though `open_registrations`, for clients that cannot take the fee, calls it closed (owner ruling
-    2026-12-21)."""
+    web, paying where its members pay (a visitor without a code can). So a paid domain is open here though
+    `open_registrations`, for clients that cannot take the fee, calls it closed.
+    """
     mode = registration_mode_of(storefront)
     return mode != 'Closed' and (mode != REFERRAL_MODE or paid_registration(storefront))
 
@@ -157,6 +168,7 @@ def _authority(storefront) -> str:
 
 
 def _synthesised_primary() -> DomainInfo:
+    """SERVER_NAME as the primary domain, for a site whose table is empty or does not name it."""
     protocol = current_app.config['HTTP_PROTOCOL']
     scheme = 'https' if protocol in ('https', 'mixed') else protocol
     domain = normalise_host(current_app.config['SERVER_NAME'])
@@ -165,8 +177,9 @@ def _synthesised_primary() -> DomainInfo:
 
 @cache.memoize(timeout=300, make_name=shaped_memo_name)
 def domain_rows() -> tuple[DomainInfo, ...]:
-    # One statement of plain columns: each row with its own configuration columns, the default domain's being the row
-    # with no domain (app.domain_config).
+    """Every hosted domain, by id. Cached: call `clear_domain_cache` after changing one. One statement of plain columns:
+    each row with its own configuration columns, the default domain's being the row with no domain (app.domain_config).
+    """
     domain, config = models.SiteDomain, models.DomainConfig   # not aliased: an alias proxies all its columns per call
     names = tuple(models.OWN_COLUMNS)
     # Site row 1's choice in the same statement: the chosen row, else (NULL) the primary
@@ -191,6 +204,7 @@ def domain_rows() -> tuple[DomainInfo, ...]:
 
 
 def clear_domain_cache() -> None:
+    """Forget the cached domains and their configuration. Call it after any change to either."""
     cache.delete_memoized(domain_rows)
     domain_config.clear()
     _hosted_destinations.cache_clear()
@@ -207,12 +221,14 @@ def domain_for_host(host: str) -> DomainInfo | None:
 
 
 def primary_domain() -> DomainInfo:
+    """The primary domain: the one named by SERVER_NAME, whose identity predates and outlives any other's."""
     return next((row for row in domain_rows() if row.is_primary), _synthesised_primary())
 
 
 def default_domain() -> DomainInfo:
-    """The default domain: the one whose configuration every other domain's blank setting is (spec
-    2026-12-05-default-domain-design.md). The primary domain unless the admin chose another."""
+    """The default domain: the one whose configuration every other domain's blank setting is. The primary domain unless
+    the admin chose another.
+    """
     return next((row for row in domain_rows() if row.is_default), primary_domain())
 
 
@@ -232,14 +248,13 @@ def hosted_instance_ids() -> frozenset[int]:
     return frozenset(instance_id_of(row) for row in domain_rows())
 
 
-# What a post (or community) on the current domain's own instance row, or on a sister domain's, adds to its hot
-# ranking, and the tier it takes in a list's last sort key. One unit of `Post.ranking` is about 12.5 hours or a
-# tenfold score (owner ruling, plan C2 task 7).
+# What a post (or community) on the current domain's own instance row, or on a sister domain's, adds to its hot ranking.
+# One unit of `Post.ranking` is about 12.5 hours or a tenfold score.
 OWN_DOMAIN_BOOST = 1.0
 SISTER_DOMAIN_BOOST = 0.5
 KEYSET_SLACK = 1e-9   # a rounding margin on a keyset cursor translated by a tier's boost
-# How deep a hot feed is read in the boosted order. Past it a list by page number falls back to the plain order (owner
-# ruling, plan C2 final wave): an OFFSET walk cannot read every tier that deep.
+# How deep a hot feed is read in the boosted order. Past it a list by page number falls back to the plain order: an
+# OFFSET walk cannot read every tier that deep.
 BOOST_WINDOW = 1000
 
 
@@ -316,7 +331,7 @@ def tiered_post_ids(posts, rank, tail: tuple, limit: int, place: tuple | None = 
             arm = arm.filter(tuple_(*lead, rank) <= tuple_(*place[:len(lead)], bound) if lead else rank <= bound,
                              tuple_(*lead, rank + boost, *tail, models.Post.id) < tuple_(*place))
         arm = arm.order_by(desc(rank), *(desc(c) for c in tail), desc(models.Post.id))
-        ids.update(row.id for row in arm.with_entities(models.Post.id).limit(limit))   # the ids only, not whole posts
+        ids.update(row.id for row in arm.with_entities(models.Post.id).limit(limit))
     return list(ids)
 
 
@@ -386,8 +401,9 @@ def domain_boost_expr(column):
 
 def hidden_instance_ids() -> frozenset[int]:
     """The instance rows this storefront does not show: each local-only (`federates=False`) domain's but its own, so
-    nothing links an onion to the clearnet (owner ruling, plan C2 task 6). Outside a request the storefront is the
-    primary. For a query: `Instance.id.not_in(hidden_instance_ids())`."""
+    nothing links an onion to the clearnet. Outside a request the storefront is the primary. For a query:
+    `Instance.id.not_in(hidden_instance_ids())`.
+    """
     here = current_instance_id()
     return frozenset(instance_id_of(row) for row in domain_rows() if not row.federates and instance_id_of(row) != here)
 
@@ -500,7 +516,8 @@ def domain_base_url(info: DomainInfo) -> str:
 def federating_base(info: DomainInfo) -> str:
     """The origin anything of `info`'s is named on where it is stored or federated: `domain_base_url(info)` for a domain
     that federates, the primary domain's (SERVER_URL) for a local-only one. The onion's host is never stored: a page
-    shows the stored URL on whichever host serves it (C1 I4, C2)."""
+    shows the stored URL on whichever host serves it.
+    """
     return domain_base_url(info if info.federates or info.is_primary else primary_domain())
 
 
@@ -509,8 +526,8 @@ def domain_authority(info: DomainInfo) -> str:
     return current_app.config['SERVER_NAME'] if info.is_primary else _authority(info)
 
 
-# The port a URL of each scheme names when it names none. A URL is ours only over http or https: a scheme-relative
-# reference, javascript:, gopher: and the rest name no ActivityPub object.
+# A URL is ours only over http or https: a scheme-relative reference, javascript:, gopher: and the rest name no
+# ActivityPub object.
 _DEFAULT_PORTS = {'http': ':80', 'https': ':443'}
 
 
@@ -519,7 +536,7 @@ def _comparable(scheme: str, authority: str) -> str:
     `storefront.is_local_host` ignores them. Any other port stays: `host:8443` is not `host`."""
     authority = authority.lower()
     host, port = authority, ''
-    if ':' in authority and not authority.endswith(']'):   # host:port; a bracketed IPv6 literal with no port ends in ]
+    if ':' in authority and not authority.endswith(']'):   # a bracketed IPv6 literal with no port ends in ]
         host, _, port = authority.rpartition(':')
         port = f':{port}'
     if port == _DEFAULT_PORTS[scheme]:
@@ -561,12 +578,12 @@ def _destination(url: str) -> tuple[str, int | None] | None:
 
 def is_hosted_uri(uri: str | None) -> bool:
     """Whether a request to `uri` would reach this server: the host httpx connects to is a SiteDomain row's (local-only
-    too) or SERVER_NAME's. Nothing is posted to, or fetched over ActivityPub from, such a URI (plan C4): it is ours
-    already.
+    too) or SERVER_NAME's. Nothing is posted to, or fetched over ActivityPub from, such a URI: it is ours already.
 
     It asks where the request goes, not what the URL names: unlike in `domain_of_url`, userinfo does not hide our host,
     and an IDN matches in either spelling. A domain that names a port matches that port, any other matches 80 and 443.
-    False for a value that is not a string."""
+    False for a value that is not a string.
+    """
     destination = _destination(uri) if isinstance(uri, str) else None
     if destination is None:
         return False
@@ -580,9 +597,9 @@ def is_hosted_uri(uri: str | None) -> bool:
 
 def is_hosted_server(server: str | None) -> bool:
     """Whether a server named as `host[:port]` (a netloc, or a handle's domain) is ours to the allowlist and ban list:
-    the one rule those gates use (plan C4). It must pass both tests: `is_local_host` refuses userinfo, a path, a query
-    or a fragment, and `is_hosted_uri` adds the port, so a handle cannot pick a port of our host that no domain
-    names."""
+    the one rule those gates use. It must pass both tests: `is_local_host` refuses userinfo, a path, a query or a
+    fragment, and `is_hosted_uri` adds the port, so a handle cannot pick a port of our host that no domain names.
+    """
     return is_local_host(server) and is_hosted_uri(f'https://{server}')
 
 
@@ -602,9 +619,10 @@ def federating_domain_of_url(url: str | None) -> DomainInfo | None:
 
 
 def is_federating_url(url) -> bool:
-    """Whether `url` names something a federating domain of ours serves: the inbound "is it ours" test (plan C3). An
-    object of ours is named on its domain's base URL, so the scheme must be that domain's too. False for a local-only
-    domain (the onion), a lookalike host, and any value that is not an http(s) URL string."""
+    """Whether `url` names something a federating domain of ours serves: the inbound "is it ours" test. An object of
+    ours is named on its domain's base URL, so the scheme must be that domain's too. False for a local-only domain (the
+    onion), a lookalike host, and any value that is not an http(s) URL string.
+    """
     if not isinstance(url, str):
         return False
     domain = federating_domain_of_url(url)
@@ -612,15 +630,17 @@ def is_federating_url(url) -> bool:
 
 
 def is_registered_host(host: str) -> bool:
+    """Whether this site answers requests for `host`."""
     return domain_for_host(host) is not None
 
 
 def is_local_host(host: str | None) -> bool:
-    """Whether `host` names this site: SERVER_NAME (the canonical host, ours even before a site_domain row names it)
-    or any registered domain. Case, a port and a trailing dot are ignored.
+    """Whether `host` names this site: SERVER_NAME (the canonical host, ours even before a site_domain row names it) or
+    any registered domain. Case, a port and a trailing dot are ignored.
 
-    The one answer to "is this domain ours" (spec §3.4), the onion included. The canonical host is compared first, so
-    the common case reads no rows."""
+    The one answer to "is this domain ours", the onion included. The canonical host is compared first, so the common
+    case reads no rows.
+    """
     bare = _bare_host(host or '')
     return bool(bare) and (bare == _bare_host(current_app.config.get('SERVER_NAME') or '') or is_registered_host(bare))
 
@@ -692,16 +712,18 @@ _ACTING_ENVIRON = 'piefed.acting_domain'
 
 def acting_domain() -> DomainInfo:
     """The federating domain an instance-level request (an unsigned fetch's User-Agent, a fetch signed by an instance
-    actor) is made as, plan C3:
+    actor) is made as:
+
     - the one an `acting_for` block names (a Celery task's run is one: app.celery_acting, the domain that queued it);
     - else, in a request, the home domain of the local account acting in it (the API caller `authorise_api_user`
       accepted, or the signed-in user);
     - else the domain the request came in on;
     - else the primary domain, for relays, housekeeping and anything no account or domain caused.
-    A local-only domain (the onion) is never named to another server, so it and its accounts act as the primary domain.
 
+    A local-only domain (the onion) is never named to another server, so it and its accounts act as the primary domain.
     In a `home_storefront(user)` or `primary_storefront()` block the third step reads the pinned domain, so a fetch made
-    there for an anonymous request needs an `acting_for` block (re-review N2)."""
+    there for an anonymous request needs an `acting_for` block.
+    """
     domain = _acting.get()
     if domain is None and has_request_context():
         domain = request.environ.get(_ACTING_ENVIRON) or _signed_in_domain() or current_storefront()
@@ -714,6 +736,7 @@ def act_in_this_request(domain: DomainInfo) -> None:
 
 
 def _signed_in_domain() -> DomainInfo | None:
+    """The signed-in local account's home domain, or None."""
     if not getattr(current_user, 'is_authenticated', False) or not current_user.is_local():
         return None
     return current_user.home_domain()
@@ -788,9 +811,9 @@ def storefront_host() -> str:
 
 
 def storefront_cache_key() -> str:
-    """`key_prefix` for an `@cache.cached` view whose answer names its storefront (spec §3.4a), the discovery documents
-    included (plan C3). Flask-Caching's default key is the path alone, which would serve one storefront's page on every
-    other."""
+    """`key_prefix` for an `@cache.cached` view whose answer names its storefront, the discovery documents included.
+    Flask-Caching's default key is the path alone, which would serve one storefront's page on every other.
+    """
     return f'view/{current_storefront().domain}{request.path}'
 
 
@@ -846,7 +869,8 @@ def canonical_link(url):
 
 def link_on(url, base: str):
     """`url` moved onto origin `base` (a hosted domain's `domain_base_url`) when it points at this site: a local file
-    named on the domain that stores or federates it (plan C3), as every host serves the same files."""
+    named on the domain that stores or federates it, as every host serves the same files.
+    """
     return _moved_to(url, base)
 
 
@@ -859,10 +883,11 @@ def is_upload_link(url) -> bool:
 
 
 def stored_link(url, upload_base: str):
-    """`url`, a link pasted into something stored and federated, as it is stored (plan C3): a file of ours on
-    `upload_base`, the federating domain that names it; a link to a local-only host of ours (the onion) on the primary
-    domain's base, as that host is never stored; any other link unchanged, a federating domain's of ours too, as only
-    that domain serves the object it names (the 404 rule)."""
+    """`url`, a link pasted into something stored and federated, as it is stored: a file of ours on `upload_base`, the
+    federating domain that names it; a link to a local-only host of ours (the onion) on the primary domain's base, as
+    that host is never stored; any other link unchanged, a federating domain's of ours too, as only that domain serves
+    the object it names.
+    """
     if not is_local_link(url):
         return url
     if is_upload_link(url):
@@ -878,6 +903,7 @@ def canonical_url() -> str:
 
 
 def _origin(storefront) -> str:
+    """The scheme and authority of `storefront`, the onion's too: for pages, never for a stored URL."""
     return f'{storefront.scheme}://{_authority(storefront)}'
 
 
@@ -924,8 +950,8 @@ def primary_storefront():
     """Render under the primary storefront for the duration of the block, whatever the request's Host was.
 
     For mail with no single recipient account: one message to several admins, or to an address that has no account. Mail
-    to one account uses `home_storefront` (per-domain identity spec §3.2). Outside a request the primary storefront is
-    already in effect."""
+    to one account uses `home_storefront`. Outside a request the primary storefront is already in effect.
+    """
     if not has_request_context():
         yield
         return
@@ -944,8 +970,9 @@ def home_storefront(user):
 
 @contextmanager
 def domain_storefront(domain: DomainInfo):
-    """Render under `domain` for the duration of the block, as `home_storefront` does for an account's home domain:
-    for mail an admin chose to send from one domain (admin messaging MS6)."""
+    """Render under `domain` for the duration of the block, as `home_storefront` does for an account's home domain: for
+    mail an admin chose to send from one domain.
+    """
     if has_request_context():
         with _pinned(domain):
             yield
@@ -967,5 +994,3 @@ def resolve_storefront() -> Response | None:
     g.storefront = storefront
     _bind(storefront)
     return None
-
-

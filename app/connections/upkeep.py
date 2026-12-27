@@ -1,8 +1,9 @@
-"""The daily check of connections whose service limits how long a member's data is kept once their access ends (spec
-2026-11-13-connected-accounts-design.md §20): `Service.forget_after`, YouTube's alone.
+"""The daily check of connections whose service limits how long a member's data is kept once their access ends:
+`Service.forget_after`, YouTube's alone.
 
-A connection that works has its name read again, so what is stored is never older than a day, and a removal made at
-the service is noticed without waiting for a post. One that has needed reconnecting for `forget_after` is deleted."""
+A connection that works has its name read again, so what is stored is never older than a day, and a removal made at the
+service is noticed without waiting for a post. One that has needed reconnecting for `forget_after` is deleted.
+"""
 from flask import current_app
 from flask_babel import _
 
@@ -25,7 +26,7 @@ def check(connection: SocialConnection, service: Service) -> None:
     with for_domain(connection.user.site_domain_id):
         app = current(service.kind_of(connection.variant))
         try:
-            if app is None or (connection.app_client_id and connection.app_client_id != app.client_id):   # C11
+            if app is None or (connection.app_client_id and connection.app_client_id != app.client_id):
                 raise AuthFailed(_('This account was connected through an app this site no longer uses: connect it '
                                    'again.'))
             name = service.account_name(usable_tokens(connection_id, service))
@@ -74,6 +75,7 @@ def daily() -> None:
 
 @celery.task
 def daily_task() -> None:
+    """`daily` in a worker, with a session of its own."""
     session = get_task_session()
     try:
         with patch_db_session(session):

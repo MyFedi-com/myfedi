@@ -1,11 +1,11 @@
 """Block until the database schema matches the code's migrations.
 
-The autodeploy restarts every unit at once and only the web container runs `flask db upgrade`. A Celery worker or
+A deployment may restart every process at once, and only the web container runs `flask db upgrade`. A Celery worker or
 the notifs server that starts first would run on a half-migrated schema. This guard waits for the migration to
 finish. It does not call create_app (slow, and it has side effects): it reads DATABASE_URL like config.py and
 compares alembic's own view of the database with the migrations directory.
 
-Exit 0 when the schema is current, 1 on timeout (systemd then restarts the unit)."""
+Exit 0 when the schema is current, 1 on timeout (the service manager then restarts the process)."""
 import os
 import sys
 import time
@@ -19,7 +19,8 @@ MIGRATIONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'migration
 
 
 def schema_is_current(connection, script_location):
-    """True only when the revisions in alembic_version equal the heads of the code's migrations."""
+    """True only when the revisions in alembic_version equal the heads of the code's migrations. A database ahead of
+    the code is not current either."""
     database = set(MigrationContext.configure(connection).get_current_heads())
     return database == set(ScriptDirectory(script_location).get_heads())
 
@@ -43,6 +44,9 @@ def wait_for_schema(connect, check, timeout, interval, sleep=time.sleep, clock=t
 
 
 def main():
+    """Wait for the schema of DATABASE_URL, up to SCHEMA_WAIT_TIMEOUT seconds (600 by default), and return the exit
+    code. The side processes' entrypoints run it before they start; the web entrypoint must not, as it runs the
+    migrations."""
     timeout = int(os.environ.get('SCHEMA_WAIT_TIMEOUT', '600'))
     engine = create_engine(os.environ['DATABASE_URL'])
     print(f'Waiting for the database schema to match the migrations (up to {timeout}s)...', flush=True)
@@ -50,7 +54,7 @@ def main():
         current = wait_for_schema(engine.connect, lambda connection: schema_is_current(connection, MIGRATIONS),
                                   timeout=timeout, interval=2)
     finally:
-        engine.dispose()   # its pooled connection closed, not left to the garbage collector
+        engine.dispose()
     if not current:
         print(f'The database schema was not current after {timeout}s.', file=sys.stderr, flush=True)
         return 1

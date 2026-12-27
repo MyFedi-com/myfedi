@@ -1,5 +1,5 @@
-"""Admin forms for discovery (interop D24). Field names are distinct across the page because
-app.utils.login_required validates a bare `csrf_token`, which a prefixed form would rename."""
+"""Admin forms for discovery. Field names are distinct across the page because app.utils.login_required validates a bare
+`csrf_token`, which a prefixed form would rename."""
 from flask_babel import lazy_gettext as _l
 from flask_wtf import FlaskForm
 from wtforms import BooleanField, IntegerField, SelectMultipleField, SubmitField
@@ -9,11 +9,13 @@ from app.form_choices import select_choices
 
 
 class MultiCheckboxField(SelectMultipleField):
+    """A multiple choice shown as a list of checkboxes."""
     widget = ListWidget(prefix_label=False)
     option_widget = CheckboxInput()
 
 
 class DiscoverySyncForm(FlaskForm):
+    """The proactive sync's settings and the switch for wider-network video search."""
     sync_per_host = IntegerField(_l('Channels and podcasts to keep synced per server'), default=0,
                                  validators=[InputRequired(), NumberRange(min=0, max=50)])
     sync_people_per_host = IntegerField(_l('Pixelfed people to follow per server'), default=0,
@@ -29,4 +31,5 @@ class DiscoverySyncForm(FlaskForm):
 
 
 class DiscoverySyncNowForm(FlaskForm):
+    """The button that starts a sync at once."""
     sync_now = SubmitField(_l('Sync now'))

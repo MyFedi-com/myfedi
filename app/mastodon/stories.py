@@ -1,12 +1,9 @@
-"""Pixelfed's stories for its official app (plan W1.4c; spec 2026-11-10-pixelfed-app-design §7, rulings X3 and S1-S4
-of 2026-11-11) and PixelDroid (W1.4d, ruling S5), in its server's shapes (StoryApiV1Controller,
+"""Pixelfed's stories for its official app and PixelDroid, in its server's shapes (StoryApiV1Controller,
 StoryIndexService::fetchCarouselNodes).
 
-A story is a microblog post with a picture from the last day, by the viewer or someone they follow, that the viewer
-may read. Stored for one are only who saw it (S1, shown to nobody) and whether its author expired it early (S2; the
-post stays). A comment is a chat to the author (S3). Publishing (S5) posts the photo to the author's microblog with no
-words.
-"""
+A story is a microblog post with a picture from the last day, by the viewer or someone they follow, that the viewer may
+read. Stored for one are only who saw it (shown to nobody) and whether its author expired it early (the post stays). A
+comment is a chat to the author. Publishing posts the photo to the author's microblog with no words."""
 from datetime import timedelta
 
 from flask import g, jsonify, request
@@ -29,8 +26,8 @@ from app.reads.viewer import Restrictions
 from app.utils import is_local_microblogs, utcnow
 
 LIFETIME, KEPT = timedelta(hours=24), timedelta(days=2)
-DURATION_MS = 10000   # Pixelfed's least: a story is shown for at least ten seconds
-MAX_STORIES = 200     # the newest a carousel considers
+DURATION_MS = 10000  # Pixelfed's least: a story is shown for at least ten seconds
+MAX_STORIES = 200
 
 
 def _authors(viewer_id: int):
@@ -42,6 +39,7 @@ def _authors(viewer_id: int):
 
 
 def _picture(post: Post):
+    """The post's first picture that has an address, or None."""
     pictures = [file for file in post.album_images() if file.view_url()]
     return pictures[0] if pictures else None
 
@@ -69,15 +67,17 @@ def _story(viewer_id: int, value) -> Post | None:
 
 
 def _item(post: Post, is_author: bool, seen: set) -> dict:
+    """A story in the official app's carousel."""
     item = {'id': str(post.id), 'type': 'photo', 'url': absolute(_picture(post).view_url()), 'overlays': [],
             'duration': DURATION_MS, 'viewed': is_author or post.id in seen,
             'created_at': timestamp(post.posted_at)}
     if is_author:
-        item['view_count'] = 0   # ruling S1: nobody is told who looked, nor how many
+        item['view_count'] = 0  # nobody is told who looked, nor how many
     return item
 
 
 def _node(author: User, posts: list[Post], viewer_id: int, seen: set) -> dict:
+    """One author's stories in the official app's carousel."""
     is_author = author.id == viewer_id
     stories = [_item(post, is_author, seen) for post in sorted(posts, key=lambda post: post.id)]
     return {'id': f"{'self' if is_author else 'pfs'}:{author.id}", 'username': author.user_name,
@@ -107,6 +107,7 @@ def _fields() -> dict:
 
 
 def _seen_ids(viewer_id: int, stories: list[Post]) -> set:
+    """The stories of these the viewer has seen."""
     return set(db.session.scalars(select(StoryView.post_id).where(
         StoryView.user_id == viewer_id, StoryView.post_id.in_([post.id for post in stories]))))
 
@@ -129,8 +130,8 @@ def _src(post: Post, viewer_id: int, seen: set) -> dict:
 @bp.route('/api/pixelfed/v1/stories/self-carousel')
 @require_oauth('read')
 def stories_self_carousel():
-    """PixelDroid's carousel (ruling S5), Pixelfed's selfCarousel: one's own stories under `self`, oldest first, and
-    each followed author's under `nodes`, those whose newest story is not yet seen first."""
+    """PixelDroid's carousel, Pixelfed's selfCarousel: one's own stories under `self`, oldest first, and each followed
+    author's under `nodes`, those whose newest story is not yet seen first."""
     me = g.oauth_user
     stories = _stories(me.id)
     seen = _seen_ids(me.id, stories)
@@ -152,13 +153,14 @@ def stories_self_carousel():
 
 
 def _not_found():
+    """The 404 answer."""
     return jsonify({'error': 'Record not found'}), 404
 
 
 @bp.route('/api/v1.1/stories/seen', methods=['POST'])
 @require_oauth('write')
 def story_seen():
-    """Ruling S1: recorded for the viewer alone; one's own story records nothing, as Pixelfed's."""
+    """Records that the viewer saw a story, for the viewer alone; one's own story records nothing, as Pixelfed's."""
     viewer_id = g.oauth_user.id
     story = _story(viewer_id, _fields().get('id'))
     if story is None:
@@ -172,10 +174,10 @@ def story_seen():
     return jsonify({'code': 200})
 
 
-@bp.route('/api/v1.1/stories/self-expire/<int:post_id>', methods=['POST'])   # a story's id is its post's
+@bp.route('/api/v1.1/stories/self-expire/<int:post_id>', methods=['POST'])  # a story's id is its post's
 @require_oauth('write')
 def story_self_expire(post_id):
-    """Ruling S2: one's own story leaves every carousel; the post stays."""
+    """One's own story leaves every carousel; the post stays."""
     story = _story(g.oauth_user.id, post_id)
     if story is None or story.user_id != g.oauth_user.id:
         return _not_found()
@@ -188,7 +190,7 @@ def story_self_expire(post_id):
 @bp.route('/api/v1.2/stories/viewers')
 @require_oauth('read')
 def story_viewers():
-    """Ruling S1: one's own story's viewers are nobody, in Pixelfed's cursor page."""
+    """The viewers of one's own story: nobody, in Pixelfed's cursor page."""
     story = _story(g.oauth_user.id, request.args.get('sid'))
     if story is None or story.user_id != g.oauth_user.id:
         return _not_found()
@@ -198,8 +200,8 @@ def story_viewers():
 @bp.route('/api/v1.1/stories/comment', methods=['POST'])
 @require_oauth('write')
 def story_comment():
-    """Ruling S3: the caption and a link to the post, as a chat message to the author: the conversation with them,
-    found or started (a request of theirs unless they follow the commenter), through the chat's own send."""
+    """The caption and a link to the post, as a chat message to the author: the conversation with them, found or started
+    (a request of theirs unless they follow the commenter), through the chat's own send."""
     me, fields = g.oauth_user, _fields()
     story = _story(me.id, fields.get('sid'))
     if story is None or story.user_id == me.id:
@@ -220,7 +222,7 @@ def story_comment():
 
 
 def _uploaded(field: str):
-    """The photo in `field`, uploaded as Mastodon's media are (ruling S5): its File, or the refusal."""
+    """The photo in `field`, uploaded as Mastodon's media are: its File, or the refusal."""
     upload = request.files.get(field)
     if upload is None or not upload.filename:
         return jsonify({'error': f'The {field} field is required.'}), 422
@@ -234,7 +236,7 @@ def _uploaded(field: str):
 @bp.route('/api/v1.1/stories/add', methods=['POST'])
 @require_oauth('write')
 def story_add():
-    """Ruling S5: the photo, uploaded as Mastodon's media are, until stories/publish posts it."""
+    """The photo, uploaded as Mastodon's media are, until stories/publish posts it."""
     file = _uploaded('file')
     if not isinstance(file, File):
         return file
@@ -245,8 +247,8 @@ def story_add():
 @bp.route('/api/v1.1/stories/publish', methods=['POST'])
 @require_oauth('write')
 def story_publish():
-    """Ruling S5: one's own upload, posted to one's microblog with no words, as POST /api/v1/statuses would. Its
-    duration, replies and reactions are not kept: a story shows for ten seconds, and a reply to it is a chat (S3)."""
+    """One's own upload, posted to one's microblog with no words, as POST /api/v1/statuses would. Its duration, replies
+    and reactions are not kept: a story shows for ten seconds, and a reply to it is a chat."""
     media_id = _fields().get('media_id')
     if not own_uploads(g.oauth_user.id, [media_id]):
         return jsonify({'error': 'The selected media id is invalid.'}), 422
@@ -260,9 +262,9 @@ def story_publish():
 @bp.route('/api/v1.2/stories/publish', methods=['POST'])
 @require_oauth('write')
 def story_publish_next():
-    """pixelfed-rn's story (Pixelfed's publishNext: the `image` in one request), which met ruling S4's condition, an
-    app that uses it: S5's upload and publish in one. Text drawn over the photo (`overlays`) PieFed cannot draw, so a
-    story with some is refused rather than posted without the words the person put on it."""
+    """pixelfed-rn's story (Pixelfed's publishNext, the `image` in one request): story_add and story_publish in one.
+    Text drawn over the photo (`overlays`) PieFed cannot draw, so a story with some is refused rather than posted
+    without the words the person put on it."""
     if any(name.startswith('overlays') for name in request.form):
         return jsonify({'error': 'Text over a story is not kept here: publish the photo alone.'}), 422
     file = _uploaded('image')

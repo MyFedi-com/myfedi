@@ -1,13 +1,4 @@
-"""The site and logging in (spec 2026-11-10-lemmy-v3-design §2).
-
-GET /api/v3/site is app.activitypub.util.lemmy_site_data, cached per domain, and none on a local-only one. Sent a
-token, the document also carries `my_user`, which Jerboa reads without a null check, and is never cached.
-
-POST /api/v3/user/login is alpha's password login under Lemmy's names, with the web's second factor. The token is
-alpha's own JWT, good in both APIs.
-
-Creating the site answers site_already_exists; editing it is left to the admin's site page (W3b).
-"""
+"""The site, logging in and resolving objects in Lemmy's API."""
 from flask import jsonify, request
 from marshmallow import EXCLUDE
 
@@ -26,7 +17,7 @@ from app.shared.auth import joining_refusal, log_in_with_password
 from app.storefront import storefront_cache_key
 from app.utils import authorise_api_user, orjson_response
 
-LOGIN_LIMIT = '20/hour'   # alpha's (app.api.alpha.routes.post_alpha_user_login), a bucket of its own per address
+LOGIN_LIMIT = '20/hour'
 
 
 @bp.before_request
@@ -39,7 +30,7 @@ def alpha_enabled():
 
 
 def signed_in() -> bool:
-    """Whether the site document is asked for with a token: then it is the person's own, and is not cached."""
+    """Whether the request carries a token: the site document is then the person's own, and must not be cached."""
     return bool(request.headers.get('Authorization'))
 
 
@@ -50,7 +41,7 @@ def answer(document: dict):
         return orjson_response(document)
     try:
         user = authorise_api_user(request.headers.get('Authorization'), return_type='model')
-    except Exception as refusal_reason:   # the one exception authorise_api_user raises for every way a token is wrong
+    except Exception as refusal_reason:  # authorise_api_user raises a bare Exception for every way a token is wrong
         return refusal('access_lapsed', 403) if str(refusal_reason) == 'access_lapsed' \
             else refusal('incorrect_login', 401)
     return orjson_response({**document, 'my_user': shapes.my_user(user_view(user=user, variant=6), user)})
@@ -59,6 +50,8 @@ def answer(document: dict):
 @bp.route('/api/v3/site')
 @cache.cached(timeout=600, key_prefix=storefront_cache_key, unless=signed_in)
 def site_document():
+    """The site document, cached per domain unless a token was sent. Jerboa reads its `my_user` without a null check, so
+    a signed-in request always carries it."""
     return answer(lemmy_site_data(federating_storefront()))
 
 
@@ -72,7 +65,6 @@ def logged_in():
     if not isinstance(name, str) or not isinstance(password, str) or not name.strip() or not password.strip():
         raise Exception('incorrect_login')
     with limiter.shared_limit(LOGIN_LIMIT, scope='lemmy-password-login', exempt_when=is_trusted_request):
-        # the second factor is the login's own (missing_totp_token, incorrect_totp_token), as every API's
         user = log_in_with_password(name, password, fields.get('totp_2fa_token'))
     joining = joining_refusal(user)
     if joining is not None:
@@ -82,6 +74,7 @@ def logged_in():
 
 @bp.route('/api/v3/user/login', methods=['POST'])
 def login():
+    """Lemmy's password login: a JWT of alpha's own kind, good in both APIs."""
     return jsonify(jwt=logged_in().encode_jwt_token(), registration_created=False, verify_email_sent=False)
 
 
@@ -95,22 +88,24 @@ def validate_auth():
 
 @bp.route('/api/v3/site', methods=['POST'])
 def create_site():
+    """Always site_already_exists: an instance has one site."""
     authorise_api_user(arguments.auth())
     raise Exception('site_already_exists')
 
 
 @bp.route('/api/v3/site', methods=['PUT'])
 def edit_site():
+    """Not supported: the site is edited on the admin's site page."""
     authorise_api_user(arguments.auth())
     raise Exception('not_supported')
 
 
 @bp.route('/api/v3/site/block', methods=['POST'])
 def block_instance():
+    """Blocks an instance for the person, or unblocks it."""
     return jsonify(blocked=post_site_block(arguments.auth(), arguments.body(BlockInstanceRequest))['blocked'])
 
 
-# alpha's answer for each kind of object, as Lemmy's ResolveObjectResponse names it
 RESOLVED = {'comment': ('comment', shapes.comment_view), 'post': ('post', shapes.post_view),
             'community': ('community', shapes.community_view), 'person': ('person', shapes.person_view)}
 

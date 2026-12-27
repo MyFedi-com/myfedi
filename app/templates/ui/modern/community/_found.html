@@ -1,4 +1,5 @@
-{#- A community found on another server, and joining or leaving it. Takes `new_community`, `subscribed`. -#}
+{#- A community found on another server, and joining or leaving it. Included by community/add_remote.html and
+    community/lookup_remote.html. Takes `new_community`, `subscribed`; nothing for a banned community. -#}
 {% from 'ui/modern/_components/settings.html' import section, send with context %}
 {% from 'ui/modern/_components/people.html' import community_link with context %}
 {% if new_community and not new_community.banned -%}

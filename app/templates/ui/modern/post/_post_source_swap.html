@@ -1,5 +1,5 @@
-{#- post.post_source on a modern page: the post's body as its markdown source, or back as the post shows it, with a
-    button to switch back. The route escapes the source and withholds a post the viewer may not see. -#}
+{#- The post's body as its markdown source, or back as the post shows it, with a button to switch back
+    (post.post_source). The route escapes the source and withholds a post the viewer may not see. -#}
 {% if state == 'show' -%}
 <div class="m-source">{{ post_body | safe }}</div>
 <p><button type="button" class="m-link-button" hx-get="{{ url_for('post.post_source', post_id=post_id, state='hide') }}" hx-target="#m-post-body-{{ post_id }}" hx-swap="innerHTML">{{ _('Hide markdown source') }}</button></p>

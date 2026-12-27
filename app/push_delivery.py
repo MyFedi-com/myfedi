@@ -1,20 +1,20 @@
-"""Web Push delivery (owner ruling 2026-11-09: push notifications, clearnet only): each new notification, whatever
-made it (a web page, an API, an inbox task), is pushed to its person's subscriptions (app.mastodon.push).
+"""Web Push delivery, clearnet only: each new notification, whatever made it (a web page, an API, an inbox task), is
+pushed to its person's subscriptions (app.mastodon.push).
 
-Two listeners on every SQLAlchemy session: at a flush, the new notifications whose person has a subscription (one
-query, so a site or a test with none pays only that); after the commit, a task for them. The task sends each to the
+Two listeners on every SQLAlchemy session: at a flush, the new notifications whose person has a subscription (one query,
+so a site or a test with none pays only that); after the commit, a task for them. The task sends each to the
 subscriptions that want it: the token unrevoked, still usable and bound to a clearnet domain, the alert on, the policy
-met (all, followed: the person follows its author, follower: its author follows the person, none), and the
-notifications list's own gate passed on the token's domain (hidden there, a muted or deleted author, a subject no
-longer readable: app.mastodon.notifications.shown). A push service that answers 404 or 410 has forgotten the subscription, so it is
-forgotten here too. Every message holds only what Mastodon's apps read: the notification's id and type, a title, a
-body and an icon (the token itself is never stored, so `access_token` is empty). Whether a notification is hidden is
-asked as the primary domain asks it: a task serves no request, so it has no storefront of its own.
+met (all, followed: the person follows its author, follower: its author follows the person, none), and the notifications
+list's own gate passed on the token's domain (hidden there, a muted or deleted author, a subject no longer readable:
+app.mastodon.notifications.shown). A push service that answers 404 or 410 has forgotten the subscription, so it is
+forgotten here too. Every message holds only what the apps read: the notification's id and type, a title, a body and an
+icon (the token itself is never stored, so `access_token` is empty).
 
 Every queueing and every delivery is logged at INFO, so a notification that was never pushed can be traced: the ids
-queued, then for each notification what became of each of its person's subscriptions (sent, failed, forgotten, or
-skipped as unusable, unwanted or hidden on its domain), or why there was nothing to send. Ids and counts only: no
-title, body, person or endpoint."""
+queued, then for each notification what became of each of its person's subscriptions (sent, refused, failed, forgotten,
+or skipped as unusable, unwanted or hidden on its domain), or why there was nothing to send. Ids and counts only: no
+title, body, person or endpoint.
+"""
 import json
 
 from flask import current_app, g
@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app import webpush
 from app.extensions import celery, db
-import app.mastodon.notifications as notifications_gate   # the list's own gate, shared
+import app.mastodon.notifications as notifications_gate
 from app.mastodon.kinds import KINDS, TYPES
 from app.models import Notification, OAuthToken, PushSubscription, User, UserFollower
 from app.oauth_server.tokens import usable_token
@@ -35,6 +35,9 @@ _PENDING = 'push_notification_ids'
 
 @event.listens_for(Session, 'after_flush')
 def _note_new_notifications(session, flush_context):
+    """At a flush, keep the ids of the new notifications to push. They are not queued yet: the transaction may still
+    roll back.
+    """
     new = [row for row in session.new if isinstance(row, Notification) and row.notif_type in KINDS]
     if not new:
         return
@@ -46,6 +49,7 @@ def _note_new_notifications(session, flush_context):
 
 @event.listens_for(Session, 'after_commit')
 def _push_after_commit(session):
+    """Once the notifications are committed, and so a worker can read them, queue their delivery."""
     ids = session.info.pop(_PENDING, None)
     if ids:
         queue_push(sorted(ids))
@@ -53,6 +57,7 @@ def _push_after_commit(session):
 
 @event.listens_for(Session, 'after_rollback')
 def _forget_on_rollback(session):
+    """Drop the ids of notifications that will never exist."""
     session.info.pop(_PENDING, None)
 
 
@@ -65,19 +70,22 @@ def queue_push(notification_ids: list[int]) -> None:
 
 @celery.task
 def push_task(notification_ids: list[int]):
+    """`deliver`, in the background."""
     with current_app.app_context():
         deliver(notification_ids)
 
 
 def _follows(follower_id: int, followed_id: int) -> bool:
+    """Whether one account follows the other, by an accepted follow."""
     return UserFollower.query.filter(UserFollower.local_user_id == follower_id,
                                      UserFollower.remote_user_id == followed_id, UserFollower.is_inward == False,
                                      UserFollower.is_accepted == True).first() is not None
 
 
 def _wanted(subscription: PushSubscription, notification: Notification) -> bool:
-    """A subscription that asked for `piefed` wants every kind (spec 2026-12-24-c2s-notification-kinds-design W4);
-    any other, the kinds with a Mastodon name whose alert it set."""
+    """Whether the subscription asked for this kind of notification, from this author. One that asked for `piefed` wants
+    every kind; any other, the kinds with a Mastodon name whose alert it set.
+    """
     if not subscription.alerts.get('piefed') and not subscription.alerts.get(TYPES.get(notification.notif_type)):
         return False
     policy, author_id = subscription.policy, notification.author_id
@@ -100,9 +108,10 @@ def _clearnet_domain(token: OAuthToken | None):
 
 def message(notification: Notification, base: str) -> bytes:
     """The payload Mastodon's apps read, its icon an absolute URL on `base`, the token's domain, and `piefed_kind`,
-    every kind's own name (W4): a kind with no Mastodon name, sent only where `piefed` was asked, goes by it. Such a
-    kind names nobody, as the notifications collection's Object for it does (W2): not the moderator who banned, nor
-    the person who reported."""
+    every kind's own name: a kind with no Mastodon name, sent only where `piefed` was asked, goes by it. Such a kind
+    names nobody, as the notifications collection's Object for it does: not the moderator who banned, nor the person who
+    reported.
+    """
     named = notification.author_id and notification.notif_type in TYPES
     author = db.session.get(User, notification.author_id) if named else None
     icon = (author.avatar_image() or '') if author is not None else ''
@@ -122,6 +131,9 @@ def _told_on(domain, notification: Notification) -> bool:
 
 
 def deliver(notification_ids: list[int]) -> None:
+    """Push the notifications now, each to the subscriptions that want it. For `push_task`: it makes network requests
+    and commits.
+    """
     session = get_task_session()
     try:
         with patch_db_session(session):
@@ -142,13 +154,14 @@ def deliver(notification_ids: list[int]) -> None:
 
 
 def _log(notification_id: int, outcome: str) -> None:
+    """One INFO line on what became of a notification: an id and an outcome, never its content."""
     current_app.logger.info('web push for notification %s: %s', notification_id, outcome)
 
 
 def _deliver(session, notification: Notification) -> None:
     """Sends `notification` to the subscriptions that want it, and logs what became of each."""
     counts = dict.fromkeys(('sent', 'refused', 'failed', 'forgotten', 'unusable', 'unwanted', 'hidden'), 0)
-    refusals = []   # the statuses of the push services that took no delivery: a rate limit, an error
+    refusals = []
     by_domain = {}   # each token's own domain decides what may be told there
     subscriptions = session.query(PushSubscription).filter_by(user_id=notification.user_id).all()
     for subscription in subscriptions:
@@ -178,7 +191,7 @@ def _deliver(session, notification: Notification) -> None:
                 session.commit()
             elif 200 <= status < 300:
                 counts['sent'] += 1
-            else:   # no delivery, so not logged as one (RFC 8030 §5: a push service accepts with 201)
+            else:   # no delivery: a push service accepts with 201 (RFC 8030 §5)
                 counts['refused'] += 1
                 refusals.append(status)
     statuses = f" (HTTP {', '.join(str(status) for status in sorted(set(refusals)))})" if refusals else ''

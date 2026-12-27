@@ -1,4 +1,6 @@
-{#- A wiki page as readers see it: the way back, then `heading` and `body`, beside the community's description. -#}
+{#- The base of a wiki page as readers see it, extended by community_wiki_page_view.html and
+    community_wiki_revision_view.html: the way back, then `heading` and `body`, beside the community's description.
+    `after` follows the text. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/layout.html' import side_card with context %}
 {% from 'ui/modern/_components/directory.html' import crumbs with context %}

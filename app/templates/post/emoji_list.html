@@ -1,5 +1,5 @@
-{#- The classic reaction picker (spec 2026-12-10-favourite-emoji): a search of every custom emoji the site knows, the
-    member's favourites (first, when they have any), then the standard Unicode categories. -#}
+{#- The classic reaction picker: a search of every custom emoji the site knows, the member's favourites (first, when
+    they have any), then the standard Unicode categories. -#}
 <div class="emoji-search" style="padding: 8px 8px 0;">
     <label for="emoji_picker_search" class="visually-hidden">{{ _('Search emoji') }}</label>
     <input type="search" id="emoji_picker_search" class="form-control form-control-sm" autocomplete="off"
@@ -19,10 +19,8 @@
     <button class="emoji-category" data-category="flags">🏁</button>
 </div>
 
-{# Search results (filled as the member types) #}
 <div class="emoji-grid emoji-search-results" data-category="search" aria-live="polite" style="display: none; grid-template-columns: repeat(8, 1fr); gap: 4px; padding: 8px; max-height: 300px; overflow-y: auto;"></div>
 
-{# Favourites #}
 {% if favourites %}
 <div class="emoji-grid active" data-category="favourites" style="display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; padding: 8px; max-height: 300px; overflow-y: auto;">
     {%- for emoji in favourites %}<button type="button" class="emoji-item" data-emoji="{{ emoji.token }}" title="{{ emoji.token }}"><img class="emoji-picker-img" src="{{ emoji.url }}" alt="{{ emoji.token }}" loading="lazy" referrerpolicy="no-referrer"></button>{% endfor -%}

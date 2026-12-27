@@ -1,10 +1,11 @@
+{# What a payment costs and covers, shown before the member goes to the provider at `pay_url` (app/payments/routes.py,
+   and registration.py for a paid sign-up). It says so when a code they held no longer applies. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}
     {% extends "base.html" -%}
 {% endif -%}
 
-{# Before paying (plan 2026-11-16-referral-gifts-admins-checkout.md X4, X5): what this costs and covers. -#}
 {% block app_content %}
 <div class="row">
     <main class="col-12 col-lg-8 position-relative main_pane">

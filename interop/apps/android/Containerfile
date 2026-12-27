@@ -4,7 +4,7 @@
 # only that image lets `adb root`, which boot.sh needs to make the harness CA (Caddy's internal root) a system CA: apps
 # ignore user CAs. The image has no arm translation, so an app needs an x86_64 or universal APK.
 #
-# The SDK's own pieces are the newest Google publishes when the image is built (owner policy: track the latest).
+# The SDK's own pieces are the newest Google publishes when the image is built.
 FROM docker.io/library/debian:trixie-slim
 
 ARG ANDROID_API=37.0
@@ -18,7 +18,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libdbus-1-3 libx11-xcb1 libxkbfile1 libbz2-1.0 libdrm2 libgbm1 \
     && rm -rf /var/lib/apt/lists/*
 
-# the newest command-line tools named in Google's repository index
 RUN set -eu; \
     zip=$(curl -fsS https://dl.google.com/android/repository/repository2-3.xml \
           | grep -oE 'commandlinetools-linux-[0-9]+_latest\.zip' | sort -t- -k3 -n | tail -1); \

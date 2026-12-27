@@ -1,4 +1,4 @@
-"""Fonts and images a token set's owner uploads (modern UI spec §5.1, §5.2, §5.4; plan P8).
+"""Fonts and images a token set's owner uploads.
 
 - **Fonts:** WOFF2 only, parsed by fontTools and saved again as WOFF2, so what is served is fontTools' own output,
   never the uploaded bytes: a font that does not parse is refused, and tables fontTools does not know are kept only
@@ -41,7 +41,7 @@ OWNER_BYTES = 4 * 1024 * 1024
 ASSETS_MAX = 8
 IMAGE_EDGE = 2400
 PIXELS_MAX = 25_000_000
-UPLOADS_PER_WINDOW = (10, 600)   # attempts per owner, per ten minutes, refused ones included (review)
+UPLOADS_PER_WINDOW = (10, 600)   # attempts per owner and seconds; refused ones count
 NAME_MAX = 100
 EXTENSIONS = {'font': 'woff2', 'image': 'webp'}
 MIME = {'font': 'font/woff2', 'image': 'image/webp'}
@@ -53,15 +53,16 @@ class AssetError(ValueError):
 
 
 def clean_name(name: str) -> str:
+    """An upload's file name made safe to show: no path, no extension, at most NAME_MAX characters."""
     stem = (name or '').replace('\\', '/').rsplit('/', 1)[-1].rsplit('.', 1)[0]
     return (_NAME_UNSAFE.sub('-', stem).strip(' .-') or 'upload')[:NAME_MAX]
 
 
 SFNT_MAX = 4 * 1024 * 1024   # a font's declared size once decompressed
 FONT_LIMITS = {'memory': 512 * 1024 * 1024, 'seconds': 5, 'timeout': 15}
-# Run in a child process with -I, its memory and CPU limited (security review: fontTools decompresses a WOFF2 whole,
-# so a small file could ask for a great deal of memory). Exit 0 with the font on stdout, 3 for one with no names or
-# characters, anything else for one that could not be read.
+# Run in a child process with its memory and CPU limited: fontTools decompresses a WOFF2 whole, so a small file could
+# ask for a great deal of memory. Exit 0 with the font on stdout, 3 for one with no names or characters, anything else
+# for one that could not be read.
 _FONT_CHILD = """
 import resource
 resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
@@ -79,8 +80,8 @@ sys.stdout.buffer.write(out.getvalue())
 
 
 def _child_code() -> str:
-    """The child's code with its limits, which it sets on itself before importing fontTools: no preexec_fn, which
-    is unsafe in a threaded web worker (review)."""
+    """The child's code with its limits, which it sets on itself before importing fontTools: no preexec_fn, which is
+    unsafe in a threaded web worker."""
     return _FONT_CHILD.replace('MEMORY', str(int(FONT_LIMITS['memory']))).replace(
         'SECONDS', str(int(FONT_LIMITS['seconds'])))
 
@@ -108,17 +109,18 @@ def font_bytes(data: bytes) -> bytes:
 
 
 def image_bytes(data: bytes) -> tuple[bytes, int, int]:
-    """`data`, a PNG, JPEG or WebP image, encoded again as WebP at most IMAGE_EDGE on its longer side, and its size."""
+    """`data`, a PNG, JPEG or WebP image, encoded again as WebP at most IMAGE_EDGE on its longer side, and its size. The
+    pixel count is checked before any decoding, as a small file may claim a huge picture."""
     try:
         with Image.open(io.BytesIO(data)) as probe:
             if probe.format not in ('PNG', 'JPEG', 'WEBP'):
                 raise AssetError('An image must be a PNG, JPEG or WebP file.')
-            if probe.width * probe.height > PIXELS_MAX:   # before any decoding (review: a 2 MB PNG may claim 50 MP)
+            if probe.width * probe.height > PIXELS_MAX:
                 raise AssetError('That picture is too large: at most 25 million pixels.')
             probe.verify()
         with Image.open(io.BytesIO(data)) as image:
             if image.format == 'JPEG':
-                image.draft('RGB', (IMAGE_EDGE, IMAGE_EDGE))   # decoded at a reduced scale where JPEG allows
+                image.draft('RGB', (IMAGE_EDGE, IMAGE_EDGE))
             image.load()
             image = image.convert('RGBA' if image.mode in ('RGBA', 'LA', 'P') else 'RGB')
             image.thumbnail((IMAGE_EDGE, IMAGE_EDGE))
@@ -127,11 +129,12 @@ def image_bytes(data: bytes) -> tuple[bytes, int, int]:
             return out.getvalue(), image.width, image.height
     except AssetError:
         raise
-    except Exception as broken:   # Pillow raises many kinds for what is not an image, or a hostile one
+    except Exception as broken:   # Pillow raises many kinds for a broken or hostile file
         raise AssetError('That image could not be read.') from broken
 
 
 def assets_of(kind: str, owner_id: int) -> list:
+    """The owner's uploads, oldest first."""
     return db.session.query(themes.TokenAsset).filter_by(owner_kind=kind, owner_id=owner_id) \
         .order_by(themes.TokenAsset.id).all()
 
@@ -157,8 +160,8 @@ def asset_kinds(kind: str, owner_id: int) -> dict[int, str]:
 
 
 def asset_url(asset, signed: str | None = None) -> str:
-    """Where `asset` is served; under a preview's signature when `signed` (P8: a draft may name an upload the
-    published set does not, which only its editors and the preview may load)."""
+    """Where `asset` is served; under a preview's signature when `signed` (a draft may name an upload the published set
+    does not, which only its editors and the preview may load)."""
     if signed is not None:
         return url_for('tokens.preview_asset', signed=signed, asset_id=asset.id, extension=EXTENSIONS[asset.kind],
                        v=asset.digest[:12])
@@ -166,10 +169,12 @@ def asset_url(asset, signed: str | None = None) -> str:
 
 
 def asset_urls(kind: str, owner_id: int, signed: str | None = None) -> dict[int, str]:
+    """Each of the owner's uploads' URL by id, for the compiler."""
     return {asset.id: asset_url(asset, signed) for asset in assets_of(kind, owner_id)}
 
 
 def _store(data: bytes) -> str:
+    """Write bytes under a new random name in MEDIA; the path to keep in the row."""
     os.makedirs(MEDIA, exist_ok=True)
     name = f'{secrets.token_hex(16)}.bin'
     with open(os.path.join(MEDIA, name), 'xb') as handle:
@@ -178,6 +183,7 @@ def _store(data: bytes) -> str:
 
 
 def read(asset) -> bytes:
+    """An upload's stored bytes. OSError when its file is gone."""
     with open(f'app{asset.path}', 'rb') as handle:
         return handle.read()
 
@@ -196,7 +202,7 @@ def add(kind: str, owner_id: int, upload_name: str, data: bytes):
         asset_kind = 'image'
         stored, width, height = image_bytes(data)
     db.session.execute(text('SELECT pg_advisory_xact_lock(hashtext(:key))'), {'key': f'token-asset:{kind}:{owner_id}'})
-    existing = assets_of(kind, owner_id)   # counted once this owner's other uploads have finished (review)
+    existing = assets_of(kind, owner_id)
     if len(existing) >= ASSETS_MAX:
         raise AssetError(f'A theme holds at most {ASSETS_MAX} uploads.')
     if sum(asset.size for asset in existing) + len(stored) > OWNER_BYTES:
@@ -211,8 +217,8 @@ def add(kind: str, owner_id: int, upload_name: str, data: bytes):
 
 
 def copy_of(asset, kind: str, owner_id: int):
-    """A copy of `asset`, file and all, owned by (`kind`, `owner_id`): a copied custom theme's (custom theme tokens
-    spec §3.1). It was checked when it was uploaded and is copied byte for byte. OSError when its file is gone."""
+    """A copy of `asset`, file and all, owned by (`kind`, `owner_id`): a copied custom theme's. It was checked when it
+    was uploaded and is copied byte for byte. OSError when its file is gone."""
     stored = read(asset)
     row = themes.TokenAsset(owner_kind=kind, owner_id=owner_id, kind=asset.kind, name=asset.name, path=_store(stored),
                             mime_type=asset.mime_type, size=asset.size, digest=asset.digest, width=asset.width,
@@ -246,10 +252,11 @@ def referenced(data) -> set[int]:
 
 
 def remove(asset) -> None:
-    """Remove `asset` and its stored file (the caller commits). AssetError when the published set uses it."""
+    """Remove `asset` and its stored file (the caller commits). Its file goes once that commits (_deleted). AssetError
+    when the published set uses it."""
     if used_by_published(asset):
         raise AssetError('The published theme uses this upload. Publish one that does not first.')
-    db.session.delete(asset)   # its file goes once this commits (_deleted, below)
+    db.session.delete(asset)
 
 
 _PENDING = 'token_asset_unlink'
@@ -257,8 +264,8 @@ _PENDING = 'token_asset_unlink'
 
 @event.listens_for(themes.TokenAsset, 'after_delete')
 def _deleted(_mapper, _connection, target) -> None:
-    """Whoever deletes an upload's row (a removal, its owner's deletion in app.models), its stored file is unlinked
-    once that commits, never before: a rolled-back removal keeps a file its row still names (review)."""
+    """Whoever deletes an upload's row (a removal, its owner's deletion in app.models), its stored file is unlinked once
+    that commits, never before: a rolled-back removal keeps a file its row still names."""
     session = object_session(target)
     if session is not None:
         session.info.setdefault(_PENDING, []).append(target.path)
@@ -266,12 +273,14 @@ def _deleted(_mapper, _connection, target) -> None:
 
 @event.listens_for(Session, 'after_commit')
 def _committed(session) -> None:
+    """Unlinks the files of the uploads whose deletion just committed."""
     for path in session.info.pop(_PENDING, []):
         _unlink(path)
 
 
 @event.listens_for(Session, 'after_rollback')
 def _rolled_back(session) -> None:
+    """Forgets the pending unlinks: the rows are still there."""
     session.info.pop(_PENDING, None)
 
 

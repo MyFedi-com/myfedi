@@ -1,10 +1,10 @@
-"""Which domain an /admin settings page edits (spec 2026-11-20-multitenant-domain-config-design.md, MT4).
+"""Which domain an /admin settings page edits.
 
 Each domain is a tenant with a configuration of its own. A settings page edits one tenant: the domain picker in the
 admin navigation chooses it, and the choice is the one the list pages' picker keeps (app.admin.scope), so a domain
 picked on one page is the domain every page is for. A list's "All" is, on a settings page, the default domain.
 
-A field a sister domain leaves blank is the default domain's (MT3): the page shows the default domain's value beside it.
+A field a sister domain leaves blank is the default domain's: the page shows the default domain's value beside it.
 """
 from __future__ import annotations
 
@@ -22,12 +22,17 @@ from app.storefront import DomainInfo, default_domain, domain_rows
 
 
 class Tenant(NamedTuple):
-    domain: DomainInfo                 # the domain the page edits
-    choices: list[tuple[int, str]]     # the domains the picker offers: those the user may edit here
-    default_id: int                      # the default domain's picker value
+    """The domain a settings page edits, with the rows it reads and writes and the domains its picker offers. Made by
+    `tenant_for`.
+    """
+
+    domain: DomainInfo
+    choices: list[tuple[int, str]]
+    default_id: int
 
     @property
     def is_default(self) -> bool:
+        """Whether this is the default domain, whose values the others inherit."""
         return self.domain.is_default
 
     @property
@@ -67,8 +72,8 @@ def tenant_for(may_edit: Callable[[DomainInfo], bool]) -> Tenant | None:
     neither, the default domain), never the session's, which another tab may have changed since. A save for a domain
     the user may not edit is refused (None).
 
-    The picker offers the domains `app.admin.scope.domain_choices` names (a local-only one only on itself: follow-up
-    F6), and the one picked by its id (the Domains page links to each) beside them.
+    The picker offers the domains `app.admin.scope.domain_choices` names (a local-only one only on itself), and the
+    one picked by its id (the Domains page links to each) beside them.
     """
     rows = [row for row in domain_rows() if may_edit(row)]
     if not rows:
@@ -81,11 +86,11 @@ def tenant_for(may_edit: Callable[[DomainInfo], bool]) -> Tenant | None:
         if domain is None:
             return None
     else:
-        picked = session.get(SESSION_KEY) or None   # app.admin.picker keeps `?domain=<id>` there
+        picked = session.get(SESSION_KEY) or None
         domain = next((row for row in rows if picked is not None and row.id == picked), None) or \
             next((row for row in rows if row.is_default), rows[0])
     offered = {domain_id for domain_id, _domain in domain_choices(None)}
     choices = [(row.id or 0, row.domain) for row in rows if row.id is None or row.id in offered or row == domain]
     tenant = Tenant(domain, choices, default_domain().id or 0)
-    g.admin_tenant = tenant   # the picker in admin/_tabbed_nav.html
+    g.admin_tenant = tenant
     return tenant

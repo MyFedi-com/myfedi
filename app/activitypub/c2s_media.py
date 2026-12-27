@@ -1,7 +1,7 @@
-"""The owner's uploads through the C2S API (stage 20, spec docs/superpowers/specs/2026-12-23-c2s-media-upload-design.md):
-the actor's `uploadMedia` endpoint (U1), its limits (U2), an upload (U3) and reading one back (U4), stored as the
-Mastodon API's uploads are (app.mastodon.media) and published nowhere; and the owner's uploads that a post, a reply
-or their profile picture names (U5, U6, U9)."""
+"""The owner's uploads through the C2S API (docs/superpowers/specs/2026-12-23-c2s-media-upload-design.md): the actor's
+`uploadMedia` endpoint, its limits, an upload and reading one back, stored as the Mastodon API's uploads are
+(app.mastodon.media) and published nowhere; and the owner's uploads that a post, a reply or their profile picture names.
+"""
 import json
 import re
 from io import BytesIO
@@ -38,24 +38,24 @@ class Refused(c2s_refusal.Refused):
 
 
 def media_url(user: User) -> str:
-    """The owner's `uploadMedia` (U1)."""
+    """The owner's `uploadMedia`."""
     return f'{user.public_url()}/media'
 
 
 def upload_url(user: User, file: File) -> str:
-    """An upload's id (U3): under its uploader's `uploadMedia`."""
+    """An upload's id: under its uploader's `uploadMedia`."""
     return f'{media_url(user)}/{file.id}'
 
 
 def limits() -> dict:
-    """What an upload and a post may be (U2), from the site's own settings."""
+    """What an upload and a post may be, from the site's own settings."""
     return {'maxAttachments': max_album_images(), 'maxBytes': MAX_IMAGE_UPLOAD_BYTES,
             'maxDimension': current_app.config['MEDIA_IMAGE_MAX_DIMENSION'], 'maxDescription': ALT_TEXT_MAX,
             'mediaTypes': sorted(MEDIA_TYPE_EXTENSIONS)}
 
 
 def image_of(user: User, file: File) -> dict:
-    """An upload as its `Image` (U3, U4)."""
+    """An upload as its `Image`."""
     image = {'id': upload_url(user, file), 'type': 'Image', 'url': file.source_url}
     mime = guess_mime_type(file.source_url)
     if mime.startswith('image/'):
@@ -87,10 +87,10 @@ def description(value, what: str = 'Description') -> str | None:
 
 
 def pictures(obj: dict, owner: User) -> list[File]:
-    """The owner's uploads a post's or reply's `attachment` names (U5, U6), in order, each with its alt text replaced by
-    the attachment's own `name` when it gives one; [] when it names none. A `Link` is a post's link, not a picture (spec
-    2026-12-20-c2s-link-posts-design), and is left out. Refused: more than the site's `max_album_images`, one that is
-    not the owner's upload, or one named twice."""
+    """The owner's uploads a post's or reply's `attachment` names, in order, each with its alt text replaced by the
+    attachment's own `name` when it gives one; [] when it names none. A `Link` is a post's link, not a picture, and
+    is left out. Refused: more than the site's `max_album_images`, one that is not the owner's upload, or one named
+    twice."""
     raw = obj.get('attachment', [])
     items = [item for item in (raw if isinstance(raw, list) else [raw])
              if not (isinstance(item, dict) and item.get('type') == 'Link')]
@@ -111,7 +111,7 @@ def pictures(obj: dict, owner: User) -> list[File]:
 
 
 def picture_bytes(file: File) -> bytes:
-    """The stored upload's bytes (U9): from this server's disk, else from its own address (media storage elsewhere)."""
+    """The stored upload's bytes: from this server's disk, else from its own address (media storage elsewhere)."""
     path = File.local_path_for_url(file.source_url)
     if path is not None:
         with open(path, 'rb') as stored:
@@ -123,12 +123,13 @@ def picture_bytes(file: File) -> bytes:
 
 
 def as_upload(file: File) -> FileStorage:
-    """The stored upload as a form's file, which the website's avatar upload takes (U9)."""
+    """The stored upload as a form's file, which the website's avatar upload takes."""
     return FileStorage(stream=BytesIO(picture_bytes(file)), filename=file.file_name or 'picture.webp',
                        content_type=guess_mime_type(file.source_url))
 
 
 def _answer(document: dict, status: int = 200, location: str | None = None):
+    """A document as this endpoint answers it, never cached, as it is the owner's alone."""
     response = jsonify(document)
     response.status_code = status
     response.content_type = 'application/activity+json' if 'type' in document else 'application/json'
@@ -139,6 +140,7 @@ def _answer(document: dict, status: int = 200, location: str | None = None):
 
 
 def _refusal(message: str, status: int):
+    """A refusal in the same private, uncached form as `_answer`."""
     response = jsonify({'error': message})
     response.status_code = status
     response.headers.update(PRIVATE)
@@ -146,7 +148,7 @@ def _refusal(message: str, status: int):
 
 
 def _shell() -> dict | None:
-    """The `object` part (U3): None when there is none; refused when it is not JSON of a picture's type."""
+    """The `object` part: None when there is none; refused when it is not JSON of a picture's type."""
     part = request.files.get('object')
     raw = part.read().decode('utf-8', 'replace') if part is not None else request.form.get('object')
     if raw is None:
@@ -164,6 +166,8 @@ def _shell() -> dict | None:
 
 
 def _too_large(upload: FileStorage) -> bool:
+    """Whether the upload is over the site's size limit, measured from the stream and not a declared length; the stream
+    is rewound."""
     upload.stream.seek(0, 2)
     size = upload.stream.tell()
     upload.stream.seek(0)
@@ -171,7 +175,8 @@ def _too_large(upload: FileStorage) -> bool:
 
 
 def post_upload(owner: User):
-    """An upload to `owner`'s `uploadMedia` (U3, U10; require_oauth has checked the token): stored, answered 201."""
+    """An upload to `owner`'s `uploadMedia`: stored, answered 201. The caller's require_oauth must have checked the
+    token."""
     if owner.id != g.oauth_user.id:
         return _refusal('This is not your uploadMedia', 403)
     if not covers(g.oauth_token.scope, SCOPE):
@@ -191,7 +196,7 @@ def post_upload(owner: User):
     extension = MEDIA_TYPE_EXTENSIONS.get(upload.mimetype)
     if extension is None or extension not in UPLOAD_IMAGE_EXTENSIONS:
         return _refusal('Validation failed: that type of picture is not taken', 422)
-    upload.filename = 'upload' + extension   # the shared upload knows a picture by its name, so by the type declared
+    upload.filename = 'upload' + extension   # the shared upload knows a picture by its name's extension
     file = store_upload(upload)
     if not isinstance(file, File):
         body, status = file
@@ -203,11 +208,12 @@ def post_upload(owner: User):
 
 
 def limits_answer():
-    """U2's answer, to the owner the route has checked."""
+    """The answer to a GET of `uploadMedia`: `limits`, to the owner the route has checked."""
     return _answer(limits())
 
 
 def upload_answer(owner: User, file_id: int):
-    """U4's answer, to the owner the route has checked: 404 for an upload that is not theirs, or gone."""
+    """The answer to a GET of one upload, to the owner the route has checked: 404 for one that is not theirs, or gone.
+    """
     found = own_uploads(owner.id, [file_id])
     return _answer(image_of(owner, found[0])) if found else _refusal('Record not found', 404)

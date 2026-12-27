@@ -1,8 +1,9 @@
+# Coverage settings for the test suite's --cov runs: what is measured, and which lines need no test.
 [run]
 branch = True
 source = app
 # Code tests/test_error_counts.py compiles under these names in app/, so that a traceback's innermost app/ frame is
-# a known file:line. There is no such file to report on, and coverage warned that it could not parse it.
+# a known file:line. No such file exists, and coverage warns that it cannot parse it.
 omit =
     app/fake_module.py
     app/fake_onion_module.py

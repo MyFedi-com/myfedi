@@ -1,6 +1,5 @@
 """Record what Mastodon and PeerTube send PieFed's inbox, for the contract tests that replay it
-(tests/test_ap_contract_mastodon_received.py, tests/test_ap_contract_peertube_received.py; spec
-2026-12-11-federation-interop-contracts-design.md §6.2).
+(tests/test_ap_contract_mastodon_received.py, tests/test_ap_contract_peertube_received.py).
 
 Run in the harness, after `interop/run.sh up`:
 
@@ -40,6 +39,7 @@ FIXTURES = os.path.join(os.path.dirname(__file__), '..', 'tests', 'fixtures', 'm
 
 
 def _db(sql, *args):
+    """Run one SQL statement in the harness PieFed's database and return its rows, if it has any."""
     import psycopg2   # here: --split runs outside the harness, without the database driver
     with psycopg2.connect(**PIEFED_DB) as conn, conn.cursor() as cur:
         cur.execute(sql, args)
@@ -47,10 +47,13 @@ def _db(sql, *args):
 
 
 def _last_log_id():
+    """Where the incoming-activity log stands: what comes after it belongs to the step about to run."""
     return _db('SELECT coalesce(max(id), 0) FROM activity_pub_log')[0][0]
 
 
 def _logged_since(start):
+    """What Mastodon and PeerTube sent since log id `start`, in order, each with the outcome PieFed gave it. Other
+    senders are left out."""
     rows = _db("SELECT id, activity_json, result, exception_message FROM activity_pub_log "
                "WHERE id > %s AND direction = 'in' AND activity_json IS NOT NULL ORDER BY id", start)
     found = []
@@ -64,6 +67,7 @@ def _logged_since(start):
 
 
 class Recorder:
+    """Collects one peer's steps, by name. A step that fails is recorded with whatever arrived, and the run goes on."""
     def __init__(self):
         self.steps = {}
 
@@ -73,7 +77,7 @@ class Recorder:
         try:
             action()
             wait_for(lambda: any(wanted(entry['document']) for entry in _logged_since(start)), timeout=timeout)
-        except Exception as e:   # record the gap and go on: one peer's refusal should not lose the rest
+        except Exception as e:
             print(f'capture: {name}: {type(e).__name__}: {e}', file=sys.stderr)
         time.sleep(2)   # what the peer sends with it (an Announce after a Create) lands too
         self.steps[name] = _logged_since(start)
@@ -81,6 +85,7 @@ class Recorder:
 
 
 def _typed(kind, inner=None):
+    """A test for Recorder.step: a document of type `kind`, holding an object of type `inner` if that is given."""
     def wanted(document):
         if document.get('type') != kind:
             return False
@@ -92,11 +97,14 @@ def _typed(kind, inner=None):
 
 
 def _http(token, base):
+    """A signed-in API client for the calls interop.clients does not offer."""
     return httpx.Client(base_url=base, verify=ssl.create_default_context(cafile=CA), timeout=30,
                         headers={'Authorization': f'Bearer {token}'})
 
 
 def capture_mastodon(record: Recorder, piefed: PieFed):
+    """Drive bob through everything Mastodon sends a PieFed member, community and post. The order matters: later steps
+    use the follows, the reply and the mention that earlier ones made."""
     bob = Mastodon(tokens()['mastodon_bob'])
     api = _http(tokens()['mastodon_bob'], 'https://mastodon.test/api/v1')
     alice = bob.resolve_account('alice@piefed.test')
@@ -159,6 +167,8 @@ def capture_mastodon(record: Recorder, piefed: PieFed):
 
 
 def capture_peertube(record: Recorder, piefed: PieFed):
+    """Drive carol through what PeerTube sends a followed community, then what her own channel sends its followers. It
+    uploads a video to PieFed and one to PeerTube."""
     carol = PeerTube(tokens()['peertube_carol'])
     api = _http(tokens()['peertube_carol'], 'https://peertube.test/api/v1')
     channel = carol.me()['videoChannels'][0]
@@ -185,7 +195,6 @@ def capture_peertube(record: Recorder, piefed: PieFed):
         f'/videos/{video["uuid"]}/comments/{comment["id"]}').raise_for_status(), _typed('Delete'))
     record.step('UndoFollowGroup', lambda: carol.unsubscribe('vc_media@piefed.test'), _typed('Undo', 'Follow'))
 
-    # alice follows carol's channel: what a PeerTube channel sends its followers
     handle = f'{channel["name"]}@peertube.test'
     community = piefed.resolve(f'!{handle}')['community']['community']['id']
     piefed.http.post('/community/follow', json={'community_id': community, 'follow': True}).raise_for_status()
@@ -240,8 +249,8 @@ def signature_headers(url: str, private_key_pem: str, key_id: str, date: str | N
 
 
 def signed_get():
-    """A GET signed as PieFed's instance actor, as PieFed fetches: Mastodon 5 serves an account only to a signed
-    fetch unless its admin turned that off (authorized_fetch_helper.rb:4-21)."""
+    """A GET signed as PieFed's instance actor, as PieFed fetches: Mastodon serves an account only to a signed fetch
+    unless its admin turned that off (authorized_fetch_helper.rb:4-21)."""
     client = httpx.Client(verify=ssl.create_default_context(cafile=CA), timeout=30)
     private_key = _db('SELECT private_key FROM site WHERE id = 1')[0][0]
 
@@ -251,6 +260,7 @@ def signed_get():
 
 
 def recording(name: str, steps: dict, get=None) -> dict:
+    """One peer's whole recording: its name and version, the actor documents it serves now, and the steps."""
     get = get or signed_get()
     base = INSTANCE_ACTORS[name].split('/', 3)[:3]
     links = get('/'.join(base) + '/.well-known/nodeinfo').raise_for_status().json()['links']
@@ -276,6 +286,7 @@ def split(out_path: str, directory: str) -> list[str]:
 
 
 def main(argv=None):
+    """Record both peers and print the result, or with `--split` divide a printed result into the fixture files."""
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ['--split']:
         for path in split(*argv[1:3]):

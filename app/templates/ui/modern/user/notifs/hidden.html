@@ -1,4 +1,4 @@
-{#- A notification about something hidden on this storefront (follow-up F6): only the note, no link, title or body
-    (plan P1 task 12; classic user/notifs/hidden.html). -#}
+{#- A notification about something hidden on this storefront: only the note, no link, title or body, so nothing of it
+    leaks. Included by user/notifications.html, and what the read and unread routes answer with. -#}
 {% extends 'ui/modern/user/notifs/_row.html' %}
 {% block heading %}{{ hidden_note() }}{% endblock %}

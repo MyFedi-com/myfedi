@@ -38,7 +38,7 @@ from app.reads.viewer import Restrictions
 def a_visible_post(post_id, auth):
     """a_post for an action: a post the caller may not see, or one not yet published that is not theirs to see
     (`reads_post.unpublished_refused`), is `post not found`, as if nobody held the id. Checked before the action runs.
-    Moderators get no exemption (D19)."""
+    Moderators get no exemption."""
     post = a_post(post_id)
     user_id = authorise_api_user(auth) if auth else None
     if not can_view(post, user_id) or reads_post.unpublished_refused(post, user_id):
@@ -47,7 +47,7 @@ def a_visible_post(post_id, auth):
 
 
 def a_moderatable_post(post_id, auth):
-    """a_visible_post for a delete or removal. D19 restricts seeing, not enforcement: a moderator or admin of the
+    """a_visible_post for a delete or removal. Visibility restricts seeing, not enforcement: a moderator or admin of the
     post's community may act on a followers-only post they cannot view."""
     post = a_post(post_id)
     user = authorise_api_user(auth, return_type='model') if auth else None
@@ -61,8 +61,8 @@ def get_post_list(auth, data, user_id=None, search_type='Posts') -> dict:
     type = data['type_'] if 'type_' in data else "All"
     sort = data['sort'] if 'sort' in data else "Hot"
     if 'page_cursor' in data:
-        # D895 follow-up: no schema declares page_cursor, so this is the caller's raw
-        # string, and one that is not a number is their mistake -- a 400, not a 500.
+        # no schema declares page_cursor, so this is the caller's raw string, and one that is not a number is their
+        # mistake: a 400, not a 500
         try:
             page = int(data['page_cursor'])
         except ValueError:
@@ -94,7 +94,7 @@ def get_post_list(auth, data, user_id=None, search_type='Posts') -> dict:
     # user_id: the logged in user
     # person_id: the author of the posts being requested
 
-    # Refused as reply.py and community.py do, not answered with the All listing.
+    # refused, not answered with the All listing
     if user_id is None and type in ('Subscribed', 'Moderating', 'ModeratorView'):
         raise Exception('incorrect login')
 
@@ -113,14 +113,14 @@ def get_post_list(auth, data, user_id=None, search_type='Posts') -> dict:
                       feed_id=feed_id, topic_id=topic_id, person_id=person_id, liked_only=liked_only,
                       saved_only=saved_only, ignore_sticky=ignore_sticky, minimum_upvotes=minimum_upvotes,
                       nsfw=nsfw, query=query, search_type=search_type,
-                      profile_privacy=True)   # a person's posts as their profile shows them (spec 2026-11-26)
+                      profile_privacy=True)   # a person's posts as their profile shows them
     named_community = None
     if community_name:
         if '@' not in community_name:
-            community_name = f"{community_name}@{domain_authority(current_storefront())}"   # the storefront's
+            community_name = f"{community_name}@{domain_authority(current_storefront())}"
         name, ap_domain = normalise_actor_string(community_name)
-        # No guard here: refuse_private_community refuses a malformed `community_name` before this is reached
-        # (when no community_id is named instead), and ('', '') simply matches nothing.
+        # refuse_private_community has refused a malformed `community_name` already (when no community_id is named
+        # instead), and ('', '') matches nothing
         named_community = and_(Community.name == name, Community.ap_domain == ap_domain)
     built = reads_posts.post_listing(user if user_id else None, restrictions, listing, reads_posts.OFFSET_PAGES, named_community)
     content_filters = built.content_filters
@@ -129,8 +129,8 @@ def get_post_list(auth, data, user_id=None, search_type='Posts') -> dict:
     use_faster_query = built.fast is not None
     if use_faster_query:
         post_ids = reads_posts.fast_post_ids(built)
-        # `page * limit` is every row up to this page; precedence makes `page + 1 * limit` wrong, and a client would
-        # page forever.
+        # `page * limit` is every row up to this page; `page + 1 * limit` would be wrong by precedence, and a client
+        # would page forever
         has_next_page = len(post_ids) > page * limit
         post_ids = paginate_post_ids(post_ids, page - 1, page_length=limit)
         instance_stickies_first = any(column is Post.instance_sticky for column in built.sticky_columns)
@@ -249,7 +249,7 @@ def get_scheduled_post_list(auth, data):
         if community_id:
             community = db.session.get(Community, community_id)
         else:
-            # A bare name is local on the request's own domain; a handle on a domain of ours is that domain's
+            # a bare name is local on the request's own domain; a handle on a domain of ours is that domain's
             community = Community.query.filter(named_by_actor(Community, community_name.strip())).first()
         if community is not None and hidden_here(community, True):
             community = None   # a community hidden here answers as one that does not exist (follow-up F6)
@@ -371,7 +371,6 @@ def get_post_list2(auth, data, user_id=None, search_type='Posts') -> dict:
 
     query = data['q'] if 'q' in data else ''
 
-    # The same clamp get_post_list applies.
     if limit > current_app.config["PAGE_LENGTH"]:
         limit = current_app.config["PAGE_LENGTH"]
 
@@ -387,7 +386,7 @@ def get_post_list2(auth, data, user_id=None, search_type='Posts') -> dict:
     # user_id: the logged in user
     # person_id: the author of the posts being requested
 
-    # Refused, not answered with the All listing.
+    # refused, not answered with the All listing
     if user_id is None and type in ('Subscribed', 'Moderating', 'ModeratorView'):
         raise Exception('incorrect login')
 
@@ -406,14 +405,14 @@ def get_post_list2(auth, data, user_id=None, search_type='Posts') -> dict:
                       feed_id=feed_id, topic_id=topic_id, person_id=person_id, liked_only=liked_only,
                       saved_only=saved_only, ignore_sticky=ignore_sticky, minimum_upvotes=minimum_upvotes,
                       nsfw=nsfw, query=query, search_type=search_type,
-                      profile_privacy=True)   # a person's posts as their profile shows them (spec 2026-11-26)
+                      profile_privacy=True)
     named_community = None
     if community_name:
         if '@' not in community_name:
-            community_name = f"{community_name}@{domain_authority(current_storefront())}"   # the storefront's
+            community_name = f"{community_name}@{domain_authority(current_storefront())}"
         name, ap_domain = normalise_actor_string(community_name)
-        # No guard here: refuse_private_community refuses a malformed `community_name` before this is reached
-        # (when no community_id is named instead), and ('', '') simply matches nothing.
+        # refuse_private_community has refused a malformed `community_name` already (when no community_id is named
+        # instead), and ('', '') matches nothing
         named_community = and_(Community.name == name, Community.ap_domain == ap_domain)
     built = reads_posts.post_listing(user if user_id else None, restrictions, listing, reads_posts.ALPHA_KEYSET_PAGES, named_community)
     content_filters = built.content_filters
@@ -426,7 +425,7 @@ def get_post_list2(auth, data, user_id=None, search_type='Posts') -> dict:
 
     try:
         page_obj = get_page(posts, per_page=limit, page=bookmark)
-    except InvalidPage:  # also BadBookmark: a cursor this server never handed out (D895 follow-up)
+    except InvalidPage:  # also BadBookmark: a cursor this server never handed out
         raise Exception('invalid page_cursor')
     posts = SqlKeysetPagination(page_obj)
 
@@ -445,8 +444,6 @@ def get_post_list2(auth, data, user_id=None, search_type='Posts') -> dict:
         communities_moderating = moderating_communities_ids_all_users()
         communities_joined = joined_or_modding_communities(user.id)
         
-        # Pre-fetch user votes to avoid N+1 queries in post_view()
-        # posts.items contains Post objects directly
         post_objects = list(posts.items)
         post_ids = [post.id for post in post_objects]
         user_votes = get_post_votes_for_posts(user_id, post_ids)
@@ -487,12 +484,10 @@ def get_post(auth, data):
     try:
         id = int(data['id'])
     except (TypeError, ValueError):
-        # `int('abc')` reached the caller as
-        # "invalid literal for int() with base 10: 'abc'".
         raise Exception('id must be a number')
 
-    # a_post before post_view: the view looks the row up with `.one()`, so an
-    # id nobody holds answered the bare `NoResultFound: ()`.
+    # a_post before post_view, which looks the row up with `.one()`: an id nobody holds would answer the bare
+    # `NoResultFound: ()`
     post = a_post(id)
 
     user_id = authorise_api_user(auth) if auth else None
@@ -535,7 +530,7 @@ def get_post_replies(auth, data):
         user = None
 
     if parent_id:
-        parent = a_reply(parent_id)   # hidden here or nobody's: one answer (follow-up F6)
+        parent = a_reply(parent_id)   # hidden here or nobody's: one answer
         if post_id is None:
             post_id = parent.post_id
         post = a_visible_post(post_id, auth)
@@ -571,7 +566,7 @@ def get_post_replies(auth, data):
         return filtered_tree
 
     # Apply max_depth filter
-    # `is not None`, not truthiness: max_depth=0 means the top level alone.
+    # `is not None`, not truthiness: max_depth=0 means the top level alone
     if max_depth is not None:
         replies = filter_max_depth(replies)
 
@@ -645,7 +640,7 @@ def get_post_replies(auth, data):
     community_moderator_ids = {m.user_id for m in post.community.moderators()}
     all_ban_data = communities_banned_from_all_users()
 
-    stub_neutrals = {}  # D7: one neutral community and post for every stub in this thread
+    stub_neutrals = {}  # one neutral community and post for every stub in this thread
 
     # Process nested reply tree while preserving structure
     def process_nested_replies(reply_tree, is_top_level=True):
@@ -657,7 +652,7 @@ def get_post_replies(auth, data):
         for item in reply_tree:
             reply = item['comment']
             if item.get('restricted'):
-                # D18: the place in the tree, nothing of the reply; its visible children stay
+                # the place in the tree, nothing of the reply; its visible children stay
                 stub = reply_stub_view(reply, stub_neutrals)
                 stub['replies'] = process_nested_replies(item['replies'], is_top_level=False)
                 processed_replies.append(stub)
@@ -755,7 +750,7 @@ def put_post_subscribe(auth, data):
 
 def _album(data) -> list | None:
     """The API's `gallery` as edit_post's: None when the key is absent (keep the pictures), else every picture of a
-    gallery post (spec 2026-11-01 G-5)."""
+    gallery post."""
     if 'gallery' not in data:
         return None
     return [{'url': image['url'], 'alt_text': image.get('alt_text')} for image in data['gallery']]
@@ -771,7 +766,7 @@ def post_post(auth, data):
     alt_text = data['alt_text'] if 'alt_text' in data else title
     language_id = data['language_id'] if 'language_id' in data else site_language_id()
     og_image_url = data.get('og_image_url', '')
-    # site_language_id() is None on an instance whose languages are not seeded.
+    # site_language_id() is None on an instance whose languages are not seeded
     if language_id is None or language_id < 2:
         language_id = site_language_id()
 
@@ -790,7 +785,7 @@ def post_post(auth, data):
             # Default to ending the poll in three days
             end_poll = utcnow() + timedelta(days=3)
             data['poll']['end_poll'] = end_poll.isoformat(timespec="microseconds")
-    elif data.get('gallery'):   # every picture of a gallery post; its url is its own page (spec 2026-11-01 G-5)
+    elif data.get('gallery'):
         type = POST_TYPE_GALLERY
     elif url:
         type = POST_TYPE_LINK
@@ -821,7 +816,7 @@ def post_post(auth, data):
         input['visibility'] = data['visibility']
     if 'local_only' in data:
         input['local_only'] = data['local_only']
-    if 'crosspost_to' in data:   # connected accounts (C3): absent means each connection's default
+    if 'crosspost_to' in data:
         input['crosspost_to'] = data['crosspost_to']
 
     community = a_community(community_id)
@@ -855,10 +850,10 @@ def put_post(auth, data):
     post_id = data['post_id']
     post = a_visible_post(post_id, auth)
     if 'visibility' in data and data['visibility'] != post.visibility:
-        raise Exception('visibility cannot be changed')     # Amendment B: fixed at creation
+        raise Exception('visibility cannot be changed')     # fixed at creation
 
     title = data['title'] if 'title' in data else post.title
-    # `or ''`: Post.body is nullable, and edit_post needs a string.
+    # Post.body is nullable, and edit_post needs a string
     body = data['body'] if 'body' in data else (post.body or '')
     url = data['url'] if 'url' in data else post.url
     nsfw = data['nsfw'] if 'nsfw' in data else post.nsfw
@@ -866,7 +861,7 @@ def put_post(auth, data):
     language_id = data['language_id'] if 'language_id' in data else post.language_id
     tags = data['tags'] if 'tags' in data else tags_to_string(post) or ''
     flair = data['flair'] if 'flair' in data else flair_to_string(post) or ''
-    # `is None or`: the post's own language_id is nullable. See post_post above.
+    # the post's own language_id is nullable, and so is site_language_id()
     if language_id is None or language_id < 2:
         language_id = site_language_id()
     
@@ -894,7 +889,7 @@ def put_post(auth, data):
         else:
             type = POST_TYPE_ARTICLE
     if data.get('gallery') or (post.type == POST_TYPE_GALLERY and 'gallery' not in data and 'url' not in data):
-        type = POST_TYPE_GALLERY   # given pictures make a gallery; leaving both out keeps one (spec 2026-11-01 G-5)
+        type = POST_TYPE_GALLERY   # given pictures make a gallery; leaving both out keeps one
 
     input = {'title': title,
              'body': body,
@@ -994,15 +989,15 @@ def get_post_report_list(auth, data):
         # Don't restrict reports to single post or community
         reports = Report.query.filter(Report.suspect_post_id != None, Report.suspect_post_reply_id == None)
         reachable = reachable_community_ids('moderate all communities', user.id)
-        if reachable is not None:   # those they moderate, and those on the domains they hold it on (RBAC step 8)
+        if reachable is not None:   # those they moderate, and those on the domains they hold it on
             reports = reports.filter(Report.in_community_id.in_(sorted(reachable)))
     
     if unresolved_only:
         reports = reports.filter(Report.status < REPORT_STATE_RESOLVED)
-    reports = without_hidden_reports(reports)   # none about a row hidden here (follow-up F6)
+    reports = without_hidden_reports(reports)
 
     reports = reports.paginate(page=page, per_page=limit, error_out=False)
-    prime_reporters(reports.items)   # one query for the page's reporters (follow-up F6, m5)
+    prime_reporters(reports.items)
 
     report_list = []
     for report in reports.items:
@@ -1026,7 +1021,7 @@ def put_post_report_resolve(auth, data):
 
     report = a_report(report_id)
 
-    # This endpoint resolves post reports: a report about a comment, person, community or conversation names no post.
+    # a report about a comment, person, community or conversation names no post
     if not report.suspect_post_id:
         raise Exception("invalid target of resolution")
     
@@ -1052,7 +1047,7 @@ def post_post_lock(auth, data):
 
     user_id, post = shared_post.lock_post(post_id, locked, SRC_API, auth)
 
-    if not can_view(post, user_id):  # as post_post_remove: an acknowledgement, not the content (D19)
+    if not can_view(post, user_id):  # a moderator who may not see the post gets an acknowledgement, not its content
         return {'post_view': post_removal_ack_view(post)}
     post_json = post_view(post=post, variant=4, user_id=user_id)
     return post_json
@@ -1092,7 +1087,7 @@ def post_post_feature(auth, data):
         else:
             raise Exception('Only admin users can feature a post locally')
 
-    if not can_view(post, user_id):  # as post_post_remove: an acknowledgement, not the content (D19)
+    if not can_view(post, user_id):  # a moderator who may not see the post gets an acknowledgement, not its content
         return {'post_view': post_removal_ack_view(post)}
     post_json = post_view(post=post, variant=4, user_id=user_id)
     return post_json
@@ -1109,7 +1104,7 @@ def post_post_remove(auth, data):
         reason = data['reason'] if 'reason' in data else 'Restored by mod'
         user_id, post = shared_post.mod_restore_post(post_id, reason, SRC_API, auth)
 
-    if not can_view(post, user_id):  # a moderator who may not see the post gets an acknowledgement, not its content (D19)
+    if not can_view(post, user_id):  # a moderator who may not see the post gets an acknowledgement, not its content
         return {'post_view': post_removal_ack_view(post)}
     post_json = post_view(post=post, variant=4, user_id=user_id)
     return post_json
@@ -1124,9 +1119,9 @@ def post_post_mark_as_read(auth, data):
         post_ids = [a_visible_post(data['post_id'], auth).id]
     else:
         # A batch skips ids nobody holds or the caller may not see, so one of them neither fails the rest nor tells the
-        # two cases apart.
+        # two cases apart
         posts = without_hidden_here(Post.query.filter(Post.id.in_(data['post_ids']), visible_to_clause(Post, user_id)),
-                                    Post, True)   # none hidden here (follow-up F6)
+                                    Post, True)
         post_ids = [post.id for post in posts]
     try:
         shared_post.mark_post_read(post_ids, data['read'], user_id)
@@ -1150,7 +1145,7 @@ def get_post_like_list(auth, data):
         banned_from_site_user_ids = list(db.session.execute(text('SELECT id FROM "user" WHERE banned = true')).scalars())
         banned_from_community_user_ids = list(db.session.execute(text
             ('SELECT user_id from "community_ban" WHERE community_id = :community_id'), {"community_id": post.community_id}).scalars())
-        voters = without_local_only_actors(PostVote.query.join(User, User.id == PostVote.user_id), User, True)   # F6
+        voters = without_local_only_actors(PostVote.query.join(User, User.id == PostVote.user_id), User, True)
         likes = voters.filter(PostVote.post_id == post_id, PostVote.effect != 0).order_by(PostVote.effect).order_by(
                   PostVote.created_at).paginate(page=page, per_page=limit, error_out=False)
         post_likes = []

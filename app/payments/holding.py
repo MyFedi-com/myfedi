@@ -1,19 +1,19 @@
-"""What a member holds now in an offer group, and until when (paid membership PM8: we never short anybody). Models
-only, so the adapters can ask it without importing core."""
+"""What a member holds now in an offer group, and until when (we never short anybody). Models only, so the adapters can
+ask it without importing core."""
 from datetime import datetime, timedelta
 
 from app.extensions import db
 from app.models import User, utcnow
 from app.tables.payments import MemberSubscription, Offer, Payment
 
-SAME_CHECKOUT = timedelta(hours=1)   # a first payment recorded just before its subscription row
+SAME_CHECKOUT = timedelta(hours=1)   # a first payment is recorded just before its subscription's row
 
 
 def held_until(user: User, group: str) -> datetime:
     """When what `user` holds now in `group` runs out, or now if nothing. Only time paid for or given counts: a prepaid
     or gift period's end, and a renewing one's next billing date or last day once a payment for it has settled, never
-    past a cancelled end. A renewing one still in its free start (a deferred first charge, PM8) counts for nothing, or
-    deferrals could stack and nothing would ever be paid (security review 2026-11-15)."""
+    past a cancelled end. A renewing one still in its free start (a deferred first charge) counts for nothing, or
+    deferrals could stack and nothing would ever be paid."""
     rows = db.session.execute(
         db.select(MemberSubscription).join(Offer, MemberSubscription.offer_id == Offer.id)
         .where(MemberSubscription.user_id == user.id, MemberSubscription.status == 'active',
@@ -30,8 +30,8 @@ def held_until(user: User, group: str) -> datetime:
 
 
 def capped(row: MemberSubscription, end: datetime) -> datetime:
-    """`end`, or the row's cancelled end if sooner: a cancellation ends it at its month's end (B6), and the
-    sweep ends it then, so it holds nothing after that, whatever it was paid for."""
+    """`end`, or the row's cancelled end if sooner: a cancellation ends it at its month's end, and the sweep ends it
+    then, so it holds nothing after that, whatever it was paid for."""
     return min(end, row.ends_at) if row.ends_at is not None else end
 
 

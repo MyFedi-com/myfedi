@@ -52,8 +52,8 @@ def get_reply_list(auth, data, user_details=None):
         post_id=optional_int('post_id'), parent_id=optional_int('parent_id'),
         max_depth=optional_int('max_depth'), depth_first=bool('depth_first' in data and data['depth_first']),
         page=page, limit=limit,
-        profile_privacy=True)   # a person's comments as their profile shows them (spec 2026-11-26)
-    # the viewer's blocks, but not on their own profile listing
+        profile_privacy=True)   # a person's comments as their profile shows them
+    # not on their own profile listing
     restrictions = Restrictions(user_id) if user_id and (person_id is None or user_id != person_id) \
         else Restrictions.none()
     rows = reads_replies.comment_listing(
@@ -110,10 +110,10 @@ def get_reply_list(auth, data, user_details=None):
 
     reply_list = []
     inner_creator_view = inner_community_view = inner_post_view = None
-    stub_neutrals = {}  # D7: one neutral community and post per post, however many of its replies are stubs
+    stub_neutrals = {}  # one neutral community and post per post, however many of its replies are stubs
     for reply in replies:
         if not can_view(reply, user_id):
-            reply_list.append(reply_stub_view(reply, stub_neutrals))  # D18
+            reply_list.append(reply_stub_view(reply, stub_neutrals))
             continue
         if add_creator_in_view == False and add_community_in_view == False:
             if is_creator_banned_from_community is None:
@@ -190,7 +190,7 @@ def get_reply_list(auth, data, user_details=None):
 
 def a_visible_reply(reply_id, auth):
     """a_reply for an action: a comment the caller may not see is `comment not found`, as if nobody held the id.
-    Checked before the action runs. Moderators get no exemption (D19)."""
+    Checked before the action runs. Moderators get no exemption."""
     reply = a_reply(reply_id)
     user_id = authorise_api_user(auth) if auth else None
     if not can_view(reply, user_id):
@@ -199,8 +199,8 @@ def a_visible_reply(reply_id, auth):
 
 
 def a_moderatable_reply(reply_id, auth):
-    """a_visible_reply for a delete or removal. D19 restricts seeing, not enforcement: a moderator or admin of the
-    reply's community may act on a followers-only reply they cannot view."""
+    """a_visible_reply for a delete or removal. Visibility restricts seeing, not enforcement: a moderator or admin of
+    the reply's community may act on a followers-only reply they cannot view."""
     reply = a_reply(reply_id)
     user = authorise_api_user(auth, return_type='model') if auth else None
     if user is not None and can_moderate_at_all(reply.community, user):
@@ -261,14 +261,14 @@ def post_reply(auth, data):
     body = data['body']
     post_id = data['post_id']
     parent_id = data['parent_id'] if 'parent_id' in data else None
-    # site_language_id() is None on an instance whose languages are not seeded.
+    # site_language_id() is None on an instance whose languages are not seeded
     language_id = data['language_id'] if 'language_id' in data else site_language_id()
     if language_id is None or language_id < 2:
         language_id = site_language_id()
 
     input = {'body': body, 'notify_author': True, 'language_id': language_id}
-    # off its own domain an onion post is as unknown as an id nobody holds (follow-up F6), and so is one the caller may
-    # not see or not yet read (unpublished)
+    # off its own domain an onion post is as unknown as an id nobody holds, and so is one the caller may not see or not
+    # yet read (unpublished)
     post = a_visible_post(post_id, auth)
     if parent_id is not None:
         a_visible_reply(parent_id, auth)
@@ -348,7 +348,7 @@ def get_reply_report_list(auth, data):
             raise Exception('incorrect login')
     elif community_id:
         # Just get reports for a single community
-        community = a_community(community_id)   # hidden here or nobody's: one answer (follow-up F6, R2)
+        community = a_community(community_id)   # hidden here or nobody's: one answer
         mods = community.moderators()
         mod_ids = [mod.user_id for mod in mods]
 
@@ -360,15 +360,15 @@ def get_reply_report_list(auth, data):
         # Don't restrict reports to single comment or community
         reports = Report.query.filter(Report.suspect_post_reply_id != None)
         reachable = reachable_community_ids('moderate all communities', user.id)
-        if reachable is not None:   # those they moderate, and those on the domains they hold it on (RBAC step 8)
+        if reachable is not None:   # those they moderate, and those on the domains they hold it on
             reports = reports.filter(Report.in_community_id.in_(sorted(reachable)))
     
     if unresolved_only:
         reports = reports.filter(Report.status < REPORT_STATE_RESOLVED)
-    reports = without_hidden_reports(reports)   # none about a row hidden here (follow-up F6)
+    reports = without_hidden_reports(reports)
 
     reports = reports.paginate(page=page, per_page=limit, error_out=False)
-    prime_reporters(reports.items)   # one query for the page's reporters (follow-up F6, m5)
+    prime_reporters(reports.items)
 
     report_list = []
     for report in reports.items:
@@ -390,9 +390,9 @@ def put_reply_report_resolve(auth, data):
 
     user = authorise_api_user(auth, return_type="model")
     
-    report = found_here(Report, report_id)   # hidden here or nobody's: one answer (follow-up F6)
+    report = found_here(Report, report_id)   # hidden here or nobody's: one answer
 
-    # A report about a conversation names no community.
+    # a report about a conversation names no community
     if report is None or not report.suspect_post_reply_id \
             or not report.in_community_id:
         raise Exception("invalid target of resolution")
@@ -424,7 +424,7 @@ def post_reply_remove(auth, data):
         reason = data['reason'] if 'reason' in data else 'Restored by mod'
         user_id, reply = mod_restore_reply(reply_id, reason, SRC_API, auth)
 
-    if not can_view(reply, user_id):  # a moderator who may not see the reply gets an acknowledgement, not its content (D19)
+    if not can_view(reply, user_id):  # a moderator who may not see the reply gets an acknowledgement, not its content
         return {'comment_view': reply_removal_ack_view(reply)}
     reply_json = reply_view(reply=reply, variant=4, user_id=user_id)
     return reply_json
@@ -524,7 +524,7 @@ def post_reply_distinguish(auth, data):
     if not author.id == user_id:
         raise Exception('incorrect login')
 
-    # D551: the same predicate edit_reply asks before applying distinguished
+    # edit_reply ignores a non-moderator's distinguished value, so it is refused here
     if not can_moderate(reply.community, user):
         raise Exception('insufficient permission')
     
@@ -542,7 +542,7 @@ def post_reply_lock(auth, data):
 
     user_id, reply = lock_post_reply(comment_id, locked, SRC_API, auth)
 
-    if not can_view(reply, user_id):  # as post_reply_remove: an acknowledgement, not the content (D19)
+    if not can_view(reply, user_id):  # a moderator who may not see the reply gets an acknowledgement, not its content
         return {'comment_view': reply_removal_ack_view(reply)}
     reply_json = reply_view(reply=reply, variant=4, user_id=user_id)
     return reply_json
@@ -564,7 +564,7 @@ def get_reply_like_list(auth, data):
         banned_from_community_user_ids = list(db.session.execute(text
             ('SELECT user_id from "community_ban" WHERE community_id = :community_id'), {"community_id": post_reply.community_id}).scalars())
         voters = without_local_only_actors(PostReplyVote.query.join(User, User.id == PostReplyVote.user_id), User,
-                                           True)   # no voter hidden here (follow-up F6)
+                                           True)
         likes = voters.filter(
             PostReplyVote.post_reply_id == comment_id, PostReplyVote.effect != 0).order_by(PostReplyVote.effect).order_by(
             PostReplyVote.created_at).paginate(page=page, per_page=limit, error_out=False)

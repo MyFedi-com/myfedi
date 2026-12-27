@@ -42,7 +42,7 @@ services:
       - pf_network
 
   celery_background:
-    # backfills, discovery sync and maintenance, kept off the worker that serves the inbox
+    # Backfills, discovery sync and maintenance, on a worker of their own so they never hold the slots the inbox needs.
     build:
       context: .
       target: builder
@@ -65,7 +65,7 @@ services:
       - pf_network
 
   celery_video_copies:
-    # copies of other servers' videos for the C2S API (VIDEO_COPY_DIR), kept off the background worker's slots
+    # Copies of other servers' videos (VIDEO_COPY_DIR), on a worker of their own: one can hold a slot for an hour.
     build:
       context: .
       target: builder

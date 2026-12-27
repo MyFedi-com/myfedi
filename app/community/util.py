@@ -43,8 +43,8 @@ def open_upload_image(path, every_frame=False):
     """Image.open(path), decoded (with `every_frame`, every frame of an animation). Aborts with a 400, and removes the
     upload, for an image Pillow reads as a format the extension list does not name or cannot decode.
 
-    The uploader chooses the extension and Pillow sniffs the bytes, so the format is checked. Pillow calls a .heic
-    file HEIF (D579), and raises no one type for a broken file (tests/fuzz/targets/images.py, D1328)."""
+    The uploader chooses the extension and Pillow sniffs the bytes, so the format is checked. Pillow calls a .heic file
+    HEIF, and raises no one type for a broken file (tests/fuzz/targets/images.py)."""
     img = None
     try:
         img = Image.open(path)
@@ -65,25 +65,25 @@ def open_upload_image(path, every_frame=False):
 
 
 def search_for_community(address: str, allow_fetch: bool = True, retry: bool = False) -> Community | None:
-    """The community `address` names, fetched through WebFinger when it is not known yet. Only a Celery caller
-    passes retry: a request path makes one attempt at each URL and never sleeps (D738/D775)."""
+    """The community `address` names, fetched through WebFinger when it is not known yet. Only a Celery caller passes
+    retry: a request path makes one attempt at each URL and never sleeps."""
     if address.startswith('!'):
-        # exactly one '@', with something on each side: these addresses come from URL segments and search boxes
         parts = address[1:].split('@')
         if len(parts) != 2 or not parts[0] or not parts[1]:
             return None
         name, server = parts
 
         hosted = domain_for_host(server)
-        # The allow and block lists govern the servers we federate with, so not one of ours (plan C4).
-        # is_hosted_server is the rule those gates use; a port none of our domains names passes them as any server.
+        # The allow and block lists govern the servers we federate with, not our own domains. is_hosted_server is the
+        # rule those gates use; a port none of our domains names passes them as any server.
         if not is_hosted_server(server):
             if get_setting('use_allowlist') and not instance_allowed(server):
                 return None
             if instance_banned(server):
                 return None
 
-        if hosted:   # one of ours: that domain's own community, or none. Never fetched (it would be a self-request)
+        # one of ours: that domain's own community, or none; fetching it would be a request to ourselves
+        if hosted:
             return db.session.query(Community).filter(local_named(Community, name, hosted)).first()
 
         already_exists = db.session.query(Community).filter_by(ap_id=address[1:]).first()
@@ -97,7 +97,7 @@ def search_for_community(address: str, allow_fetch: bool = True, retry: bool = F
             webfinger_data = get_request(f"https://{server}/.well-known/webfinger",
                                          params={'resource': f"acct:{address[1:]}"}, retry=retry)
         except httpx.HTTPError:
-            if not retry:   # a request path: one attempt, no sleep
+            if not retry:
                 return None
             sleep(randint(3, 10))
             try:
@@ -108,13 +108,12 @@ def search_for_community(address: str, allow_fetch: bool = True, retry: bool = F
 
         if webfinger_data.status_code == 200:
             webfinger_json = webfinger_data.json()
-            # a remote host's document, so the types are checked (D1397)
             if not isinstance(webfinger_json, dict) or not isinstance(webfinger_json.get('links'), list):
                 return None
             for links in webfinger_json['links']:
                 links = _as_dict(links)
                 if 'rel' in links and links['rel'] == 'self':  # this contains the URL of the activitypub profile
-                    if 'href' not in links:  # as search_for_feed:80 already does
+                    if 'href' not in links:
                         continue
                     if not webfinger_self_link_allowed(links['href'], name, server):
                         return None
@@ -130,10 +129,10 @@ def search_for_community(address: str, allow_fetch: bool = True, retry: bool = F
                             community_data.close()
                             return None
                         if community_json['type'] == 'Group':
-                            handle = canonical_handle(community_json, name, server)   # interop C1 item 9
+                            handle = canonical_handle(community_json, name, server)
                             if handle is None:
                                 return None
-                            name, server, community_json = handle   # the origin's document, never an alias's copy
+                            name, server, community_json = handle  # the origin's document, never an alias's copy
                             community = actor_json_to_model(community_json, name, server)
                             if community:
                                 if current_app.debug:
@@ -158,8 +157,8 @@ def tags_from_string(tags: str) -> List[dict]:
     tag_list = tags.split(',')
     tag_list = [tag.strip() for tag in tag_list]
     for tag in tag_list:
-        if tag == '':       # `news,` and `news,,sport` both produce one of
-            continue        # these, and `tag[0]` on it was IndexError
+        if tag == '':  # an empty tag, as in `news,` or `news,,sport`
+            continue
         if tag[0] == '#':
             tag = tag[1:]
         tag_to_append = find_hashtag_or_create(tag)
@@ -185,7 +184,7 @@ def delete_community_task(community_id, user_id):
                 add_to_modlog('delete_community', actor=deleter, reason=reason, community=community)
 
                 # actually delete the community
-                from app.discovery.sync import forget_synced_community  # cycle: app.discovery.sync imports app.discovery.backfill, which reaches this module while it is mid-import
+                from app.discovery.sync import forget_synced_community  # cycle: it imports app.discovery.backfill, which reaches this module
                 forget_synced_community(community)
                 community.delete_dependencies()
                 session.delete(community)
@@ -217,8 +216,6 @@ def delete_post_from_community_task(post_id, user_id):
                 post.deleted_by = user.id
                 session.commit()
 
-                # E9: a followers-only post never reached a local community's followers; a remote community, its
-                # home, is still sent the Delete (R-a)
                 if not community.local_only and (is_open(post) or not community.is_local()):
                     delete_json = {
                         'id': activity_id('delete', user),
@@ -251,7 +248,6 @@ def delete_post_from_community_task(post_id, user_id):
                         }
 
                         for instance in post.community.following_instances():
-                            # `user`, not `current_user`, which is None in a Celery worker
                             if instance.inbox and not user.has_blocked_instance(instance.id) and not instance_banned(
                                     instance.domain):
                                 send_to_remote_instance(instance.id, post.community.id, announce)
@@ -283,8 +279,6 @@ def delete_post_reply_from_community_task(post_reply_id, user_id):
                 post_reply.deleted_by = user.id
                 session.commit()
 
-                # federate delete (E9: not to a local community's followers for a followers-only reply, which never
-                # reached them; a remote community, its home, is still sent it -- R-a)
                 if not post.community.local_only and (is_open(post_reply) or not post.community.is_local()):
                     delete_json = {
                         'id': activity_id('delete', user),
@@ -330,7 +324,7 @@ def delete_post_reply_from_community_task(post_reply_id, user_id):
 
 def remove_old_file(file_id):
     remove_file = db.session.get(File, file_id)
-    if remove_file:     # the row can be gone by the time the caller gets here
+    if remove_file:
         remove_file.delete_from_disk()
 
 
@@ -354,16 +348,15 @@ def save_icon_file(icon_file, directory='communities') -> File:
     final_place_thumbnail = os.path.join(local_directory, new_filename + '_thumbnail.webp')
     icon_file.save(final_place)
 
-    # A rejected SVG is refused here: the '.svg' branch below skips the Pillow re-encode, and the file would be served
-    # from this site's own origin. sanitize_svg has already destroyed it.
+    # The '.svg' branch below skips the Pillow re-encode, so a rejected SVG would be served from this site's own origin.
+    # sanitize_svg has already destroyed it.
     if file_ext.lower() == '.svg' and not sanitize_svg(final_place):
         abort(400)
 
-    if file_ext.lower() in ('.heic', '.heif'):  # D579: two names for one format
+    if file_ext.lower() in ('.heic', '.heif'):
         register_heif_opener()
 
     # resize if necessary or if using MEDIA_IMAGE_FORMAT
-    # (the extension check at the top of this function already aborts for anything not in allowed_extensions)
     # Process the image based on file type
     if file_ext.lower() == '.svg':  # svgs don't need to be resized
         img_width = None
@@ -429,7 +422,7 @@ def save_icon_file(icon_file, directory='communities') -> File:
             if image_quality:
                 kwargs['quality'] = int(image_quality)
             save_image_without_metadata(img, final_place, optimize=True, **kwargs)
-            if final_place != uploaded_place:   # re-encoded under a new extension: no File row names the upload
+            if final_place != uploaded_place:
                 os.unlink(uploaded_place)
 
             img_width = img.width
@@ -525,7 +518,7 @@ def save_banner_file(banner_file, directory='communities') -> File:
         os.unlink(final_place) if os.path.exists(final_place) else None
         abort(400)
 
-    if file_ext.lower() in ('.heic', '.heif'):  # D579: two names for one format
+    if file_ext.lower() in ('.heic', '.heif'):
         register_heif_opener()
 
     # resize if necessary
@@ -555,7 +548,7 @@ def save_banner_file(banner_file, directory='communities') -> File:
         if image_quality:
             kwargs['quality'] = int(image_quality)
         save_image_without_metadata(img, final_place, optimize=True, **kwargs)
-        if final_place != uploaded_place:   # re-encoded under a new extension: no File row names the upload
+        if final_place != uploaded_place:
             os.unlink(uploaded_place)
 
         img_width = img.width

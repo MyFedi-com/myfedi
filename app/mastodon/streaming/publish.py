@@ -1,4 +1,4 @@
-"""What the streaming server is told (spec §9.2): each event by id alone, once the transaction that made it commits,
+"""What the streaming server is told: each event by id alone, once the transaction that made it commits,
 on the Redis channel CHANNEL, and only while streaming is on (STREAMING_URL). Who may see it is asked by the streaming
 server, per viewer.
 
@@ -23,6 +23,7 @@ _PENDING = 'mastodon_streaming_events'
 
 
 def enabled() -> bool:
+    """Whether streaming is on, in an app context."""
     return has_app_context() and bool(current_app.config.get('STREAMING_URL'))
 
 
@@ -40,6 +41,7 @@ def send(events: list[dict]) -> None:
 
 
 def _status(row) -> dict:
+    """The event for a new post or comment."""
     return {'event': 'status', 'kind': 'reply' if isinstance(row, PostReply) else 'post', 'id': row.id}
 
 
@@ -49,6 +51,7 @@ def post_published(post: Post) -> None:
 
 
 def _post_stored(post: Post, community, backfill: bool) -> None:
+    """The post_stored_hooks entry: tells of a post that came in, unless it is backfill."""
     if not backfill:
         send([_status(post)])
 
@@ -57,15 +60,18 @@ post_stored_hooks.append(_post_stored)
 
 
 def _turned_true(row, name: str) -> bool:
+    """Whether this flush changes the column from false to true."""
     history = inspect(row).attrs[name].history
     return bool(history.added) and bool(history.added[0]) and not (history.deleted and history.deleted[0])
 
 
 def _changed(row, name: str) -> bool:
+    """Whether this flush sets the column."""
     return bool(inspect(row).attrs[name].history.added)
 
 
 def _events_of(session) -> list[dict]:
+    """The events of what the session is flushing."""
     events = []
     for row in session.new:
         if isinstance(row, PostReply):
@@ -89,6 +95,7 @@ def _events_of(session) -> list[dict]:
 
 @event.listens_for(Session, 'after_flush')
 def _note(session, flush_context):
+    """Keeps the flush's events on the session until its commit."""
     if enabled() and (events := _events_of(session)):
         session.info.setdefault(_PENDING, []).extend(events)
 
@@ -103,5 +110,6 @@ def _send_after_commit(session):
 
 @event.listens_for(Session, 'after_soft_rollback')
 def _forget(session, previous_transaction):
+    """Drops the kept events when the outermost transaction rolls back."""
     if previous_transaction.parent is None:
         session.info.pop(_PENDING, None)

@@ -62,7 +62,7 @@ def unsubscribe_from_everything_then_delete_task(user_id):
                         }
                         hosted = hosted_instance_ids()
                         for instance in instances:
-                            if instance.inbox and instance.online() and instance.id not in hosted:  # nothing goes to a domain of our own
+                            if instance.inbox and instance.online() and instance.id not in hosted:
                                 send_post_request(instance.inbox, payload, user.private_key, f"{user.public_url()}#main-key")
 
                     end_subscriptions_of(user)
@@ -80,9 +80,9 @@ def unsubscribe_from_community(community, user):
     if community.instance.gone_forever:
         return
     if community.is_local():
-        return   # one of our own domains: its membership row goes, no Leave is sent to ourselves
+        return   # One of our own domains: its membership row goes, no Leave is sent to ourselves
     if not user.is_local():
-        return   # a remote account follows from its own server: no Follow of ours to undo
+        return   # A remote account follows from its own server: no Follow of ours to undo
 
     undo_id = activity_id('undo', user)
     follow = {
@@ -106,7 +106,7 @@ def topics_for_form(current_topic: int) -> List[Tuple[int, str]]:
     """The parents `current_topic` may be given: none, or any topic outside its own subtree.
 
     A child as parent would be a cycle, on which `Topic.path()` never returns. A `SelectField` validates its choices,
-    so leaving it out also refuses the POST (D1307).
+    so leaving it out also refuses the POST.
     """
     result = [(-1, _('None'))]
     topics = topic_tree()
@@ -131,7 +131,7 @@ def topics_for_form_children(topics, current_topic: int, depth: int) -> List[Tup
 
 
 @celery.task
-@acting_as_primary()   # instance-level: the primary domain's, whoever queued it (plan C3)
+@acting_as_primary()   # instance-level: the primary domain's, whoever queued it
 def move_community_images_to_here(community_id):
     with current_app.app_context():
         session = get_task_session()
@@ -196,7 +196,7 @@ def move_community_images_to_here(community_id):
                                 try:
                                     # Download the image
                                     response = get_request(post.image.source_url, max_bytes=MEDIA_MAX_BYTES,
-                                                           max_seconds=MEDIA_MAX_SECONDS, retry=True)   # Celery task
+                                                           max_seconds=MEDIA_MAX_SECONDS, retry=True)
                                     if response.status_code == 200:
                                         content_type = response.headers.get('content-type')
                                         if content_type and content_type.startswith('image'):
@@ -209,10 +209,9 @@ def move_community_images_to_here(community_id):
                                             if file_extension == '.jpeg':
                                                 file_extension = '.jpg'
 
-                                            # A remote SVG is sanitized before it is re-hosted under our own name (its
-                                            # extension is '.svg+xml', served as an SVG). One that cannot be is
-                                            # skipped: the handler below catches the ValueError and the post keeps its
-                                            # remote URL.
+                                            # A remote SVG is sanitized before it is re-hosted under our own name. One
+                                            # that cannot be is skipped: the handler below catches the ValueError and
+                                            # the post keeps its remote URL.
                                             image_bytes = response.content
                                             if 'svg' in content_type:
                                                 image_bytes = sanitize_svg_bytes(image_bytes)
@@ -244,14 +243,13 @@ def move_community_images_to_here(community_id):
                                             post.image.source_url = f"https://{current_app.config['S3_PUBLIC_URL']}/{new_path}"
                                             db.session.commit()
                                 except Exception as e:
-                                    # Every failure lands here, so the response is closed or its pooled connection
-                                    # leaks. get_request may itself have raised, hence the None guard.
+                                    # The response is closed or its pooled connection leaks. get_request may itself have
+                                    # raised, hence the None guard.
                                     current_app.logger.error(f"Error downloading image for post {post_id}: {str(e)}")
                                     if response is not None:
                                         response.close()
                                     continue
                 else:
-                    # the files are named on the community's domain, which the move made the primary domain (C3)
                     base = federating_base(db.session.get(Community, community_id).home_domain())
                     for post_id in post_ids:
                         post = db.session.get(Post, post_id)
@@ -268,7 +266,7 @@ def move_community_images_to_here(community_id):
                                 try:
                                     # Download the image
                                     response = get_request(post.image.source_url, max_bytes=MEDIA_MAX_BYTES,
-                                                           max_seconds=MEDIA_MAX_SECONDS, retry=True)   # Celery task
+                                                           max_seconds=MEDIA_MAX_SECONDS, retry=True)
                                     if response.status_code == 200:
                                         content_type = response.headers.get('content-type')
                                         if content_type and content_type.startswith('image'):
@@ -281,8 +279,8 @@ def move_community_images_to_here(community_id):
                                             if file_extension == '.jpeg':
                                                 file_extension = '.jpg'
 
-                                            # As above, but this branch's handler catches only httpx.HTTPError, and an
-                                            # escaping ValueError would roll back the posts already moved.
+                                            # This branch's handler catches only httpx.HTTPError, and an escaping
+                                            # ValueError would roll back the posts already moved
                                             image_bytes = response.content
                                             if 'svg' in content_type:
                                                 try:
@@ -315,7 +313,6 @@ def move_community_images_to_here(community_id):
                                             post.image.source_url = f"{base}/{new_path}"
                                             db.session.commit()
                                 except httpx.HTTPError as e:
-                                    # Close before moving on, as above.
                                     current_app.logger.error(f"Error downloading image for post {post_id}: {str(e)}")
                                     if response is not None:
                                         response.close()
@@ -392,7 +389,7 @@ def create_topic_and_children(topic_data, parent_new_topic):
 
 
 @celery.task
-@acting_as_primary()   # instance-level: the primary domain's, whoever queued it (plan C3)
+@acting_as_primary()   # instance-level: the primary domain's, whoever queued it
 def process_topic_communities(topic_data, topic_id):
     """Process communities for a topic, subscribing to unknown ones."""
 
@@ -406,7 +403,7 @@ def process_topic_communities(topic_data, topic_id):
 
                 for community_link in communities_links:
                     try:
-                        community = search_for_community(community_link, retry=True)   # a Celery task (D738)
+                        community = search_for_community(community_link, retry=True)
                     except Exception:
                         community = None
 
@@ -501,20 +498,20 @@ def fetch_mastodon_directory(remote_url: str, max_pages: int = 20) -> List[dict]
     return accounts
 
 
-# The sections of a ban list whose entries are names, as the ban lists export writes them; banned_tags is the other.
 BAN_LIST_NAME_SECTIONS = ('allowed_instances', 'banned_instances', 'banned_domains', 'banned_users')
-# The sections whose names are hosts, compared by instance_banned/instance_allowed and the Domain lookups in
-# canonical_host's spelling.
+# Compared by instance_banned/instance_allowed and the Domain lookups in canonical_host's spelling
 BAN_LIST_HOST_SECTIONS = ('allowed_instances', 'banned_instances', 'banned_domains')
-# Every name lands in a 255- or 256-character column, which Postgres refuses to overflow rather than truncating.
+# Every name lands in a 255- or 256-character column, which Postgres refuses to overflow rather than truncating
 BAN_LIST_NAME_MAX_LENGTH = 255
 
 
 def _is_ban_list_name(entry) -> bool:
+    """Whether `entry` is a name a ban list may hold: a non-empty string that fits its column."""
     return isinstance(entry, str) and 0 < len(entry) <= BAN_LIST_NAME_MAX_LENGTH
 
 
 def _is_ban_list_tag(entry) -> bool:
+    """Whether `entry` is a banned tag as the export writes one: a name, and a display form or null."""
     if not isinstance(entry, dict) or not _is_ban_list_name(entry.get('name')):
         return False
     display_as = entry.get('display_as')
@@ -555,7 +552,7 @@ def ban_list_entries(contents: str | bytes) -> dict | None:
     return entries
 def get_mass_ban_ids(to_ban):
     if not to_ban:
-        return []   # a list, as below: get_auto_ban_instance_ids hands it to IN (), which refused '' (a 500)
+        return []   # a list, as below: get_auto_ban_instance_ids hands it to IN (), which refuses ''
     to_ban = to_ban.strip()
 
     results = []
@@ -575,6 +572,9 @@ def get_auto_ban_instance_ids(domains):
 
 @celery.task
 def email_old_silent_voters_report(user_id):
+    """Mail user `user_id` the all-time report of old silent voters by community. Its query takes too long for a web
+    request, so an admin page queues this.
+    """
     with current_app.app_context():
         session = get_task_session()
         try:
@@ -582,10 +582,9 @@ def email_old_silent_voters_report(user_id):
             if user is None or not user.email:
                 return
             rows = session.execute(text(sql_file('old_voters_by_community'))).all()
-            # mail to one account names its home domain, where its links land (spec §3.2), as send_email's own do
+            # Mail to one account names its home domain, where its links land, as send_email's own do
             with home_storefront(user):
                 context = dict(user=user, rows=rows, domain=storefront_host(), server_url=storefront_url())
-                # named as the admin's home domain names itself (mail_name), not the shared Site row
                 send_email(_('[%(name)s] Old silent voters report', name=mail_name(user)),
                            sender=from_header(mail_name(user), current_app.config["MAIL_FROM"]),
                            recipients=[user.email],

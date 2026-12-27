@@ -1,11 +1,11 @@
-"""The Jetstream consumer (ATProto spec 2026-11-23 §4, §7): `flask atproto-jetstream`, one long-lived process per
-deployment, run as a service of its own.
+"""The Jetstream consumer: `flask atproto-jetstream`, one long-lived process per deployment, run as a service of its
+own.
 
 It subscribes to ATPROTO_JETSTREAM_URL (Jetstream v2) for every ATProto actor someone here follows and every member's
-Bluesky identity, at most SHARD DIDs on one socket (Jetstream refuses more than 10,000 query parameters: §16). A
-filter cannot change on a live socket, so when the wanted DIDs change (looked at each RECHECK seconds) every socket
-reopens from the cursor, which replays at least once; `atproto_record` makes each record once. Events are handed to a
-Celery worker (app.atproto.ingest.take).
+Bluesky identity, at most SHARD DIDs on one socket (Jetstream refuses more than 10,000 query parameters). A filter
+cannot change on a live socket, so when the wanted DIDs change (looked at each RECHECK seconds) every socket reopens
+from the cursor, which replays at least once; `atproto_record` makes each record once. Events are handed to a Celery
+worker (app.atproto.ingest.take).
 """
 import asyncio
 import json
@@ -24,16 +24,16 @@ from app.tables.connections import AtprotoCursor, SocialConnection
 
 COLLECTIONS = (ingest.POST, ingest.REPOST, 'app.bsky.feed.like', 'app.bsky.actor.profile', 'app.bsky.graph.follow')
 SHARD = 5000
-RECHECK = 60           # seconds between looks at the wanted DIDs (ATPROTO_JETSTREAM_RECHECK)
-CATCH_UP = 10          # an actor's latest posts read when it joins the filter: what it wrote before its socket opened
+RECHECK = 60           # seconds between looks at the wanted DIDs; ATPROTO_JETSTREAM_RECHECK overrides it
+CATCH_UP = 10          # an actor's latest posts, read when it joins the filter
 SAVE_EVERY = 5         # seconds between writes of the cursor
 BACKOFF = (1, 5, 15, 60)
 MAX_FRAME = 4 * 1024 * 1024
 
 
 def wanted_dids() -> list[str]:
-    """Every ATProto actor with a follower here (none while the network is blocked: its instance defederated), and
-    every member's Bluesky account that is their identity or brings their posts in (A7), in order."""
+    """Every ATProto actor with a follower here (none while the network is blocked: its instance defederated), and every
+    member's Bluesky account that is their identity or brings their posts in, in order."""
     followed = db.session.query(User.ap_profile_id).join(UserFollower, UserFollower.remote_user_id == User.id).filter(
         UserFollower.is_inward.is_(False), UserFollower.is_accepted.is_(True), User.ap_domain == actors.DOMAIN,
         User.deleted.is_(False)).distinct()
@@ -50,10 +50,12 @@ def wanted_dids() -> list[str]:
 
 
 def shards(dids: list[str]) -> list[list[str]]:
+    """The DIDs in groups small enough for one socket each."""
     return [dids[start:start + SHARD] for start in range(0, len(dids), SHARD)]
 
 
 def url_of(dids: list[str], cursor: int | None) -> str:
+    """The subscription address of one socket: its DIDs, the collections PieFed takes, and the cursor to replay from."""
     params = [('dids', did) for did in dids] + [('collections', collection) for collection in COLLECTIONS]
     if cursor:
         params.append(('cursor', str(cursor)))
@@ -67,11 +69,13 @@ def cursor_id() -> int:
 
 
 def load_cursor() -> int | None:
+    """The sequence number to resume from, or None on a first run."""
     row = db.session.get(AtprotoCursor, cursor_id())
     return row.seq if row is not None and row.seq else None
 
 
 def save_cursor(seq: int) -> None:
+    """Keep the sequence number to resume from."""
     row = db.session.get(AtprotoCursor, cursor_id())
     if row is None:
         row = AtprotoCursor(id=cursor_id(), seq=seq)
@@ -101,12 +105,14 @@ class Consumer:
     """The sockets for one filter, until it changes."""
 
     def __init__(self, dids: list[str], cursor: int | None):
+        """`dids` are split over the sockets, which all start from `cursor`."""
         self.dids, self.cursor = dids, cursor
         self.seqs: dict[int, int] = {}
         self.stop = asyncio.Event()
         self.saved_at = time.monotonic()
 
     def seen(self, shard: int, seq: int | None) -> None:
+        """Note the last event a socket handed on, saving the cursor every SAVE_EVERY seconds."""
         if seq is None:
             return
         self.seqs[shard] = max(seq, self.seqs.get(shard, 0))
@@ -120,6 +126,7 @@ class Consumer:
         self.saved_at = time.monotonic()
 
     async def shard(self, number: int, dids: list[str]) -> None:
+        """One socket, read until the consumer stops. The short receive timeout lets it notice the stop."""
         async with websockets.connect(url_of(dids, self.cursor), subprotocols=['xrpc.v1.json'],
                                       max_size=MAX_FRAME, open_timeout=30) as socket:
             while not self.stop.is_set():
@@ -130,6 +137,7 @@ class Consumer:
                 self.seen(number, on_frame(message))
 
     async def watch(self, recheck: float) -> None:
+        """Stop every socket once the wanted DIDs differ from this filter's."""
         while not self.stop.is_set():
             try:
                 await asyncio.wait_for(self.stop.wait(), timeout=recheck)

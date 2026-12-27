@@ -1,6 +1,11 @@
-// The content warning's Continue button: remembers the answer in the cookie app/utils.py looks for, then goes on.
+/** The content warning's Continue button. */
+
 const AGE = 60 * 60 * 24 * 27000;   // the 27,000 days classic asks for; a browser keeps it for as long as it allows
 
+/**
+ * Makes the button remember the answer, in the cookie app/utils.py looks for, then go on. Returns false where there
+ * is no button.
+ */
 export function setupContentWarning(document, location) {
     const button = document.getElementById('content_warning_continue');
     if (!button) {

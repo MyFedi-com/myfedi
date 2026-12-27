@@ -43,7 +43,6 @@ def get_private_message_list(auth, data):
         private_messages = ChatMessage.query.filter(or_(ChatMessage.recipient_id == user_id,
                     ChatMessage.sender_id == user_id)).order_by(desc(ChatMessage.created_at))
     
-    # Only return conversations that the user hasn't left, and none with an account hidden here (follow-up F6)
     private_messages = without_hidden_conversations(
         private_messages.filter(ChatMessage.conversation_id.in_(joined_conversations)), ChatMessage.conversation_id)
 
@@ -80,7 +79,7 @@ def get_private_message_conversation(auth, data):
             "SELECT conversation_id FROM conversation_member WHERE user_id = :person_id"),
             {"person_id": int(data['person_id'])}).scalars()
 
-    # A list, not the one-shot ScalarResult: it is read twice below.
+    # a list, not the one-shot ScalarResult: it is read twice below
     joined_conversations = db.session.execute(text(
         "SELECT conversation_id FROM conversation_member WHERE user_id = :user_id AND joined = :state"),
         {"user_id": user_id, "state": True}).scalars().all()
@@ -88,7 +87,7 @@ def get_private_message_conversation(auth, data):
     if 'conversation_id' in data:
         conversation = found_here(Conversation, data['conversation_id'])
         if conversation is None:
-            raise Exception("User is not a member of this conversation")   # one hidden here is as none (F6)
+            raise Exception("User is not a member of this conversation")   # one hidden here is as none
         conversation_ids = [conversation.id]
         if conversation.id not in joined_conversations:
             raise Exception("User is not a member of this conversation")
@@ -134,7 +133,7 @@ def _get_single_conversation_history(conversation: int | Conversation, limit: in
 def post_leave_conversation(auth, data):
     user = authorise_api_user(auth, return_type="model")
     conversation_id = data["conversation_id"]
-    conversation = found_here(Conversation, conversation_id)   # hidden here or nobody's: one answer (follow-up F6)
+    conversation = found_here(Conversation, conversation_id)
 
     if not conversation or not conversation.is_member(user):
         raise Exception("You are not a part of this conversation")
@@ -150,10 +149,10 @@ def post_leave_conversation(auth, data):
 
 def _may_send(sender: User, recipient: User) -> None:
     """Refuses a message, or an edit of one, that `sender` may not send `recipient`: a block either way (as the web
-    chat and the C2S and Mastodon APIs refuse it), a remote contact refused (spec 3.4), or the sender's standing."""
+    chat and the C2S and Mastodon APIs refuse it), a remote contact refused, or the sender's standing."""
     if recipient.has_blocked_user(sender.id) or sender.has_blocked_user(recipient.id):
         raise Exception('You cannot message this account.')
-    if refuses_remote_contact(sender, recipient):   # spec 3.4
+    if refuses_remote_contact(sender, recipient):
         raise Exception(REMOTE_CONTACT_REFUSAL)
     if not sender.can_send_pm_to(recipient):
         raise Exception(
@@ -163,12 +162,12 @@ def _may_send(sender: User, recipient: User) -> None:
 
 def post_private_message(auth, data):
     sender = authorise_api_user(auth, return_type='model')
-    # an account hidden here is as one nobody holds (follow-up F6): the same NoResultFound
+    # an account hidden here is as one nobody holds: the same NoResultFound
     recipient = without_local_only_actors(User.query.filter_by(id=data['recipient_id']), User, True).one()
     _may_send(sender, recipient)
 
     existing_conversation = Conversation.find_existing_conversation(recipient=recipient, sender=sender)
-    if not existing_conversation:   # a request, unless the recipient follows the sender (spec 2026-11-10 §6)
+    if not existing_conversation:   # a request, unless the recipient follows the sender
         existing_conversation = membership.start_conversation(sender, recipient)
 
     private_message = chat_util.send_message(data['content'], existing_conversation.id, user=sender)
@@ -209,11 +208,11 @@ def put_private_message(auth, data):
     # User may only edit own messages
     private_message = one_here(ChatMessage.query.filter_by(sender_id=user_id, id=chat_message_id, deleted=False),
                                ChatMessage)
-    # an edit notifies the recipient as a message does: the same rule. A message to nobody (D761) is not found, as its
-    # answer could not be built
+    # An edit notifies the recipient as a message does: the same rule. A message to nobody is not found, as its answer
+    # could not be built.
     recipient = User.query.filter_by(id=private_message.recipient_id).one()
     _may_send(private_message.sender, recipient)
-    base = object_base(private_message)   # the sender's federating base (plan C3)
+    base = object_base(private_message)   # the sender's federating base
     private_message.body = content = canonicalise_text(content, base)
     private_message.body_html = markdown_to_html(content, link_base=base)
     db.session.commit()
@@ -287,9 +286,9 @@ def post_private_message_conversation_report(auth, data):
     user = authorise_api_user(auth, return_type="model")
     conversation_id = data["conversation_id"]
     reason = data["reason"]
-    conversation = found_here(Conversation, conversation_id)   # hidden here or nobody's: one answer (follow-up F6)
+    conversation = found_here(Conversation, conversation_id)   # hidden here or nobody's: one answer
 
-    # Members and administrators only: a report shows the conversation's messages to the administrators (D1167).
+    # Members and administrators only: a report shows the conversation's messages to the administrators
     if not conversation:
         raise Exception("You are not a part of this conversation")
 
@@ -350,10 +349,10 @@ def get_private_message_report_list(auth, data):
     
     if unresolved_only:
         reports = reports.filter(Report.status < REPORT_STATE_RESOLVED)
-    reports = without_hidden_reports(reports)   # none about a row hidden here (follow-up F6)
+    reports = without_hidden_reports(reports)
 
     reports = reports.paginate(page=page, per_page=limit, error_out=False)
-    prime_reporters(reports.items)   # one query for the page's reporters (follow-up F6, m5)
+    prime_reporters(reports.items)
 
     report_list = []
     for report in reports.items:
@@ -386,10 +385,10 @@ def get_private_message_conversation_report_list(auth, data):
     
     if unresolved_only:
         reports = reports.filter(Report.status < REPORT_STATE_RESOLVED)
-    reports = without_hidden_reports(reports)   # none about a row hidden here (follow-up F6)
+    reports = without_hidden_reports(reports)
 
     reports = reports.paginate(page=page, per_page=limit, error_out=False)
-    prime_reporters(reports.items)   # one query for the page's reporters (follow-up F6, m5)
+    prime_reporters(reports.items)
 
     report_list = []
     for report in reports.items:
@@ -417,7 +416,7 @@ def put_private_message_report_resolve(auth, data):
     if not user_access("administer all users", user.id):
         raise Exception("incorrect login")
     
-    report = found_here(Report, report_id)   # hidden here or nobody's: one answer (follow-up F6)
+    report = found_here(Report, report_id)   # hidden here or nobody's: one answer
 
     if report is None or "suspect_message_id" not in report.targets:
         raise Exception("invalid target of resolution")
@@ -441,7 +440,7 @@ def put_private_message_conversation_report_resolve(auth, data):
     if not user_access("administer all users", user.id):
         raise Exception("incorrect login")
     
-    report = found_here(Report, report_id)  # D1169's twin; hidden here or nobody's: one answer (follow-up F6)
+    report = found_here(Report, report_id)  # hidden here or nobody's: one answer
 
     if report is None or not report.suspect_conversation_id:
         raise Exception("invalid target of resolution")

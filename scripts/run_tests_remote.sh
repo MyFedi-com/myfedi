@@ -28,6 +28,7 @@ port=22
 case "$authority" in
     *:*) port=${authority##*:}; authority=${authority%:*} ;;
 esac
+# Runs a command on the podman host, over the connection's own user and port. Never prompts.
 remote() { ssh -p "$port" -o BatchMode=yes "$authority" "$@"; }
 
 if ! podman --connection "$REMOTE_PODMAN" image exists "$IMAGE"; then
@@ -43,7 +44,7 @@ remote "rm -rf '$PWD' && mkdir -p '$PWD'"
   printf '%s\0' .env.test
 } | tar --null -T - -czf - | remote "tar -xzf - -C '$PWD' && cd '$PWD' && git init -q && git add -A"
 
-# What a crash leaves behind, kept here: Postgres's log, the kernel's crash lines since the run began, and pytest's output.
+# The remote kernel's crash lines so far. Taken before and after the run, so that only the run's own are reported.
 crashes() { remote "dmesg 2>/dev/null | grep -iE 'segfault|general protection|traps:|oom' || true"; }
 diagnostics=".crash-diagnostics/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$diagnostics"
@@ -82,9 +83,9 @@ if [ -n "$new" ] || [ -n "$postgres_crash" ] || \
         fi
         failed=()
     else
-        # The tests that failed or errored in it, rerun once, alone (owner, 2026-11-09: the remote host's crashes are
-        # its own to follow up; a crashed run's tests may be retried). The crash is still reported above and kept in
-        # $diagnostics; coverage is appended to the run's, so the gates read the whole suite.
+        # The tests that failed or errored in it, rerun once, alone: the remote host's crashes are its own to follow up,
+        # and this one is still reported above and kept in $diagnostics. Coverage is appended to the run's, so the gates
+        # read the whole suite.
         mapfile -t failed < <(grep -E '^(FAILED|ERROR) tests/' "$diagnostics/pytest.log" \
                               | sed -E 's/^(FAILED|ERROR) //; s/ - .*$//' | sort -u)
     fi
@@ -117,8 +118,6 @@ fi
 if remote "test -f '$PWD/coverage.json'"; then
     remote "cat '$PWD/coverage.json'" > coverage.json
 fi
-# A golden file or a fuzz seed the run wrote (a test captures a missing one, for review: tests/test_branding_pages.py,
-# tests/test_fuzz_routes_registry.py) comes back too
 remote "cd '$PWD' && git ls-files -o -m --exclude-standard -z -- tests/golden tests/fuzz/corpus | tar --null -T - -czf -" \
     | tar -xzf -
 remote "rm -rf '$PWD'"

@@ -1,11 +1,11 @@
-"""A merged community page's theme (modern UI spec §7.1, MU18; plan P7): the context layer of `/c/<name>` when it
-shows several same-named communities. By default the representative's (the community heading the page); an admin
-with an instance-wide "change instance settings" grant can pick another member's, or none. The choice is kept per
-domain, as each domain's page can be headed by a different community (its own local one leads there).
+"""A merged community page's theme: the context layer of `/c/<name>` when it shows several same-named communities. By
+default the representative's (the community heading the page); an admin with an instance-wide "change instance settings"
+grant can pick another member's, or none. The choice is kept per domain, as each domain's page can be headed by a
+different community (its own local one leads there).
 
 A choice is checked against the members of the page as this reader sees them: one no longer among them (gone, hidden
-from this reader, now private) shows the representative's instead, so a page never takes the theme of a community
-its reader could not open. Its set's own visibility rules apply after that, as for any context layer.
+from this reader, now private) shows the representative's instead, so a page never takes the theme of a community its
+reader could not open. Its set's own visibility rules apply after that, as for any context layer.
 """
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ KEEP = 'keep'   # the form's value for a choice another admin made that this one
 
 
 def _row(name: str):
+    """The choice stored for the merged page `name` on this storefront, or None."""
     return db.session.query(MergedViewTheme).filter_by(instance_id=storefront.current_storefront().instance_id,
                                                        name_key=name_key(name)).first()
 
@@ -49,6 +50,7 @@ def current_choice(members) -> str:
 
 
 def may_choose(user) -> bool:
+    """Whether `user` may set a merged page's theme. The form asks before showing it, and the route must ask again."""
     return bool(user is not None and user.is_authenticated and not user.banned and
                 user_access('change instance settings', user.id))
 
@@ -83,7 +85,7 @@ def postable(members, user) -> list:
         return []
     refused = set(banned_instances(user.id))
     ids = [member.id for member in members]
-    # one query for every member, fresh as user_banned_from_community reads it (D991), with the memoized list
+    # A fresh query beside the memoized list, so a new ban counts at once
     banned = set(communities_banned_from(user.id)) | {row[0] for row in db.session.query(CommunityBan.community_id)
                                                      .filter(CommunityBan.user_id == user.id,
                                                              CommunityBan.community_id.in_(ids))}

@@ -1,7 +1,7 @@
-# TLS termination for PieFed. Used by compose.prod.yaml on the VPS.
+# TLS termination and routing for PieFed's clearnet and onion sites. Used by compose.prod.yaml.
 # Caddy obtains and renews the Let's Encrypt certificate automatically; there is no
 # certbot and no renewal cron. Certificates and the ACME account key live in the
-# caddy_data volume -- losing that volume forces re-issuance and can trip Let's
+# caddy_data volume: losing that volume forces re-issuance and can trip Let's
 # Encrypt rate limits (5 certs per domain per week).
 {
 	# Let's Encrypt sends expiry and problem notices here. Set ACME_EMAIL in the caddy container's environment.
@@ -30,15 +30,12 @@
 		max_size 510MiB
 	}
 
-	# The event streams below wait for their service while it restarts, as web does (see the web block): a browser
-	# reconnecting in those seconds got an instant 502. A refused dial is retried; nothing reached the service yet.
+	# The event streams below wait for their service while it restarts, as web does (see the web block), so a browser
+	# reconnecting in those seconds gets no 502. A refused dial is retried; nothing reached the service yet.
 	#
-	# The browser opens this as an EventSource, so it has to be same-origin over TLS.
-	# FastAPI already serves the route at /notifications/stream (fastapi_server.py:46),
-	# so no path rewriting is needed. flush_interval -1 disables response buffering,
-	# without which server-sent events arrive in chunks instead of live.
-	# Match that one path only: Flask serves other /notifications/... routes (e.g.
-	# /notifications/all_read), and a wildcard sent them to FastAPI, which 404s.
+	# The browser opens this as an EventSource, so it has to be same-origin over TLS. flush_interval -1 disables
+	# response buffering, without which server-sent events arrive in chunks instead of live. Match this one path only:
+	# Flask serves the other /notifications/... routes, and FastAPI would answer them 404.
 	handle /notifications/stream {
 		reverse_proxy piefednotifs:8000 {
 			flush_interval -1
@@ -47,7 +44,6 @@
 		}
 	}
 
-	# The Live view's wake-up stream (fastapi_server.py, /live/stream). Same unbuffered proxying.
 	handle /live/stream {
 		reverse_proxy piefednotifs:8000 {
 			flush_interval -1
@@ -56,9 +52,8 @@
 		}
 	}
 
-	# Mastodon's streaming API (spec 2026-11-07-mastodon-client-api-design §9): the WebSocket at /api/v1/streaming and
-	# the server-sent events under it, to the streaming process. Caddy passes the WebSocket upgrade on by itself;
-	# flush_interval -1 sends each event as it comes. Apps are told of it only when STREAMING_URL is set.
+	# Mastodon's streaming API: the WebSocket at /api/v1/streaming and the server-sent events under it, to the
+	# streaming process. Caddy passes the WebSocket upgrade on by itself. Apps are told of it only when STREAMING_URL is set.
 	handle /api/v1/streaming* {
 		reverse_proxy streaming:4000 {
 			flush_interval -1
@@ -67,14 +62,14 @@
 		}
 	}
 
-	# While the app restarts (migrations, preload) web:5000 refuses connections, and Caddy
-	# answered every inbox delivery with 502; senders that do not retry lost the activity.
+	# While the app restarts (migrations, preload) web:5000 refuses connections, and a 502 to an
+	# inbox delivery loses the activity when the sender does not retry.
 	# Hold the request and retry the dial instead. A refused dial is retried for any method,
 	# POST included, because nothing has been sent upstream yet.
 	#
 	# A request sent but not answered is retried only when sending it again does no harm: a GET or HEAD, and an inbox
 	# POST, which the inbox ignores the second time (it dedupes by activity id). gunicorn resets the requests it has
-	# accepted but not begun when it stops, so a restart cost a few deliveries a 502 each. Bodies up to 1 MiB are
+	# accepted but not begun when it stops. Bodies up to 1 MiB are
 	# buffered so a POST can be sent again; an inbox delivery is far smaller. A form or API POST is never resent.
 	#
 	# Idle connections are dropped before gunicorn drops them (its keepalive is 20 s, gunicorn.conf.py), so Caddy never
@@ -100,7 +95,7 @@
 			keepalive 15s
 		}
 
-		# Copies of other servers' videos, played through the C2S API (spec 2026-12-22-c2s-video-copies-design V3): the
+		# Copies of other servers' videos, played through the C2S API: the
 		# app checks the signed address and the reader, and answers a ready copy with an empty 200, X-Accel-Redirect:
 		# /<post id>.mp4 and X-Accel-Store: video_copies, which Caddy serves itself (Range, ETag) from the app's
 		# VIDEO_COPY_DIR, mounted read-only at /srv/video_copies, or at VIDEO_COPY_ROOT when the environment names

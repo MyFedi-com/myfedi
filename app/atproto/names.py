@@ -1,8 +1,9 @@
 """ATProto names, with nothing imported, so any module may use them (app.local_names does): handles and DIDs."""
 import re
 
-HANDLE = re.compile(r'([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?')   # used with fullmatch
-DID = re.compile(r'did:(plc:[a-z2-7]{24}|web:[a-z0-9.:-]{1,253})')   # used with fullmatch
+# Use with fullmatch, as DID
+HANDLE = re.compile(r'([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?')
+DID = re.compile(r'did:(plc:[a-z2-7]{24}|web:[a-z0-9.:-]{1,253})')
 DOMAIN = 'bsky.app'   # every ATProto actor's Instance, and where its profile and posts are seen
 
 

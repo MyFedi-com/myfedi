@@ -5,9 +5,9 @@
 - `comment_listing`: a flat listing (by liked, saved, search, author, community, or everything) or a conversation (a
   post's or a reply's thread, a page at a time).
 
-The two reads disagree in places, each one named (`ThreadSpelling`, `BlockSpelling` and the two sort functions) and
-listed in the plan's W0.1 section for the owner to rule on. Views and offset paging stay with the caller; a depth-first
-conversation is cut into pages here, because the tree decides which rows make a page.
+The two reads disagree in places, each one named: `ThreadSpelling`, `BlockSpelling` and the two sort functions. Views
+and offset paging stay with the caller; a depth-first conversation is cut into pages here, because the tree decides
+which rows make a page.
 """
 from dataclasses import dataclass
 from datetime import timedelta
@@ -19,7 +19,7 @@ from app.extensions import db
 from app.local_only import found_here, without_local_only
 from app.models import Community, Post, PostReply, User, utcnow
 import app.profile_privacy as profile_privacy
-import app.reads.post as reads_post   # a module, looked up when called: app.reads.post's own imports lead back here
+import app.reads.post as reads_post
 from app.reads.viewer import Restrictions
 from app.storefront import domain_base_url, domain_rows, on_local_feed_domains
 from app.permissions import user_access
@@ -29,9 +29,11 @@ from app.visibility import listable_clause, visible_to_clause
 
 @dataclass(frozen=True)
 class BlockSpelling:
-    """How a read leaves out the replies of people and instances the viewer blocked."""
-    takes_descendants: bool         # a blocked reply's own replies go with it, in the query (else only the reply)
-    spares_unknown_instance: bool   # a reply with no instance survives an instance block
+    """How a read leaves out the replies of people and instances the viewer blocked. With `takes_descendants` a blocked
+    reply's own replies go with it, in the query; with `spares_unknown_instance` a reply with no instance survives an
+    instance block. Use one of the three named below."""
+    takes_descendants: bool
+    spares_unknown_instance: bool
 
 
 TREE_BLOCKS = BlockSpelling(takes_descendants=False, spares_unknown_instance=True)
@@ -48,9 +50,10 @@ by their path."""
 
 @dataclass(frozen=True)
 class ThreadSpelling:
-    """Where a post's whole thread (post_replies) and one branch of it (get_comment_branch) disagreed."""
-    hide_threshold_spares_uncollapsible: bool   # the viewer's reply_hide_threshold spares a reply not collapsible
-    limit: int | None                           # read at most this many replies
+    """Where a post's whole thread (post_replies) and one branch of it (get_comment_branch) differ: whether the viewer's
+    reply_hide_threshold spares a reply that is not collapsible, and how many replies are read at most."""
+    hide_threshold_spares_uncollapsible: bool
+    limit: int | None
 
 
 WHOLE_THREAD = ThreadSpelling(hide_threshold_spares_uncollapsible=True, limit=2000)
@@ -83,28 +86,27 @@ def _without_blocked(replies, restrictions: Restrictions, spelling: BlockSpellin
     return replies
 
 
-# ------------------------------------------------------------------ a post's thread, as a tree
-
 def thread_replies(post: Post, viewer: User | None, restrictions: Restrictions, sort_by: str,
                    spelling: ThreadSpelling, silenced_instance_ids=(), leave_out_hidden_here: bool = True):
     """The replies of `post` that `viewer` (None: nobody signed in) is shown in its thread, ordered by `sort_by`
     ('hot', 'top', 'new' or 'old'; anything else orders nothing).
 
-    A signed-in viewer loses what `restrictions` blocks, bots' replies when they ignore bots or reposters, replies
-    under their reply_hide_threshold (unless they moderate the post) and replies in languages they do not read. An
-    anonymous reader loses `silenced_instance_ids`' replies. A reply hidden here goes, and all its replies with it
-    (spec §3.4), unless `leave_out_hidden_here` is False (an archive reads every reply)."""
+    A signed-in viewer loses what `restrictions` blocks, bots' replies when they ignore bots or reposters, replies under
+    their reply_hide_threshold (unless they moderate the post) and replies in languages they do not read. An anonymous
+    reader loses `silenced_instance_ids`' replies. A reply hidden here goes, and all its replies with it, unless
+    `leave_out_hidden_here` is False (an archive reads every reply).
+    """
     comments = db.session.query(PostReply).filter_by(post_id=post.id)
     if viewer:
         comments = _without_blocked(comments, restrictions, TREE_BLOCKS)
         if viewer.ignore_bots == 1 or viewer.ignore_reposters == 1:
             comments = comments.filter(PostReply.from_bot == False)
-        # `is_moderator(viewer)`: without an argument it asks about the web session's user, who is not `viewer` when
-        # an API calls this.
+        # `is_moderator(viewer)`: without an argument it asks about the web session's user, who is not `viewer` when an
+        # API calls this.
         if viewer.reply_hide_threshold and not (user_access('moderate all communities', viewer.id, on=post) or
                                                 post.community.is_moderator(viewer)):
             if spelling.hide_threshold_spares_uncollapsible:
-                comments = comments.filter(or_(PostReply.user_id == viewer.id,   # never their own
+                comments = comments.filter(or_(PostReply.user_id == viewer.id,
                                                PostReply.score > viewer.reply_hide_threshold,
                                                PostReply.collapsible == False))
             else:
@@ -125,6 +127,7 @@ def thread_replies(post: Post, viewer: User | None, restrictions: Restrictions, 
 
 
 def _tree_order(comments, sort_by: str):
+    """Order a thread's replies by `sort_by`; an unknown sort orders nothing."""
     if sort_by == 'hot':
         return comments.order_by(desc(PostReply.ranking))
     if sort_by == 'top':
@@ -158,24 +161,24 @@ def reply_branch(rows, comment_id: int) -> list[dict]:
     return [entry for entry in _entries(rows).values() if entry['comment'].id == comment_id]
 
 
-# ------------------------------------------------------------------ the comment listings
-
 @dataclass(frozen=True)
 class CommentListing:
     """One request for a list of comments.
 
     Narrowed by liked, saved, a search `query`, an author or a community, it is a listing, which `post_id` narrows
     further and `type` (All, Local, Subscribed, Moderating or ModeratorView) scopes. Otherwise a `post_id` or
-    `parent_id` asks for a conversation, and neither for every comment. `max_depth` is exclusive in a listing and
-    inclusive (under the parent) in a conversation; `depth_first` asks a conversation for whole branches a page at
-    a time, which `page` and `limit` cut."""
+    `parent_id` asks for a conversation, and neither for every comment. `person_ids` is a set of authors (a Mastodon
+    home timeline's); with `profile_privacy`, the profile settings of `person_id` bind the viewer. `max_depth` is
+    exclusive in a listing and inclusive (under the parent) in a conversation; `depth_first` asks a conversation for
+    whole branches a page at a time, which `page` and `limit` cut.
+    """
     type: str = 'All'
     sort: str = 'New'
     query: str | None = None
     liked_only: bool = False
     saved_only: bool = False
     person_id: int | None = None
-    person_ids: tuple[int, ...] | None = None   # a set of authors: a Mastodon home timeline's (plan W1.2)
+    person_ids: tuple[int, ...] | None = None
     community_id: int | None = None
     post_id: int | None = None
     parent_id: int | None = None
@@ -183,7 +186,7 @@ class CommentListing:
     depth_first: bool = False
     page: int = 1
     limit: int = 10
-    profile_privacy: bool = False   # `person_id`'s profile settings bind the viewer (spec 2026-11-26-profile-privacy)
+    profile_privacy: bool = False
 
 
 @dataclass(frozen=True)
@@ -259,16 +262,14 @@ def comment_listing(user_id: int | None, restrictions: Restrictions, listing: Co
         conversation = True
         replies, one_page, next_page = _conversation(restrictions, listing)
 
-    # A listing or a conversation alike: a local-only reply's own replies are local-only too, so leaving them out makes
-    # no gap in a thread (spec §3.4)
+    # A local-only reply's own replies are local-only too, so leaving them out makes no gap in a thread
     replies = without_local_only(replies, PostReply, visible=user_id is not None)
     return CommentRows(_listing_order(replies, listing.sort), conversation, one_page, next_page)
 
 
 def _listing(replies, user_id, restrictions: Restrictions, listing: CommentListing):
-    """A flat listing's scope, visibility and blocks."""
-    # D1199: the scope applies to a listing narrowed by an author, a community or nothing at all too. It does not apply
-    # to a conversation: a conversation is not a listing.
+    """A flat listing's scope, visibility and blocks. It leaves a hidden reply out outright; only a conversation keeps a
+    stub for one. The person, saved and liked listings show what the viewer may see, the others public comments only."""
     if listing.type == 'Local':
         replies = replies.filter(or_(PostReply.ap_id == None, *[PostReply.ap_id.startswith(domain_base_url(row) + '/')
                                                                  for row in domain_rows()]))
@@ -289,13 +290,10 @@ def _listing(replies, user_id, restrictions: Restrictions, listing: CommentListi
         else:
             raise Exception('incorrect login')
 
-    # A listing omits a hidden reply outright (interop D7); only a threaded conversation keeps a stub, to hold the
-    # tree together (D18). The person, saved and liked listings show what the viewer may see.
     if listing.person_id is not None or listing.person_ids is not None or listing.saved_only or listing.liked_only:
         replies = replies.filter(visible_to_clause(PostReply, user_id))
     else:
         replies = replies.filter(listable_clause(PostReply))
-    # safe to just remove any replies by blocked users (won't cause gaps in threaded convo)
     replies = _without_blocked(replies, restrictions, LISTING_BLOCKS)
     replies = _without_unjoined_private(replies, user_id)
     if listing.post_id is not None:   # a further narrowing of liked_only, saved_only, person_id(s) or community_id
@@ -305,7 +303,7 @@ def _listing(replies, user_id, restrictions: Restrictions, listing: CommentListi
     if listing.profile_privacy and listing.person_id is not None and \
             (person := db.session.get(User, listing.person_id)) is not None and \
             (hidden := profile_privacy.hidden_replies_clause(person, user_id)) is not None:
-        replies = replies.filter(hidden)   # the person's comments only when their profile shows them
+        replies = replies.filter(hidden)
     return replies
 
 
@@ -320,13 +318,14 @@ def _without_unjoined_private(replies, user_id):
 
 
 def _conversation(restrictions: Restrictions, listing: CommentListing):
-    """A post's or a reply's thread: (replies, one_page, next_page). Blocked people's and instances' replies go with
-    all their replies; nothing else is left out, to avoid creating gaps."""
-    parent_id = None   # stays None for a post_id query
+    """A post's or a reply's thread: (replies, one_page, next_page). Blocked people's and instances' replies go with all
+    their replies; nothing else is left out, to avoid creating gaps. A parent hidden here is refused like one nobody
+    holds."""
+    parent_id = None
     max_depth = None
     if listing.parent_id is not None:
         parent_id = listing.parent_id
-        parent = found_here(PostReply, parent_id)   # hidden here or nobody's: one answer (follow-up F6, round 4)
+        parent = found_here(PostReply, parent_id)
         if parent is None:
             raise Exception('Comment with parent_id not found.')
         parent_depth = parent.depth
@@ -360,11 +359,11 @@ def _conversation(restrictions: Restrictions, listing: CommentListing):
         reply_paths = db.session.execute(text('SELECT path from "post_reply"' + where_query + depth_query +
                                               sort_query)).scalars()
         processed = {0}
-        page_array = [None, []]   # not really an array, I know
+        page_array = [None, []]
         page_index = 1
         for reply_path in reply_paths:
             for element in reply_path:
-                # element == 0 means new branch of comments, not dependent on this branch
+                # 0 is every path's root, so it marks a new branch: the only place a page may end
                 if element == 0 and len(page_array[page_index]) >= listing.limit:
                     page_index += 1
                     page_array.append([])
@@ -388,8 +387,6 @@ def _conversation(restrictions: Restrictions, listing: CommentListing):
         if max_depth is not None:
             replies = replies.filter(PostReply.depth <= max_depth)
 
-    # blocked people's and instances' comments go, and all their replies: get_comment_branch() isn't used here, to
-    # avoid creating gaps
     return _without_blocked(replies, restrictions, CONVERSATION_BLOCKS), one_page, next_page
 
 
@@ -412,12 +409,11 @@ def _listing_order(replies, sort: str):
     if sort == 'Old':
         return replies.order_by(PostReply.posted_at)
     if sort == 'Relevance':
-        return replies   # already done as part of the search query
+        return replies
     if sort == 'Controversial':
-        # Reddit's algorithm:
+        # Reddit's algorithm, with a divisor of at least 1 for a comment with no votes:
         # https://github.com/reddit-archive/reddit/blob/753b17407e9a9dca09558526805922de24133d53/r2/r2/lib/db/_sorts.pyx#L60
-        # D1200: the divisor is at least 1, for a comment with no votes
         up, down = func.coalesce(PostReply.up_votes, 0), func.coalesce(PostReply.down_votes, 0)
         return replies.order_by(desc(func.coalesce(func.pow(
             up * down, cast(func.least(up, down), Float) / cast(func.greatest(up, down, 1), Float)), 0)))
-    return replies.order_by(desc(PostReply.posted_at))   # New, Active and any other
+    return replies.order_by(desc(PostReply.posted_at))

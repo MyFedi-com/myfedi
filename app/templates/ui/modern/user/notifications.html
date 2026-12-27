@@ -1,6 +1,6 @@
-{#- Notifications (user.notifications; plan P1 task 12; mockup Notifications, the parts the app has today). The
-    filters are pills that are links; "Mark all as read" is a form; each row is its type's template, which the read
-    and unread routes render again. Grouping by conversation and "New to you" come with P2. -#}
+{#- Notifications (user.notifications). The filters are pills that are links; "Mark all as read" is a form; each row is
+    its type's template, which the read and unread routes render again. A notification about something hidden here shows
+    only the note. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/layout.html' import sorts, side_card with context %}
 {% from 'ui/modern/_components/people.html' import community_link with context %}

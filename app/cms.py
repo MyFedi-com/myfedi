@@ -45,6 +45,7 @@ def cms_nav_links(signed_in: bool = False) -> dict:
 
 
 def cms_nav_links_changed() -> None:
+    """Forget the memoised header and footer links and plans page. Call it after any CMS page is saved or deleted."""
     cache.delete_memoized(cms_nav_links)
     cache.delete_memoized(_plans_page)
 
@@ -53,7 +54,7 @@ CONNECTIONS_HELP_URL = '/help/connected-accounts'
 
 
 def connections_help_url() -> str | None:
-    """The site's own guide to connecting accounts, when it has a page at this address (spec 2026-11-13 §3)."""
+    """The site's own guide to connecting accounts, or None when it has no page at this address."""
     return CONNECTIONS_HELP_URL if CmsPage.query.filter_by(url=CONNECTIONS_HELP_URL).first() else None
 
 
@@ -62,13 +63,13 @@ PLANS_SHORTCODE = '[checkout '
 
 @cache.memoize(timeout=3600)
 def _plans_page() -> str | None:
+    """The URL of the first CMS page with a checkout button, memoised; None when there is none."""
     page = CmsPage.query.filter(CmsPage.body.contains(PLANS_SHORTCODE)).order_by(CmsPage.id).first()
     return page.url if page else None
 
 
 def plans_page_url(external: bool = False) -> str:
-    """Where the plans are bought (plan 2026-11-16 DM4): the first CMS page with a [checkout N] button in it (the default domain's
-    /subscribe), else /donations."""
+    """Where the plans are bought: the first CMS page with a [checkout N] button in it, else /donations."""
     path = _plans_page()
     if path is None:
         return url_for('payments.donations', _external=external)

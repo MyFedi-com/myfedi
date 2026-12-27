@@ -46,13 +46,12 @@ def validate_datetime_string(text):
 
 
 def parse_datetime_string(text):
-    # Parses the timestamp format used by lemmy/piefed api, e.g. 2025-06-07T02:29:07.980084Z
+    """Read the timestamp format the Lemmy and PieFed APIs use, e.g. 2025-06-07T02:29:07.980084Z."""
     return datetime.strptime(text, "%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def validate_color_code(text):
-    # Ensures that hex color code strings have the correct format. It has to raise on a bad one: marshmallow 4 ignores
-    # a validator's return value.
+    # marshmallow 4 ignores a validator's return value, so a bad one has to raise
     if is_hex_color(text):
         return True
     raise ValidationError(f"Bad hex color code string: {text}")
@@ -267,7 +266,7 @@ class GetSiteVersionResponse(DefaultSchema):
 
 
 class GetSiteInstanceChooserResponse(DefaultSchema):
-    # allow_none: an instance that has never chosen a site language has none to report.
+    # an instance that has never chosen a site language has none to report
     language = fields.Nested(LanguageView, required=True, allow_none=True)
     nsfw = fields.Boolean(required=True)
     newbie_friendly = fields.Boolean(required=True)
@@ -420,6 +419,8 @@ class Reactions(DefaultSchema):
 
 
 class GalleryImage(DefaultSchema):
+    """One picture of a gallery post, or one beside a link."""
+
     url = fields.String(required=True, metadata={"format": "url"})
     alt_text = fields.String(allow_none=True)
     width = fields.Integer(allow_none=True)
@@ -427,6 +428,8 @@ class GalleryImage(DefaultSchema):
 
 
 class PodcastCredit(DefaultSchema):
+    """One host or guest of a podcast episode."""
+
     name = fields.String(required=True)
     role = fields.String(required=True, metadata={"description": "'host' or 'guest'"})
     image = fields.String(allow_none=True, metadata={"format": "url"})
@@ -435,16 +438,22 @@ class PodcastCredit(DefaultSchema):
 
 
 class PodcastExtension(DefaultSchema):
+    """A podcast episode's credits."""
+
     credits = fields.List(fields.Nested(PodcastCredit), metadata={"description": "Hosts, then guests, from the podcast's RSS <podcast:person> tags."})
 
 
 class PostExtensions(DefaultSchema):
+    """What this API adds to a post beyond Lemmy's fields, kept apart so that Lemmy clients ignore it."""
+
     gallery = fields.List(fields.Nested(GalleryImage), metadata={"description": "Every picture of a gallery post, in order, or the images beside a link. Fork extension; Lemmy clients ignore it."})
     content_warning = fields.String(metadata={"description": "The warning the post's body and images should be collapsed under. Present only when there is one. Fork extension; Lemmy clients ignore it."})
     podcast = fields.Nested(PodcastExtension, metadata={"description": "A Castopod episode's credits. Fork extension; Lemmy clients ignore it."})
 
 
 class CommentExtensions(DefaultSchema):
+    """What this API adds to a comment beyond Lemmy's fields, kept apart so that Lemmy clients ignore it."""
+
     content_warning = fields.String(metadata={"description": "The warning the comment's body should be collapsed under. Present only when there is one. Fork extension; Lemmy clients ignore it."})
 
 
@@ -480,8 +489,8 @@ class Post(DefaultSchema):
     poll = fields.Nested(PostPoll)
     gallery = fields.List(fields.String(metadata={"format": "url"}))
     extensions = fields.Nested(PostExtensions)
-    quote_ap_id = fields.String(allow_none=True)  # C2: the id this post quotes, when it came in as a quote
-    language_variants = fields.Dict(allow_none=True)  # C3: {code: {title, body_html, cw}} for each other language
+    quote_ap_id = fields.String(allow_none=True)  # the id this post quotes, when it came in as a quote
+    language_variants = fields.Dict(allow_none=True)  # {code: {title, body_html, cw}} for each other language
     visibility = fields.String(validate=validate.OneOf(['public', 'unlisted', 'followers', 'direct']),
                                metadata={"description": "Present only on a neutral stub of a post (one the viewer may "
                                                         "not see, or inside a removal acknowledgement)."})
@@ -656,8 +665,8 @@ class Comment(Schema):
     answer = fields.Boolean()
     emoji_reactions = fields.List(fields.Nested(Reactions), allow_none=True)
     extensions = fields.Nested(CommentExtensions)
-    quote_ap_id = fields.String(allow_none=True)  # C2: the id this comment quotes, when it came in as a quote
-    language_variants = fields.Dict(allow_none=True)  # C3: {code: {title, body_html, cw}} for each other language
+    quote_ap_id = fields.String(allow_none=True)  # the id this comment quotes, when it came in as a quote
+    language_variants = fields.Dict(allow_none=True)  # {code: {title, body_html, cw}} for each other language
 
     class Meta:
         unknown = INCLUDE # let the not-consistent-with-anything 'repliesEnabled' through for Boost
@@ -709,8 +718,9 @@ class CommentView(DefaultSchema):
 
 
 class CommentViewOrStub(fields.Nested):
-    """D18: a comment the viewer may not see arrives as a RestrictedCommentStub instead of the full view."""
+    """A comment the viewer may not see arrives as a RestrictedCommentStub instead of the full view."""
     def _deserialize(self, value, attr, data, partial=None, **kwargs):
+        """Load a restricted comment with the stub's schema, any other with the full view's."""
         if isinstance(value, dict) and value.get('visibility') == 'followers' and isinstance(value.get('comment'), dict) \
                 and value['comment'].get('body', 0) is None:
             return RestrictedCommentStub().load(value)
@@ -718,6 +728,8 @@ class CommentViewOrStub(fields.Nested):
 
 
 class RestrictedComment(DefaultSchema):
+    """A followers-only comment as shown to a viewer who may not see it: its place in the thread and no body."""
+
     id = fields.Integer(required=True)
     post_id = fields.Integer(required=True)
     path = fields.String(required=True)
@@ -733,6 +745,8 @@ class RestrictedComment(DefaultSchema):
 
 
 class RestrictedCommentStub(DefaultSchema):
+    """The comment view around a RestrictedComment, whose replies may be visible or stubs too."""
+
     comment = fields.Nested(RestrictedComment, required=True)
     visibility = fields.String(required=True, validate=validate.OneOf(['followers']))
     creator = fields.Raw(allow_none=True)
@@ -845,8 +859,8 @@ class GetFeedRequest(DefaultSchema):
 
 
 class GetSuggestCompletionRequest(DefaultSchema):
-    q = fields.String(required=True)   # fork: without it, get_suggestion raised KeyError (a 500)
-    post_id = fields.Integer()   # fork: people in this post's thread come first; unknown fields are dropped
+    q = fields.String(required=True)
+    post_id = fields.Integer()   # unknown fields are dropped, so it is declared
 
 
 class GetSuggestCompletionResponse(DefaultSchema):
@@ -898,8 +912,7 @@ class EditCommunityRequest(DefaultSchema):
     ai_generated = fields.Boolean()
     downvote_accept_mode = fields.Integer(metadata={'example': '-1 = None, 0 = All, 2 = Community members, 4 = This instance, 6 = Trusted instances'})
     rules = fields.String()
-    # D641: the settings the web edit form has always set. Each must be one of
-    # the values that form offers.
+    # Each must be one of the values the web edit form offers.
     private = fields.Boolean()
     topic_id = fields.Integer(allow_none=True)
     theme = fields.String()
@@ -1316,7 +1329,7 @@ class UserSaveSettingsRequest(DefaultSchema):
     show_nsfl = fields.Boolean()
     show_read_posts = fields.Boolean()
     searchable = fields.Boolean(metadata={"description": "If profile shows up in the user list on the instance"})
-    matrix_user_id = fields.String(allow_none=True, validate=validate.Length(max=255),   # the web form's limit
+    matrix_user_id = fields.String(allow_none=True, validate=validate.Length(max=255),
                                    metadata={"description": "Pass null to remove existing id"})
 
 
@@ -1587,6 +1600,8 @@ class SubscribePostRequest(DefaultSchema):
 
 
 class AlbumImage(DefaultSchema):
+    """One picture sent for a gallery post, already uploaded through /upload/image."""
+
     url = fields.String(required=True, metadata={"format": "url", "description": "A picture uploaded through /upload/image"})
     alt_text = fields.String(allow_none=True)
 
@@ -2470,11 +2485,15 @@ class TopicSubscribeRequest(DefaultSchema):
 
 
 class UserAllBlockRequest(DefaultSchema):
+    """The page of /user/block/list_all to read."""
+
     page = fields.Integer(metadata={"default": 1})
     limit = fields.Integer(metadata={"default": 20})
 
 
 class Domain(DefaultSchema):
+    """A link domain, with whether the site or the caller blocks it."""
+
     id = fields.Integer(required=True)
     name = fields.String(required=True)
     post_count = fields.Integer(required=True)
@@ -2484,6 +2503,8 @@ class Domain(DefaultSchema):
 
 
 class UserAllBlockResponse(DefaultSchema):
+    """Everything the caller blocks, a page of each kind."""
+
     users = fields.List(fields.Nested(PersonView), required=True)
     communities = fields.List(fields.Nested(CommunityView), required=True)
     domains = fields.List(fields.Nested(Domain), required=True)
@@ -2493,6 +2514,8 @@ class UserAllBlockResponse(DefaultSchema):
 
 
 class KeywordFilter(DefaultSchema):
+    """One of the caller's keyword filters."""
+
     id = fields.Integer(required=True)
     title = fields.String(required=True)
     filter_home = fields.Boolean(required=True, metadata={"description": "Apply filter to the home feed."})
@@ -2504,6 +2527,8 @@ class KeywordFilter(DefaultSchema):
 
 
 class AddFilterRequest(DefaultSchema):
+    """A new keyword filter's fields."""
+
     # the lengths the web filter form allows (KeywordFilterEditForm), within the columns' sizes
     title = fields.String(required=True, validate=validate.Length(min=3, max=50))
     filter_home = fields.Boolean(required=True, metadata={"description": "Apply filter to the home feed."})
@@ -2515,6 +2540,8 @@ class AddFilterRequest(DefaultSchema):
 
 
 class EditFilterRequest(DefaultSchema):
+    """A keyword filter's changes: a field left out stays as it is."""
+
     filter_id = fields.Integer(required=True)
     title = fields.String(validate=validate.Length(min=3, max=50))
     filter_home = fields.Boolean(metadata={"description": "Apply filter to the home feed."})
@@ -2526,13 +2553,19 @@ class EditFilterRequest(DefaultSchema):
 
 
 class SingleFilterRequest(DefaultSchema):
+    """The keyword filter to read or delete."""
+
     filter_id = fields.Integer(required=True)
 
 class FilterListRequest(DefaultSchema):
+    """The page of /user/filter/list to read."""
+
     page = fields.Integer(metadata={"default": 1})
     limit = fields.Integer(metadata={"default": 20})
 
 
 class FilterListResponse(DefaultSchema):
+    """A page of the caller's keyword filters."""
+
     filters = fields.List(fields.Nested(KeywordFilter), required=True)
     next_page = fields.String(required=True, allow_none=True)

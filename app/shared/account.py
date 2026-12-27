@@ -1,11 +1,10 @@
-"""A person's own account through an app: a new password, the account deleted, two-factor login turned on and off
-(owner instruction 2026-11-30, O5; ruling R1 of 2026-11-30).
+"""A person's own account through an app: a new password, the account deleted, two-factor login turned on and off.
 
 Every API asks the same of every app: a token alone is never enough. The request carries the current password (counted
 in one bucket per address whichever API asks) and, on an account with two-factor login, a current code from its secret
 (in the login's shared bucket of codes, app.shared.auth.TOTP_SCOPE): `reauthenticate`. Turning two-factor on asks the
 password when the secret is made and a code from it to switch it on. The first account is never deleted; a new password
-ends every token (O15). Stricter than the web's settings page, which asks no current password for a new one.
+ends every token. Stricter than the web's settings page, which asks no current password for a new one.
 """
 import pyotp
 
@@ -27,13 +26,15 @@ PASSWORD_LENGTH = (8, 129)           # the profile form's new password (app.user
 
 
 def _password_checked(user: User, password, scope: str) -> None:
+    """Raise Exception('incorrect_login') unless `password` is the account's; every try counts against the bucket
+    `scope`."""
     with limiter.shared_limit(PASSWORD_LIMIT, scope=scope, exempt_when=alpha_routes.is_trusted_request):
         if not isinstance(password, str) or not user.check_password(password):
             raise Exception('incorrect_login')
 
 
 def reauthenticate(user: User, password, code, scope: str = PASSWORD_SCOPE) -> None:
-    """R1's one rule for a change of the account's security: the current password, then, on an account with two-factor
+    """The one rule for a change of the account's security: the current password, then, on an account with two-factor
     login, a current code from its secret (the login's order: a code is tried only after a right password, so a wrong
     one tells nothing of the code). Raises Exception('incorrect_login'), ('missing_totp_token') or
     ('incorrect_totp_token'); going over a bucket raises the limiter's 429."""
@@ -72,6 +73,7 @@ def delete_account(user: User, password, code=None) -> None:
 
 
 def _pending_key(user: User) -> str:
+    """Where a two-factor secret waits for its first code."""
     return f'lemmy-totp-pending:{user.id}'
 
 
@@ -90,6 +92,7 @@ def totp_begin(user: User, password) -> tuple[str, str]:
 
 
 def totp_pending(user: User) -> str | None:
+    """The secret made for `user` that waits for its first code, or None once it has expired or been used."""
     with onion_store_needed():
         pending = request_redis().get(_pending_key(user))
     return pending.decode() if isinstance(pending, bytes) else pending
@@ -114,13 +117,14 @@ def totp_enable(user: User, code) -> None:
 
 
 def _totp_removed(user: User) -> None:
+    """Delete every two-factor secret of the account; the caller has reauthenticated the person."""
     UserTotpSecret.query.filter_by(user_id=user.id).delete()
     db.session.commit()
 
 
 def totp_secret_removed(user: User, secret: UserTotpSecret, password, code) -> None:
     """One of the person's own two-factor secrets removed, after the current password and a current code
-    (reauthenticate): the web's Security page (R2). Raises what reauthenticate raises."""
+    (reauthenticate): the web's Security page. Raises what reauthenticate raises."""
     reauthenticate(user, password, code)
     db.session.delete(secret)
     db.session.commit()
@@ -128,8 +132,8 @@ def totp_secret_removed(user: User, secret: UserTotpSecret, password, code) -> N
 
 def totp_disable(user: User, password, code) -> None:
     """Two-factor login off, by the current password and a code from the person's own secret (reauthenticate), so a
-    stolen password alone does not take the second factor away (security review 2026-11-30; R2 for the web's page).
-    Raises Exception('missing_totp_secret') when it is not on, or what reauthenticate raises."""
+    stolen password alone does not take the second factor away. Raises Exception('missing_totp_secret') when it is not
+    on, or what reauthenticate raises."""
     if not user.totp_secrets.count():
         raise Exception('missing_totp_secret')
     reauthenticate(user, password, code)

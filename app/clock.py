@@ -5,6 +5,9 @@ from zoneinfo import ZoneInfo
 
 
 def utcnow(naive=True):
+    """The current time in UTC, without a timezone by default, as the database's timestamp columns
+    store it. Pass `naive=False` only to compare with an aware datetime.
+    """
     if naive:
         return datetime.now(ZoneInfo('UTC')).replace(tzinfo=None)
     return datetime.now(ZoneInfo('UTC'))

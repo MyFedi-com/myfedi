@@ -25,6 +25,8 @@ CACHE_SECONDS = 30 * 24 * 3600   # one id is one upload for good; a delete purge
 
 @bp.route('/media/jpeg/<int:file_id>.jpg')
 def jpeg_rendition(file_id: int):
+    """Serve the JPEG of the upload `file_id`, converting it on the first request; 404 for a file that is gone, is not
+    ours, needs no JPEG, or cannot be converted."""
     path = jpeg_rendition_path(file_id)
     file = db.session.get(File, file_id)
     if not needs_jpeg(file):
@@ -82,6 +84,7 @@ def write_jpeg(original: bytes, path: str) -> None:
 
 
 def _forget(path: str) -> None:
+    """Remove a cached or half-written JPEG, if there is one."""
     try:
         os.unlink(path)
     except FileNotFoundError:

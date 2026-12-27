@@ -1,6 +1,6 @@
-"""A person's settings and a link's metadata in Lemmy's API (spec 2026-11-10-lemmy-v3-design §2), over alpha's
-handlers. Lemmy's settings that PieFed has no such thing for (a theme, keyboard navigation, the listing mode) are not
-kept: Lemmy's site document says what PieFed does instead."""
+"""A person's settings and a link's metadata in Lemmy's API, over alpha's handlers. Lemmy's settings that PieFed has no
+such thing for (a theme, keyboard navigation, the listing mode) are not kept: Lemmy's site document says what PieFed
+does instead."""
 from flask import jsonify, request
 from marshmallow import EXCLUDE
 
@@ -13,7 +13,6 @@ from app.api.alpha.utils.user import put_user_save_user_settings
 from app.lemmy import arguments, bp
 from app.utils import authorise_api_user
 
-# Lemmy's settings under alpha's names, where alpha's take the same value
 SAME = {'show_nsfw': 'show_nsfw', 'show_read_posts': 'show_read_posts', 'display_name': 'display_name',
         'bio': 'bio', 'matrix_user_id': 'matrix_user_id', 'avatar': 'avatar', 'banner': 'cover',
         'bot_account': 'bot', 'send_notifications_to_email': 'email_unread'}
@@ -29,7 +28,8 @@ def _sort(lemmy: str) -> str:
 
 def settings_saved(given: dict, comment_sort: str | None = None) -> None:
     """Lemmy's settings `given` under 0.19's names, nulls left out (v4 names its own as these), saved by alpha's
-    handler; the default comment sort (Lemmy 1.0's) as alpha's when given."""
+    handler. `comment_sort` is Lemmy 1.0's default comment sort, under alpha's name. The default listing, which alpha's
+    handler does not keep, is set on the account here."""
     raw = {alpha: given[lemmy] for lemmy, alpha in SAME.items() if lemmy in given}
     if isinstance(given.get('default_sort_type'), str):
         raw['default_sort_type'] = _sort(given['default_sort_type'])
@@ -42,7 +42,7 @@ def settings_saved(given: dict, comment_sort: str | None = None) -> None:
     data = UserSaveSettingsRequest().load(raw, unknown=EXCLUDE)
     listing = LISTINGS.get(given.get('default_listing_type'))
     put_user_save_user_settings(arguments.auth(), data)
-    if listing is not None:   # alpha keeps no default listing: the person's own setting, set here
+    if listing is not None:
         user = authorise_api_user(arguments.auth(), return_type='model')
         user.default_filter = listing
         db.session.commit()
@@ -50,6 +50,7 @@ def settings_saved(given: dict, comment_sort: str | None = None) -> None:
 
 @bp.route('/api/v3/user/save_user_settings', methods=['PUT'])
 def save_user_settings():
+    """Lemmy's save of the person's settings."""
     settings_saved(arguments.fields())
     return jsonify(success=True)
 
@@ -57,7 +58,7 @@ def save_user_settings():
 def link_metadata() -> dict:
     """LinkMetadata of the query's `url`, read by alpha's handler in alpha's bucket."""
     data = GetSiteMetadataRequest().load({'url': request.args.get('url', '')}, unknown=EXCLUDE)
-    with limiter.shared_limit(METADATA_LIMIT, scope=METADATA_SCOPE, exempt_when=is_trusted_request):   # alpha's
+    with limiter.shared_limit(METADATA_LIMIT, scope=METADATA_SCOPE, exempt_when=is_trusted_request):
         alpha = get_site_metadata(arguments.auth(), data)['metadata']
     return {'title': alpha.get('title') or None, 'description': alpha.get('description') or None,
             'image': alpha.get('image') or None, 'embed_video_url': alpha.get('embed_video_url') or None}
@@ -65,4 +66,5 @@ def link_metadata() -> dict:
 
 @bp.route('/api/v3/post/site_metadata')
 def site_metadata():
+    """The title, description and image of a link, for the post form."""
     return jsonify(metadata=link_metadata())

@@ -1,5 +1,6 @@
 {% if community %}
-    {#- Each box by name, written in the order and with the boxes this domain shows (app/sidebar.py) #}
+    {#- Each box is rendered into a variable first: sidebar_boxes (app/sidebar.py) writes those this domain shows, in
+        its order. #}
     {% set actions_box -%}
         <div class="card" id="community_actions">
             <div class="card-body">

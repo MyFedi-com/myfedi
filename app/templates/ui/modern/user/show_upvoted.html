@@ -1,4 +1,4 @@
-{#- What a person upvoted (user.show_profile_upvoted). -#}
+{#- What a person upvoted (user.user_upvotes). -#}
 {% extends 'ui/modern/user/_person_page.html' %}
 {% block schema_org %}
 {% if user.indexable and user.searchable and user.instance_id in hosted_instance_ids() and not user_local_only(user) -%}

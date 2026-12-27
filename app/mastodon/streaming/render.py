@@ -1,4 +1,4 @@
-"""Who may be told of an event, and what (spec §9.4, §9.5): the REST reads' own code, run per viewer in a request
+"""Who may be told of an event, and what: the REST reads' own code, run per viewer in a request
 context for the viewer's domain. Synchronous: the streaming server runs each call in its thread pool, and each call
 pushes its own app context, so it holds its own database session.
 
@@ -27,7 +27,7 @@ from app.oauth_server import tokens
 from app.request_hooks import load_site_globals
 from app.storefront import domain_base_url, domain_for_host, domain_storefront
 
-CLOSE = None   # a target's outcome when its token no longer acts for anyone
+CLOSE = None  # a target's outcome when its token no longer acts for anyone
 
 
 @dataclass(frozen=True)
@@ -42,24 +42,30 @@ class Viewer:
 
 @dataclass(frozen=True)
 class Message:
+    """One message for a stream, ready to send: `payload` is JSON text. `status_id` is an update's status, which a later
+    delete may name."""
     stream: list
     event: str
     payload: str
-    status_id: str | None = None   # an update's status, which a later delete may name
+    status_id: str | None = None
 
 
 class Denied(Exception):
+    """A connection or stream refused: Mastodon's message and HTTP status."""
     def __init__(self, message: str, status: int):
         super().__init__(message)
         self.message, self.status = message, status
 
 
 def _token(viewer: Viewer) -> OAuthToken | None:
+    """The viewer's token, or None once it is revoked or unusable."""
     token = db.session.get(OAuthToken, viewer.token_id)
     return token if token is not None and token.revoked_at is None and tokens.usable_token(token) else None
 
 
 class Renderer:
+    """The streaming server's way into PieFed. Every public method is synchronous and opens its own app context, so it
+    is called in a thread, never on the event loop."""
     def __init__(self, flask_app):
         self.app = flask_app
 
@@ -71,7 +77,7 @@ class Renderer:
             if domain is None:
                 raise Denied('Misdirected Request', 421)
             if domain.is_onion:
-                raise Denied('Not found', 404)   # streaming is clearnet only (S5), as Web Push
+                raise Denied('Not found', 404)  # streaming is clearnet only, as Web Push is
             with self.app.test_request_context('/api/v1/streaming', base_url=domain_base_url(domain)), \
                     domain_storefront(domain):
                 load_site_globals()
@@ -90,13 +96,11 @@ class Renderer:
             g.oauth_token, g.oauth_user = token, db.session.get(User, token.user_id)
             yield True
 
-    # ------------------------------------------------------------------------------------------- opening a stream
-
     def authenticate(self, host: str, raw_token: str | None) -> Viewer:
         """Who a connection to `host` with `raw_token` is; Denied as Mastodon refuses."""
         with self._on(host) as domain:
             if not raw_token:
-                raise Denied('Missing access token', 401)   # every stream is a person's, as Mastodon's (S2)
+                raise Denied('Missing access token', 401)  # every stream is a person's, as Mastodon's
             token = tokens.token_for(raw_token)
             if token is None or not tokens.usable_token(token):
                 raise Denied('Invalid access token', 401)
@@ -105,7 +109,8 @@ class Renderer:
             return Viewer(token.id, token.user_id, token.scope, domain.domain)
 
     def admit(self, viewer: Viewer, subscription: Subscription) -> None:
-        """Whether `viewer` may have the stream: its token, scope and, for a list, membership (§9.5)."""
+        """Whether `viewer` may have the stream: its token, scope and, for a list, membership. Raises Denied when it may
+        not."""
         kind = subscription.kind
         with self._as(viewer) as usable:
             if not usable:
@@ -123,8 +128,6 @@ class Renderer:
                 results.append(usable)
         return results
 
-    # --------------------------------------------------------------------------------------------- telling of one
-
     def render(self, event: dict, targets: list[tuple[Viewer, tuple]]) -> list:
         """For each (viewer, their subscriptions), the messages they are sent for `event`, or CLOSE. One viewer with
         several connections is asked once."""
@@ -136,6 +139,7 @@ class Renderer:
         return [answers[(viewer, frozenset(subscriptions))] for viewer, subscriptions in targets]
 
     def _for(self, event: dict, viewer: Viewer, subscriptions) -> list | None:
+        """The messages one viewer is sent for `event`, or CLOSE."""
         with self._as(viewer) as usable:
             if not usable:
                 return CLOSE
@@ -150,12 +154,14 @@ class Renderer:
 
     @staticmethod
     def _row(event: dict):
+        """The post or comment an event names, or None."""
         model = PostReply if event.get('kind') == 'reply' else Post
         number = event.get('id')
         return db.session.get(model, number) if isinstance(number, int) and 0 < number < 2 ** 31 else None
 
     @staticmethod
     def _sources(subscription: Subscription):
+        """The stream's REST timeline, for the viewer on g."""
         kind = subscription.kind
         if subscription.name == 'user':
             return home_sources()
@@ -171,6 +177,7 @@ class Renderer:
                    for source in self._sources(subscription))
 
     def _status(self, event: dict, viewer: Viewer, subscriptions) -> list:
+        """The messages of a new or edited status."""
         row = self._row(event)
         timelines = [item for item in subscriptions if item.name not in ('user:notification', 'direct')]
         if row is None or not timelines or not readable(row, viewer.user_id):
@@ -183,6 +190,7 @@ class Renderer:
         return [Message(item.label, name, payload, status_id(row)) for item in streams]
 
     def _notification(self, event: dict, viewer: Viewer, subscriptions) -> list:
+        """The messages of a notification, for its own person alone."""
         streams = [item for item in subscriptions if item.name in ('user', 'user:notification')]
         if not streams or event.get('user_id') != viewer.user_id or \
                 not covers(viewer.scope, 'read:notifications'):
@@ -195,6 +203,7 @@ class Renderer:
         return [Message(item.label, 'notification', payload) for item in streams]
 
     def _chat(self, event: dict, viewer: Viewer, subscriptions) -> list:
+        """The messages of a chat message: its conversation, as the conversations list shows it."""
         streams = [item for item in subscriptions if item.name == 'direct']
         message = find_chat(event.get('id')) if streams else None
         if not isinstance(message, ChatMessage) or not readable_chat(message, viewer.user_id):

@@ -1,5 +1,5 @@
-"""A PeerTube user subscribes to a PieFed video_channel community, and the subscription is accepted (spec 2026-10-14
-§6.2, §10 A11 and A12). PeerTube needs the Group to name its owner Person in attributedTo, and takes the Accept only
+"""A PeerTube user subscribes to a PieFed video_channel community, and the subscription is accepted.
+PeerTube needs the Group to name its owner Person in attributedTo, and takes the Accept only
 at the follower's own inbox: one at its shared inbox leaves the subscription pending."""
 import psycopg2
 import pytest
@@ -23,10 +23,10 @@ def _subscription_state(handle_name):
 
 def test_a_peertube_subscription_to_a_piefed_video_channel_is_accepted(peertube):
     """On a reused stack this is a resubscription: PeerTube sends the Undo and the new Follow at once, both with the
-    ids of the cycle before (`<account>/follows/<channel actor id>`, plus `/undo`). PieFed takes them only through
-    spec §10 A14: the Undo releases the Follow's claim, a Follow landing first is parked and run after it, and the
+    ids of the cycle before (`<account>/follows/<channel actor id>`, plus `/undo`). PieFed takes them only
+    because the Undo releases the Follow's claim, a Follow landing first is parked and run after it, and the
     re-accepted Follow releases the Undo's claim for the next cycle."""
-    peertube.unsubscribe('vc1@piefed.test')    # `up` keeps the data: a repeated run subscribes afresh
+    peertube.unsubscribe('vc1@piefed.test')
     peertube.subscribe('vc1@piefed.test')
 
     def accepted():

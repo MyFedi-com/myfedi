@@ -1,9 +1,11 @@
 """The media cap: a remote post's local image copies last `Site.remote_image_cache_days` from the post's arrival, and
-pages then load the image from `source_url`. 0 or NULL turns the cap off (owner rulings 2026-11-07).
+pages then load the image from `source_url`. 0 or NULL turns the cap off. The same module sweeps up media files that no
+record names.
 
-Ruling on ownership: a row from before `File.file_written_by_us` cannot prove we wrote its file, and `delete_from_disk`
-keeps such a file. Here the rule is narrower and the file goes when it is inside `media/posts` and no other record
-names it (`File.evict_local_copies`), because otherwise those files would outlive the cap for good."""
+A row from before `File.file_written_by_us` cannot prove we wrote its file, and `delete_from_disk` keeps such a file.
+Here the rule is narrower and the file goes when it is inside `media/posts` and no other record names it
+(`File.evict_local_copies`), because otherwise those files would outlive the cap for good.
+"""
 import os
 import time
 from datetime import timedelta
@@ -23,7 +25,7 @@ MEDIA_CAP_BATCH = 500
 MEDIA_CAP_SECONDS = 600
 ORPHAN_SWEEP_SECONDS = 3600
 ORPHAN_MIN_AGE_SECONDS = 86400   # younger may have a record that is not committed yet
-# Only pictures: `media/posts` also holds local posts' video and audio (store_uploaded_media), named by a post's url
+# Only pictures: `media/posts` also holds local posts' video and audio, named by a post's url and not by a File
 ORPHAN_EXTENSIONS = {'.avif', '.gif', '.jpeg', '.jpg', '.png', '.svg', '.webp'}
 
 
@@ -34,6 +36,9 @@ def _posts_using(condition):
 
 
 def _candidates(cutoff, last_id):
+    """The next batch of Files, by id after `last_id`, whose local copies may go: used only by remote authors' posts
+    older than `cutoff`.
+    """
     local = _local_user_ids()
     old_and_remote = and_(Post.created_at < cutoff, Post.user_id.notin_(local))
     recent_or_local = or_(Post.created_at >= cutoff, Post.user_id.in_(local))
@@ -51,6 +56,9 @@ def _has_an_outside_source(file: File) -> bool:
 @celery.task
 @acting_as_primary()   # instance-level: the primary domain's, whoever queued it
 def evict_old_post_media():
+    """The nightly run of the cap: evict expired copies in batches until none is left or MEDIA_CAP_SECONDS pass, and
+    flush them from the CDN. A file that fails is logged and left for the next run.
+    """
     session = get_task_session()
     evicted = failed = 0
     cache_urls = []
@@ -92,8 +100,9 @@ def evict_old_post_media():
 
 def remove_user_orphans(root: str = os.path.join(MEDIA_ROOT, 'users')) -> int:
     """Remove files under `root` that no File names as its `file_path` or `thumbnail_path`, compared as written. The
-    names are read once: a query per file took about an hour for 151K files in production (2026-11-07). A file younger
-    than ORPHAN_MIN_AGE_SECONDS stays, as its File may be newer than the names read here."""
+    names are read once, as a query per file takes too long on a big media directory. A file younger than
+    ORPHAN_MIN_AGE_SECONDS stays, as its File may be newer than the names read here.
+    """
     named = set()
     for file_path, thumbnail_path in db.session.query(File.file_path, File.thumbnail_path).yield_per(10000):
         named.update(value for value in (file_path, thumbnail_path) if value)

@@ -24,6 +24,8 @@ _GROUP_KEY = re.compile(r'ungrouped-(\d{1,10})')
 
 
 def _results(told: list[tuple]) -> dict:
+    """GroupedNotificationsResults of the notifications `told`, each (notification, author, subject) as
+    app.mastodon.notifications.shown gives them."""
     page = told_page(told)
     accounts, statuses, groups = {}, {}, []
     for notification, author, subject in told:
@@ -48,25 +50,29 @@ def _results(told: list[tuple]) -> dict:
 @bp.route('/api/v2/notifications')
 @require_oauth('read:notifications')
 def grouped_notifications():
+    """A page of the person's notifications, as groups."""
     rows = page_rows()
     response = jsonify(_results(shown(rows, g.oauth_user.id)))
-    if rows:   # the rows read, not only those shown, as v1's
+    if rows:
         response.headers['Link'] = links(str(rows[0].id), str(rows[-1].id))
     return response
 
 
 def _group(group_key: str) -> tuple | None:
+    """The person's notification a group key names, or None."""
     match = _GROUP_KEY.fullmatch(group_key)
     return own_shown(int(match.group(1))) if match else None
 
 
 def _not_found():
+    """Mastodon's 404 answer."""
     return jsonify({'error': 'Record not found'}), 404
 
 
 @bp.route('/api/v2/notifications/<group_key>')
 @require_oauth('read:notifications')
 def notification_group(group_key):
+    """One group."""
     told = _group(group_key)
     return jsonify(_results([told])) if told is not None else _not_found()
 
@@ -74,6 +80,7 @@ def notification_group(group_key):
 @bp.route('/api/v2/notifications/<group_key>/accounts')
 @require_oauth('read:notifications')
 def notification_group_accounts(group_key):
+    """The accounts of a group: its one author."""
     told = _group(group_key)
     return jsonify([told_page([told]).account(told[1])]) if told is not None else _not_found()
 
@@ -81,6 +88,7 @@ def notification_group_accounts(group_key):
 @bp.route('/api/v2/notifications/<group_key>/dismiss', methods=['POST'])
 @require_oauth('write:notifications')
 def dismiss_notification_group(group_key):
+    """Dismisses the group's one notification."""
     match = _GROUP_KEY.fullmatch(group_key)
     return dismiss(int(match.group(1))) if match else _not_found()
 
@@ -88,12 +96,14 @@ def dismiss_notification_group(group_key):
 @bp.route('/api/v2/notifications/unread_count')
 @require_oauth('read:notifications')
 def unread_count_v2():
+    """How many notifications are unread; each is a group, so v1's count."""
     return unread_count()
 
 
 @bp.route('/api/v1/notifications/requests')
 @require_oauth('read:notifications')
 def notification_requests():
+    """Always empty."""
     return jsonify([])
 
 
@@ -107,6 +117,7 @@ def notification_requests_merged():
 @bp.route('/api/v1/notifications/requests/<request_id>')
 @require_oauth('read:notifications')
 def notification_request(request_id):
+    """Never found."""
     return _not_found()
 
 
@@ -114,6 +125,7 @@ def notification_request(request_id):
 @bp.route('/api/v1/notifications/requests/<request_id>/dismiss', methods=['POST'])
 @require_oauth('write:notifications')
 def answer_notification_request(request_id):
+    """Never found."""
     return _not_found()
 
 

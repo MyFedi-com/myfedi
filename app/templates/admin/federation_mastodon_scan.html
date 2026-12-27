@@ -1,3 +1,5 @@
+{# Admin page that follows accounts from a Mastodon server's public profile directory
+   (admin.admin_federation_mastodon_scan), with a dry run. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

@@ -85,6 +85,8 @@ class DeleteConfirmationForm(FlaskForm):
 
 
 class SiteHideForm(FlaskForm):
+    """Asks for the reason when staff hide a post or comment on this site only."""
+
     reason = StringField(_l('Reason'), validators=[Length(max=300)])
     submit = SubmitField(_l('Hide'))
 

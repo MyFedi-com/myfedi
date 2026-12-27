@@ -1,11 +1,12 @@
-"""Live in Microblog mode's timelines (modern UI spec §4.2, "Live"): new posts arrive at the top of Following, This
-server and Federated without a reload.
+"""Live in Microblog mode's timelines: new posts arrive at the top of Following, This server and Federated without a
+reload.
 
-Nothing here is a second Live. Following is the home page's Subscribed tab Live (main.home_live_posts), This server
-and Federated are the microblogs community's (community.live_posts_fragment): their availability rules, fragment
-routes, cursor, SSE feed keys and live_feed.js, unchanged. A modern timeline asks those routes with `?timeline=<tab>`
-and the modern page header; they then answer with the tab's own entries, the posts they found filtered through the
-tab's query (app.reads.timeline.live). Any other request gets the classic fragment it always did."""
+Nothing here is a second Live. Following is the home page's Subscribed tab Live (main.home_live_posts), This server and
+Federated are the microblogs community's (community.live_posts_fragment): their availability rules, fragment routes, SSE
+feed keys and live_feed.js. A modern timeline asks those routes with `?timeline=<tab>` and the modern page header; they
+then answer with the tab's own entries, the posts they found filtered through the tab's query (app.reads.timeline.live).
+Any other request gets the classic fragment.
+"""
 from __future__ import annotations
 
 import re
@@ -65,6 +66,7 @@ def following_fragment():
 
 
 def _entries(entries, cursor):
+    """A Live fragment: the entries, with the cursor to ask for the next ones by in `X-Live-Cursor`."""
     response = make_response(render_template(
         'timeline/_live_entries.html', entries=entries,
         thread_lengths=timeline.thread_lengths([entry.post for entry in entries], current_user.id),
@@ -79,12 +81,12 @@ def page_context(tab: str, first_page: bool, entries) -> dict:
     """What a timeline page needs for Live: `live_button` when the tab's first page may be live (classic's rule for the
     page it maps to), and `live` when this page is, asked with `?live=1`; then the list's fragment URL, cursor (the
     newest post on the page) and SSE feed key."""
-    if tab == 'following':   # the home page's Subscribed tab
+    if tab == 'following':
         def available(first):
             return home_live_available(current_user, 'subscribed', 0 if first else 1, '')
         posts_url = url_for('main.home_live_posts', view_filter='subscribed', timeline=tab)
         key = FOLLOWING_KEY
-    else:                    # the microblogs community, which refuses a private one's outsiders (visible_community_or_abort)
+    else:                    # which refuses a private one's outsiders (visible_community_or_abort)
         community_ids = timeline._microblogs_ids()
         community = db.session.get(Community, community_ids[0]) if community_ids else None
 

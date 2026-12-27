@@ -1,3 +1,4 @@
+/* The modern UI's single-purpose classes, in the layer after components, so they win over a component's own rule. */
 .m-muted { color: var(--m-color-text-muted); }
 .m-serif { font-family: var(--m-font-heading); }
 .m-measure { max-width: var(--m-measure); }

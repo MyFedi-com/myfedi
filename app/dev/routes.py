@@ -33,7 +33,7 @@ def tools():
 
     # create 30 dev_ communities
     if communities_form.communities_submit.data and communities_form.validate():
-        home = current_user.home_domain()   # the developer's own domain, as a community they create is
+        home = current_user.home_domain()
         base_url = domain_base_url(home)
         for n in range(30):
             # generate a keypair
@@ -64,8 +64,6 @@ def tools():
             membership = CommunityMember(user_id=current_user.id, community_id=community.id, is_moderator=True,
                                          is_owner=True)
             db.session.add(membership)
-            # committed here rather than left to the next iteration's commit:
-            # the thirtieth membership had nothing after it and was lost
             db.session.commit()
             
             # do the cache clearing bits
@@ -81,8 +79,6 @@ def tools():
         # get the list of communities in the db
         communities = Community.query.filter_by(banned=False)
         if communities.count() == 0:
-            # a fresh dev instance has none, and the button above this one is
-            # what makes them -- random.choice would raise IndexError here
             flash(_('Populate some communities first - dev topics are assigned to them.'))
             return redirect(url_for('dev.tools'))
         
@@ -233,7 +229,7 @@ def tools_activitypub():
 def tools_send_activity():
     form = SendActivityForm()
     if form.validate_on_submit():
-        try:   # as tools_activitypub answers: a message, not a 500
+        try:
             activity = json.loads(form.activity.data)
         except JSONDecodeError as e:
             flash(_('Invalid json %(error)s', error=str(e)), 'error')

@@ -1,8 +1,9 @@
-"""Daily error counts with nothing personal in them (onion unlinkability spec 2026-10-26, goal 5 and section 5).
+"""Daily error counts with nothing personal in them.
 
-The journal keeps an hour, so "what failed this week" cannot come from it. `ErrorCountHandler` counts each WARNING-or-worse
-record per (day, unit, kind, level) in the `error_count` table, kept 21 days. The kind is the exception class and the
-innermost `app/` file and line, or just the call site: never the message, the arguments, a path, an address or a name.
+The journal may keep only a short time, so "what failed this week" cannot come from it. `ErrorCountHandler` counts each
+WARNING-or-worse record per (day, unit, kind, level) in the `error_count` table, kept 21 days. The kind is the exception
+class and the innermost `app/` file and line, or just the call site: never the message, the arguments, a path, an
+address or a name.
 
 A leaf module: `app.log_scrub` imports it, so it imports nothing from the app beyond `app.clock`.
 """
@@ -49,6 +50,7 @@ def flush_engine(database_url: str):
 
 
 def _relative(path: str) -> str:
+    """`path` relative to the checkout, so a count names no directory of the server."""
     return os.path.relpath(os.path.abspath(path), _ROOT)
 
 
@@ -97,6 +99,7 @@ class ErrorCountHandler(logging.Handler):
         os.register_at_fork(after_in_child=lambda: me() and me()._after_fork())
 
     def emit(self, record: logging.LogRecord) -> None:
+        """Count one record. A record logged while counting is ignored, as it would recurse."""
         if getattr(_guard, 'busy', False):
             return
         _guard.busy = True
@@ -107,11 +110,12 @@ class ErrorCountHandler(logging.Handler):
             with self._counts_lock:
                 self._counts[key] = self._counts.get(key, 0) + 1
         except Exception:
-            pass    # counting is best effort; a failing count must never fail or slow the request
+            pass    # a failing count must never fail or slow the request
         finally:
             _guard.busy = False
 
     def _start_in_this_process(self) -> None:
+        """Start the flusher thread, once per process: threads do not survive a fork."""
         if self._pid == os.getpid():
             return
         with self._start_lock:
@@ -129,6 +133,7 @@ class ErrorCountHandler(logging.Handler):
         self._pid = None
 
     def _run(self) -> None:
+        """The flusher thread: write the counts at each interval until the handler is closed."""
         while not self._stop.wait(self.interval):
             self.flush()
 
@@ -152,6 +157,7 @@ class ErrorCountHandler(logging.Handler):
                       f'({type(error).__name__})', file=sys.stderr)
 
     def close(self) -> None:
+        """Stop the flusher and write what is left. After this the handler counts no more."""
         self._stop.set()
         self.flush()
         atexit.unregister(self.flush)

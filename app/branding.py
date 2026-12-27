@@ -1,8 +1,12 @@
 """What each domain looks like: its name, description, taglines, logos, theme, CSS, sidebar and about text, and the
-order of its sidebars' boxes (project 4).
+order of its sidebars' boxes.
 
 A domain's branding is part of its configuration (app.domain_config): a sister domain's `DomainConfig` row holds only
 what it sets, and every field it leaves NULL or blank is the default domain's.
+
+On the onion storefront nothing in a page may load from another host, as that would show the visitor's activity to it.
+So this file also finds off-site references in custom CSS and HTML, read as a browser reads them, and removes them
+(`onion_safe`).
 """
 from __future__ import annotations
 
@@ -27,22 +31,28 @@ from app import storefront_links
 
 
 class Branding(NamedTuple):
+    """One domain's look, every blank field ''. Pages get it from `current_branding`, never by building one.
+
+    `taglines` is one a line; `tagline` picks one. `sidebar` is the Markdown that `sidebar_html` is made from, used as
+    text in page descriptions. The two `*_sidebar` orders are app/sidebar.py's, a hidden box marked. The logos with a
+    number are its square copies by size.
+    """
     name: str
     description: str
-    taglines: str        # the modern header's taglines, one a line: `tagline` picks one
+    taglines: str
     logo: str
     logo_180: str
     logo_152: str
     logo_32: str
     logo_16: str
-    logo_dark: str       # dark mode's logo and its 152 pixel copy: '' shows the logo in dark mode too
+    logo_dark: str
     logo_dark_152: str
     default_theme: str
     additional_css: str
-    sidebar: str   # the Markdown sidebar_html is made from: page descriptions are its text
+    sidebar: str
     sidebar_html: str
     about_html: str
-    home_sidebar: str        # the sidebars' boxes in order, a hidden one marked (app/sidebar.py)
+    home_sidebar: str
     community_sidebar: str
 
     @property
@@ -79,17 +89,18 @@ class Branding(NamedTuple):
 
 
 PIEFED_LOGO = '/static/images/piefed_logo_full_t_300x300.svg'
-# What templates may read of a Branding besides its fields (app/request_hooks.py's BrandingOnUse)
 DERIVED_FIELDS = ('header_logo', 'header_logo_dark', 'embed_logo', 'embed_logo_dark', 'tagline_list', 'tagline')
 
 
 def _header_image(logo: str, logo_152: str) -> str:
+    """The image a header shows of a logo: an SVG as uploaded, as it scales, else the 152 pixel copy."""
     return logo if logo.lower().endswith('.svg') else logo_152
 
 
 def own_value(domain: storefront.DomainInfo, field: str) -> str:
     """`domain`'s own non-blank `field`, else '', never one inherited from the default domain. For what other servers
-    and clients read (spec §3.3): nothing a sister domain publishes names the primary domain (owner ruling)."""
+    and clients read: nothing a sister domain publishes may name the primary domain.
+    """
     row = domain_config.own_row(domain)
     return (getattr(row, field) if row is not None else None) or ''
 
@@ -109,23 +120,19 @@ def current_branding() -> Branding:
 
 
 def _style_kept_open(branding: Branding) -> Branding:
-    """`branding` with its custom CSS unable to close the `<style>` element pages write it in: each `</` becomes `<\\/`,
-    which CSS reads as `</` and HTML does not read as an end tag (spec §3.2)."""
+    r"""`branding` with its custom CSS unable to close the `<style>` element pages write it in: each `</` becomes `<\/`,
+    which CSS reads as `</` and HTML does not read as an end tag.
+    """
     if '</' not in branding.additional_css:
         return branding
     return branding._replace(additional_css=branding.additional_css.replace('</', '<\\/'))
 
 
-# Off-site references (spec §3.4): any host a browser would load from other than the domain's own, read as a browser
-# reads a URL (`storefront.browser_host`). CSS is tokenised by `_css_url_spans`: every `url(...)` and every string,
-# which covers `@import "x"` and `image-set("x" 1x)`; escapes are undone.
-
 _URL_FIELDS = ('logo', 'logo_180', 'logo_152', 'logo_32', 'logo_16', 'logo_dark', 'logo_dark_152')
-# The tagline is HTML too: every page that shows it writes it `|safe`
 _HTML_FIELDS = ('description', 'sidebar_html', 'about_html')
 # What a browser loads as soon as it parses the element, without the visitor following anything: never an `a`'s href
 _LOADING_ATTRS = frozenset({'src', 'poster', 'data', 'background', 'xlink:href'})
-_LOADING_HREF_TAGS = frozenset({'base', 'image', 'use', 'feimage'})   # tag names as html.parser lower-cases them
+_LOADING_HREF_TAGS = frozenset({'base', 'image', 'use', 'feimage'})   # html.parser lower-cases tag names
 # A `<link>` loads (or connects to) its href for these: stylesheets, icons and resource hints, never a canonical or
 # alternate link, which only names a page
 _LOADING_RELS = frozenset({'stylesheet', 'icon', 'apple-touch-icon', 'apple-touch-icon-precomposed', 'mask-icon',
@@ -139,8 +146,6 @@ _LOADING_RELS = frozenset({'stylesheet', 'icon', 'apple-touch-icon', 'apple-touc
 _PAGE_FINISHINGS = ('>', '">', "'>", ' >')
 
 
-# Elements whose content a browser reads as text (raw text, RCDATA, or all the rest of the page): a field that leaves
-# one open swallows the page's markup after it
 _SWALLOWING = frozenset({'style', 'script', 'textarea', 'title', 'xmp', 'noembed', 'noframes', 'noscript', 'plaintext',
                          'iframe'})
 _SENTINEL = 'data-end-sentinel'
@@ -169,6 +174,9 @@ def _scan_finished(html: str, own_host: str) -> list[str]:
 
 
 def _offsite(url: str, own_host: str) -> bool:
+    """Whether a browser on `own_host` would load `url` from another host. A URL whose host cannot be read counts as
+    off-site.
+    """
     host = storefront_links.browser_host(url)
     return bool(host) and host != own_host   # UNMAPPABLE is never a host of ours
 
@@ -186,7 +194,6 @@ def _scan_css(css: str, own_host: str) -> tuple[str, list[str]]:
     return (''.join(out) + text[last:] if found else css), found
 
 
-# SVG presentation attributes that paint, clip or filter with url(...): read as CSS
 _CSS_ATTRS = frozenset({'style', 'fill', 'stroke', 'mask', 'filter', 'clip-path', 'marker-start', 'marker-mid',
                         'marker-end', 'cursor'})
 _SRCSET_ATTRS = frozenset({'srcset', 'imagesrcset'})
@@ -203,6 +210,7 @@ def _refresh_url(tag, name: str, value: str) -> list[str]:
 
 
 def _loads_href(tag) -> bool:
+    """Whether a browser fetches this element's `href` by itself, rather than when the visitor follows it."""
     if tag.name == 'link':
         return bool(_LOADING_RELS & set(tag.get('rel', '').lower().split()))
     return tag.name in _LOADING_HREF_TAGS
@@ -277,8 +285,7 @@ def onion_safe(branding: Branding, own_host: str) -> Branding:
             changes[field] = kept
             dropped += [(field, url) for url in offsite]
     # What the page writes after a field left inside markup finishes it in ways no scan of the field can know: the field
-    # goes whole. So does one that, finished any way scanned, loads off the onion. The CSS is read as HTML as well, in
-    # case its style element is ever closed.
+    # goes whole. The CSS is read as HTML as well, in case its style element is ever closed.
     unfinished = []
     for field in _HTML_FIELDS + ('additional_css',):
         value = changes.get(field, getattr(branding, field))

@@ -1,17 +1,17 @@
 """What /admin/users says about each local member's subscription, and its filter.
 
-One subscription speaks for a member: one held now (the newest), else one whose payment didn't match its offer, else
-the one that ended last. Its key date depends on how it is paid for:
+One subscription speaks for a member: one held now (the newest), else one whose payment didn't match its offer, else the
+one that ended last. Its key date depends on how it is paid for:
 
 * paid_until: a prepaid period (BTCPay), which ends then unless paid again (current_period_end);
 * reward: an organizer reward period, given free, which ends then unless another follows (current_period_end);
 * renews: one that renews by itself (Stripe, PayPal), paid through renews_at; before the provider first said so,
   the newest payment for it stands in (last_paid);
-* cancelled: cancelled, it runs until ends_at, the end of its month (plan 2026-11-15 B6); a whole refund ends it
+* cancelled: cancelled, it runs until ends_at, the end of its month; a whole refund ends it
   at once;
 * mismatch: its first payment didn't match its offer, which an admin should look at;
 * lapsed: it ended (ended_at);
-* complimentary: given by an admin or to an account that held none, with no end date (plan 2026-11-15, K7).
+* complimentary: given by an admin or to an account that held none, with no end date.
 """
 from dataclasses import dataclass
 from datetime import datetime
@@ -29,8 +29,10 @@ _RANK = {'active': 0, 'mismatch': 1, 'ended': 2}
 
 @dataclass(frozen=True)
 class SubscriptionStatus:
-    title: str | None   # the offer's; None for one migrated with no offer
-    state: str          # paid_until, reward, renews, cancelled, mismatch, lapsed or complimentary
+    """One member's line on /admin/users. `state` is one of the module header's, and `date` its key date; `title` is
+    None for a subscription migrated with no offer."""
+    title: str | None
+    state: str
     date: datetime | None
     since: datetime | None
     last_paid: datetime | None = None
@@ -63,10 +65,12 @@ def subscription_statuses(user_ids: list[int]) -> dict[int, SubscriptionStatus]:
 
 
 def _timestamp(moment: datetime | None) -> float:
+    """A moment as a number to sort by; a missing one sorts oldest."""
     return moment.timestamp() if moment else 0.0
 
 
 def _status(row: MemberSubscription, title: str | None, last_paid: dict) -> SubscriptionStatus:
+    """The state and key date of the subscription that speaks for a member."""
     since = row.created_at
     if row.status == 'ended':
         return SubscriptionStatus(title, 'lapsed', row.ended_at, since)
@@ -76,7 +80,7 @@ def _status(row: MemberSubscription, title: str | None, last_paid: dict) -> Subs
         return SubscriptionStatus(title, 'complimentary', None, since)
     if row.ends_at is not None:
         return SubscriptionStatus(title, 'cancelled', row.ends_at, since)
-    if row.current_period_end is not None:   # a reward period was given, not paid for (organizer reward D4)
+    if row.current_period_end is not None:
         return SubscriptionStatus(title, 'reward' if row.provider_kind == 'reward' else 'paid_until',
                                   row.current_period_end, since)
     return SubscriptionStatus(title, 'renews', row.renews_at, since,

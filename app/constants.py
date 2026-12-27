@@ -24,22 +24,22 @@ POST_STATUS_SCHEDULED = -2
 POST_STATUS_DRAFT = -1
 POST_STATUS_REVIEWING = 0
 POST_STATUS_PUBLISHED = 1
-POST_STATUS_PROCESSING = -3   # uploaded video/audio awaiting ffprobe/ffmpeg
+POST_STATUS_PROCESSING = -3  # uploaded video/audio awaiting ffprobe/ffmpeg
 
 MEDIA_KIND_VIDEO = 'video'
 MEDIA_KIND_AUDIO = 'audio'
 # the <type> of /community/<actor>/submit/<type>: one compose form each
 POST_FORM_TYPES = ('link', 'discussion', 'image', 'video', 'audio', 'poll', 'event')
 
-# ActivityPub audience of a Post or PostReply, classified at ingest by
-# app.activitypub.util.activitypub_visibility and enforced by app/visibility.py.
+# ActivityPub audience of a Post or PostReply, classified at ingest by app.activitypub.addressing.activitypub_visibility
+# and enforced by app/visibility.py.
 VISIBILITY_PUBLIC = 'public'
 VISIBILITY_UNLISTED = 'unlisted'
 VISIBILITY_FOLLOWERS = 'followers'
 VISIBILITY_DIRECT = 'direct'
 VISIBILITIES = (VISIBILITY_PUBLIC, VISIBILITY_UNLISTED, VISIBILITY_FOLLOWERS, VISIBILITY_DIRECT)
 
-# Community.kind (spec 2026-10-14 §3.1). Only video_channel is read so far: its Group names the owner Person (§6.2).
+# Community.kind
 COMMUNITY_KIND_DISCUSSION = 'discussion'
 COMMUNITY_KIND_MICROBLOGS = 'microblogs'
 # The name of each domain's microblogs community, where titleless notes land (find_microblogging_community), and of
@@ -48,7 +48,7 @@ MICROBLOGS_COMMUNITY_NAME = 'microblogs'
 COMMUNITY_KIND_VIDEO_CHANNEL = 'video_channel'
 COMMUNITY_KIND_PODCAST = 'podcast'
 COMMUNITY_KINDS_OFFERED = (COMMUNITY_KIND_DISCUSSION, COMMUNITY_KIND_VIDEO_CHANNEL, COMMUNITY_KIND_PODCAST)
-# Apple Podcasts' top-level categories (spec §3.3, §10 A17.5); subcategories are not offered
+# Apple Podcasts' top-level categories; subcategories are not offered
 APPLE_PODCAST_CATEGORIES = ('Arts', 'Business', 'Comedy', 'Education', 'Fiction', 'Government', 'Health & Fitness',
                             'History', 'Kids & Family', 'Leisure', 'Music', 'News', 'Religion & Spirituality',
                             'Science', 'Society & Culture', 'Sports', 'Technology', 'True Crime', 'TV & Film')
@@ -70,7 +70,6 @@ REPORT_STATE_ESCALATED = 1
 REPORT_STATE_APPEALED = 2
 REPORT_STATE_RESOLVED = 3
 REPORT_STATE_DISCARDED = -1
-# The admin reports queue's filters, by a report's state (app.admin.routes, app.shared.admin)
 REPORT_STATUS_FILTERS = {
     'open': (REPORT_STATE_NEW, REPORT_STATE_ESCALATED),
     'escalated': (REPORT_STATE_ESCALATED,),
@@ -118,7 +117,7 @@ NOTIF_NEW_POST = 42         # a new post needs approval
 # --model/db default--
 NOTIF_DEFAULT = 999  # default entry
 
-# What removing a post leaves in place: a report is still to be dealt with, and a notice says it was removed
+# What removing a post leaves in place: a report is still to be dealt with, and a notice says it was removed.
 NOTIFS_KEPT_WHEN_POST_GOES = (NOTIF_REPORT, NOTIF_REPORT_ESCALATION, NOTIF_MODERATION)
 
 DOWNVOTE_ACCEPT_NONE = -1
@@ -175,7 +174,7 @@ APLOG_MOVE = (True, 'Move')
 APLOG_ANNOUNCE = (True, 'Announce')
 APLOG_PT_VIEW = (True, 'PeerTube View')
 
-# D54: the most objects one Announce of a list carries, inbound or in our own batches
+# the most objects one Announce of a list carries, inbound or in our own batches
 ANNOUNCE_MAX_OBJECTS = 100
 
 INVITE_APPLY = 1
@@ -189,20 +188,15 @@ ALLOWLIST_INTENSE = 2   # As above but also drops activities originally authored
 
 
 
-# ActivityPub media types (interop C1 item 5)
 AP_MEDIA_TYPE = 'application/activity+json'
 AS2_PROFILE = 'https://www.w3.org/ns/activitystreams'
 AS2_LD_MEDIA_TYPE = f'application/ld+json; profile="{AS2_PROFILE}"'
-AP_MEDIA_TYPES = (AP_MEDIA_TYPE, 'application/ld+json')   # compared with a mimetype, which carries no parameters
-AP_FETCH_ACCEPT = f'{AP_MEDIA_TYPE}, {AS2_LD_MEDIA_TYPE}'   # every outgoing ActivityPub GET, signed or not; see app.utils._single_type_headers
+AP_MEDIA_TYPES = (AP_MEDIA_TYPE, 'application/ld+json')  # compared with a mimetype, which carries no parameters
+AP_FETCH_ACCEPT = f'{AP_MEDIA_TYPE}, {AS2_LD_MEDIA_TYPE}'  # for outgoing ActivityPub GETs, signed or not; a few still send AP_MEDIA_TYPE alone
 
-# D1045/D1046. Each entry of a user's import -- the settings import's lists,
-# the handles given to "Add people" -- drives one outbound actor fetch
-# (`find_actor_or_create` reaches `create_actor_from_remote`, `bulk_follow`
-# calls `search_for_user`), so an unbounded list is an unbounded outbound fetch
-# primitive, the same family as D993 and D1025. Measured: 50 entries, 50
-# lookups. A real Lemmy export lists tens of communities, not thousands.
-# Entries past the cap are dropped.
+# Each entry of a user's import (the settings import's lists, the handles given to "Add people") drives one outbound
+# actor fetch, so an unbounded list would be an unbounded outbound fetch primitive. A real Lemmy export lists tens of
+# communities, not thousands. Entries past the cap are dropped.
 IMPORT_MAX_ENTRIES = 500
 
 # The largest image, in pixels, any decode path accepts: an upload, an icon or banner, a remote thumbnail or a
@@ -218,24 +212,24 @@ IMAGE_PIXEL_CAP = 50_000_000
 # 16 MP (4000x4000) the slowest thumbnail measured takes 0.9 s. Local uploads keep IMAGE_PIXEL_CAP.
 REMOTE_THUMBNAIL_PIXEL_CAP = 16_000_000
 
-# The reporter name the automated reports (AI detection) store beside `reporter_id: 1`: it names no account, so a
-# report page shows it as text.
+# The reporter name the automated reports (AI detection) store beside `reporter_id: 1`: it names no account, so a report
+# page shows it as text.
 AUTOMATED_REPORTER = 'automated'
 
-# How many images a local album post may hold (Pixelfed interop R7): admin setting `max_album_images`. Mastodon shows 4
-# and Pixelfed's MAX_ALBUM_LENGTH defaults to 4. Each image may be 10 MB (R207) and a request MAX_CONTENT_LENGTH, 100 MB
-# by default, so ten would not fit in one form post.
+# How many images a local album post may hold: admin setting `max_album_images`. Mastodon shows 4 and Pixelfed's
+# MAX_ALBUM_LENGTH defaults to 4. Each image may be 10 MB and a request MAX_CONTENT_LENGTH, 100 MB by default, so ten
+# would not fit in one form post.
 MAX_ALBUM_IMAGES_DEFAULT = 4
 MAX_ALBUM_IMAGES_CEILING = 9
 
-# What User.donor_until holds while a label-granting subscription is active: the label then needs no renewal event, which
-# a site's Stripe webhook may not be sending (plan docs/superpowers/plans/2026-11-05-monetization-phase-1.md, P1).
+# What User.donor_until holds while a label-granting subscription is active: the label then needs no renewal event,
+# which a site's Stripe webhook may not be sending.
 DONOR_WHILE_SUBSCRIBED = datetime(9999, 12, 31)
 
-# post_vote.emoji and post_reply_vote.emoji are String(50): a longer reaction was a 500 on the web and the API
+# post_vote.emoji and post_reply_vote.emoji are String(50)
 EMOJI_MAX_LENGTH = 50
 
-# A content warning written on the web (the modern UI's composer); Mastodon's apps allow about this much
+# for warnings written in the modern UI's composer; Mastodon's apps allow about this much
 CONTENT_WARNING_MAX = 100
-# A note written in the modern UI's composer: as many characters as the Mastodon API allows (MAX_CHARACTERS)
+# as many characters as the Mastodon API allows (MAX_CHARACTERS)
 NOTE_MAX = 5000

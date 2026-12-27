@@ -65,6 +65,7 @@ def save_emoji(emoji, token: str, url: str | None, category: str, aliases: str |
 
 
 def delete_emoji(emoji) -> None:
+    """Delete a custom emoji and forget the memoised replacements."""
     db.session.delete(emoji)
     db.session.commit()
     forget_emoji()

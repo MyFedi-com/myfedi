@@ -30,7 +30,7 @@
                                             <td class="align-middle">{{ render_username(user, current_user=current_user, low_bandwidth=low_bandwidth, admin_ids=admin_ids, user_notes=user_notes) }}</td>
                                             <td class="text-right">
                                                 {% if community_membership(user, community) != SUBSCRIPTION_MODERATOR %}
-                                                    {# the route is POST-only (D1018): a link's GET is refused with a 405 #}
+                                                    {# the route is POST-only: a link's GET is refused with a 405 #}
                                                     <form method="post" action="{{ url_for('community.community_add_moderator', community_id=community.id, user_id=user.id) }}" class="d-inline">
                                                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                                         <button type="submit" class="btn btn-primary">{{ _('Add') }}</button>

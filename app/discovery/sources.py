@@ -1,4 +1,4 @@
-"""What every discovery fetcher shares: one polite GET, one entry shape, one failure type (interop D24)."""
+"""What every discovery fetcher shares: one polite GET, one entry shape, one failure type."""
 import json
 import re
 import time
@@ -38,7 +38,7 @@ def fetch_json(url: str, params: dict | None = None, headers: dict | None = None
     except httpx.HTTPError as error:
         current_app.logger.info(f'discovery: {url} failed: {type(error).__name__}')
         return None
-    except (ValueError, httpx.InvalidURL):   # httpx.URL refuses a malformed url (InvalidURL is no ValueError)
+    except (ValueError, httpx.InvalidURL):   # InvalidURL is no ValueError
         current_app.logger.info(f'discovery: {url} is not a url httpx can fetch')
         return None
     if status != 200:
@@ -49,7 +49,7 @@ def fetch_json(url: str, params: dict | None = None, headers: dict | None = None
         return None
     try:
         return json.loads(body)
-    except ValueError:   # not JSON, or not decodable text
+    except ValueError:
         current_app.logger.info(f'discovery: {url} answered 200 with no readable JSON')
         return None
 
@@ -80,6 +80,7 @@ def is_hostname(value) -> bool:
 
 
 def is_username(value) -> bool:
+    """Whether a peer's username is safe to build a URL from: 1 to 64 letters, digits, dots, dashes or underscores."""
     return isinstance(value, str) and _USERNAME.fullmatch(value) is not None
 
 

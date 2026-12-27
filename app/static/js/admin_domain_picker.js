@@ -1,5 +1,12 @@
-// The admin domain picker (app/templates/admin/_domain_picker.html): picking a domain applies at once, by submitting
-// the picker's form, so the page reloads for the domain picked. Without scripts the form's own button does it.
+/**
+ * The admin domain picker (app/templates/admin/_domain_picker.html). Without scripts the form's own button applies
+ * the choice.
+ */
+
+/**
+ * Submits the picker's form as soon as a domain is picked, so the page reloads for it. Returns false where the page
+ * has no picker.
+ */
 export function setupDomainPicker(document) {
     const select = document.getElementById('domain-picker-select');
     if (!select || !select.form) {

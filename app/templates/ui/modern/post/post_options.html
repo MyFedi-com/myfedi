@@ -1,9 +1,9 @@
-{#- A post's More menu (post.post_options; plan P1 task 8). htmx fills the card's disclosure with it; without scripts
-    the "Open the actions" link opens it as a page of its own. The items and who sees each are classic
-    post/post_options.html's; each action that changes something is a real form (the routes answer a plain POST with
-    a redirect back), and the ones that cannot be undone ask first, in a disclosure that needs no script. Translate,
-    the AI check and markdown source are htmx alone: the post page asks for this menu with `offer_markdown_source`
-    True, so that says whether the post's body (on its page) or a card's title is what they change. -#}
+{#- A post's More menu (post.post_options). htmx fills the card's disclosure with it; without scripts the "Open the
+    actions" link opens it as a page of its own. The items and who sees each are classic post/post_options.html's; each
+    action that changes something is a real form (the routes answer a plain POST with a redirect back), and the ones
+    that cannot be undone ask first, in a disclosure that needs no script. Translate, the AI check and markdown source
+    are htmx alone: the post page asks for this menu with `offer_markdown_source` True, so that says whether the post's
+    body (on its page) or a card's title is what they change. -#}
 {% extends 'ui/modern/_fragment.html' if request.headers.get('HX-Request') else 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/menu.html' import link, act, swap, group with context %}
 {% block app_content %}
@@ -16,17 +16,15 @@
 {% set pinned = current_user.is_authenticated and post.user_id == current_user.id and pinned_by_me(post) -%}
 {% set can_pin = current_user.is_authenticated and post.user_id == current_user.id and post_pinnable(post) -%}
 {% set v = shown(post) -%}
-{#- Grouped (usability, 2026-12-05): what a reader does with the post, then hiding and blocking, then moderation,
-    and the ones that delete last and apart, not first under the reader's pointer. Each group shows only when it has
-    an item. On a note card (Microblog mode) "Block community" would block the microblogs community, every note in
-    the mode, so it is left out there. -#}
+{#- Deleting comes last and apart, not first under the reader's pointer. On a note card (Microblog mode) "Block
+    community" would block the microblogs community, every note in the mode, so it is left out there. -#}
 {% set signed_in = current_user.is_authenticated -%}
 {% set mine = signed_in and post.user_id == current_user.id -%}
 {% set moderates_all = signed_in and user_access('moderate all communities', current_user.get_id(), on=post) -%}
 {% set note_card = request.args.get('card') == 'note' -%}
 {% set reader -%}
   {% if mine and not post.deleted %}{{ link(url_for('post.post_edit', post_id=post.id), _('Edit')) }}{% endif %}
-  {#- flair and moving are the author's as much as a moderator's: with Edit, not under Moderation #}
+  {#- Flair and moving are the author's as much as a moderator's: with Edit, not under Moderation. #}
   {% if signed_in -%}
   {% if mine or post.community.is_moderator(current_user) or moderates_all -%}
     {% if request.headers.get('HX-Request') %}{{ swap(url_for('post.post_flair_list', post_id=post.id), _('Flair and labels'), '#m-flair-' ~ post.id, get=true) }}
@@ -40,10 +38,10 @@
   {% if not post.deleted %}{{ link(url_for('post.post_share_mastodon', post_id=post.id), _('Share')) }}{% endif %}
   {% if signed_in %}{{ link(url_for('post.post_reminder', post_id=post.id), _('Remind me about this')) }}{% endif %}
   {% if signed_in and not post.deleted %}{{ act(url_for('post.post_thread_mute', post_id=post.id), _('Unmute thread') if post.thread_muted_by(current_user.id) else _('Mute thread')) }}{% endif %}
-  {% if mine and (pinned or can_pin) -%}   {#- P4: pin to one's profile #}
+  {% if mine and (pinned or can_pin) -%}   {#- Unpin stays offered when the post may no longer be pinned. #}
   {% if pinned %}{{ act(url_for('ui.unpin_post', post_id=post.id), _('Unpin from my profile'), hx=true) }}{% else %}{{ act(url_for('ui.pin_post', post_id=post.id), _('Pin to my profile'), hx=true) }}{% endif %}
   {% endif -%}
-  {#- a note card (Microblog mode) has its own Translate button; this one's targets are a teaser's and a post page's #}
+  {#- A note card (Microblog mode) has its own Translate button; this one's targets are a teaser's and a post page's. #}
   {% if signed_in and not note_card and can_translate and not post.deleted and current_user.language_id and post.language_id and (current_user.language_id != (v.language_id or post.language_id) or post.community.always_translate) -%}
     {% set query = '?lang=' ~ v.code if v.others else '' -%}
     {% if on_page %}{{ swap(url_for('post.post_translate', post_id=post.id) ~ query, _('Translate'), '#m-post-body-' ~ post.id) }}

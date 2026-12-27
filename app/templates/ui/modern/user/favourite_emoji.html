@@ -1,15 +1,17 @@
-{#- Favourite emoji (user.user_favourite_emoji; spec 2026-12-10-favourite-emoji): classic user/favourite_emoji.html. Every
-    change is a POST answered with a redirect back; with scripts, the search updates as you type (htmx takes this
-    page's #emoji_search_results). -#}
+{#- Favourite emoji (user.user_favourite_emoji). Every change is a POST answered with a redirect back; with scripts, the
+    search updates as you type (htmx takes this page's #emoji_search_results). -#}
 {% extends 'ui/modern/user/_settings_page.html' %}
 {% from 'ui/modern/_components/settings.html' import section, token with context %}
 
+{# An emoji, its token and the site it comes from. -#}
 {% macro named(emoji) -%}
 <span class="m-row"><img class="custom-emoji" src="{{ emoji.url }}" alt="" loading="lazy" referrerpolicy="no-referrer"> {{ emoji.token }} <span class="m-hint">{{ sources.get(emoji.instance_id) or _('this site') }}</span></span>
 {%- endmacro %}
+{# A button that does `action` to this emoji; `off` disables it. -#}
 {% macro change(emoji, action, text, off=false) -%}
 <button type="submit" name="action" value="{{ action }}" class="m-button m-button-secondary"{% if off %} disabled{% endif %}>{{ text }}<span class="m-visually-hidden"> {{ emoji.token }}</span></button>
 {%- endmacro %}
+{# The hidden inputs each emoji's form sends: the token, which emoji, and the search to come back to. -#}
 {% macro about(emoji) -%}{{ token() }}<input type="hidden" name="emoji_id" value="{{ emoji.id }}"><input type="hidden" name="q" value="{{ query }}">{%- endmacro %}
 {% block settings %}
 <div class="m-settings-sections">

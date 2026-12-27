@@ -1,5 +1,5 @@
-"""Mastodon's entities, built from PieFed's rows (spec 2026-11-07-mastodon-client-api-design §3.2). The fields every
-app decodes are always there; Tusky's decoder, the strictest, fails a whole page on one that is missing (plan W1.0)."""
+"""Mastodon's entities, built from PieFed's rows. The fields every app decodes are always there; Tusky's decoder, the
+strictest, fails a whole page on one that is missing."""
 import re
 
 from flask import has_request_context, request
@@ -13,7 +13,7 @@ from app.utils import get_emoji_replacements, instance_emoji
 from app.emoji_html import emoji_as_text
 
 _SHORTCODE_RE = re.compile(r':[A-Za-z0-9_+-]{1,48}:')
-BLANK_IMAGE = '/static/images/1px.gif'   # what an account without an avatar or header shows: nothing, not our logo
+BLANK_IMAGE = '/static/images/1px.gif'
 
 
 def absolute(url: str | None, fallback: str = BLANK_IMAGE) -> str:
@@ -41,17 +41,17 @@ def _source_fields(user: User) -> list[dict]:
 
 
 def _fields(user: User) -> list[dict]:
-    """Mastodon's fields: the value as HTML (a link as Mastodon writes one), and when this site verified its link
-    (modern UI P4); a remote person's are verified by this site too (P8), never on their server's word."""
+    """Mastodon's fields: the value as HTML (a link as Mastodon writes one), and when this site verified its link; a
+    remote person's are verified by this site too, never on their server's word."""
     return [{'name': field.label, 'value': str(field_html(field.text)),
              'verified_at': timestamp(field.verified_at) if field.verified_at else None}
             for field in user.extra_fields]
 
 
 def custom_emojis(texts: list[str], author: User) -> list[dict]:
-    """Mastodon's CustomEmoji for each `:shortcode:` in `texts` that `author`'s content is drawn with: a remote
-    author's instance's emoji, or every one we know for a local author (allowlist_html's rule; spec
-    2026-12-10-mastodon-custom-emoji). In order of first use, once each."""
+    """Mastodon's CustomEmoji for each `:shortcode:` in `texts` that `author`'s content is drawn with: a remote author's
+    instance's emoji, or every one we know for a local author (allowlist_html's rule). In order of first use, once
+    each."""
     known = instance_emoji(author.instance_id) if not author.is_local() and author.instance_id \
         else get_emoji_replacements()
     found = {}
@@ -81,7 +81,6 @@ def account(user: User, viewer_id: int | None, with_source: bool = False, counts
         'followers_count': profile_privacy.follower_count_shown(user, viewer_id, user.num_followers or 0),
         'following_count': user.num_following or 0, 'statuses_count': (posts or 0) + (comments or 0),
         'last_status_at': None, 'noindex': not user.indexable,
-        # unless the person lists their followers (spec 2026-11-26-profile-privacy)
         'hide_collections': profile_privacy.followers_of(user) != profile_privacy.FOLLOWERS_LIST,
         'roles': [], 'fields': _fields(user),
     }
@@ -92,7 +91,7 @@ def account(user: User, viewer_id: int | None, with_source: bool = False, counts
                             'hide_collections': entity['hide_collections'], 'discoverable': bool(user.searchable),
                             'indexable': bool(user.indexable)}
     if has_request_context() and request.args.get('_pe') == '1':
-        # Pixelfed's extended account: its app badges one "Remote" unless it is `local`
+        # Pixelfed's app badges an account "Remote" unless its extended entity says `local`
         local = user.is_local()
         fetched = user.ap_fetched_at if not local else None
         entity.update({'local': local, 'last_fetched_at': timestamp(fetched) if fetched else None})

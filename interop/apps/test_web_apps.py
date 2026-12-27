@@ -26,6 +26,7 @@ TIMEOUT = 30_000
 
 @pytest.fixture(scope='module')
 def browser():
+    """The headless Chromium every web app runs in."""
     with sync_playwright() as p:
         browser = p.chromium.launch()
         yield browser
@@ -38,7 +39,6 @@ def new_page(browser) -> Page:
     context = browser.new_context(ignore_https_errors=True, viewport={'width': 412, 'height': 915})
     context.set_default_timeout(TIMEOUT)
     page = context.new_page()
-    # what went wrong underneath the screen, written beside a failed step's screenshot
     page.trouble = []
     page.on('console', lambda message: message.type == 'error' and page.trouble.append(f'console: {message.text}'))
     page.on('requestfailed', lambda request: page.trouble.append(
@@ -49,6 +49,8 @@ def new_page(browser) -> Page:
 
 
 def _screenshot(page: Page, name: str):
+    """What steps.run calls on a failed try: it saves the screenshot, the page's console and network trouble, its
+    localStorage and its accessibility tree in the results folder."""
     def capture(step):
         RESULTS.mkdir(parents=True, exist_ok=True)
         page.screenshot(path=str(RESULTS / f'{name}-{step}.png'))
@@ -63,6 +65,7 @@ def _screenshot(page: Page, name: str):
 
 
 def _on_screen(page: Page) -> str:
+    """What the page shows now, for a failure's detail."""
     return page.locator('body').aria_snapshot()[:1500]
 
 
@@ -112,8 +115,8 @@ class Voyager(WebDriver):
     def login(self):
         page = self.page
         page.goto(self.base + '/', wait_until='networkidle')
-        # Ionic can take the tab's click before its router is ready and stay on Posts (2026-11-15, twice in one run,
-        # retry included): click again, a bounded number of times, until the accounts page shows
+        # Ionic can take the tab's click before its router is ready and stay on Posts: click again, a bounded number of
+        # times, until the accounts page shows
         get_started = page.get_by_role('button', name='Get Started')
         for attempt in range(3):
             page.get_by_role('tab', name='piefed.test').click()
@@ -127,7 +130,7 @@ class Voyager(WebDriver):
         page.get_by_role('button', name='Log In', exact=True).click()
         page.get_by_role('searchbox', name='search text').first.fill('piefed.test')
         page.get_by_role('button', name='Next').click()
-        page.get_by_role('button', name='I understand').click()   # "Piefed support is experimental"
+        page.get_by_role('button', name='I understand').click()
         page.get_by_role('textbox', name='Username or email').fill(ALICE[0])
         page.get_by_role('textbox', name='Password').fill(ALICE[1])
         page.get_by_role('button', name='Confirm').click()
@@ -289,7 +292,6 @@ class Voyager(WebDriver):
         self._post(self.world['seed'])
         page.get_by_role('button', name='More options').locator('visible=true').last.click()
         self._sheet('Report')
-        # its reasons sheet ("Report Post"): a reason, which it sends at once
         page.get_by_role('dialog', name='Report Post').get_by_role('button', name='Breaks Community Rules').click()
         checks.reported_post(self.world['alice_id'], self.world['seed']['id'])
         return 'reported the seeded post; its moderators have the report'
@@ -328,7 +330,7 @@ class Voyager(WebDriver):
 
     def find_community(self):
         self._go(f'/search/communities/{JOIN_COMMUNITY}')
-        self.page.locator(f'a[href$="/c/{JOIN_COMMUNITY}"]').locator('visible=true').first.click()   # the result
+        self.page.locator(f'a[href$="/c/{JOIN_COMMUNITY}"]').locator('visible=true').first.click()
         expect(self.page.get_by_text(JOIN_TITLE).locator('visible=true').first).to_be_visible()
         return f'its community search finds {JOIN_COMMUNITY}, which opens'
 
@@ -337,7 +339,7 @@ class Voyager(WebDriver):
         page = self.page
         self._menu('/posts/piefed.test/c/apps', 'Submit Post')
         modal = page.locator('ion-modal.show-modal')
-        modal.get_by_text(kind, exact=True).click()   # it opens on Media
+        modal.get_by_text(kind, exact=True).click()
         fields = modal.locator('input:not([type=hidden]):not([type=file]):visible')
         fields.first.fill(title)
         if url:
@@ -390,7 +392,7 @@ class Voyager(WebDriver):
             return 'its first try deleted the post; PieFed has removed it'
         self._own_post_menu()
         self._sheet('Delete')
-        confirm = page.get_by_role('button', name='Delete Post').locator('visible=true')   # its confirming sheet
+        confirm = page.get_by_role('button', name='Delete Post').locator('visible=true')
         confirm.last.wait_for(timeout=15_000)
         confirm.last.click()
         checks.post_gone(self.created['id'])
@@ -415,7 +417,7 @@ class Voyager(WebDriver):
             return f"its first try removed dora's post from {MOD_COMMUNITY}; PieFed has removed it"
         self._post(self.world['mod_post'], MOD_COMMUNITY)
         page.get_by_role('button', name='Moderator actions').locator('visible=true').first.click()
-        self._sheet('Remove')   # it removes at once
+        self._sheet('Remove')
         checks.post_gone(self.world['mod_post']['id'])
         return f"removed dora's post from {MOD_COMMUNITY} as its moderator; PieFed has removed it"
 
@@ -506,14 +508,13 @@ class Blorp(WebDriver):
         page = self.page
         page.goto(self.base + '/create_post', wait_until='networkidle')
         page.get_by_role('button', name=re.compile(r'@piefed\.test \d+ members')).first.click()
-        # its community picker, a dialog of buttons ("a apps@piefed.test 1 members")
         page.get_by_role('textbox', name='Search communities').fill('apps')
         page.get_by_role('button', name=re.compile(r'^a apps@piefed\.test ')).locator('visible=true').first.click()
         page.get_by_role('radio', name=kind).check()
         page.get_by_role('textbox', name='Title').fill(title)
         if url:
             page.get_by_role('textbox', name=re.compile('URL|Link', re.I)).first.fill(url)
-        if image:   # Image mode's button opens the file picker; the picture uploads at once, and shows when it has
+        if image:
             # its Image button is the label of a hidden file input, which takes the file directly; it uploads at once
             with page.expect_response(lambda r: '/upload' in r.url and r.request.method == 'POST', timeout=60_000):
                 page.locator('input[type=file][accept^="image"]').first.set_input_files(
@@ -600,7 +601,7 @@ class Blorp(WebDriver):
             except PlaywrightTimeout:
                 self.page.reload(wait_until='networkidle')
         joined.click()
-        self.page.get_by_role('alertdialog').get_by_role('button', name='Leave').click()   # it asks first
+        self.page.get_by_role('alertdialog').get_by_role('button', name='Leave').click()
         checks.not_member(self.world['alice_id'], self.world['join_community']['id'])
         return f'left {JOIN_COMMUNITY}; PieFed has her membership gone'
 
@@ -651,15 +652,15 @@ class Blorp(WebDriver):
     def home(self):
         page = self.page
         page.goto(self.base + '/home', wait_until='networkidle')
-        page.get_by_role('button', name=re.compile(r'^All')).first.click()   # its listing: All, Local, Subscribed
-        page.get_by_text('Subscribed', exact=True).locator('visible=true').last.click()   # its listing's sheet
+        page.get_by_role('button', name=re.compile(r'^All')).first.click()
+        page.get_by_text('Subscribed', exact=True).locator('visible=true').last.click()
         expect(page.get_by_text(SEED_TITLE).first).to_be_visible()
         return 'its home, set to Subscribed, shows the seeded post'
 
     def search(self):
         page = self.page
         page.goto(self.base + '/home/s', wait_until='networkidle')
-        field = page.locator('input:not([type=hidden])').locator('visible=true').first   # its search bar (cmdk)
+        field = page.locator('input:not([type=hidden])').locator('visible=true').first
         field.fill(SEED_TITLE[:20])
         field.press('Enter')
         expect(page.get_by_text(SEED_TITLE).locator('visible=true').first).to_be_visible()
@@ -668,8 +669,8 @@ class Blorp(WebDriver):
     def find_community(self):
         page = self.page
         page.goto(self.base + '/home/s', wait_until='networkidle')
-        page.get_by_text('Communities', exact=True).locator('visible=true').first.click()   # its kinds' chips
-        field = page.locator('input:not([type=hidden])').locator('visible=true').first   # its search bar (cmdk)
+        page.get_by_text('Communities', exact=True).locator('visible=true').first.click()
+        field = page.locator('input:not([type=hidden])').locator('visible=true').first
         field.fill(JOIN_COMMUNITY)
         field.press('Enter')
         page.get_by_text(re.compile(f'{JOIN_COMMUNITY}')).locator('visible=true').first.click()
@@ -749,7 +750,7 @@ class Blorp(WebDriver):
         page = self.page
         page.goto(self.base + '/communities', wait_until='networkidle')
         page.get_by_text('Multi Community Feeds').locator('xpath=../..').get_by_role('link', name='Show more').click()
-        expect(page.get_by_text('Feeds', exact=True).locator('visible=true').first).to_be_visible()   # its chip
+        expect(page.get_by_text('Feeds', exact=True).locator('visible=true').first).to_be_visible()
         page.locator(f'a[href*="{FEED}"]').locator('visible=true').last.click()
         expect(page.get_by_text(POLL_TITLE).first).to_be_visible()
         return 'the feed apps-feed shows a post of apps_more'
@@ -882,14 +883,14 @@ class Photon(WebDriver):
             page.get_by_role('textbox', name='URL').fill(url)
         if body:
             page.get_by_role('textbox', name='What do you have to say?').fill(body)
-        if image:   # its Upload image dialog holds a file input, and Upload sends the picture
+        if image:
             page.get_by_role('button', name='Upload image').click()
             dialog = page.get_by_role('dialog')
             dialog.locator('input[type=file]').set_input_files(
                 files=[{'name': f'{title}.png', 'mimeType': 'image/png', 'buffer': png(320, 240)}])
             dialog.get_by_role('button', name='Upload').click()
             expect(dialog).to_be_hidden()
-        if language:   # Set language shows a select of languages
+        if language:
             page.get_by_role('button', name='Set language').click()
             page.get_by_role('combobox', name='Language').select_option(label=language)
         page.get_by_role('button', name='Submit').last.click()
@@ -931,7 +932,7 @@ class Photon(WebDriver):
     def delete_post(self):
         if checks.rows('SELECT 1 FROM post WHERE id = %s AND deleted = true', self.created['id']):
             return 'its first try deleted the post; PieFed has removed it'
-        self._menu(self._post(self.created), '^delete')   # it deletes at once
+        self._menu(self._post(self.created), '^delete')
         checks.post_gone(self.created['id'])
         return 'deleted its post; PieFed has removed it'
 
@@ -1111,7 +1112,7 @@ class Photon(WebDriver):
 
 
 def piefed_consent(page: Page):
-    """PieFed's half of an OAuth login (plan W0.2): its login page, as alice, then the consent page's Allow."""
+    """PieFed's half of an OAuth login: its login page, as alice, then the consent page's Allow."""
     page.wait_for_url(lambda url: 'piefed.test/auth/login' in url or 'piefed.test/oauth/authorize' in url)
     if '/auth/login' in page.url:
         page.get_by_role('textbox', name='User name').fill(ALICE[0])
@@ -1130,6 +1131,7 @@ HOLDS_ACCOUNT = """(name) => {
 
 
 def holds_account(page: Page, name: str):
+    """Wait until the page's localStorage holds the account `name`: a Mastodon app is then signed in."""
     page.wait_for_function(HOLDS_ACCOUNT, arg=name, timeout=TIMEOUT)
 
 
@@ -1217,7 +1219,7 @@ class Phanpy(WebDriver):
 
     def thread(self):
         self._status(self.world['seed'])
-        self.page.get_by_role('button', name=re.compile('^Comments')).first.click()   # its replies, folded
+        self.page.get_by_role('button', name=re.compile('^Comments')).first.click()
         expect(self.page.get_by_text(loose(DORA_COMMENT)).first).to_be_visible()
         return "the seeded post's thread shows dora's comment"
 
@@ -1333,7 +1335,6 @@ class Phanpy(WebDriver):
 
     def _profile(self, name: str):
         self._go(f'/search?q={name}&type=accounts')
-        # it opens the account in a sheet over the search: Follow, More, and the account's posts
         self.page.get_by_role('link', name=re.compile(f'^{name} @{name}')).first.click(force=True, timeout=60_000)
         expect(self.page.get_by_role('button', name='Close').locator('visible=true').first).to_be_visible()
 
@@ -1353,7 +1354,7 @@ class Phanpy(WebDriver):
         page = self.page
         self._profile('dora')
         page.get_by_role('button', name=re.compile('^(Following|Unfollow)')).first.click()
-        page.get_by_role('menuitem', name=re.compile('^Unfollow @dora')).click()   # its confirmation
+        page.get_by_role('menuitem', name=re.compile('^Unfollow @dora')).click()
         checks.not_follows(self.world['alice_id'], self.world['dora_id'])
         return 'unfollowed dora; PieFed has no follow'
 
@@ -1378,7 +1379,6 @@ class Phanpy(WebDriver):
         self._profile(name)
         page.get_by_role('button', name='More', exact=True).locator('visible=true').last.click()
         page.get_by_role('menuitem', name=re.compile(item)).first.click()
-        # then its confirmation or choice, a menu item too: Block @gus? / a mute's length
         then = page.get_by_role('menuitem', name=re.compile(r'(\?$|indefinite|forever|hour)', re.I)).locator('visible=true')
         then.first.click()
 
@@ -1426,14 +1426,13 @@ class Phanpy(WebDriver):
         return 'logged in as alice through OAuth'
 
     def lists(self):
-        # c/apps, which alice joined, is one of her lists (plan W1.2, ruling M2); only comments are added to it, so
+        # c/apps, which alice joined, is one of her lists; only comments are added to it, so
         # the seeded post leads it
         self._go(f"/l/{self.world['community']['id']}")
         expect(self.page.get_by_text(SEED_TITLE).first).to_be_visible()
         return 'the c/apps list shows the seeded post'
 
     def reply(self):
-        # the seeded post's thread, its reply, the marker
         page, text = self.page, marker('phanpy-web')
         # the seeded post's own page: in the list its item's link is covered by its content against a click, and a
         # reply's item quotes the seeded post's title too
@@ -1545,7 +1544,7 @@ class Elk(WebDriver):
         if warning:
             page.get_by_role('button', name=re.compile('content warning', re.I)).locator('visible=true').first.click()
             page.get_by_role('textbox', name=re.compile('warning', re.I)).locator('visible=true').first.fill(warning)
-        if media:   # its attach button opens the file chooser; it uploads at once (/api/v2/media)
+        if media:
             with page.expect_response(lambda r: re.search(r'/api/v[12]/media', r.url), timeout=60_000):
                 with page.expect_file_chooser() as chooser:
                     self._tap(page.get_by_role('button', name='Add images, a video or an audio file'))
@@ -1787,7 +1786,7 @@ class Elk(WebDriver):
         self._tap(page.get_by_role('menuitem', name=re.compile('^Report')).or_(
             page.get_by_role('button', name=re.compile('^Report'))).locator('visible=true').first)
 
-        def send():   # its report wizard: what is wrong (It's spam), Next past the posts and the comments, Submit Report
+        def send():
             page.get_by_text("It's spam").locator('visible=true').first.wait_for(timeout=60_000)
             self._tap(page.get_by_text("It's spam").locator('visible=true').first)
             for _ in range(4):
@@ -1922,7 +1921,7 @@ def test_explore(world, browser, baseline, name):
                     page.keyboard.press('Escape')
                 except Exception:
                     pass
-    if name == 'phanpy-web':   # dora's profile, reached from the search, and its menu
+    if name == 'phanpy-web':
         try:
             page.goto(app['web'] + '/#/search?q=dora', wait_until='domcontentloaded')
             page.get_by_role('link', name=re.compile('^dora @dora')).first.click(timeout=15_000)

@@ -121,8 +121,8 @@ def _retryable_status(status_code: int) -> bool:
     return status_code == 429 or status_code >= 500
 
 
-# An inbox that answered 410 Gone is remembered under this prefix and its URI: only that inbox stops getting
-# deliveries, not its instance (owner decision 2026-12-12). Losing the Redis key costs one more delivery.
+# An inbox that answered 410 Gone is remembered under this prefix and its URI: only that inbox stops getting deliveries,
+# not its instance. Losing the Redis key costs one more delivery.
 GONE_INBOX_PREFIX = 'gone-inbox:'
 
 
@@ -146,8 +146,8 @@ def inbox_gone(uri: str) -> bool:
 def publish_async_posts(signed: list) -> None:
     """Hand `signed` deliveries of one activity, each a (url, headers, body) of HttpSignature.signed_request(...,
     send_via_async=True), to the piefed_notifs service over Redis, which POSTs them without retry. Deliveries to our
-    own domains (plan C4) and to gone inboxes are left out, and nothing is sent when the activity's actor is not on a
-    domain of ours.
+    own domains and to gone inboxes are left out, and nothing is sent when the activity's actor is not on a domain of
+    ours.
     """
     if signed:
         body = json.loads(signed[0][2])   # one activity, the same body for every inbox
@@ -181,11 +181,12 @@ def post_request(uri: str, body: dict | None, private_key: str, key_id: str,
                  method: Literal["get", "post"] = "post", timeout: int = 10, retries: int = 0):
     session = get_task_session()
     try:
-        if refused_outbound(body, uri, session):   # nothing local-only leaves, nor a queued retry of it
+        # Checked here too, so that a queued retry of something local-only never leaves
+        if refused_outbound(body, uri, session):
             return
         if is_hosted_uri(uri):
-            # One of our own domains (plan C4): its activity was stored directly, so it is never posted to ourselves
-            # over the network, nor is a queued retry of it
+            # One of our own domains: its activity was stored directly, so it is never posted to ourselves over the
+            # network
             session.add(ActivityPubLog(direction='out', result='failure',
                                        activity_type=body.get('type', '') if isinstance(body, dict) else '',
                                        activity_id=body.get('id') if isinstance(body, dict) else None,
@@ -194,7 +195,7 @@ def post_request(uri: str, body: dict | None, private_key: str, key_id: str,
             session.commit()
             return
         if not isinstance(body, dict) or not body.get('id'):
-            # Nothing a peer could accept: log it as a failure rather than raise with no log row (D768)
+            # Nothing a peer could accept: logged as a failure rather than raised with no log row
             session.add(ActivityPubLog(direction='out', activity_type='', result='failure',
                                        activity_json=json.dumps(body),
                                        exception_message=f'no activity id, not sent: {uri}'))
@@ -208,7 +209,7 @@ def post_request(uri: str, body: dict | None, private_key: str, key_id: str,
                                        exception_message=f'actor not on a domain of ours, not sent: {uri}'))
             session.commit()
             return
-        if uri and inbox_gone(uri):   # the inbox answered 410 Gone before: nothing more goes to it
+        if uri and inbox_gone(uri):
             session.add(ActivityPubLog(direction='out', result='failure', activity_type=body.get('type', ''),
                                        activity_id=body['id'], activity_json=json.dumps(body),
                                        exception_message=f'inbox gone (410), not sent: {uri}'))
@@ -232,7 +233,7 @@ def post_request(uri: str, body: dict | None, private_key: str, key_id: str,
                 result = double_knock(uri, lambda signature_format: HttpSignature.signed_request(
                     uri, body, private_key, key_id, content_type, method, timeout, signature_format=signature_format))
                 http_status_code = result.status_code
-                record_delivery(uri, str(result.status_code), result.text)   # the outbound delivery alert's count
+                record_delivery(uri, str(result.status_code), result.text)
                 if not 200 <= result.status_code < 300:   # every 2xx is a success (RFC 9110 section 15.3)
                     log.result = 'failure'
                     log.exception_message = f'{result.status_code}: {result.text:.100}' + ' - '
@@ -246,8 +247,7 @@ def post_request(uri: str, body: dict | None, private_key: str, key_id: str,
                     elif 'community_has_no_followers' in result.text:
                         fix_local_community_membership(uri, private_key, session)
                     elif result.status_code == 400 and 'person_is_banned_from_site' in result.text:
-                        # D1379: the phrase may come in a body that is not JSON, and raising here would skip
-                        # `result.close()`
+                        # The phrase may come in a body that is not JSON, and raising here would skip `result.close()`
                         try:
                             banned_json = result.json()
                         except Exception:
@@ -255,12 +255,11 @@ def post_request(uri: str, body: dict | None, private_key: str, key_id: str,
                         if banned_json is not None:
                             process_banned_message(banned_json, furl(uri).host, session)
                     elif result.status_code == 410:
-                        # Gone is about the inbox, not its instance (RFC 9110 section 15.5.11; owner decision
-                        # 2026-12-12). A PieFed instance closed for good answers 410 at its shared inbox, so that
-                        # stops its deliveries too.
+                        # Gone is about the inbox, not its instance (RFC 9110 section 15.5.11). A PieFed instance closed
+                        # for good answers 410 at its shared inbox, so that stops its deliveries too.
                         mark_inbox_gone(uri)
                         session.query(SendQueue).filter_by(destination=uri).delete()
-                    elif result.status_code == 418:    # an instance refusing us for good: never send to it again
+                    elif result.status_code == 418:    # an instance refusing us for good
                         existing_instance = session.query(Instance).filter_by(domain=furl(uri).host).first()
                         if existing_instance:
                             existing_instance.gone_forever = True
@@ -279,8 +278,8 @@ def post_request(uri: str, body: dict | None, private_key: str, key_id: str,
                 if current_app.debug:
                     current_app.logger.error(f'Exception while sending post to {uri}')
                 http_status_code = 404
-                # couldn't connect, DNS, timeout etc - signed_request re-raises all of these as httpx.HTTPError. Not a
-                # request httpx refused to send (RequestNotSendable): a retry would be refused the same way.
+                # signed_request re-raises connection, DNS and timeout errors as httpx.HTTPError. RequestNotSendable is
+                # not one to retry: httpx would refuse it the same way
                 transport_failure = isinstance(e, httpx.HTTPError) and not isinstance(e, RequestNotSendable)
                 if not isinstance(e, RequestNotSendable):   # one we refused to send asked no peer anything
                     record_delivery(uri, 'timeout' if isinstance(e, httpx.TimeoutException) else 'error', str(e))
@@ -314,7 +313,7 @@ def post_request(uri: str, body: dict | None, private_key: str, key_id: str,
 
 
 def process_banned_message(banned_json, instance_domain: str, session):
-    """Record for a day that the instance `instance_domain` has banned one of the users stored here (D1379).
+    """Record for a day that the instance `instance_domain` has banned one of the users stored here.
 
     `banned_json` is the body of a peer's `400 person_is_banned_from_site`, so it is untrusted: one that names no
     known actor is ignored, and nothing is fetched or created for it.
@@ -323,7 +322,7 @@ def process_banned_message(banned_json, instance_domain: str, session):
                      else None)
     if actor is None:
         return
-    # only one stored here: the message is the peer's, so nothing is fetched or created for it
+    # The message is the peer's, so nothing is fetched or created for it
     if validate_remote_actor(actor.strip()) and (banned_person := find_actor_by_url(actor.strip())):
         instance = session.query(Instance).filter(Instance.domain == instance_domain.lower()).first()
         if instance:
@@ -351,12 +350,12 @@ def signed_get_request(uri: str, private_key: str, key_id: str, content_type: st
     `content_type` and `method` are ignored, kept for the callers' sake. A URI on a domain of ours is not fetched and
     answers HOSTED_FETCH_STATUS. Raises ValueError for a URI the signer refuses, httpx.HTTPError on transport failure.
     """
-    if is_hosted_uri(uri):   # one of our own domains (plan C4): never fetched over HTTP; a non-200 like any miss
+    if is_hosted_uri(uri):
         current_app.logger.info(f'hosted domain, not fetched: {uri}')
         return httpx.Response(HOSTED_FETCH_STATUS)
 
     def send(signature_format: str) -> httpx.Response:
-        # send_via_async: sign only; the GET itself goes through _capped_get's cap and deadline
+        # send_via_async signs only; the GET itself goes through _capped_get's cap and deadline
         _uri, headers, _body = HttpSignature.signed_request(uri, None, private_key, key_id, content_type, method='get',
                                                             timeout=timeout, send_via_async=True,
                                                             signature_format=signature_format)
@@ -373,13 +372,13 @@ def signed_get_capped(uri: str, private_key: str, key_id: str, max_bytes: int,
     The signature format alternates once on a 401, as in double_knock, so it takes at most 2 * max_seconds. A URI on a
     domain of ours is not fetched and answers HOSTED_FETCH_STATUS. Raises httpx.HTTPError on transport failure.
     """
-    if is_hosted_uri(uri):   # one of our own domains (plan C4): never fetched over HTTP
+    if is_hosted_uri(uri):
         current_app.logger.info(f'hosted domain, not fetched: {uri}')
         return HOSTED_FETCH_STATUS, None
     domain = host_of(uri)
 
     def send(signature_format: str) -> tuple[int, bytes | None]:
-        # send_via_async: sign only; the GET itself goes through get_request_capped's cap and deadline
+        # send_via_async signs only; the GET itself goes through get_request_capped's cap and deadline
         _uri, headers, _body = HttpSignature.signed_request(uri, None, private_key, key_id, method='get',
                                                             send_via_async=True, signature_format=signature_format)
         return get_request_capped(uri, max_bytes, headers=headers, max_seconds=max_seconds)
@@ -395,14 +394,13 @@ def signed_get_capped(uri: str, private_key: str, key_id: str, max_bytes: int,
     return status, body
 
 
-# pyld's default loader fetches every @context over the network, uncached and
-# with no timeout, at a URL the sender chose; serve bundled copies instead.
+# pyld's default loader fetches every @context over the network, uncached and with no timeout, at a URL the sender chose
 jsonld.set_document_loader(ld_document_loader)
 
 
 def parse_signature_header(signature: str | None) -> dict[str, str]:
-    """The Signature header's parts, keyed by lowercased name -- the one parser for it (D768), read by
-    parse_signature for verification and by signature_part for the (created)/(expires) pseudo-headers."""
+    """The Signature header's parts, keyed by lowercased name -- the one parser for it, read by parse_signature for
+    verification and by signature_part for the (created)/(expires) pseudo-headers."""
     parts = {}
     for part in (signature or '').split(','):
         # maxsplit=1, or a base64 value loses its padding and a keyId loses its
@@ -419,8 +417,8 @@ def signature_part(signature, key):
     return parse_signature_header(signature).get(key, '')
 
 
-# The headers an inbound signature must cover (S2.1). A POST without a signed digest lets the body be swapped;
-# without (request-target) or host a signature can be replayed against another endpoint or instance.
+# The headers an inbound signature must cover. A POST without a signed digest lets the body be swapped; without
+# (request-target) or host a signature can be replayed against another endpoint or instance.
 POST_REQUIRED = frozenset({'(request-target)', 'host', 'date', 'digest'})
 GET_REQUIRED = frozenset({'(request-target)', 'host', 'date'})
 
@@ -444,6 +442,7 @@ CAVAGE_TO_RFC9421 = {'(request-target)': {'@method', '@target-uri'}, 'host': {'@
 
 
 def _rfc9421_required(required: frozenset[str]) -> frozenset[str]:
+    """The RFC 9421 components that must be covered where a cavage signature must cover `required`."""
     return frozenset().union(*(CAVAGE_TO_RFC9421[name] for name in required))
 
 
@@ -454,7 +453,7 @@ def raw_request_target(request, with_query: bool = True) -> str:
     """
     raw = request.environ.get('RAW_URI') or request.environ.get('REQUEST_URI')
     if raw:
-        if not raw.startswith('/'):   # absolute-form (RFC 9112 section 3.2.2): only its path and query
+        if not raw.startswith('/'):
             parts = urlsplit(raw)
             raw = (parts.path or '/') + (f'?{parts.query}' if parts.query else '')
         path, _, query = raw.partition('?')
@@ -464,11 +463,11 @@ def raw_request_target(request, with_query: bool = True) -> str:
 
 
 def _target_uri(request) -> str:
-    """The URI an RFC 9421 signer must have signed: the base address of the federating domain the request names (each
-    is an ActivityPub server, plan C3), then the path and query.
+    """The URI an RFC 9421 signer must have signed: the base address of the federating domain the request names (each is
+    an ActivityPub server), then the path and query.
 
     Any other Host, a local-only domain's (the onion) among them, gets SERVER_URL's: a signature made for another
-    instance and replayed here with that Host must not verify (R-HOSTPIN).
+    instance and replayed here with that Host must not verify.
     """
     path = raw_request_target(request)
     storefront = domain_for_host(request.host)
@@ -488,10 +487,9 @@ def _authority(value: str) -> str:
 
 
 def _check_signed_host(request) -> None:
-    """Raise VerificationError when the Host a cavage signature signs is not a federating domain of ours (plan C3), so
-    a request signed for another instance cannot be replayed here (R-HOSTPIN). The primary domain is SERVER_NAME, port
-    included; the stored domains are bare hosts.
-    """
+    """Raise VerificationError when the Host a cavage signature signs is not a federating domain of ours, so a request
+    signed for another instance cannot be replayed here. The primary domain is SERVER_NAME, port included; the stored
+    domains are bare hosts."""
     host = _authority(request.headers.get('Host', ''))
     ours = {_authority(current_app.config['SERVER_NAME'])} | \
         {row.domain for row in domain_rows() if row.federates and not row.is_primary}
@@ -499,7 +497,6 @@ def _check_signed_host(request) -> None:
         raise VerificationError(f'Signed host {request.headers.get("Host", "")} is not this instance')
 
 
-# Where HttpSignature.verify_request leaves the time a verified signature covers (signed_at)
 SIGNED_AT_ENVIRON = 'piefed.signed_at'
 
 
@@ -527,7 +524,7 @@ def is_rfc9421(request) -> bool:
     return 'signature-input' in request.headers
 
 
-# A signer whose signature fails gets at most one key refetch in this many seconds (S2.3)
+# Per signer, so that bad signatures cannot make this server fetch keys without end
 KEY_REFETCH_SECONDS = 300
 
 
@@ -538,15 +535,18 @@ def request_key_id(request) -> str | None:
     return parse_signature_header(request.headers.get('Signature')).get('keyid') or None
 
 
-# The HTTP signature formats this instance can send (S5). A peer's preference is learned by double-knocking.
+# A peer's preference is learned by double_knock
 SIGNATURE_FORMATS = ('cavage', 'rfc9421')
 
 
 def _other_signature_format(signature_format: str) -> str:
+    """The format double_knock tries after a 401."""
     return 'rfc9421' if signature_format == 'cavage' else 'cavage'
 
 
 def _instance_signature_format(domain: str) -> str:
+    """The signature format `domain` last accepted, cavage until one is learned. Uses a session of its own, closed
+    before the request it is for."""
     session = get_task_session()
     try:
         stored = session.query(Instance.signature_format).filter_by(domain=domain).scalar()
@@ -556,6 +556,7 @@ def _instance_signature_format(domain: str) -> str:
 
 
 def _remember_signature_format(domain: str, signature_format: str) -> None:
+    """Keep the signature format `domain` accepted, for the next request to it."""
     session = get_task_session()
     try:
         session.query(Instance).filter_by(domain=domain).update({'signature_format': signature_format})
@@ -595,7 +596,7 @@ def _fetch_actor_key(actor_url: str) -> str | None:
         if response.status_code != 200:
             return None
         return public_key_pem(response.json())
-    except ValueError:   # JSONDecodeError
+    except ValueError:
         return None
     finally:
         response.close()
@@ -654,14 +655,13 @@ def verify_with_key_refresh(request, actor, required: frozenset[str] = frozenset
 
 
 def _host_header(uri_parts) -> str:
-    """The Host header for a request to `uri_parts` (urlparse's): lowercase, an IPv6 literal in brackets, the port
-    only when it is not the scheme's default. A cavage signature signs it, so it must equal what httpx sends.
-    ValueError for a bad port.
-    """
+    """The Host header for a request to `uri_parts` (urlparse's): lowercase, an IPv6 literal in brackets, the port only
+    when it is not the scheme's default. A cavage signature signs it, so it must equal what httpx sends. ValueError for
+    a port that is no number or out of range."""
     host = uri_parts.hostname or ''
     if ':' in host:
         host = f'[{host}]'
-    port = uri_parts.port   # ValueError when out of range or not a number
+    port = uri_parts.port
     if port is not None and (uri_parts.scheme, port) not in (('https', 443), ('http', 80)):
         host = f'{host}:{port}'
     return host
@@ -782,7 +782,7 @@ class HttpSignature:
             raise VerificationError(
                 f"Missing item from details (have: {key_names}, error: {e})"
             )
-        except ValueError:   # binascii.Error for bad padding, a plain ValueError for non-ASCII
+        except ValueError:
             raise VerificationFormatError("Signature is not valid base64")
         if not signature_details["headers"]:
             raise VerificationFormatError("Signature headers list nothing")
@@ -853,7 +853,7 @@ class HttpSignature:
                 continue
             try:
                 expected = base64.b64decode(encoded.strip(), validate=True)
-            except ValueError:   # binascii.Error
+            except ValueError:
                 raise VerificationFormatError("Digest is incorrect")
             if expected != hasher(body).digest():
                 raise VerificationFormatError("Digest is incorrect")
@@ -955,7 +955,7 @@ class HttpSignature:
         if "host" in signed:
             _check_signed_host(request)
         _check_required(signed, required, signature_details["keyid"], enforce)
-        if "date" in signed:   # an uncovered Date is the sender's say-so: no signed time
+        if "date" in signed:   # an uncovered Date is the sender's say-so
             request.environ[SIGNED_AT_ENVIRON] = http_date_seconds(request.headers.get("date"))
         return True
 
@@ -985,7 +985,8 @@ class HttpSignature:
         # Create the core header field set
         uri_parts = urlparse(uri)
         date_string = http_date()
-        target = f"{uri_parts.path}?{uri_parts.query}" if uri_parts.query else uri_parts.path   # draft-cavage 2.3
+        # The query is signed too (draft-cavage 2.3)
+        target = f"{uri_parts.path}?{uri_parts.query}" if uri_parts.query else uri_parts.path
         headers = {
             "(request-target)": f"{method.lower()} {target}",   # the method lowercased (draft-cavage 2.3)
             "Host": _host_header(uri_parts),
@@ -996,7 +997,7 @@ class HttpSignature:
             if '@context' not in body:  # add a default json-ld context if necessary
                 body['@context'] = default_context()
             body_bytes = json.dumps(body).encode("utf8")
-            if signature_format == 'cavage':  # RFC 9421 sends Content-Digest instead (P5)
+            if signature_format == 'cavage':  # RFC 9421 sends Content-Digest instead
                 headers["Digest"] = cls.calculate_digest(body_bytes)
             headers["Content-Type"] = content_type
         else:
@@ -1007,7 +1008,7 @@ class HttpSignature:
             headers["Accept"] = AP_FETCH_ACCEPT
         if signature_format == 'rfc9421':
             del headers["(request-target)"]
-            # Sign the target URI exactly as it goes on the wire: httpx never sends a fragment
+            # httpx never sends a fragment, so none is signed
             headers.update(rfc9421.sign(method, uri_parts._replace(fragment='').geturl(),
                                         body_bytes if body is not None else None, private_key, key_id))
         else:
@@ -1060,8 +1061,8 @@ class HttpSignature:
                 # Convert to a more generic error we handle
                 raise httpx.HTTPError(f"HTTP Exception for {ex.request.url} - {ex}") from None
 
-            # A 4xx answer must be returned, not raised: post_request reads its status and body to learn that a peer
-            # or its inbox is gone (D1322)
+            # A 4xx answer must be returned, not raised: post_request reads its status and body to learn that a peer or
+            # its inbox is gone
             return response
 
 
@@ -1125,8 +1126,7 @@ class LDSignature:
         # Read from the expanded options, not the `expires` key: every alias (`expiration`, ...) hashes the same
         try:
             expanded = jsonld.expand(options)
-        # ValueError: pyld's own, for a relative context IRI. No RecursionError: the section is at most
-        # LD_MAX_NESTING_DEPTH deep
+        # ValueError: pyld's own, for a relative context IRI
         except (jsonld.JsonLdError, ValueError):
             raise VerificationFormatError("Invalid signature section")
         for node in expanded:
@@ -1137,8 +1137,7 @@ class LDSignature:
                         expires = expires.astimezone(timezone.utc).replace(tzinfo=None)
                     expired = expires + LD_SIGNATURE_EXPIRY_SKEW < utcnow()
                 except (KeyError, TypeError, ValueError, OverflowError):
-                    # OverflowError: a time at the edge of the datetime range (hour 24 of 9999-12-31, year 1
-                    # or 9999 moved to UTC, the skew added past 9999)
+                    # OverflowError: a time at the edge of the datetime range
                     raise VerificationFormatError("Invalid signature expiry")
                 if expired:
                     raise VerificationError("Signature expired")
@@ -1168,7 +1167,7 @@ class LDSignature:
             )
         except InvalidSignature:
             raise VerificationError("Signature mismatch")
-        # What produced no triple was not signed: pyfedi must not read it (R-LDDOWNGRADE)
+        # What produced no triple was not signed, so pyfedi must not read it
         strip_empty_values(document)
 
     @classmethod

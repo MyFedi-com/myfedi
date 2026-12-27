@@ -1,6 +1,6 @@
-{#- The home feed's posts: the page's list, and what the auto-reload asks for (main.index with ?fragment=1; plan P1
-    task 6). Pinned instance posts first, then the feed; an empty feed says what to do next. Under New, a member's own
-    views mark where new ends: "You're caught up" before the first post from before their last visit (calm reading §3). -#}
+{#- The home feed's posts: included by index.html, and what the auto-reload asks for (main.index with ?fragment=1).
+    Pinned instance posts first, then the feed; an empty feed says what to do next. Under New, a member's own views mark
+    where new ends: "You're caught up" before the first post from before their last visit. -#}
 {% for post in instance_stickies -%}
   {% include 'ui/modern/post/_post_teaser.html' %}
 {% endfor -%}

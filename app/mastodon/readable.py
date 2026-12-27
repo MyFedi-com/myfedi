@@ -20,7 +20,7 @@ def readable(row, viewer_id: int | None) -> bool:
 def archived_readable(row, viewer_id: int | None) -> bool:
     """Whether `row` is a post its author, the viewer, deleted themselves (Pixelfed's archive,
     app.mastodon.pixelfed_own), readable to them as it would be undeleted: hidden here, unpublished and private
-    communities refuse it as `readable` does. A moderator's removal is not the author's to see or undo (D421)."""
+    communities refuse it as `readable` does. A moderator's removal is not the author's to see or undo."""
     if viewer_id is None or not isinstance(row, Post) or not row.deleted or row.user_id != viewer_id or \
             row.deleted_by != viewer_id:
         return False
@@ -28,6 +28,7 @@ def archived_readable(row, viewer_id: int | None) -> bool:
 
 
 def _open_to(row, viewer_id: int | None) -> bool:
+    """What `readable` and `archived_readable` both ask, deletion aside. Any failure is a refusal."""
     if hidden_here(row, viewer_id is not None):
         return False
     try:

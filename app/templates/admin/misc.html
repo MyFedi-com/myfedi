@@ -58,7 +58,7 @@
             <h3>{{ _('Registration') }}</h3>
             {{ tenant_field(form.registration_mode, tenant, editable, inherited, instance_wide, needs, {'data_referral_prompt': _('Enter your referral code')}) }}
             {% if form.paid_membership %}
-            {# A sister domain's own: whether and how its members pay (plan S4, S24), never the default domain's #}
+            {# A sister domain's own: whether and how its members pay, never the default domain's #}
             <p>{{ _("Whether this domain's members pay, and what for, are this domain's own: never the default domain's.") }}</p>
             {{ f(form.paid_membership) }}
             {{ f(form.referral_codes) }}

@@ -1,14 +1,14 @@
 """A page's <title> and <meta name="description">, as search engines read them.
 
-Search engines flag a title under 15 characters and a description outside DESCRIPTION_MIN to DESCRIPTION_MAX
-(Bing Webmaster Tools' URL Inspection: "title length less than 15 characters"; "between 25 and 160 characters"). The
-admin's choices on how to meet them:
+Search engines flag a title under 15 characters and a description outside DESCRIPTION_MIN to DESCRIPTION_MAX (Bing
+Webmaster Tools' URL Inspection: "title length less than 15 characters"; "between 25 and 160 characters"). How these are
+met:
 
-- every page's <title> ends with the domain's name, "Memes – Example", unless the title already names the site (the
-  home and about pages do), and a page with no title is the name alone;
+- every page's <title> ends with the domain's name, "Memes – Example", unless the title already names the site (the home
+  and about pages do), and a page with no title is the name alone;
 - a description that is missing or shorter than DESCRIPTION_MIN starts with what the page is and where, "Memes, a
   community on Example. You know what to do.", for communities, profiles, posts, tags and topics;
-- descriptions keep the existing cut at DESCRIPTION_CUT characters, inside the 160 search engines show.
+- descriptions are cut at DESCRIPTION_CUT characters, inside the 160 search engines show.
 
 og:title stays the page's own title: a link preview names the site separately (og:site_name).
 """
@@ -25,9 +25,9 @@ from app.storefront import site_page_base
 from app.utils import html_to_text, markdown_to_html, shorten_string
 
 TITLE_SEPARATOR = ' – '
-DESCRIPTION_MIN = 25    # Bing Webmaster Tools flags a shorter description ...
-DESCRIPTION_MAX = 160   # ... or a longer one
-DESCRIPTION_CUT = 150   # where pyfedi has always cut a description (shorten_string), inside DESCRIPTION_MAX
+DESCRIPTION_MIN = 25
+DESCRIPTION_MAX = 160
+DESCRIPTION_CUT = 150
 
 
 def site_name() -> str:
@@ -63,15 +63,19 @@ def community_text(community) -> str:
 
 
 def community_context(title: str) -> str:
+    """What a community's page is, for a description too short to stand alone."""
     return _('%(name)s, a community on %(site)s.', name=title, site=site_name())
 
 
 def profile_context(name: str) -> str:
+    """What a profile page is, for a description too short to stand alone."""
     return _("%(name)s's profile on %(site)s.", name=name, site=site_name())
 
 
 def post_context(title: str, community_title: str) -> str:
-    """A post with no title (a microblog post, say) is "A post in ..." rather than ", a post in ..."."""
+    """What a post's page is, for a description too short to stand alone. A post with no title (a microblog post, say)
+    is "A post in ..." rather than ", a post in ...".
+    """
     if not title:
         return _('A post in %(community)s on %(site)s.', community=community_title, site=site_name())
     return _('%(name)s, a post in %(community)s on %(site)s.', name=title, community=community_title,
@@ -79,10 +83,12 @@ def post_context(title: str, community_title: str) -> str:
 
 
 def tag_context(display_as: str) -> str:
+    """What a tag's page is, for a description too short to stand alone."""
     return _('#%(name)s, a tag on %(site)s.', name=display_as, site=site_name())
 
 
 def topic_context(name: str) -> str:
+    """What a topic's page is, for a description too short to stand alone."""
     return _('%(name)s, a topic on %(site)s.', name=name, site=site_name())
 
 

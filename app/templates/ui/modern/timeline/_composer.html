@@ -1,6 +1,7 @@
-{#- The composer (plan P2 task 6; mockup Main "Write a post"): a real form posting to ui.timeline_post, which answers
-    htmx with the new note and a fresh composer, and a plain form with the timeline. compose_count.js counts down the
-    characters left; the server holds the limit. Images go through the full compose form, linked here. -#}
+{#- The composer, included by timeline/timeline.html, timeline/write.html and timeline/_posted.html: a real form posting
+    to ui.timeline_post, which answers htmx with the new note and a fresh composer, and a plain form with the timeline.
+    compose_count.js counts down the characters left; the server holds the limit. Images go through the full compose
+    form, linked here. Takes `form`. -#}
 {% from 'ui/modern/_components/form.html' import field, errors_summary with context -%}
 <form class="m-composer m-card m-stack" id="m-composer" method="post" action="{{ url_for('ui.timeline_post') }}" hx-post="{{ url_for('ui.timeline_post') }}" hx-target="this" hx-swap="outerHTML">
   <h2 class="m-visually-hidden">{{ _('Write a post') }}</h2>
@@ -21,7 +22,6 @@
     </fieldset>
   </div>
   {%- if form.connections %}
-  {#- connected accounts, ticked as the full compose form ticks them (a microblog post goes to Bluesky) #}
   <fieldset class="m-fieldset m-radios" id="crosspost_to"><legend>{{ form.crosspost_to.label.text }}</legend>
     {%- for connection, service in form.connections %}
     <label class="m-check"><input type="checkbox" class="m-checkbox" name="crosspost_to" value="{{ connection.id }}"{{ ' checked' if connection.id in (form.crosspost_to.data or []) }}> <span>{{ service.variant_label(connection.variant) }}: {{ connection.remote_name }}{% if connection.state == 'reauth' %} ({{ _('needs reconnecting') }}){% endif %}</span></label>

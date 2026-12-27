@@ -1,7 +1,5 @@
-"""Server views (/c/microblogs@<host>) as rows of the All Communities list: a UNION ALL of the filtered community
-query and a per-instance aggregate of the microblogs community's posts, paginated as one list (spec
-2026-10-08-server-views-in-community-list-design.md).
-"""
+"""Server views (/c/microblogs@<host>) as rows of the All Communities list: a UNION ALL of the filtered community query
+and a per-instance aggregate of the microblogs community's posts, paginated as one list."""
 from datetime import timedelta
 
 from flask import current_app
@@ -17,14 +15,14 @@ from app.utils import instance_banned, utcnow
 VIEW_PREFIX = f'{LIVE_COMMUNITY}@'
 SORT_FIELDS = ('title', 'subscriptions_count', 'post_count', 'post_reply_count', 'last_active',
                'created_at', 'active_weekly')
-DEFAULT_SORT = ('active_weekly', 'desc')   # what safe_order_by falls back to for these fields
+DEFAULT_SORT = ('active_weekly', 'desc')  # what safe_order_by falls back to for these fields
 
 
 class ServerView:
     """A server view as a row of the list. It reads like a Community where the template needs it."""
     is_server_view = True
     id = None
-    instance_id = None       # platform_of reads instance_id: a view carries no platform badge
+    instance_id = None  # platform_of reads it: a view carries no platform badge
     nsfw = False
     nsfl = False
     subscriptions_count = 0
@@ -41,12 +39,15 @@ class ServerView:
         self.active_weekly = active_weekly
 
     def link(self) -> str:
+        """The actor name used in its URL, `microblogs@<host>`, as Community.link gives."""
         return f'{VIEW_PREFIX}{self.host}'
 
     def display_name(self) -> str:
+        """Shown as the row's title; the same as its link."""
         return self.link()
 
     def icon_image(self, size='default') -> str:
+        """The microblogs community's icon, which every view shares."""
         return self._microblogs.icon_image(size)
 
 
@@ -100,7 +101,7 @@ def server_view_select(microblogs_id: int, search: str = '', host: str = '', blo
                    func.coalesce(func.sum(Post.reply_count), 0).label('post_reply_count'),
                    func.max(Post.posted_at).label('last_active'), func.min(Post.posted_at).label('created_at'),
                    func.count(Post.id).filter(Post.posted_at > week_ago).label('active_weekly'),
-                   literal(0.0, Float).label('tier'))   # a server view is remote: no domain's
+                   literal(0.0, Float).label('tier'))
             .select_from(Post)
             .join(Instance, Instance.id == Post.instance_id)
             .where(Post.community_id == microblogs_id, Post.deleted == False, Post.instance_id.not_in(hosted_instance_ids()),
@@ -133,22 +134,28 @@ class UnionPage:
 
     @property
     def has_prev(self) -> bool:
+        """Whether an earlier page exists."""
         return self.page > 1
 
     @property
     def has_next(self) -> bool:
+        """Whether a later page exists."""
         return self.page * self.per_page < self.total
 
     @property
     def prev_num(self):
+        """The earlier page's number, or None on the first page."""
         return self.page - 1 if self.has_prev else None
 
     @property
     def next_num(self):
+        """The later page's number, or None on the last page."""
         return self.page + 1 if self.has_next else None
 
 
 def _hydrate(rows, microblogs) -> list:
+    """The union's rows as Community and ServerView objects, in order. Views of banned servers are dropped here, as
+    wildcard bans are not matched in SQL, so a page can hold fewer rows than asked for."""
     community_ids = [row.community_id for row in rows if row.community_id is not None]
     instance_ids = [row.instance_id for row in rows if row.instance_id is not None]
     communities = {c.id: c for c in Community.query.options(joinedload(Community.instance))
@@ -161,7 +168,7 @@ def _hydrate(rows, microblogs) -> list:
                 items.append(communities[row.community_id])
             continue
         instance = instances.get(row.instance_id)
-        if instance is None or instance_banned(instance.domain.lower()):   # wildcard bans: not matched in SQL
+        if instance is None or instance_banned(instance.domain.lower()):
             continue
         items.append(ServerView(instance, microblogs, row.post_count, row.post_reply_count, row.last_active,
                                 row.created_at, row.active_weekly))
@@ -169,6 +176,7 @@ def _hydrate(rows, microblogs) -> list:
 
 
 def _count(union) -> int:
+    """How many rows the union has, for a page that returned none to carry the total."""
     return db.session.scalar(select(func.count()).select_from(union))
 
 
@@ -180,11 +188,12 @@ def paginate_union(community_query, view_select, sort_by, page, per_page, microb
     union = (union_all(*parts) if len(parts) > 1 else parts[0]).subquery()
     field, direction = parse_sort(sort_by)
     key = union.c[field]
-    # The tier follows the sort key, not the end of the list: a community id is unique, so a tier after it never decides
+    # The tier follows the sort key, not the end of the list: a community id is unique, so a tier after it never
+    # decides.
     order = [key.desc() if direction == 'desc' else key.asc(), union.c.tier.desc(), union.c.title,
              union.c.community_id, union.c.instance_id]
     page = max(page, 1)
     rows = db.session.execute(select(union, func.count().over().label('total')).order_by(*order)
                               .limit(per_page).offset((page - 1) * per_page)).all()
-    total = rows[0].total if rows else _count(union)   # an empty page (past the end, or no rows) needs its own count
+    total = rows[0].total if rows else _count(union)  # an empty page has no row to carry the total
     return UnionPage(_hydrate(rows, microblogs), page, per_page, total)

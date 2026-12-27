@@ -1,9 +1,13 @@
-// A conversation's page in the modern UI: when a message arrives in it, the list is asked for again, which marks the
-// messages read (chat.chat_conversation), so only the conversation on the page is ever reloaded. The list's box keeps
-// to its newest message by CSS. The stream is the notification server's, reopened after a break as classic does.
+/** A conversation's page in the modern UI: shows a message as it arrives. The stream is the notification server's. */
+
 export const RETRY_MS = 1000;
 export const RETRIES = 1000;
 
+/**
+ * The live view of one conversation's list; call `open()` to start it. A message in this conversation asks for the
+ * list again, which marks its messages read (chat.chat_conversation), so a message in any other is ignored. A broken
+ * stream is reopened after RETRY_MS, up to RETRIES times.
+ */
 export function createChatLive({ list, status, fetch, EventSource, setTimeout }) {
     const { conversation, refresh, stream, arrived } = list.dataset;
     let tries = 0;

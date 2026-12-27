@@ -1,4 +1,6 @@
-{#- Who voted, for the staff who may see it: takes `patterns`, whether to link each person's voting patterns. -#}
+{#- Who voted, for the staff who may see it. Included by post/post_voting_activity.html and
+    post/post_reply_voting_activity.html. Takes `upvoters` and `downvoters`, pairs of person and vote, and `patterns`,
+    whether to link each person's voting patterns. -#}
 {% from 'ui/modern/_components/people.html' import username with context %}
 {% from 'ui/modern/_components/settings.html' import section with context %}
 {% for id, text, voters in [('upvoters', _('Upvoters'), upvoters), ('downvoters', _('Downvoters'), downvoters)] -%}

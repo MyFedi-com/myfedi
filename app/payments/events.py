@@ -5,6 +5,7 @@ from datetime import datetime
 
 @dataclass(frozen=True)
 class Paid:
+    """Money arrived. The reference is unique per provider, and is what a later refund names."""
     reference: str
     amount_minor: int
     currency: str
@@ -14,15 +15,18 @@ class Paid:
 
 @dataclass(frozen=True)
 class Refunded:
+    """A payment was given back in whole. Adapters never send this for part of one."""
     reference: str
 
 
 @dataclass(frozen=True)
 class SubscriptionStarted:
+    """A subscription began. `renews_at` is the provider's next billing date in naive UTC, for one that renews by
+    itself."""
     reference: str
     user_id: int | None
     offer_id: int | None
-    renews_at: datetime | None = None   # naive UTC: the provider's next billing date, when it renews by itself
+    renews_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -34,6 +38,7 @@ class Renewed:
 
 @dataclass(frozen=True)
 class SubscriptionEnded:
+    """The provider says a subscription is over."""
     reference: str
 
 
@@ -45,6 +50,6 @@ class RenewalResumed:
 
 @dataclass(frozen=True)
 class CustomerKnown:
-    """The provider's id for this member, which later events with no account in them are matched by (plan, P2)."""
+    """The provider's id for this member, which later events with no account in them are matched by."""
     user_id: int | None
     customer: str

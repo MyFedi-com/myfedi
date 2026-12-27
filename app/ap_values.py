@@ -10,12 +10,12 @@ from app.model_helpers import mastodon_extra_field_link
 
 
 def image_url_from(value, prefer_last: bool = False):
-    """The url out of an actor's or object's `icon`/`image`, or None (D1325, D1341).
+    """The url out of an actor's or object's `icon`/`image`, or None.
 
     `value` may be a string, an object with a `url`, or a list of either. Of a list only one entry is read: the last
     with `prefer_last` (icons, where the largest is conventionally last), otherwise the first.
 
-    Only http(s) is accepted (D1405): the result becomes `File.source_url`, which templates put in a bare `href` and
+    Only http(s) is accepted: the result becomes `File.source_url`, which templates put in a bare `href` and
     this instance fetches. It is trimmed to that column's 1024 characters.
     """
     if isinstance(value, str):
@@ -32,11 +32,11 @@ def image_url_from(value, prefer_last: bool = False):
 
 
 def video_preview(obj: dict):
-    """The thumbnail a video Note names in `preview`, as (url, alt text, width, height), or None (I1, I2).
+    """The thumbnail a video Note names in `preview`, as (url, alt text, width, height), or None.
 
     Loops sends `{type: Image, name, width, height, url: {href, mediaType}}`; `url` may also be a string or a list of
     such links, and `preview` a list of objects. A link whose mediaType is not an image is the video file itself,
-    which is never fetched on the inbox path (C4 ruling R2).
+    which is never fetched on the inbox path.
     """
     preview = obj.get('preview')
     if isinstance(preview, list):
@@ -57,7 +57,7 @@ def video_preview(obj: dict):
 
 
 def _as_int(value, default):
-    """An integer out of a peer's document, or `default` for anything that is not a finite number (D1339). A wrong
+    """An integer out of a peer's document, or `default` for anything that is not a finite number. A wrong
     type in an Integer column is a DataError at commit, which loses the whole post.
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)) or \
@@ -67,6 +67,7 @@ def _as_int(value, default):
 
 
 def _as_float(value, default):
+    """A float out of a peer's document, or `default` for anything that is not a number or is too big to be one."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return default
     try:
@@ -85,7 +86,7 @@ def _as_text(value, limit=None):
 
 
 def _as_url(value, limit=None):
-    """An http(s) URL out of a peer's document, or None (D1403). Templates render these as links, so a `javascript:`
+    """An http(s) URL out of a peer's document, or None. Templates render these as links, so a `javascript:`
     URL must not be stored.
     """
     text = _as_text(value, limit)
@@ -95,22 +96,24 @@ def _as_url(value, limit=None):
 
 
 def _as_dict(value):
-    """`value` if it is a mapping, or an empty dict (D1397). For the elements of a peer's array that only make sense
+    """`value` if it is a mapping, or an empty dict. For the elements of a peer's array that only make sense
     as objects: `'type' in x` over a string element is a substring test, and the subscript after it raises.
     """
     return value if isinstance(value, dict) else {}
 
 
-# R223: an event's 'More info' link federates as an extra Link attachment carrying this name, which is how
-# ingest tells it apart from a Link holding the post's own url
 MORE_INFO_LINK_NAME = 'More info'
 
 
 def more_info_link(url: str) -> dict:
+    """An event's 'More info' link as it federates: an extra Link attachment, told apart from the post's own url by its
+    name.
+    """
     return {'type': 'Link', 'href': url, 'name': MORE_INFO_LINK_NAME}
 
 
 def is_more_info_link(attachment) -> bool:
+    """Whether a peer's attachment is an event's 'More info' link, so ingest does not take it for the post's url."""
     attachment = _as_dict(attachment)
     return attachment.get('type') == 'Link' and attachment.get('name') == MORE_INFO_LINK_NAME
 
@@ -125,7 +128,7 @@ def more_info_url_from(attachments):
 
 def actor_name_from_ap(activity_json, key='preferredUsername', limit=255):
     """The name a peer publishes for an actor under `key`, stripped and trimmed to `limit`, or None if there is no
-    usable one (D1372). `activity_json` may be anything a peer's JSON decodes to.
+    usable one. `activity_json` may be anything a peer's JSON decodes to.
     """
     if not isinstance(activity_json, dict):
         return None
@@ -137,7 +140,7 @@ def actor_name_from_ap(activity_json, key='preferredUsername', limit=255):
 
 
 def parse_ap_timestamp(value):
-    """A timestamp out of a peer's document as naive UTC, or None if it does not read as one (D1330).
+    """A timestamp out of a peer's document as naive UTC, or None if it does not read as one.
 
     An offset is converted to UTC and dropped, since the columns are `timestamp without time zone`. Unlike
     `parse_ban_expiry`, a date in the past is accepted.
@@ -165,7 +168,7 @@ def parse_ap_published(value):
 
 def property_value_fields(attachment, limit=1024):
     """The (label, text) pairs out of an actor's `attachment`, stripped and trimmed to `limit`, the width of
-    `UserExtraField.label` and `text` (D1354).
+    `UserExtraField.label` and `text`.
 
     An entry that cannot be read is skipped, so one bad field does not stop the profile refresh. Mastodon's anchors
     are converted to plain links.
@@ -187,7 +190,7 @@ def property_value_fields(attachment, limit=1024):
 
 
 def public_key_pem(document):
-    """The PEM a peer's actor document offers, or None (D1354)."""
+    """The PEM a peer's actor document offers, or None."""
     if not isinstance(document, dict):
         return None
     key = document.get('publicKey')
@@ -198,7 +201,7 @@ def public_key_pem(document):
 
 
 def language_from_ap(value):
-    """The (code, name) of a Language out of a peer's `language` entry, or None (D1355).
+    """The (code, name) of a Language out of a peer's `language` entry, or None.
 
     Both are trimmed to their columns' widths. A missing name falls back to the code; without an `identifier` the
     answer is None.

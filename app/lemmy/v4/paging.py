@@ -1,13 +1,13 @@
-"""Lemmy 1.0's cursor paging over PieFed's numbered pages (spec 2026-11-30-lemmy-v4-design §4). A request sends
-`page_cursor` and `limit`; an answer is PagedResponse, `{items, next_page?, prev_page?}`. A cursor is a page number in
-decimal: the first page has none, and anything that is not a positive number is refused as Lemmy refuses a cursor it
-cannot read."""
+"""Lemmy 1.0's cursor paging over PieFed's numbered pages. A request sends `page_cursor` and `limit`; an answer is
+PagedResponse, `{items, next_page?, prev_page?}`. A cursor is a page number in decimal: the first page has none, and
+anything that is not a positive number is refused as Lemmy refuses a cursor it cannot read. A list merged from several
+tables uses a keyset cursor instead (keyset_cursor, keyset)."""
 from datetime import datetime, timedelta
 
 from flask import request
 
-MAX_LIMIT = 50   # Lemmy's fetch limit: 1 to 50
-EPOCH = datetime(1970, 1, 1)   # a keyset cursor's times count from it (the stored times are naive UTC)
+MAX_LIMIT = 50  # Lemmy's own
+EPOCH = datetime(1970, 1, 1)  # naive, as the stored times are, in UTC
 
 
 def page() -> int:
@@ -49,8 +49,9 @@ def paged(items: list, has_next: bool) -> dict:
 
 
 def keyset_cursor(time: datetime, *keys: int) -> str:
-    """A keyset cursor: the position of the last entry a page answered, `<microseconds>_<key>...`. It names a
-    position, not a row, so following it looks nothing up (a merged list's, spec §4)."""
+    """A keyset cursor: the position of the last entry a page answered, `<microseconds>_<key>...`. It names a position,
+    not a row, so following it looks nothing up. For a list merged from several tables, which page numbers cannot page
+    cheaply."""
     return '_'.join([str((time - EPOCH) // timedelta(microseconds=1)), *(str(key) for key in keys)])
 
 

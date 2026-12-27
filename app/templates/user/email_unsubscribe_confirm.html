@@ -1,3 +1,5 @@
+{# Asks before a member stops getting an email (the newsletter and notification unsubscribe links). A GET only asks,
+   as mail scanners follow every link in a message; the button posts to the same address. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}
@@ -11,7 +13,6 @@
                 <div class="card-body p-6">
                     <h1 class="card-title text-center">{{ _('Unsubscribe') }}</h1>
                     <p>{{ question }}</p>
-                    {# a GET only asks: mail scanners follow every link in a message #}
                     <form method="post" action="{{ request.path }}">
                         <button type="submit" class="btn btn-primary">{{ _('Unsubscribe') }}</button>
                     </form>

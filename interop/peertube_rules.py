@@ -1,6 +1,6 @@
 """PeerTube's inbox rules, read by hand from its source, as a contract in the shape interop/rust_models.py writes
 (tests/fixtures/ap_contracts/peertube.json), so tests/ap_peer_contract.py checks our documents against PeerTube as it
-does against Lemmy, Mbin and Mastodon (spec 2026-12-11-federation-interop-contracts-design.md §3.4, §3.7).
+does against Lemmy, Mbin and Mastodon.
 
     python3 -m interop.peertube_rules > tests/fixtures/ap_contracts/peertube.json
 
@@ -22,20 +22,25 @@ VERSION = 'peertube 9.0.0'
 
 
 def field(key: str, kind: str, required: bool = False, with_: str | None = None, source: str = '') -> dict:
+    """One field rule: its JSON name and shape, whether the peer needs it, the helper that changes the shapes accepted,
+    and the source line it was read from."""
     return {'key': key, 'aliases': [], 'type': kind, 'required': required, 'with': with_, 'flatten': False,
             'source': source}
 
 
 def struct(source: str, *fields: dict) -> dict:
+    """An object with these fields. Unknown fields are allowed: the peer ignores them."""
     return {'source': f'{VERSION} {source}', 'kind': 'struct', 'fields': list(fields), 'deny_unknown': False}
 
 
 def values(source: str, *accepted: str) -> dict:
+    """A string that must be one of these exact values."""
     return {'source': f'{VERSION} {source}', 'kind': 'enum', 'untagged': False,
             'variants': [{'name': value, 'value': value} for value in accepted]}
 
 
 def union(source: str, *kinds: str) -> dict:
+    """One of several types, tried in order."""
     return {'source': f'{VERSION} {source}', 'kind': 'enum', 'untagged': True,
             'variants': [{'name': kind, 'type': kind} for kind in kinds]}
 
@@ -49,6 +54,8 @@ BASE = (field('id', 'Url', True, source='V/misc.ts:18'),
 
 
 def activity(kind: str, source: str, *fields: dict) -> dict:
+    """An activity the inbox takes: its exact type, the rules isBaseActivityValid puts on every activity, and its own
+    fields."""
     return struct(source, field('type', kind, True, source='V/activity.ts:42-74; V/misc.ts:17'), *BASE, *fields)
 
 
@@ -155,7 +162,7 @@ TYPES = {
     'WebfingerLink': struct('lib/activitypub/actors/webfinger.ts:48-51', field('rel', 'Option<String>', False),
                             field('href', 'Option<String>', False)),
     # followers and following: totalItems is the count; one missing or not an integer from 0 to 2147483647 is
-    # counted 0 (lib/activitypub/crawl.ts:70-88), no longer failing the actor's creation
+    # counted 0 (lib/activitypub/crawl.ts:70-88), and the actor is still created
     # (lib/activitypub/actors/shared/url-to-object.ts:68-79; models/actor/actor.ts:205-213)
     'Collection': struct('lib/activitypub/actors/shared/url-to-object.ts:68-79; lib/activitypub/crawl.ts:70-88',
                          field('totalItems', 'Option<u32>', False, 'skip_error',
@@ -171,6 +178,7 @@ for name, accepted in {'CreateType': ['Create'], 'UpdateType': ['Update'], 'Dele
 
 
 def contract() -> dict:
+    """The whole contract, as tests/fixtures/ap_contracts/ stores it."""
     return {'server': 'peertube', 'sources': ['peertube 9.0.0 (d9af5173d), read by hand: interop/peertube_rules.py'],
             'objects': {}, 'types': TYPES}
 

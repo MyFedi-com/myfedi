@@ -6,7 +6,6 @@
         <div class="align-self-end my-2 mr-auto">
             {{ localize_datetime(report.created_at, locale) }}
         </div>
-        {# The queue used to show reports and offer nothing to do with them. Only an open report can be acted on. #}
         {% if open_states is defined and report.status in open_states -%}
         <div class="my-2 d-flex flex-column gap-1">
             <form method="post" action="{{ url_for('admin.admin_report_resolve', report_id=report.id) }}">

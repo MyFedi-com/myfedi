@@ -1,8 +1,8 @@
-"""Episode credits from a Castopod podcast's RSS feed (interop D24, decisions 5 and 6).
+"""Episode credits from a Castopod podcast's RSS feed.
 
 Hosts are the channel's <podcast:person> tags with the role host, co-host or none; guests are the matching item's
-role="guest" tags. The feed is untrusted: one above MAX_FEED_BYTES or declaring a DOCTYPE or ENTITY is refused, by
-expat itself, so no encoding can hide a declaration.
+role="guest" tags. The feed is untrusted: one above MAX_FEED_BYTES or declaring a DOCTYPE or ENTITY is refused, by expat
+itself, so no encoding can hide a declaration.
 """
 import json
 import re
@@ -15,7 +15,7 @@ from flask import current_app
 
 from app.activitypub.actor_lookup import find_actor_by_url, validate_remote_actor
 from app.activitypub.objects import extract_domain_and_actor
-import app.activitypub.util as ap_util   # the module, not names: app.activitypub.util imports this module
+import app.activitypub.util as ap_util   # the module, not names: it imports this one
 from app.extensions import cache, celery, db
 from app.activitypub.signature import HttpSignature
 from app.constants import AP_FETCH_ACCEPT
@@ -34,7 +34,7 @@ PODCAST_NAMESPACE = 'https://podcastindex.org/namespace/1.0'
 HOST_ROLES = ('host', 'co-host')
 MAX_ACTOR_BYTES = 256 * 1024
 CREDIT_ACTOR_TYPES = ('Person', 'Service')
-_ACTOR_ACCEPT = AP_FETCH_ACCEPT   # the one outgoing ActivityPub Accept (interop C1 item 5); the value is unchanged
+_ACTOR_ACCEPT = AP_FETCH_ACCEPT
 
 _PERSON = f'{{{PODCAST_NAMESPACE}}}person'
 
@@ -44,6 +44,7 @@ class _Declaration(Exception):
 
 
 def _refuse_declaration(*_args):
+    """expat handler that stops the scan at the first declaration."""
     raise _Declaration()
 
 
@@ -54,8 +55,7 @@ def _declares_a_dtd(feed_bytes: bytes) -> bool:
     scanner.EntityDeclHandler = _refuse_declaration
     try:
         scanner.Parse(feed_bytes, True)
-    # An encoding expat cannot read cannot be vetted: pyexpat raises LookupError for an unknown encoding name and a
-    # plain ValueError ("multi-byte encodings are not supported") for a multi-byte one.
+    # An encoding expat cannot read cannot be vetted: LookupError for an unknown name, ValueError for a multi-byte one.
     except (_Declaration, LookupError, ValueError):
         return True
     except expat.ExpatError:
@@ -64,10 +64,12 @@ def _declares_a_dtd(feed_bytes: bytes) -> bool:
 
 
 def _episode_key(value) -> str | None:
+    """An episode link or GUID in the form credits are keyed by: trimmed, without a trailing slash."""
     return value.strip().rstrip('/') if isinstance(value, str) else None
 
 
 def _credit(person, role: str) -> dict | None:
+    """One <podcast:person> as an unverified credit with cleaned name and URLs, or None when it has no name."""
     name = clean_name(''.join(person.itertext()), CREDIT_NAME_LIMIT)
     if name is None:
         return None
@@ -76,14 +78,17 @@ def _credit(person, role: str) -> dict | None:
 
 
 def _is_host(role) -> bool:
-    return (role or 'host').strip().lower() in HOST_ROLES   # no role means host
+    """Whether a role is a host's. A missing role means host."""
+    return (role or 'host').strip().lower() in HOST_ROLES
 
 
 def _is_guest(role) -> bool:
+    """Whether a role is exactly guest."""
     return (role or '').strip().lower() == 'guest'
 
 
 def _people(people, role: str, wanted) -> list[dict]:
+    """The credits of the tags whose role `wanted` accepts, at most MAX_CREDITS."""
     credits = []
     for person in people:
         if wanted(person.get('role')):
@@ -101,7 +106,7 @@ def parse_feed(feed_bytes: bytes) -> dict:
         return parsed
     try:
         root = ElementTree.fromstring(feed_bytes)
-    except ElementTree.ParseError:   # an unreadable encoding was refused above, so only a parse error is left
+    except ElementTree.ParseError:
         return parsed
     channel = root.find('channel')
     if channel is None:
@@ -124,14 +129,17 @@ def episode_credits(parsed: dict, episode_url: str) -> list[dict]:
 
 
 def parse_feed_credits(feed_bytes: bytes, episode_url: str) -> list[dict]:
+    """One episode's credits straight from the feed's bytes; use feed_credits when the feed is fetched."""
     return episode_credits(parse_feed(feed_bytes), episode_url)
 
 
 _FEED_ACCEPT = 'application/rss+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.1'
 
 
-@acting_as_primary()   # the credits are the primary domain's housekeeping, whoever's page asked for them
+@acting_as_primary()
 def fetch_feed(rss_url: str) -> bytes | None:
+    """The feed's bytes, or None when its host is excluded or it cannot be read under MAX_FEED_BYTES. Runs as the
+    primary domain, whichever domain's page asked."""
     if url_is_excluded(rss_url):
         return None
     try:
@@ -161,7 +169,7 @@ def _normal_url(value) -> str | None:
         return None
     try:
         parts = urlsplit(value.strip())
-    except ValueError:   # an unbalanced IPv6 bracket ('https://[x'): not a URL
+    except ValueError:
         return None
     if parts.scheme.lower() not in ('http', 'https') or not parts.hostname:
         return None
@@ -193,6 +201,7 @@ def _document_urls(document) -> set:
 
 
 def _podcast_urls(podcast) -> set:
+    """The URLs that name a podcast as stored here: its actor id and public URL."""
     return {u for u in (_normal_url(podcast.ap_profile_id), _normal_url(podcast.ap_public_url)) if u}
 
 
@@ -238,6 +247,7 @@ def _podcast_web_urls(podcast) -> set:
 
 
 def _stored_urls(user) -> set:
+    """The URLs an account's stored public URL and profile fields contain, read without a fetch."""
     stored = _urls_in(user.ap_public_url)
     for field in user.extra_fields:
         stored |= _urls_in(field.text)
@@ -251,7 +261,7 @@ def _signed_headers(url) -> dict | None:
         private_key, key_id = instance_actor_signing(primary_domain())
     except MissingInstanceKey:
         return None
-    # send_via_async: sign only, so the GET itself goes through get_request_capped's cap and deadline
+    # sign only, so that the GET goes through get_request_capped with its cap and deadline
     _uri, headers, _body = HttpSignature.signed_request(url, None, private_key, key_id, method='get',
                                                         send_via_async=True)
     return headers
@@ -269,7 +279,7 @@ def fetch_actor_document(url) -> dict | None:
         if status in (401, 403) and (signed := _signed_headers(url)) is not None:
             status, body = get_request_capped(url, MAX_ACTOR_BYTES, headers=signed)
         document = json.loads(body) if status == 200 and body else None
-    except (httpx.HTTPError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):   # RecursionError: deep nesting
+    except (httpx.HTTPError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
         return None
     return document if isinstance(document, dict) else None
 
@@ -289,10 +299,11 @@ def credit_vouches(user_id, podcast) -> bool:
 
 
 def _known_user(href: str):
-    """The User a credit's href already names: a remote account by actor id or profile URL; on one of our own
-    domains, the account `local_object_for_url` finds (/u/name on that domain, or a stored actor URL). A profile URL
-    is self-declared, so it names an account only on the host that serves the account's actor id."""
-    if is_hosted_uri(href):   # one of our own domains: read from the database, never fetched (plan C4)
+    """The User a credit's href already names: a remote account by actor id or profile URL; on one of our own domains,
+    read from the database and never fetched, the account `local_object_for_url` finds (/u/name on that domain, or a
+    stored actor URL). A profile URL is self-declared, so it names an account only on the host that serves the account's
+    actor id."""
+    if is_hosted_uri(href):
         found = local_object_for_url(href)
         return found if isinstance(found, User) else None
     user = db.session.query(User).filter(User.ap_profile_id == href.lower()).first()
@@ -337,7 +348,7 @@ def _link_actor(document: dict) -> int | None:
         if actor is None:
             server, address = extract_domain_and_actor(actor_id)
             actor = ap_util.actor_json_to_model(document, address, server)
-    except Exception as error:   # a bad actor document or a racing create must cost one credit its link, not the episode its credits
+    except Exception as error:   # a bad document or a racing create costs one credit its link, not the episode
         current_app.logger.warning(f'discovery: credit profile {actor_id} not linked: {type(error).__name__}')
         db.session.rollback()
         return None
@@ -345,11 +356,10 @@ def _link_actor(document: dict) -> int | None:
 
 
 def verified_credit_user(href, podcast, wanted: set | None = None) -> int | None:
-    """R4: the id of the PieFed User a credit's href names, or None unless that profile links back to the podcast.
+    """The id of the PieFed User a credit's href names, or None unless that profile links back to the podcast.
 
     A known account's stored fields are read first, without a fetch; otherwise the actor document is fetched (capped)
-    and checked before any account is created. `wanted` is the podcast URLs a profile may link (default: its actor
-    URL).
+    and checked before any account is created. `wanted` is the podcast URLs a profile may link (default: its actor URL).
     """
     href = clean_https_url(href)
     wanted = _podcast_urls(podcast) if wanted is None else wanted
@@ -361,11 +371,11 @@ def verified_credit_user(href, podcast, wanted: set | None = None) -> int | None
             return None
         if wanted & _stored_urls(known):
             return known.id
-        if known.ap_id is None:   # a local account: nothing remote to read
+        if known.ap_id is None:
             return None
-    if is_hosted_uri(href):   # a URL of ours: what it names was read from the database above, never fetched (C4)
+    if is_hosted_uri(href):
         return None
-    if not validate_remote_actor(href):   # banned or non-allowlisted hosts are not fetched
+    if not validate_remote_actor(href):
         return None
     document = _canonical_document(fetch_actor_document(href), href)
     if document is None or not _creditable(document, podcast) or not wanted & _document_urls(document):
@@ -374,19 +384,23 @@ def verified_credit_user(href, podcast, wanted: set | None = None) -> int | None
 
 
 def store_credits(post: Post, credits: list) -> None:
+    """Save the credits in the post's `podcast` extension, keeping that extension's other keys. Does nothing for an
+    empty list."""
     if not credits:
         return
     extensions = dict(post.extensions) if isinstance(post.extensions, dict) else {}
     podcast = extensions.get('podcast')
     extensions['podcast'] = {**(podcast if isinstance(podcast, dict) else {}), 'credits': credits}
-    post.extensions = extensions   # new dicts: db.JSON does not track in-place changes
+    post.extensions = extensions   # a new dict, as db.JSON does not track in-place changes
     db.session.commit()
 
 
 def fetch_episode_credits(post: Post, episode_url: str, background: bool = False) -> None:
+    """Queue the credits fetch for a new episode's post. Pass background=True for a backfilled one, so that it never
+    runs ahead of the inbox on the default queue."""
     if current_app.debug:
         fetch_episode_credits_task(post.id, episode_url)
-    elif background:   # a backfilled episode: never ahead of the inbox on the default queue
+    elif background:
         fetch_episode_credits_task.apply_async(args=(post.id, episode_url), queue='background')
     else:
         fetch_episode_credits_task.delay(post.id, episode_url)
@@ -394,7 +408,9 @@ def fetch_episode_credits(post: Post, episode_url: str, background: bool = False
 
 @celery.task
 def fetch_episode_credits_task(post_id, episode_url):
-    """Any failure leaves the post without credits; the byline then falls back to the podcast's name."""
+    """Store an episode's credits from its podcast's feed. Only a profile that links back to the podcast keeps its link:
+    the feed's say-so would let a podcast credit any account. Any failure leaves the post without credits; the byline
+    then falls back to the podcast's name."""
     with current_app.app_context():
         session = get_task_session()
         try:
@@ -409,11 +425,9 @@ def fetch_episode_credits_task(post_id, episode_url):
                 if parsed is None:
                     return
                 credits = episode_credits(parsed, episode_url)
-                linked = {}   # one lookup (and at most one fetch) per distinct href
-                wanted = None   # the podcast's actor and web URLs, read once and only when a credit has an href
+                linked = {}
+                wanted = None
                 for credit in credits:
-                    # Only a profile that vouches back keeps its link; anyone else is a plain name, because
-                    # the feed's say-so would let a podcast credit (and so link to) any account.
                     href = _normal_url(credit['profile_url'])
                     if href is not None and href not in linked:
                         if wanted is None:
@@ -434,6 +448,7 @@ def fetch_episode_credits_task(post_id, episode_url):
 
 
 def podcast_credits(post) -> list | None:
+    """The post's stored credits, or None when it has none."""
     extensions = post.extensions if isinstance(post.extensions, dict) else {}
     podcast = extensions.get('podcast')
     stored = podcast.get('credits') if isinstance(podcast, dict) else None
@@ -461,7 +476,9 @@ def _credit_link(credit: dict) -> dict:
 
 
 def podcast_api_credits(post) -> list | None:
-    """The credits for the API: a verified credit carries its user reference, an unverified one only name and role."""
+    """The credits for the API: a verified credit carries its user reference, an unverified one only name and role.
+    Every identifying field of a verified one comes from the user, never the feed, which could put any picture or
+    address beside a genuine identity."""
     stored = podcast_credits(post)
     if stored is None:
         return None
@@ -473,8 +490,6 @@ def podcast_api_credits(post) -> list | None:
         if user is None:
             exposed.append({'name': credit.get('name') or '', 'role': credit['role']})
         else:
-            # Every identifying field comes from the verified user, never the feed (a feed could otherwise
-            # put any picture or address beside a genuine identity).
             avatar = user.avatar.medium_url() if user.avatar_id else None
             exposed.append({'name': user.display_name(), 'role': credit['role'], 'image': avatar or None,
                             'profile_url': user.public_url(), 'user_id': user.id})

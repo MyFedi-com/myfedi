@@ -1,9 +1,8 @@
 """/user/settings/sidebar: a signed-in user's own order of the sidebars' boxes and which of them they hide
-(app/sidebar.py; spec 2026-11-22-user-sidebar-order), and what the live feed box shows (`live:all` or
-`live:subscribed`; spec 2026-11-22-sidebar-live-feed).
+(app/sidebar.py), and what the live feed box shows (`live:all` or `live:subscribed`).
 
-The page offers the boxes the request's domain shows, in the domain's order until the user changes it. Each button
-is its own POST, so nothing needs JavaScript.
+The page offers the boxes the request's domain shows, in the domain's order until the user changes it. Each button is
+its own POST, so nothing needs JavaScript.
 """
 from flask import abort, redirect, request, url_for
 from flask_babel import _
@@ -44,9 +43,12 @@ def sidebars(values: dict, offered: dict) -> list[dict]:
 @bp.route('/user/settings/sidebar', methods=['GET', 'POST'])
 @login_required
 def user_settings_sidebar():
+    """The page and its buttons' POSTs. Each redirects back to the sidebar it changed; an action the page has no button
+    for is a 400.
+    """
     offered = {area: domain_offered(area) for area in BOXES}
     values = {area: own_value(current_user, area) for area in BOXES}
-    if request.method == 'POST':   # login_required has checked its CSRF token
+    if request.method == 'POST':
         action = request.form.get('action', '')
         live, _colon, choice = action.partition(':')
         if live == 'live' and choice in SIDEBAR_LIVE_FILTERS:

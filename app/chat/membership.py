@@ -1,4 +1,4 @@
-"""Each member's own state in a conversation (spec 2026-11-10-pixelfed-app-design §6, rulings 2026-11-11), kept on
+"""Each member's own state in a conversation, kept on
 conversation_member beside `joined`:
 
 - `state`: 'active', or 'request' for a local recipient who does not follow the sender of a conversation's first
@@ -25,6 +25,8 @@ def member(conversation_id: int, user_id: int):
 
 
 def update_member(conversation_id: int, user_id: int, **values) -> None:
+    """Sets columns of `user_id`'s membership (state, hidden, muted, joined) and commits. Does nothing for someone who
+    is not a member."""
     db.session.execute(update(conversation_member).where(and_(
         conversation_member.c.conversation_id == conversation_id, conversation_member.c.user_id == user_id))
         .values(**values))

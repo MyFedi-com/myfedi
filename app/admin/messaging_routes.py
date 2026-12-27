@@ -1,5 +1,6 @@
 """/admin/messaging: every email the site sends, the admins' text for the built-in ones, and messages admins write to
-members (spec docs/superpowers/specs/2026-11-24-admin-messaging-design.md). Replaces /admin/newsletter (D21)."""
+members. Replaces /admin/newsletter.
+"""
 from contextlib import nullcontext
 
 from flask import abort, current_app, flash, redirect, request, url_for
@@ -31,6 +32,8 @@ MAX_PICKS = 1000
 
 
 class TemplateForm(FlaskForm):
+    """An admin's own text for one of the site's built-in emails."""
+
     subject = StringField(_l('Subject'), validators=[DataRequired(), Length(max=255)])
     body = TextAreaField(_l('Text (Markdown)'), validators=[DataRequired(), Length(max=50000)], render_kw={'rows': 14})
     save = SubmitField(_l('Save'))
@@ -39,10 +42,16 @@ class TemplateForm(FlaskForm):
 
 
 class ResetForm(FlaskForm):
+    """The button that puts a built-in email's default text back."""
+
     reset = SubmitField(_l('Reset to the default text'))
 
 
 class MessageForm(FlaskForm):
+    """A message to members: its text, who gets it and when. Its choices come from the database, so call `fill_choices`
+    before validating it.
+    """
+
     subject = StringField(_l('Subject'), validators=[DataRequired(), Length(max=255)])
     body = TextAreaField(_l('Text (Markdown)'), validators=[DataRequired(), Length(max=100000)], render_kw={'rows': 14})
     service_notice = BooleanField(_l('Service notice: send it to members who turned the newsletter off too'))
@@ -66,6 +75,7 @@ class MessageForm(FlaskForm):
     send_now = SubmitField(_l('Save and send now'))
 
     def fill_choices(self):
+        """Offer the hosted domains, the roles and the subscriptions there are now."""
         self.domains.choices = select_choices((row.id, row.domain) for row in domain_rows() if row.id is not None)
         self.from_domain.choices = [(0, _("Each member's home domain"))] + list(self.domains.choices)
         self.roles.choices = select_choices((role.id, role.name)
@@ -84,6 +94,9 @@ def _picked_users(text: str) -> tuple[list, list]:
 
 
 def _form_problems(form: MessageForm, message: AdminMessage | None, users: list, unknown: list) -> list:
+    """What stops this message being saved, in words: unknown placeholders, an audience of nobody, a time already past.
+    Checked before anything is stored.
+    """
     found = problems(MESSAGE_PLACEHOLDERS, form.subject.data, form.body.data)
     if form.audience.data == 'picked' and not users and not unknown:
         found.append(_('List at least one account to send it to.'))
@@ -92,7 +105,7 @@ def _form_problems(form: MessageForm, message: AdminMessage | None, users: list,
     found += [_('No local account is called %(name)s.', name=name) for name in unknown]
     if form.audience.data == 'filtered' and form.subscription.data == 'offers' and not form.offers.data:
         found.append(_('Choose at least one plan.'))
-    # a time is needed to schedule, and a time given to a scheduled message moves it: either way, a future one
+    # A time is needed to schedule, and a time given to a scheduled message moves it: either way, a future one
     rescheduling = message is not None and message.status == 'scheduled' and not form.send_now.data
     if form.schedule.data and form.scheduled_for.data is None:
         found.append(_('Choose when to send it.'))
@@ -103,10 +116,13 @@ def _form_problems(form: MessageForm, message: AdminMessage | None, users: list,
 
 
 def _store(message: AdminMessage, form: MessageForm, users: list) -> None:
+    """Copy the form onto `message` and replace the accounts picked for it, uncommitted. Filters are kept only for a
+    filtered audience. No sender domain means each reader's home domain.
+    """
     message.subject, message.body = form.subject.data.strip(), form.body.data
     message.service_notice = bool(form.service_notice.data)
-    message.from_domain_id = form.from_domain.data or None   # 0: each reader's home domain (MS6)
-    message.audience = form.audience.data   # one of AUDIENCES: the form's choices are those
+    message.from_domain_id = form.from_domain.data or None
+    message.audience = form.audience.data
     filtered = message.audience == 'filtered'
     message.domain_ids = list(form.domains.data or []) if filtered else None
     message.role_ids = list(form.roles.data or []) if filtered else None
@@ -121,6 +137,7 @@ def _store(message: AdminMessage, form: MessageForm, users: list) -> None:
 
 
 def _load_form(form: MessageForm, message: AdminMessage) -> None:
+    """Fill the form from a stored message."""
     form.subject.data, form.body.data = message.subject, message.body
     form.service_notice.data, form.audience.data = message.service_notice, message.audience
     form.from_domain.data = message.from_domain_id or 0
@@ -133,8 +150,9 @@ def _load_form(form: MessageForm, message: AdminMessage) -> None:
 
 
 def _preview(message: AdminMessage):
-    """The message with sample values, laid out as a copy from the domain it is sent from: that domain's logo and
-    links (MS6). Sent from each member's home domain, it shows the domain this page is on."""
+    """The message with sample values, laid out as a copy from the domain it is sent from: that domain's logo and links.
+    Sent from each member's home domain, it shows the domain this page is on.
+    """
     place = domain_storefront(domain_by_id(message.from_domain_id)) if message.from_domain_id is not None \
         else nullcontext()
     with place:
@@ -149,6 +167,7 @@ def _from_domain_name(message: AdminMessage) -> str:
 
 
 def _message(message_id: int, lock: bool = False) -> AdminMessage:
+    """The message, or a 404. With `lock` its row is locked until the request commits."""
     message = db.session.get(AdminMessage, message_id, with_for_update=lock)
     if message is None:
         abort(404)
@@ -159,6 +178,7 @@ def _message(message_id: int, lock: bool = False) -> AdminMessage:
 @login_required
 @permission_required('send newsletter')
 def newsletter():
+    """The old address of this page."""
     return redirect(url_for('admin.messaging'))
 
 
@@ -166,6 +186,7 @@ def newsletter():
 @login_required
 @permission_required('send newsletter')
 def messaging():
+    """The site's built-in emails, and the messages admins have written."""
     overrides = {row.key for row in EmailTemplate.query.with_entities(EmailTemplate.key)}
     messages = AdminMessage.query.order_by(AdminMessage.status != 'scheduled', AdminMessage.status != 'draft',
                                            AdminMessage.scheduled_for, AdminMessage.updated_at.desc()).all()
@@ -177,7 +198,9 @@ def messaging():
 
 def _edit_message(message: AdminMessage | None):
     """The form for a new message (`message` None) or for a draft or scheduled one, locked for the request (the caller
-    checked it may still be changed); a sent one is shown read-only."""
+    checked it may still be changed); a sent one is shown read-only. A scheduled message stays scheduled when it is
+    saved, at the time the form shows.
+    """
     form = MessageForm()
     form.fill_choices()
     if message is not None and request.method == 'GET':
@@ -192,7 +215,7 @@ def _edit_message(message: AdminMessage | None):
             if form.schedule.data:
                 schedule(message, form.scheduled_for.data)
             elif message.status == 'scheduled' and form.scheduled_for.data is not None:
-                message.scheduled_for = form.scheduled_for.data   # saved: stays scheduled, at the time shown
+                message.scheduled_for = form.scheduled_for.data
             db.session.commit()
             if form.send_now.data:
                 send_now(message)
@@ -221,6 +244,7 @@ def _edit_message(message: AdminMessage | None):
 @login_required
 @permission_required('send newsletter')
 def messaging_new():
+    """Write a new message."""
     return _edit_message(None)
 
 
@@ -228,7 +252,8 @@ def messaging_new():
 @login_required
 @permission_required('send newsletter')
 def messaging_edit(message_id):
-    # A POST locks the row, so the dispatcher's claim (one UPDATE) waits for it, and the status read here holds
+    """Change a draft or a scheduled message, or read a sent one. A POST to one already being sent is a 409."""
+    # Locked so the dispatcher's claim (one UPDATE) waits for it, and the status read here holds
     message = _message(message_id, lock=request.method == 'POST')
     if request.method == 'POST' and message.status not in EDITABLE_STATUSES:
         abort(409)
@@ -239,6 +264,7 @@ def messaging_edit(message_id):
 @login_required
 @permission_required('send newsletter')
 def messaging_unschedule(message_id):
+    """Put a scheduled message back to a draft, unless sending has begun."""
     if not FlaskForm().validate_on_submit():
         abort(400)
     if unschedule(_message(message_id)):
@@ -252,6 +278,7 @@ def messaging_unschedule(message_id):
 @login_required
 @permission_required('send newsletter')
 def messaging_delete(message_id):
+    """Delete a draft. A message that was sent stays as a record."""
     if not FlaskForm().validate_on_submit():
         abort(400)
     message = _message(message_id)
@@ -268,6 +295,7 @@ def messaging_delete(message_id):
 @login_required
 @permission_required('send newsletter')
 def messaging_duplicate(message_id):
+    """Copy a message, its audience included, into a new draft."""
     if not FlaskForm().validate_on_submit():
         abort(400)
     original = _message(message_id)
@@ -286,7 +314,9 @@ def messaging_duplicate(message_id):
 
 
 def _entry(key: str):
-    """The editable entry, or 404; one whose text carries a sign-in token is the built-in Admin's alone (D23)."""
+    """The editable built-in email `key` names, or a 404; one whose text carries a sign-in token is the built-in Admin's
+    alone.
+    """
     entry = BY_KEY.get(key)
     if entry is None or not entry.editable:
         abort(404)
@@ -299,6 +329,7 @@ def _entry(key: str):
 @login_required
 @permission_required('edit email templates')
 def messaging_template(key):
+    """Edit, preview or test an admin's own text for a built-in email."""
     entry = _entry(key)
     row = db.session.get(EmailTemplate, key)
     form = TemplateForm()
@@ -331,6 +362,7 @@ def messaging_template(key):
 @login_required
 @permission_required('edit email templates')
 def messaging_template_reset(key):
+    """Go back to a built-in email's default text."""
     _entry(key)
     if not ResetForm().validate_on_submit():
         abort(400)

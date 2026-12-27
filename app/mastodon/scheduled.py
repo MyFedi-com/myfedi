@@ -23,12 +23,12 @@ from app.oauth_server.protect import require_oauth
 from app.shared import post as shared_post
 from app.utils import Authorised
 
-LEAD = timedelta(minutes=5)   # Mastodon's least time ahead
+LEAD = timedelta(minutes=5)  # Mastodon's least time ahead
 _PG_INT_MAX = 2 ** 31 - 1
 
 
 class TooSoon(ValueError):
-    pass
+    """A `scheduled_at` refused; its text is Mastodon's reason."""
 
 
 def scheduled_at(value) -> datetime | None:
@@ -55,6 +55,7 @@ def _utc(post: Post) -> datetime:
 
 
 def scheduled_entity(post: Post) -> dict:
+    """Mastodon's ScheduledStatus."""
     media = _attachments(post)
     return {'id': str(post.id), 'scheduled_at': timestamp(_utc(post)),
             'params': {'text': post.body or '', 'poll': None, 'media_ids': [item['id'] for item in media] or None,
@@ -66,21 +67,25 @@ def scheduled_entity(post: Post) -> dict:
 
 
 def _mine():
+    """The person's own scheduled posts, not yet published."""
     return Post.query.filter(Post.user_id == g.oauth_user.id, Post.status == POST_STATUS_SCHEDULED,
                              Post.deleted.is_(False), Post.scheduled_for.is_not(None))
 
 
 def _own(scheduled_id: int) -> Post | None:
+    """One of them, or None."""
     return _mine().filter(Post.id == scheduled_id).first() if scheduled_id <= _PG_INT_MAX else None
 
 
 def _not_found():
+    """Mastodon's 404 answer."""
     return jsonify({'error': 'Record not found'}), 404
 
 
 @bp.route('/api/v1/scheduled_statuses')
 @require_oauth('read:statuses')
 def scheduled_statuses():
+    """The person's scheduled statuses."""
     query = _mine().with_entities(Post, Post.created_at, Post.id)
     posts, link = page([Kept(query, Post.created_at, Post.id)], request.args)
     response = jsonify([scheduled_entity(post) for post in posts])
@@ -92,6 +97,7 @@ def scheduled_statuses():
 @bp.route('/api/v1/scheduled_statuses/<int:scheduled_id>')
 @require_oauth('read:statuses')
 def scheduled_status(scheduled_id):
+    """One scheduled status."""
     post = _own(scheduled_id)
     return jsonify(scheduled_entity(post)) if post is not None else _not_found()
 
@@ -124,6 +130,7 @@ def reschedule(scheduled_id):
 @bp.route('/api/v1/scheduled_statuses/<int:scheduled_id>', methods=['DELETE'])
 @require_oauth('write:statuses')
 def cancel_scheduled(scheduled_id):
+    """Deletes a scheduled status before it is published."""
     post = _own(scheduled_id)
     if post is None:
         return _not_found()

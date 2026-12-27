@@ -64,12 +64,12 @@ def edit_community(send_async, user_id, community_id):
                 if not community.is_moderator(user):
                     return
                 if not community.is_local():
-                    # A remote Group is its home server's: our copy may be stale, and an Update naming it would make
-                    # the home apply our copy over its own moderators' changes. The edit stays here (plan C3 ruling)
+                    # A remote Group is its home server's: our copy may be stale, and an Update naming it would make the
+                    # home apply our copy over its own moderators' changes. The edit stays here
                     return
 
-                # Named on the owners' domains (plan C3), from the rows, as a Celery worker has no request: the
-                # Update is the moderator's activity, the Group and its Announce the community's
+                # Named on the owners' domains, from the rows, as a Celery worker has no request: the Update is the
+                # moderator's activity, the Group and its Announce the community's
                 update_id = activity_id('update', user)
                 base = owner_base(community)
                 group_id = f"{base}/c/{community.name}"

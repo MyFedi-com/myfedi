@@ -1,10 +1,11 @@
-"""The writing half of the ActivityPub client-to-server API (spec docs/superpowers/specs/2026-12-18-c2s-api-design.md
-and the later C2S specs): the activities a person's client posts to their outbox with an OAuth token from
-app.oauth_server (C1). The reading half is app.activitypub.c2s_reading; `reader_state`, which marks what the owner has
-done with an item they read, is here with the actions it reports.
+"""The writing half of the ActivityPub client-to-server API (docs/superpowers/specs/2026-12-18-c2s-api-design.md and the
+later C2S specs): the activities a person's client posts to their outbox with an OAuth token from app.oauth_server. The
+reading half is app.activitypub.c2s_reading; `reader_state`, which marks what the owner has done with an item they read,
+is here with the actions it reports.
 
-Every write runs through the shared action the web and the other APIs use, as the token's person (C2). Nothing named in
-an activity is ever fetched (C3): an object, community or person must already be known here."""
+Every write runs through the shared action the web and the other APIs use, as the token's person. Nothing named in an
+activity is ever fetched: an object, community or person must already be known here.
+"""
 import json
 import re
 from typing import NamedTuple
@@ -64,28 +65,24 @@ _ADDRESS_FIELDS = ('to', 'cc', 'bto', 'bcc', 'audience')
 _SERVED_ADDRESS_FIELDS = ('to', 'cc', 'audience')
 TITLE_MAX = 255
 PERSON_TYPES = frozenset(('Person', 'Service'))
-PROFILE_NAME_MAX = 255   # the website's and the Mastodon API's limit (spec 2026-12-23-c2s-profiles-design §4)
-PROFILE_ABOUT_MAX = 1000   # the website's profile form (the Owner, 2026-12-23)
+PROFILE_NAME_MAX = 255
+PROFILE_ABOUT_MAX = 1000
 _BLOCKS = ('p', 'div', 'li', 'blockquote', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol')
 
-# The Mastodon scope that covers each activity (spec §4); an Undo takes the scope of what it undoes. A Read takes the
-# scope Mastodon's markers ask for (spec 2026-12-20-c2s-notifications-read-state-design §4)
+# The Mastodon scope that covers each activity; an Undo takes the scope of what it undoes
 SCOPES = {'Create': 'write:statuses', 'Delete': 'write:statuses', 'Like': 'write:favourites',
           'Dislike': 'write:favourites', 'Follow': 'write:follows', 'Read': 'write:statuses',
           'Update': 'write:statuses', 'Accept': 'write:statuses', 'Ignore': 'write:statuses',
           'Block': 'write:blocks', 'Flag': 'write:reports',
-          # stage 22 (spec 2026-12-24-c2s-votes-boosts-saves-design): a boost as the Mastodon API's reblog, a save as its
-          # bookmark
           'Announce': 'write:statuses', 'Add': 'write:bookmarks', 'Remove': 'write:bookmarks'}
-UNDOABLE = frozenset(('Like', 'Dislike', 'Follow', 'Block', 'Announce', 'Ignore'))   # Ignore: a mute's (F5)
+UNDOABLE = frozenset(('Like', 'Dislike', 'Follow', 'Block', 'Announce', 'Ignore'))
 _DIRECTIONS = {'Like': 'upvote', 'Dislike': 'downvote'}
 
 
 def _unknown():
-    return Refused('unknown object')   # refused and absent are one answer (spec §2.4)
-
-
-# ---------------------------------------------------------------------------------------------- reading the body
+    """The refusal for an object named but not found here, or that the owner may not see: one answer for both, so that a
+    client cannot probe for what is hidden."""
+    return Refused('unknown object')
 
 
 def _url(value) -> str | None:
@@ -96,6 +93,7 @@ def _url(value) -> str | None:
 
 
 def _urls(value) -> list[str]:
+    """Every URL a property names, one value or a list of them, skipping what names none."""
     values = value if isinstance(value, list) else [value]
     return [url for url in (_url(item) for item in values) if url is not None]
 
@@ -112,11 +110,12 @@ def addressees(*documents) -> list[str]:
 
 
 def _owner_urls(owner: User) -> set[str]:
+    """The addresses the owner goes by, in lower case, for comparing with what a client sent."""
     return {url.lower() for url in (owner.public_url(), owner.ap_profile_id) if url}
 
 
 def _refuse_other_actor(document: dict, field: str, owner: User) -> None:
-    """403 when `document` names, in `field`, an actor other than the outbox's owner (spec §2.1)."""
+    """403 when `document` names, in `field`, an actor other than the outbox's owner."""
     if field in document:
         named = _url(document[field])
         if named is None or named.lower() not in _owner_urls(owner):
@@ -124,10 +123,10 @@ def _refuse_other_actor(document: dict, field: str, owner: User) -> None:
 
 
 def as_activity(body: dict, owner: User) -> dict:
-    """The activity the body is: a bare object wrapped in a Create (§6.2.1), with its addressing; any `id` or
-    `published` the client sent left out, and `actor` the owner (spec §2.2)."""
+    """The activity the body is: a bare object wrapped in a Create, with its addressing; any `id` or `published` the
+    client sent left out, and `actor` the owner."""
     _refuse_other_actor(body, 'actor', owner)
-    if body.get('type') in OBJECT_TYPES or body.get('type') in ('Question', 'Feed'):   # a bare poll (Q4) or feed (G8)
+    if body.get('type') in OBJECT_TYPES or body.get('type') in ('Question', 'Feed'):
         _refuse_other_actor(body, 'attributedTo', owner)
         activity = {'type': 'Create', 'object': body}
         for field in _ADDRESS_FIELDS:
@@ -145,7 +144,7 @@ def as_activity(body: dict, owner: User) -> dict:
 
 def _text(obj: dict) -> str:
     """The object's text as Markdown: `source` when it is Markdown or plain text, else its HTML `content` (or its one
-    `contentMap` entry) as text (spec §2.3)."""
+    `contentMap` entry) as text."""
     source = obj.get('source')
     if isinstance(source, dict) and source.get('mediaType') in ('text/markdown', 'text/plain') and \
             isinstance(source.get('content'), str):
@@ -180,13 +179,14 @@ def _named_language_id(obj: dict) -> int | None:
 
 
 def _language_id(obj: dict) -> int | None:
+    """The language of a new post or comment: the one its object names, else the site's."""
     named = _named_language_id(obj)
     return named if named is not None else site_language_id()
 
 
 def _link(obj: dict) -> str | None:
-    """The link a post shares (spec 2026-12-20-c2s-link-posts-design P1): the `href` of the first `Link` in
-    `attachment`, as Lemmy and this server federate a link post, else `url`, a string or a `Link`."""
+    """The link a post shares: the `href` of the first `Link` in `attachment`, as Lemmy and this server federate a link
+    post, else `url`, a string or a `Link`."""
     attachments = obj.get('attachment')
     for attachment in attachments if isinstance(attachments, list) else [attachments]:
         if isinstance(attachment, dict) and attachment.get('type') == 'Link':
@@ -208,12 +208,8 @@ def _title(obj: dict, text: str) -> str:
     return ' '.join(title.split())[:TITLE_MAX]
 
 
-# --------------------------------------------------------------------------------------- finding what is named
-
-
 def _feed_named(url, owner: User) -> Feed | None:
-    """The feed `url` names, if known here and the owner may read it (spec 2026-12-26-c2s-feeds-topics-design G7-G11);
-    never fetched."""
+    """The feed `url` names, if known here and the owner may read it; never fetched."""
     if not isinstance(url, str) or not activitypub_actor.validate_remote_actor(url):
         return None
     found = activitypub_actor.find_actor_by_url(url, feed_only=True)
@@ -221,8 +217,8 @@ def _feed_named(url, owner: User) -> Feed | None:
 
 
 def _feed_communities(obj: dict, owner: User) -> list[Community] | None:
-    """A `Feed` object's `communities` (G8, G9): each one the owner may see, by id or as an object with one; None when
-    the object names none."""
+    """A `Feed` object's `communities`: each one the owner may see, by id or as an object with one; None when the object
+    names none."""
     named = obj.get('communities')
     if named is None:
         return None
@@ -239,7 +235,7 @@ def _feed_communities(obj: dict, owner: User) -> list[Community] | None:
 
 
 def _feed_result(feed: Feed, owner: User) -> dict:
-    """The feed a write made or changed, as its logged activity names it (G8, G9)."""
+    """The feed a write made or changed, as its logged activity names it."""
     return {'type': 'Feed', 'id': feed.public_url(), 'name': feed.title, 'preferredUsername': feed.name,
             'url': feed.local_url(), 'posts': feed_posts_url(owner, feed)}
 
@@ -253,12 +249,11 @@ def _seen_object(url, viewer: User):
 
 
 def _open_community(actor) -> Community | None:
+    """`actor` when it is a community the owner may post in or follow here: not banned, nor hidden on this storefront.
+    """
     if isinstance(actor, Community) and not actor.banned and not hidden_here(actor, True):
         return actor
     return None
-
-
-# ------------------------------------------------------------------------------------------------- activities
 
 
 class _Draft(NamedTuple):
@@ -271,9 +266,11 @@ class _Draft(NamedTuple):
 
 
 def _draft(obj: dict, owner: User) -> _Draft:
+    """Checks and reads a Create's object before anything is made. Refuses one with a link and pictures, one with no
+    content, and one that is too long. A reply's link is ignored."""
     text = _text(obj)
-    link = None if 'inReplyTo' in obj else _link(obj)   # P3: a reply shares no link
-    files = c2s_media.pictures(obj, owner)   # U5, U6: the owner's uploads, refused before anything is made
+    link = None if 'inReplyTo' in obj else _link(obj)
+    files = c2s_media.pictures(obj, owner)
     if link is not None and files:
         raise Refused('Validation failed: a post has a link or pictures, not both', 400)
     if not text.strip() and link is None and not files:
@@ -287,14 +284,14 @@ def _create(activity: dict, owner: User, auth: Authorised) -> dict:
     """A filter, feed, poll or vote made, by the object's shape; else a reply, a post (addressed to a community, Public
     or the owner's followers) or a direct message."""
     obj = activity.get('object')
-    if c2s_mutes.is_filter(obj):   # F7: a keyword filter
+    if c2s_mutes.is_filter(obj):
         return _logged({'type': 'Create', 'actor': activity['actor'], 'object': c2s_mutes.create_filter(obj, owner)})
-    if isinstance(obj, dict) and obj.get('type') == 'Feed':   # G8 of the feeds spec
+    if isinstance(obj, dict) and obj.get('type') == 'Feed':
         feed = c2s_feeds.make(obj, owner, _feed_communities(obj, owner), auth)
         return _logged({'type': 'Create', 'actor': activity['actor'], 'object': _feed_result(feed, owner)})
-    if isinstance(obj, dict) and obj.get('type') == 'Question':   # Q4 of the polls spec
+    if isinstance(obj, dict) and obj.get('type') == 'Question':
         return _create_poll(activity, obj, owner, auth)
-    if c2s_polls.looks_like_vote(obj):   # Q2: a vote, if it answers a poll; else a comment
+    if c2s_polls.looks_like_vote(obj):
         parent = _seen_object(_url(obj.get('inReplyTo')), owner)
         if c2s_polls.is_poll(parent):
             return _poll_vote(activity, obj, parent, owner, auth)
@@ -319,9 +316,10 @@ def _create(activity: dict, owner: User, auth: Authorised) -> dict:
 
 
 def _create_reply(obj: dict, draft: _Draft, owner: User, auth: Authorised) -> dict:
+    """A comment on the post or comment `inReplyTo` names. Its pictures go in its body, as a comment has no album."""
     parent = _seen_object(_url(obj.get('inReplyTo')), owner)
     post = parent if isinstance(parent, Post) else parent.post
-    _uid, row = shared_reply.make_reply(   # U6: a comment's pictures go in its body
+    _uid, row = shared_reply.make_reply(
         {'body': with_pictures(draft.text, draft.files), 'notify_author': True, 'language_id': draft.language_id,
          'content_warning': draft.warning},
         post, None if isinstance(parent, Post) else parent.id, SRC_API, auth)
@@ -329,17 +327,19 @@ def _create_reply(obj: dict, draft: _Draft, owner: User, auth: Authorised) -> di
 
 
 def _create_post(obj: dict, draft: _Draft, community: Community, visibility: str, auth: Authorised) -> dict:
+    """A post in `community`: one picture makes an image post, as the Mastodon API's statuses do, and more a gallery.
+    Refused when it has nothing to take a title from."""
     named = isinstance(obj.get('name'), str) and obj['name'].strip() != ''
-    if not named and not draft.text.strip() and not draft.files:   # P2: a link post with neither a name nor text
+    if not named and not draft.text.strip() and not draft.files:
         raise Refused("Validation failed: Title can't be blank")
     fields = {'title': _title(obj, draft.text), 'body': draft.text, 'url': draft.link,
               'nsfw': obj.get('sensitive') is True, 'language_id': draft.language_id, 'notify_author': True,
               'ai_generated': False, 'visibility': visibility, 'content_warning': draft.warning}
     kind, album = POST_TYPE_LINK if draft.link else POST_TYPE_ARTICLE, None
-    if len(draft.files) == 1:   # U5: one picture, an image post, as the Mastodon API's statuses make one
+    if len(draft.files) == 1:
         kind = POST_TYPE_LINK
         fields.update(url=draft.files[0].source_url, image_alt_text=draft.files[0].alt_text or '')
-    elif draft.files:           # two or more: a gallery post
+    elif draft.files:
         kind, album = POST_TYPE_GALLERY, album_of(draft.files)
     _uid, row = shared_post.make_post(fields, community, kind, SRC_API, auth, album=album)
     return _created(row)
@@ -347,7 +347,7 @@ def _create_post(obj: dict, draft: _Draft, community: Community, visibility: str
 
 def _create_direct(draft: _Draft, actors: list, owner: User) -> dict:
     """A direct message to the one person `actors` holds: whom each address names, None where it is unknown here."""
-    if draft.files:   # U7: a direct message stays text (the Owner, 2026-12-23)
+    if draft.files:   # A direct message holds text alone
         raise Refused('Validation failed: a direct message has no pictures', 400)
     people = [actor for actor in actors if isinstance(actor, User) and actor.id != owner.id]
     if len(people) != 1 or len(actors) != 1:
@@ -355,7 +355,7 @@ def _create_direct(draft: _Draft, actors: list, owner: User) -> dict:
     person = visible_person(people[0])
     if person is None:
         raise _unknown()
-    if not draft.text.strip():   # P3: a direct message's link is ignored, so it needs text
+    if not draft.text.strip():   # its link is ignored, so it needs text
         raise Refused("Validation failed: Text can't be blank")
     try:
         message = write_direct_to(person, draft.text, [])
@@ -367,8 +367,8 @@ def _create_direct(draft: _Draft, actors: list, owner: User) -> dict:
 
 
 def _created(row) -> dict:
-    """The Create a new post or comment is, its id the one the outbox derives for it, kept on the row so that the
-    id resolves for as long as the row is readable (spec §2.5)."""
+    """The Create a new post or comment is, its id the one the outbox derives for it, kept on the row so that the id
+    resolves for as long as the row is readable."""
     db.session.expire(row)
     activity = create_activity_of(row)
     row.ap_create_id = activity['id']
@@ -377,6 +377,7 @@ def _created(row) -> dict:
 
 
 def _vote_effect(row, owner: User) -> int:
+    """The owner's vote on a post or comment as 1, -1, or 0 for none."""
     if isinstance(row, Post):
         vote = PostVote.query.filter_by(user_id=owner.id, post_id=row.id).first()
     else:
@@ -385,6 +386,7 @@ def _vote_effect(row, owner: User) -> int:
 
 
 def _cast(row, direction: str, auth: Authorised) -> None:
+    """Casts or reverses a vote through the shared action for the row's kind."""
     if isinstance(row, Post):
         shared_post.vote_for_post(row.id, direction, True, None, SRC_API, auth)
     else:
@@ -392,6 +394,7 @@ def _cast(row, direction: str, auth: Authorised) -> None:
 
 
 def _vote(activity: dict, owner: User, auth: Authorised) -> dict:
+    """A Like or Dislike. A repeated one changes nothing, as the shared vote would toggle it off."""
     row = _seen_object(_url(activity.get('object')), owner)
     wanted = 1 if activity['type'] == 'Like' else -1
     if _vote_effect(row, owner) != wanted:
@@ -402,6 +405,7 @@ def _vote(activity: dict, owner: User, auth: Authorised) -> dict:
 
 
 def _membership(owner: User, target) -> bool:
+    """Whether the owner already belongs to the community, or follows the person (an unaccepted request counts)."""
     if isinstance(target, Community):
         return db.session.query(CommunityMember.user_id).filter_by(user_id=owner.id, community_id=target.id).first() \
             is not None
@@ -410,6 +414,8 @@ def _membership(owner: User, target) -> bool:
 
 
 def _follow_target(url, owner: User):
+    """The community or person a Follow, or its Undo, names; refused when unknown here, hidden from the owner, or the
+    owner."""
     target = known_actor(url) if isinstance(url, str) else None
     if isinstance(target, Community):
         target = _open_community(target)
@@ -421,7 +427,8 @@ def _follow_target(url, owner: User):
 
 
 def _follow(activity: dict, owner: User, auth: Authorised) -> dict:
-    if (feed := _feed_named(_url(activity.get('object')), owner)) is not None:   # G7 of the feeds spec
+    """Subscribes to a feed, joins a community or follows a person; one already followed changes nothing."""
+    if (feed := _feed_named(_url(activity.get('object')), owner)) is not None:
         c2s_feeds.subscribe(feed, owner)
         return _logged(_served(activity, feed.public_url()))
     target = _follow_target(_url(activity.get('object')), owner)
@@ -434,7 +441,7 @@ def _follow(activity: dict, owner: User, auth: Authorised) -> dict:
 
 
 def _undone(activity: dict, owner: User) -> dict:
-    """The activity an Undo takes back: embedded, or the id of one this outbox returned earlier (spec §2.3)."""
+    """The activity an Undo takes back: embedded, or the id of one this outbox returned earlier."""
     undone = activity.get('object')
     if isinstance(undone, str):
         logged = ActivityPubLog.query.filter_by(activity_id=undone, direction='out').first()
@@ -450,13 +457,13 @@ def _undone(activity: dict, owner: User) -> dict:
 def _undo(activity: dict, undone: dict, owner: User, auth: Authorised) -> dict:
     """`undone` (from `_undone`) taken back. Logged with the Undo's addressing, but for a mute's or a block's, which
     has none."""
-    if undone['type'] == 'Ignore':   # F5: only a mute is undone, of someone muted or whom a mute may name
+    if undone['type'] == 'Ignore':   # only a mute is undone, of someone muted or whom a mute may name
         return _undone_unaddressed(undone, c2s_mutes.unmute(undone.get('object'), owner), owner)
     if undone['type'] == 'Block':
         return _undone_unaddressed(undone, _unblock(undone.get('object'), owner, auth), owner)
     if undone['type'] == 'Follow':
         named = _unfollow(_url(undone.get('object')), owner, auth)
-    elif undone['type'] == 'Announce':   # B2
+    elif undone['type'] == 'Announce':
         post = _boosted_post(_url(undone.get('object')), owner)
         shared_post.unboost_post(post.id, SRC_API, auth)
         named = post.ap_id
@@ -468,12 +475,15 @@ def _undo(activity: dict, undone: dict, owner: User, auth: Authorised) -> dict:
 
 
 def _undone_unaddressed(undone: dict, named, owner: User) -> dict:
+    """Logs an Undo with no addressing, so that its id is served to no one: mutes and blocks are private."""
     return _logged({'type': 'Undo', 'actor': owner.public_url(),
                     'object': {'type': undone['type'], 'actor': owner.public_url(), 'object': named}})
 
 
 def _unfollow(url: str | None, owner: User, auth: Authorised) -> str:
-    if (feed := _feed_named(url, owner)) is not None:   # G7
+    """Undoes a Follow of a feed, community or person, and returns the address named; one not followed changes nothing.
+    """
+    if (feed := _feed_named(url, owner)) is not None:
         c2s_feeds.unsubscribe(feed, auth)
         return feed.public_url()
     target = _follow_target(url, owner)
@@ -486,7 +496,8 @@ def _unfollow(url: str | None, owner: User, auth: Authorised) -> str:
 
 
 def _unblock(value, owner: User, auth: Authorised) -> dict | str:
-    if c2s_mutes.unblocks_other(value, owner):   # F4
+    """Lifts a block of a person, or of a community, server or website, and returns what the Undo names."""
+    if c2s_mutes.unblocks_other(value, owner):
         return c2s_mutes.unblock(value, owner)
     person = _blocked_person(_url(value), owner)
     shared_user.unblock_another_user(person.id, SRC_API, auth)
@@ -494,6 +505,7 @@ def _unblock(value, owner: User, auth: Authorised) -> dict | str:
 
 
 def _unvote(undone: dict, owner: User, auth: Authorised) -> str:
+    """Takes back the vote an Undo names, only when the owner's vote is still that one; returns the object's id."""
     row = _seen_object(_url(undone.get('object')), owner)
     if _vote_effect(row, owner) == (1 if undone['type'] == 'Like' else -1):
         _cast(row, 'reversal', auth)
@@ -501,14 +513,16 @@ def _unvote(undone: dict, owner: User, auth: Authorised) -> str:
 
 
 def _delete(activity: dict, owner: User, auth: Authorised) -> dict:
-    if (row := c2s_mutes.own_filter(owner, activity.get('object'))) is not None:   # F7
+    """Deletes the owner's own filter, feed, direct message, post or comment, whichever the object names. A direct
+    message's Delete is addressed to its recipient alone."""
+    if (row := c2s_mutes.own_filter(owner, activity.get('object'))) is not None:
         return _logged({'type': 'Delete', 'actor': activity['actor'], 'object': c2s_mutes.delete_filter(row, owner)})
-    if (feed := _feed_named(_url(activity.get('object')), owner)) is not None:   # G10 of the feeds spec
+    if (feed := _feed_named(_url(activity.get('object')), owner)) is not None:
         named = feed.public_url()
         c2s_feeds.delete(feed, owner, auth)
         return _logged({'type': 'Delete', 'actor': activity['actor'], 'object': named})
     message = _own_message(_url(activity.get('object')), owner)
-    if message is not None:   # M10, as the web and the Mastodon API delete one
+    if message is not None:
         message.deleted = True
         db.session.commit()
         task_selector('delete_pm', message_id=message.id)
@@ -536,8 +550,8 @@ def _served(activity: dict, named: str | None) -> dict:
 
 
 def _logged(activity: dict) -> dict:
-    """`activity` with a new id on this domain, kept in the activity log, which `/activities/<type>/<id>` serves
-    under its addressing (spec §2.5)."""
+    """`activity` with a new id on this domain, kept in the activity log, which `/activities/<type>/<id>` serves under
+    its addressing."""
     activity = {'@context': default_context(), 'id': f"{domain_base_url(current_storefront())}/activities/"
                 f"{activity['type'].lower()}/{gibberish(15)}", **activity}
     db.session.add(ActivityPubLog(direction='out', activity_id=activity['id'], activity_type=activity['type'],
@@ -547,9 +561,9 @@ def _logged(activity: dict) -> dict:
 
 
 def _read(activity: dict, owner: User, auth: Authorised) -> dict:
-    """The owner has read their notifications up to the one the object names, of the kinds the collection lists (spec
-    2026-12-20-c2s-notifications-read-state-design R2-R4), or a conversation up to a direct message's read position
-    (spec 2026-12-20-c2s-messages-design M8). Logged without addressing, so served to no one, and never delivered."""
+    """The owner has read their notifications up to the one the object names, of the kinds the collection lists, or a
+    conversation up to a direct message's read position. Logged without addressing, so served to no one, and never
+    delivered."""
     named = _url(activity.get('object'))
     if named is not None and named.startswith(f'{conversations_url(owner)}/'):
         return _read_messages(activity, named, owner)
@@ -568,7 +582,7 @@ def _read(activity: dict, owner: User, auth: Authorised) -> dict:
 
 
 def _named_conversation(url: str | None, owner: User) -> Conversation:
-    """The conversation of the owner's that `url` names (M3's `id`), hidden by them or not."""
+    """The conversation of the owner's that `url` names by its `id`, hidden by them or not."""
     prefix = f'{conversations_url(owner)}/'
     conversation = member_conversation(url[len(prefix):]) if url is not None and url.startswith(prefix) else None
     if conversation is None:
@@ -577,6 +591,7 @@ def _named_conversation(url: str | None, owner: User) -> Conversation:
 
 
 def _read_messages(activity: dict, named: str, owner: User) -> dict:
+    """Marks a conversation read up to the message whose id follows the `#` in `named`."""
     address, _, marker = named.partition('#')
     conversation = _named_conversation(address, owner)
     if re.fullmatch(r'[0-9]{1,10}', marker) is None or int(marker) > _PG_INT_MAX or \
@@ -587,13 +602,12 @@ def _read_messages(activity: dict, named: str, owner: User) -> dict:
 
 
 def _accept(activity: dict, owner: User, auth: Authorised) -> dict:
-    """A message request accepted (M9)."""
+    """A message request accepted."""
     return _member_state(activity, owner, state=membership.ACTIVE)
 
 
 def _ignore(activity: dict, owner: User, auth: Authorised) -> dict:
-    """A person muted (spec 2026-12-26-c2s-mutes-filters-design F5), else a conversation hidden until its next message
-    (M9)."""
+    """A person muted, else a conversation hidden until its next message."""
     if c2s_mutes.names_person(activity.get('object'), owner):
         return _logged({'type': 'Ignore', 'actor': activity['actor'],
                         'object': c2s_mutes.mute(activity.get('object'), owner)})
@@ -601,19 +615,19 @@ def _ignore(activity: dict, owner: User, auth: Authorised) -> dict:
 
 
 def _member_state(activity: dict, owner: User, **values) -> dict:
+    """Sets the owner's own membership values (accepted, hidden) on the conversation the activity names. Logged with no
+    addressing, so the others in it are not told."""
     named = _url(activity.get('object'))
     membership.update_member(_named_conversation(named, owner).id, owner.id, **values)
     return _logged({'type': activity['type'], 'actor': activity['actor'], 'object': named})
 
-
-# ----------------------------------------------------------------------------------------- blocking and reporting
-# (spec 2026-12-20-c2s-block-report-design). Neither is logged with addressing, so no one is served one.
 
 _REASONS_MAX = _NOTE_MAX = 255
 _NOT_BLOCKED = {'cannot_block_admin_or_staff': 'You cannot block admin or staff'}
 
 
 def _named_person(url: str | None, owner: User) -> User:
+    """The other person `url` names, for a block; refused when unknown here, hidden from the owner, or the owner."""
     person = known_actor(url) if url is not None else None
     person = visible_person(person) if isinstance(person, User) and person.id != owner.id else None
     if person is None:
@@ -622,8 +636,8 @@ def _named_person(url: str | None, owner: User) -> User:
 
 
 def _block(activity: dict, owner: User, auth: Authorised) -> dict:
-    """The person the object names, blocked (B3), or the community, server or website (F3). Nobody is told of it, as
-    ActivityPub §6.9 asks."""
+    """The person the object names, blocked, or the community, server or website. Nobody is told of it, as ActivityPub
+    §6.9 asks."""
     if c2s_mutes.blocks_other(activity.get('object')):
         return _logged({'type': 'Block', 'actor': activity['actor'],
                         'object': c2s_mutes.block(activity.get('object'), owner)})
@@ -638,8 +652,8 @@ def _block(activity: dict, owner: User, auth: Authorised) -> dict:
 
 
 def _blocked_person(url: str | None, owner: User) -> User:
-    """The person `url` names among those the owner blocks (B4), found by the address the list gives them: one banned
-    since is still theirs to unblock."""
+    """The person `url` names among those the owner blocks, found by the address the list gives them: one banned since
+    is still theirs to unblock."""
     found = next((person for person in _blocked_people(owner) if url in (person.public_url(), person.ap_profile_id)),
                  None) if url is not None else None
     if found is None:
@@ -648,8 +662,8 @@ def _blocked_person(url: str | None, owner: User) -> User:
 
 
 def _flag(activity: dict, owner: User, auth: Authorised) -> dict:
-    """A report (B5-B7): of a post, a comment, a person, a community, or a conversation of the owner's, with the
-    reasons in `summary` and a note in `content`."""
+    """A report: of a post, a comment, a person, a community, or a conversation of the owner's, with the reasons in
+    `summary` and a note in `content`."""
     reasons, note = (' '.join(html_to_text(value).split()) if isinstance(value, str) else ''
                      for value in (activity.get('summary'), activity.get('content')))
     if not reasons:
@@ -662,9 +676,11 @@ def _flag(activity: dict, owner: User, auth: Authorised) -> dict:
 
 
 def _report(named: str | None, reasons: str, note: str, activity: dict, owner: User, auth: Authorised) -> None:
+    """Hands a report to the shared action for what `named` is: a conversation, a post or comment, a community or a
+    person."""
     told = addressees(activity)
 
-    def forward(person: User | None) -> bool:   # B7: their server is told only when the report is addressed to them
+    def forward(person: User | None) -> bool:   # their server is told only when the report is addressed to them
         return person is not None and any(url in told for url in (person.public_url(), person.ap_profile_id) if url)
 
     if named is not None and named.startswith(f'{conversations_url(owner)}/'):
@@ -692,11 +708,8 @@ def _report_person(person: User, reasons: str, note: str, forward: bool, auth: A
         shared_user.report_user(person, reasons, note, SRC_API, auth, forward)
 
 
-# ------------------------------------------------------------------------------------------------- editing
-
-
 def _names_text(obj: dict) -> bool:
-    """Whether the object carries text at all: what `_text` reads, present (spec 2026-12-20-c2s-edit-design E2)."""
+    """Whether the object carries text at all: what `_text` reads, present."""
     source = obj.get('source')
     content_map = obj.get('contentMap')
     return (isinstance(source, dict) and source.get('mediaType') in ('text/markdown', 'text/plain')
@@ -705,14 +718,14 @@ def _names_text(obj: dict) -> bool:
 
 
 def _edited_language(obj: dict, kept: int | None) -> int | None:
-    """The language the object names (`_named_language_id`), else the stored one (E2)."""
+    """The language the object names (`_named_language_id`), else the stored one."""
     named = _named_language_id(obj)
     return named if named is not None else kept
 
 
 def _edited_link(obj: dict, kept: str | None) -> str | None:
-    """The post's link after the edit (E2): `attachment`'s first Link when it is present (none when it holds none),
-    else `url` when it is present (none when null or blank), else the stored one."""
+    """The post's link after the edit: `attachment`'s first Link when it is present (none when it holds none), else
+    `url` when it is present (none when null or blank), else the stored one."""
     if 'attachment' in obj:
         return _link({'attachment': obj['attachment']})
     if 'url' in obj:
@@ -732,6 +745,7 @@ def _warning(obj: dict, kept: str | None) -> str | None:
 
 
 def _edited_text(obj: dict, kept: str) -> str:
+    """The text after an edit, the stored text when the object names none; refused when blank or too long."""
     text = _text(obj) if _names_text(obj) else kept
     if not text.strip():
         raise Refused("Validation failed: Text can't be blank")
@@ -741,25 +755,26 @@ def _edited_text(obj: dict, kept: str) -> str:
 
 
 def _own_message(url, owner: User) -> ChatMessage | None:
+    """The direct message of the owner's own that `url` names, else None."""
     if not isinstance(url, str):
         return None
     return ChatMessage.query.filter_by(ap_id=url, sender_id=owner.id, deleted=False).first()
 
 
 def _update(activity: dict, owner: User, auth: Authorised) -> dict:
-    """The owner edits a post, comment or direct message of theirs (spec 2026-12-20-c2s-edit-design E1-E5), their
-    profile, a feed or a keyword filter. For a post or comment, the fields the object names replace the stored ones,
-    through the shared actions, which federate the edit."""
+    """The owner edits a post, comment or direct message of theirs, their profile, a feed or a keyword filter. For a
+    post or comment, the fields the object names replace the stored ones, through the shared actions, which federate
+    the edit."""
     obj = activity.get('object')
     if isinstance(obj, dict) and obj.get('type') in PERSON_TYPES:
         return _updated_person(activity, obj, owner)
-    if isinstance(obj, dict) and obj.get('type') == 'Feed':   # G9 of the feeds spec
+    if isinstance(obj, dict) and obj.get('type') == 'Feed':
         feed = _feed_named(_url(obj.get('id')), owner)
         if feed is None:
             raise _unknown()
         feed = c2s_feeds.edit(obj, feed, owner, _feed_communities(obj, owner), auth)
         return _logged({'type': 'Update', 'actor': activity['actor'], 'object': _feed_result(feed, owner)})
-    if c2s_mutes.is_filter(obj):   # F7
+    if c2s_mutes.is_filter(obj):
         return _logged({'type': 'Update', 'actor': activity['actor'], 'object': c2s_mutes.update_filter(obj, owner)})
     if not isinstance(obj, dict) or obj.get('type') not in OBJECT_TYPES:
         raise Refused('an Update needs a Note, Article or Page')
@@ -777,14 +792,15 @@ def _update(activity: dict, owner: User, auth: Authorised) -> dict:
     else:
         _edit_post(obj, row, warning, auth)
     db.session.expire(row)
-    created = create_activity_of(row)   # addressed as the object is, so served only to its readers (E5)
+    created = create_activity_of(row)
     served = {'type': 'Update', 'actor': activity['actor'],
               'object': {**created['object'], 'updated': utc_z(row.edited_at)},
-              **{field: created[field] for field in _SERVED_ADDRESS_FIELDS}}   # create_activity_of sets all three
+              **{field: created[field] for field in _SERVED_ADDRESS_FIELDS}}
     return _logged(served)
 
 
 def _edit_reply(obj: dict, row: PostReply, warning: str | None, auth: Authorised) -> None:
+    """Edits a comment through the shared action, keeping what the object does not name."""
     text = _edited_text(obj, row.body or '')
     shared_reply.edit_reply({'body': text, 'notify_author': row.notify_author, 'distinguished': row.distinguished,
                              'language_id': _edited_language(obj, row.language_id), 'content_warning': warning},
@@ -792,10 +808,13 @@ def _edit_reply(obj: dict, row: PostReply, warning: str | None, auth: Authorised
 
 
 def _edit_post(obj: dict, row: Post, warning: str | None, auth: Authorised) -> None:
+    """Edits a post through the shared action, keeping what the object does not name. An article may gain a link and so
+    become a link post, but no post may lose its link."""
     link = _edited_link(obj, row.url)
     if link != row.url and row.type not in (POST_TYPE_ARTICLE, POST_TYPE_LINK):
         raise Refused("Validation failed: This post's link can't be changed")
-    if link is None and row.url:   # the shared action keeps a link it is not given, as the website's edit does
+    # The shared action keeps a link it is not given, so removing one would silently do nothing
+    if link is None and row.url:
         raise Refused("Validation failed: This post's link can't be removed")
     text = _text(obj) if _names_text(obj) else (row.body or '')
     if link is None:
@@ -812,18 +831,20 @@ def _edit_post(obj: dict, row: Post, warning: str | None, auth: Authorised) -> N
 
 
 def _edited_title(obj: dict, row: Post, text: str) -> str:
+    """The title after an edit: the object's `name`, else for a microblog post the new text's own, else the stored one.
+    """
     if 'name' in obj:
         if not isinstance(obj['name'], str) or not obj['name'].strip():
             raise Refused("Validation failed: Title can't be blank")
         return ' '.join(obj['name'].split())[:TITLE_MAX]
-    if is_local_microblogs(row.community) and _names_text(obj):   # a microblog post's title is its text's
+    if is_local_microblogs(row.community) and _names_text(obj):
         return _title({}, text)
     return row.title
 
 
 def _profile_text(obj: dict, key: str, limit: int, what: str) -> str | None:
     """`obj[key]` as text, trimmed, when present; None when absent. A null is refused: a partial update removes no
-    property (spec 2026-12-23-c2s-profiles-design P6, w3c/activitypub#477)."""
+    property (w3c/activitypub#477)."""
     if key not in obj:
         return None
     value = obj[key]
@@ -836,8 +857,8 @@ def _profile_text(obj: dict, key: str, limit: int, what: str) -> str | None:
 
 
 def _profile_picture(obj: dict, owner: User) -> File | None:
-    """The owner's upload an `icon` names (U9), else None when there is no `icon`; refused when it names anything
-    else, or is null (P6)."""
+    """The owner's upload an `icon` names, else None when there is no `icon`; refused when it names anything else, or is
+    null."""
     if 'icon' not in obj:
         return None
     icon = obj['icon']
@@ -852,8 +873,8 @@ def _profile_picture(obj: dict, owner: User) -> File | None:
 
 
 def _updated_person(activity: dict, obj: dict, owner: User) -> dict:
-    """The owner's own display name, about text (P6) and picture (U9), as `update_credentials` saves and federates them:
-    what the object names replaces the stored, the rest stays."""
+    """The owner's own display name, about text and picture, as `update_credentials` saves and federates them: what the
+    object names replaces the stored, the rest stays."""
     if _url(obj.get('id')) != owner.public_url():
         raise Refused('This action is not allowed', 403)
     name = _profile_text(obj, 'name', PROFILE_NAME_MAX, 'Display name')
@@ -869,28 +890,28 @@ def _updated_person(activity: dict, obj: dict, owner: User) -> dict:
     else:
         about = None
     picture = _profile_picture(obj, owner)
-    upload = c2s_media.as_upload(picture) if picture is not None else None   # read before anything changes
-    # U9: as the website's avatar upload makes one, the upload then gone. Before the text, so that a refused picture
-    # leaves that unchanged too
+    upload = c2s_media.as_upload(picture) if picture is not None else None
+    # Before the text, so that a refused picture leaves that unchanged too
     if upload is not None:
         if not replace_avatar(owner, upload):
             raise Refused('Validation failed: the picture could not be made a profile picture', 422)
         process_file_delete(picture.source_url, owner.id)
     set_profile_text(owner, name, about)
-    federate_profile(owner)   # out to their followers' servers, as the website's and the Mastodon API's edits
+    federate_profile(owner)
     person = person_item(owner, owner)
-    if owner.ban_posts:   # the log serves it publicly: a silenced person's about text stays unpublished, as their actor's
+    # The log serves this publicly, so a silenced person's about text must stay unpublished, as in their actor document
+    if owner.ban_posts:
         person.pop('source')
     return _logged({'type': 'Update', 'actor': activity['actor'], 'object': person,
                     'to': [PUBLIC], 'cc': [owner.followers_url()]})
 
 
 def _edited_message(activity: dict, obj: dict, message: ChatMessage, owner: User) -> dict:
-    """A direct message's new text, as the alpha API's put_private_message writes and federates it (E2, E4)."""
+    """A direct message's new text, as the alpha API's put_private_message writes and federates it."""
     text = _edited_text(obj, message.body or '')
     recipient = db.session.get(User, message.recipient_id) if message.recipient_id else None
     refusal = may_message(owner, recipient) if recipient is not None else None
-    if refusal:   # an edit reaches the recipient as a message does (E3): a block stops it
+    if refusal:   # a block must stop an edit too, as it reaches the recipient like a message
         raise Refused(refusal[0].get_json()['error'], refusal[1])
     base = object_base(message)
     message.body = text = canonicalise_text(text, base)
@@ -904,11 +925,9 @@ def _edited_message(activity: dict, obj: dict, message: ChatMessage, owner: User
     return _logged({'type': 'Update', 'actor': activity['actor'], 'object': note, 'to': to})
 
 
-# ------------------------------------------------------------------------ boosts and saves (C2S stage 22, B1, S1)
-
-
 def _boosted_post(url, owner: User) -> Post:
-    """The post a boost names, if the owner may open it; a comment is refused (B1: posts only, as the website)."""
+    """The post a boost names, if the owner may open it. A comment is refused: only posts are boosted, as on the
+    website."""
     row = _seen_object(url, owner)
     if not isinstance(row, Post):
         raise Refused('Only posts can be boosted')
@@ -916,7 +935,7 @@ def _boosted_post(url, owner: User) -> Post:
 
 
 def _announce(activity: dict, owner: User, auth: Authorised) -> dict:
-    """B1: the owner boosts a post, through the website's own boost, which records it once and federates it."""
+    """The owner boosts a post, through the website's own boost, which records it once and federates it."""
     post = _boosted_post(_url(activity.get('object')), owner)
     if not shared_post.may_boost(owner, post):
         raise Refused('This post cannot be boosted', 403)
@@ -925,6 +944,7 @@ def _announce(activity: dict, owner: User, auth: Authorised) -> dict:
 
 
 def _saved_row(activity: dict, owner: User):
+    """The post or comment a save or unsave names; refused when the target is not the owner's bookmarks collection."""
     if _url(activity.get('target')) != bookmarks_url(owner):
         raise Refused('unsupported target')
     return _seen_object(_url(activity.get('object')), owner)
@@ -932,14 +952,14 @@ def _saved_row(activity: dict, owner: User):
 
 def _private(activity: dict, named: str, owner: User) -> dict:
     """A save as it is logged: type, actor, object and target, with no addressing, so that its id is served to no one
-    (`activities_json` answers 404) and nothing is delivered (S1)."""
+    (`activities_json` answers 404) and nothing is delivered."""
     return _logged({'type': activity['type'], 'actor': activity['actor'], 'object': named,
                     'target': bookmarks_url(owner)})
 
 
 def _filled(activity: dict, owner: User) -> dict | None:
-    """G11 of the feeds spec: an Add or Remove whose target is a feed puts the community it names into the feed or
-    takes it out, logged with no addressing; None when the target is not a feed."""
+    """An Add or Remove whose target is a feed puts the community it names into the feed or takes it out, logged with no
+    addressing; None when the target is not a feed."""
     if _url(activity.get('target')) == bookmarks_url(owner):
         return None
     feed = _feed_named(_url(activity.get('target')), owner)
@@ -955,8 +975,8 @@ def _filled(activity: dict, owner: User) -> dict | None:
 
 
 def _add(activity: dict, owner: User, auth: Authorised) -> dict:
-    """S1: the owner saves a post or comment (a second save changes nothing), or puts a community into a feed
-    (`_filled`)."""
+    """The owner saves a post or comment (a second save changes nothing), or puts a community into a feed (`_filled`).
+    """
     if (filled := _filled(activity, owner)) is not None:
         return filled
     row = _saved_row(activity, owner)
@@ -969,7 +989,7 @@ def _add(activity: dict, owner: User, auth: Authorised) -> dict:
 
 
 def _remove(activity: dict, owner: User, auth: Authorised) -> dict:
-    """S1: the owner unsaves a post or comment (one not saved changes nothing), or takes a community out of a feed
+    """The owner unsaves a post or comment (one not saved changes nothing), or takes a community out of a feed
     (`_filled`)."""
     if (filled := _filled(activity, owner)) is not None:
         return filled
@@ -983,15 +1003,15 @@ def _remove(activity: dict, owner: User, auth: Authorised) -> dict:
 
 
 def _is_saved(row, owner: User) -> bool:
+    """Whether the owner has saved this post or comment."""
     if isinstance(row, Post):
         return db.session.query(PostBookmark.id).filter_by(user_id=owner.id, post_id=row.id).first() is not None
     return db.session.query(PostReplyBookmark.id).filter_by(user_id=owner.id, post_reply_id=row.id).first() is not None
 
 
 def reader_state(obj, owner: User) -> dict:
-    """What the owner may do with a post or comment they read, and has done (V1, B3, S1): `downvotable`,
-    `downvoted` and `saved`; for a post also `boostable` and `boosted`, and for a poll `voted`, `votable` and
-    `localOnly` (Q1 of the polls spec)."""
+    """What the owner may do with a post or comment they read, and has done: `downvotable`, `downvoted` and `saved`; for
+    a post also `boostable` and `boosted`, and for a poll `voted`, `votable` and `localOnly`."""
     post = obj if isinstance(obj, Post) else obj.post
     banned = _banned_from(owner)
     state = {'downvotable': can_downvote(owner, post.community, banned), 'downvoted': _vote_effect(obj, owner) == -1,
@@ -999,13 +1019,13 @@ def reader_state(obj, owner: User) -> dict:
     if isinstance(obj, Post):
         state['boostable'] = shared_post.may_boost(owner, obj)
         state['boosted'] = db.session.query(PostBoost.id).filter_by(user_id=owner.id, post_id=obj.id).first() is not None
-        state.update(c2s_polls.poll_state(obj, owner))   # Q1 of the polls spec
+        state.update(c2s_polls.poll_state(obj, owner))
     return state
 
 
 def _create_poll(activity: dict, obj: dict, owner: User, auth: Authorised) -> dict:
-    """Q4 of the polls spec: a `Question` to one community makes a poll post through the shared post, as the website's
-    and the Mastodon API's do; its choices, duration and localOnly read by c2s_polls.poll_input."""
+    """A `Question` to one community makes a poll post through the shared post, as the website's and the Mastodon API's
+    do; its choices, duration and localOnly read by c2s_polls.poll_input."""
     if _link(obj) is not None or obj.get('attachment') or obj.get('image'):
         raise Refused('A poll has no link or pictures', 400)
     recipients = addressees(activity, obj)
@@ -1028,8 +1048,8 @@ def _create_poll(activity: dict, obj: dict, owner: User, auth: Authorised) -> di
 
 
 def _poll_vote(activity: dict, obj: dict, post: Post, owner: User, auth: Authorised) -> dict:
-    """Q2 of the polls spec: the owner's vote, logged without addressing (served to no one; the shared vote federates
-    it). Its `result` is the poll, which post_outbox renders."""
+    """The owner's vote, logged without addressing (served to no one; the shared vote federates it). Its `result` is the
+    poll, which post_outbox renders."""
     c2s_polls.vote(post, obj['name'], owner, auth)
     logged = _logged({'type': 'Create', 'actor': activity['actor'],
                       'object': {'type': 'Note', 'attributedTo': owner.public_url(), 'name': obj['name'],
@@ -1043,28 +1063,31 @@ _HANDLERS = {'Create': _create, 'Like': _vote, 'Dislike': _vote, 'Follow': _foll
 
 
 def _scope_of(activity: dict, owner: User) -> tuple[str, dict | None]:
+    """The OAuth scope an activity needs, with the activity an Undo takes back (None otherwise). It depends on the
+    object as well as the type, matching the scope the Mastodon API asks for the same act."""
     kind = activity.get('type')
     if kind == 'Undo':
         undone = _undone(activity, owner)
         if undone['type'] == 'Ignore' and c2s_mutes.undoes_mute(undone.get('object'), owner):
-            return 'write:mutes', undone   # F5
+            return 'write:mutes', undone
         return SCOPES[undone['type']], undone
     if kind not in _HANDLERS:
         raise Refused('unsupported activity')
     obj = activity.get('object')
     if kind == 'Ignore' and c2s_mutes.names_person(obj, owner):
-        return 'write:mutes', None   # F5, as the Mastodon API's mute
+        return 'write:mutes', None
     if (kind in ('Create', 'Update') and c2s_mutes.is_filter(obj)) or \
             (kind == 'Delete' and c2s_mutes.own_filter(owner, obj) is not None):
-        return 'write:filters', None   # F7, as the Mastodon API's filters
+        return 'write:filters', None
     if kind == 'Update' and isinstance(activity.get('object'), dict) and activity['object'].get('type') in PERSON_TYPES:
-        return 'write:accounts', None   # the owner's profile (P6), as update_credentials
+        return 'write:accounts', None
     if kind in ('Add', 'Remove') and _url(activity.get('target')) != bookmarks_url(owner):
-        return 'write:statuses', None   # G11: filling a feed, as the owner's other writes of their own things
+        return 'write:statuses', None
     return SCOPES[kind], None
 
 
 def _answer(activity: dict):
+    """The 201 a client gets: the activity, with its id in `Location`, never cached."""
     if '@context' not in activity:
         activity = {'@context': default_context(), **activity}
     response = jsonify(activity)
@@ -1076,10 +1099,9 @@ def _answer(activity: dict):
 
 
 def post_outbox(owner: User, render):
-    """An activity from the owner's client (spec §2), to the outbox of `owner`: checked, carried out through the shared
-    actions, answered 201 with its id in `Location`. require_oauth has checked the token. `render` is
-    routes.readers_create, passed in as routes imports this module: it draws a vote's `result`, the poll as the owner
-    reads it after voting (Q2 of the polls spec)."""
+    """An activity from the owner's client, to the outbox of `owner`: checked, carried out through the shared actions,
+    answered 201 with its id in `Location`. require_oauth has checked the token. `render` is routes.readers_create,
+    passed in as routes imports this module: it draws a vote's `result`, the poll as the owner reads it after voting."""
     if owner.id != g.oauth_user.id:
         return jsonify({'error': 'This outbox is not yours'}), 403
     if request.mimetype not in MEDIA_TYPES:
@@ -1098,7 +1120,7 @@ def post_outbox(owner: User, render):
     except Refused as refused:
         db.session.rollback()
         return jsonify({'error': str(refused)}), refused.status
-    except Exception as error:   # a shared action's abort or refusal (app.mastodon.errors)
+    except Exception as error:
         return failure(error)
     if isinstance(done.get('result'), Post):
         done['result'] = render(done['result'], owner)['object']

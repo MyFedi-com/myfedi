@@ -27,8 +27,7 @@ from app.activitypub.util import find_actor_or_create, find_microblogging_commun
 from app.activitypub.objects import extract_domain_and_actor
 from app.microblog_feed import local_microblogs_ids
 from app.activitypub.actor import schedule_actor_refresh
-# The module, not the names: app.api.alpha.views reaches this file through
-# app.activitypub before they are defined (import cycle: app.api.alpha)
+# The module, not the names: app.api.alpha.views reaches this file through app.activitypub before they are defined.
 import app.api.alpha.views as alpha_views
 from app.community.forms import SearchRemoteCommunity, CreateDiscussionForm, CreateImageForm, CreateLinkForm, \
     gallery_form_pictures, \
@@ -62,8 +61,7 @@ from app.models import User, Community, CommunityMember, CommunityJoinRequest, C
 from app.media_paths import served_path
 from app.community import bp
 from app.post.util import form_tags_string
-# The module, not the names: app.shared.community reaches this file through a blueprint
-# package before they are defined (import cycle: app.shared.community)
+# The module, not the names: app.shared.community reaches this file through a blueprint package before they are defined.
 import app.shared.community as shared_community
 from app.feed_domains import feed_view_domain, feeds_shown_here_clause, listed_feeds_clause
 from app.local_only import community_local_only, content_local_only, found_here, hidden_here, hidden_here_sql, local_only_visible_rss, \
@@ -86,16 +84,14 @@ from app.utils import user_banned_from_community, back, get_setting, render_temp
     user_ip_banned, check_anoobis, calculate_rss_cache_timeout, community_link_markup, sanitise_posting_warning, \
     refuse_if_private_instance, as_rss_reader
 from app.capped_fetch import _capped_get, PAGE_MAX_BYTES
-# The module, not the names: app.shared.post reaches this file through a blueprint
-# package before they are defined (import cycle: app.shared.post)
+# The module, not the names: app.shared.post reaches this file through a blueprint package before they are defined.
 import app.shared.post as shared_post
 from app.shared.media import MediaRefused, can_upload_media, episode_form_wanted, media_kind_for, upload_byte_limit, \
     uploaded_size
 from app.connections.dispatch import offered_connections
 from app.shared.report import ignore_report, moderator_refusal, resolve_report
 from app.shared.tasks import task_selector
-# The module, not the names: app.shared.feed reaches this file through a blueprint
-# package before they are defined (import cycle: app.shared.feed)
+# The module, not the names: app.shared.feed reaches this file through a blueprint package before they are defined.
 import app.shared.feed as shared_feed
 from app.utils import is_valid_xml_utf8, subscribed_feeds, feed_membership, is_local_microblogs, ap_alternate_url, joined_server_views
 from app.activitypub.serializers.podcast import uses_podcast_episode
@@ -113,19 +109,20 @@ from app.form_choices import select_choices
 from app.permissions import here, user_access
 from app.community_look import default_sort
 def _forget_sidebar_new_communities(user_id):
+    """Drops the user's cached "new communities" side column box; call it after they join or leave a community."""
     from app.main.util import sidebar_new_communities  # cycle: importing app.main runs app.main.routes, which reaches app.activitypub.routes, which imports this module
     cache.delete_memoized(sidebar_new_communities, user_id)
 
 
-# The sorts show_community orders by. Any other value, which no ordering branch matches, would list the posts in no
-# order at all, so it falls back to the default ('').
+# Any other value, which no ordering branch matches, would list the posts in no order at all, so it falls back to the
+# default ('').
 COMMUNITY_SORTS = ('', 'hot', 'top_12h', 'top', 'top_1w', 'top_1m', 'top_1y', 'top_all', 'new', 'live', 'old',
                    'active')
 
 
 def _community_sort(community) -> str | None:
-    """The sort a local community's moderators chose for its modern page when the URL names none (modern UI P5 task 4,
-    MU8); the classic page keeps the viewer's own default."""
+    """The sort a local community's moderators chose for its modern page when the URL names none;
+    the classic page keeps the viewer's own default."""
     return default_sort(community) if community.is_local() and ui.is_modern() and ui.page_is_modern() else None
 
 @bp.route('/add_local', methods=['GET', 'POST'])
@@ -154,12 +151,11 @@ def add_local():
         form.nsfl.render_kw = {'disabled': True}
 
     form.languages.choices = select_choices(languages_for_form(all_languages=True))
-    form.theme.choices = select_choices(community_theme_list(current_storefront().id))   # where it will live
-    if ui.is_modern():   # no classic picker in the modern UI (custom theme tokens CM1): the theme is Appearance's
+    form.theme.choices = select_choices(community_theme_list(current_storefront().id))
+    if ui.is_modern():
         del form.theme
 
     if form.validate_on_submit():
-        # AddCommunityForm.validate has already normalised form.url.data (D980)
         pass
         show_popular = True
         show_all = True
@@ -176,14 +172,14 @@ def add_local():
         else:
             private_key, public_key = RsaKeys.generate_keypair()
             form.invitations.data = 0
-        home = current_storefront()   # the domain it is created on, not the creator's (owner 2026-11-19)
+        home = current_storefront()  # the domain it is created on, not the creator's
         base_url = domain_base_url(home)
         community = Community(title=form.community_name.data, name=form.url.data,
                               description=piefed_markdown_to_lemmy_markdown(form.description.data,
                                                                             federating_base(home)),
                               theme=form.theme.data if 'theme' in form else '',
                               nsfw=form.nsfw.data, private_key=private_key,
-                              nsfl=form.nsfl.data and site.enable_nsfl is not False,  # R203: the site's switch wins
+                              nsfl=form.nsfl.data and site.enable_nsfl is not False,
                               public_key=public_key,
                               description_html=markdown_to_html(form.description.data, link_base=federating_base(home)),
                               local_only=form.local_only.data, posting_warning=sanitise_posting_warning(form.posting_warning.data),
@@ -207,8 +203,8 @@ def add_local():
                 community.icon = file
         banner_file = request.files.get('banner_file')
         if banner_file and banner_file.filename != '':
-            # A banner save_banner_file refuses is its 400, and the community is never made: the icon already
-            # stored for it, every size and locally or in S3, is deleted again, as nothing will ever refer to it.
+            # A banner save_banner_file refuses is its 400, and the community is never made: the icon already stored for
+            # it, every size and locally or in S3, is deleted again, as nothing will ever refer to it.
             try:
                 file = save_banner_file(banner_file)
             except Exception:
@@ -257,7 +253,7 @@ def add_remote():
     if current_user.banned or user_ip_banned():
         return show_ban_message()
     form = SearchRemoteCommunity()
-    if not form.is_submitted() and request.args.get('address'):   # from the share page (calm reading §6)
+    if not form.is_submitted() and request.args.get('address'):
         form.address.data = request.args.get('address', '').strip()[:512]
     new_community = None
     lookup_failed = False
@@ -272,7 +268,7 @@ def add_remote():
             try:
                 new_community = search_for_community(address)
             except Exception as e:
-                # D720: a blocked instance and an unreachable one each get their own message, not also 'not found'
+                # a blocked instance and an unreachable one each get their own message, not also 'not found'
                 lookup_failed = True
                 if 'is blocked.' in str(e):
                     flash(_('Sorry, that instance is blocked, check https://gui.fediseer.com/ for reasons.'), 'warning')
@@ -333,19 +329,17 @@ def community_name_search():
 # returns a string with html in it for the add_remote search function above
 def _make_community_results_datalist_html(community_name):
     # The names come from a fetched file (`app/static/tmp/all_communities.json`), and this string never goes through
-    # Jinja, so it is escaped here (D1375).
+    # Jinja, so it is escaped here.
     return f'<option value="{escape(community_name)}"></option>'
 
 
-# The content types that list posts (any other lists comments); galleries are image posts (spec 2026-10-30 G1).
 POST_CONTENT_TYPES = ('posts', 'events', 'galleries')
 
 
 def microblogs_pool(community: Community, rss: bool = False) -> tuple[int, ...]:
-    """The ids of the local microblogs communities a microblogs page (or with `rss`, its feed) lists as one pool
-    (spec 2026-12-09-per-domain-microblogs-design.md PM5): `community`, whose gates its page already applied, then
-    each other one this reader may see here, so not banned, hidden on this storefront, or private unless they are a
-    member (never, in a feed)."""
+    """The ids of the local microblogs communities a microblogs page (or with `rss`, its feed) lists as one pool:
+    `community`, whose gates its page already applied, then each other one this reader may see here, so not banned,
+    hidden on this storefront, or private unless they are a member (never, in a feed)."""
     signed_in = local_only_visible_rss() if rss else None
     members_of = () if rss else community_membership_private(current_user.get_id())
     others = db.session.query(Community).filter(Community.id.in_(local_microblogs_ids()), Community.id != community.id,
@@ -361,14 +355,14 @@ def community_post_query(community: Community, content_type: str, flair: str = '
     it, so they cannot disagree.
 
     `from_instance` limits it to posts by authors on that instance (a server view). `member_ids`, for a merged view
-    of same-named communities (plain names spec, "The merged view"), are the ids of every community it shows,
+    of same-named communities, are the ids of every community it shows,
     `community` among them; a post cross-posted to several of them is listed once, as its oldest copy that is still
     up.
     """
     # Post.private is not filtered on: new_post() sets it for any titleless object, so it marks a microblog and is no
     # privacy flag. create_post() refuses non-public objects at ingest.
     if not member_ids and is_local_microblogs(community):
-        member_ids = microblogs_pool(community)   # every domain's microblogs it may see: one pool (PM5)
+        member_ids = microblogs_pool(community)
     if member_ids:
         posts = without_local_only(Post.query.filter(Post.community_id.in_(member_ids), listable_clause(Post)), Post)
         copy = aliased(Post)
@@ -377,13 +371,13 @@ def community_post_query(community: Community, content_type: str, flair: str = '
             copy.deleted.is_(False), copy.status > POST_STATUS_REVIEWING).exists())
     else:
         posts = without_local_only(Post.query.filter(Post.community_id == community.id, listable_clause(Post)), Post)
-    if from_instance is not None:   # a server view: /c/microblogs@<host> (spec 2026-10-08)
+    if from_instance is not None:
         posts = posts.filter(Post.instance_id == from_instance.id)
 
     if content_type == 'events':
         posts = posts.filter(Post.type == POST_TYPE_EVENT)
     elif content_type == 'galleries':
-        posts = posts.filter(Post.type.in_((POST_TYPE_IMAGE, POST_TYPE_GALLERY)))   # spec 2026-11-01 G-7
+        posts = posts.filter(Post.type.in_((POST_TYPE_IMAGE, POST_TYPE_GALLERY)))
 
     # filter out nsfw and nsfl if desired
     if current_user.is_anonymous:
@@ -425,7 +419,6 @@ def community_post_query(community: Community, content_type: str, flair: str = '
         if blocked_accounts := blocked_users(current_user.id):
             posts = posts.filter(Post.user_id.not_in(blocked_accounts))
 
-    # Filter by post flair: in a merged view, a flair of that text in any of its communities
     community_ids = member_ids or [community.id]
     shown_flair_ids = []
     if flair:
@@ -461,7 +454,7 @@ def visible_community_or_abort(community: Community) -> None:
     if community.banned:
         abort(404)
     if hidden_here(community):
-        abort(404)   # a logged-out visitor never sees a local-only community (owner ruling 2026-10-21)
+        abort(404)
 
     # Community.private is real access control: only members may view.
     if community.private and community.id not in community_membership_private(current_user.get_id()):
@@ -474,7 +467,7 @@ def visible_community_or_abort(community: Community) -> None:
 def show_community(community: Community, from_instance=None, merged=None):
     """The community page. `merged`, from a bare /c/<name> for a reader without instance details, is every
     same-named community whose posts the page shows together, `community` first; the header, sidebar, moderators
-    and actions stay `community`'s (plain names spec, "The merged view")."""
+    and actions stay `community`'s."""
     visible_community_or_abort(community)
     member_ids = [member.id for member in merged] if merged else None
 
@@ -498,7 +491,6 @@ def show_community(community: Community, from_instance=None, merged=None):
     user_has_feeds = False
     current_feed_id = 0
     current_feed_title = "None"
-    # the reader's own feeds this storefront shows: an onion account's onion feeds only on the onion (task 7)
     if current_user.is_authenticated and Feed.query.filter(Feed.user_id == current_user.id,
                                                            feeds_shown_here_clause()).first() is not None:
         user_has_feeds = True
@@ -512,15 +504,15 @@ def show_community(community: Community, from_instance=None, merged=None):
     sort = request.args.get('sort', _community_sort(community) or
                             ('' if current_user.is_anonymous else current_user.default_sort))
     if sort not in COMMUNITY_SORTS:
-        sort = ''   # 'scaled', or one this page cannot order by (a malformed link): its default order, never none
+        sort = ''  # also for a sort this page cannot order by (a malformed link)
     content_type = request.args.get('content_type', 'posts')
     flair = request.args.get('flair', '')
     tag = request.args.get('tag', '')
     microblog_mode = request.args.get('microblog_mode', 'following')
-    # A server view (/c/microblogs@<host>) is this community filtered to one author instance.
+    # A server view (/c/microblogs@<host>) is this community filtered to one author instance. It offers neither filter.
     view_actor = f'{LIVE_COMMUNITY}@{from_instance.domain.lower()}' if from_instance is not None else None
     if view_actor:
-        flair = tag = ''        # a server view offers neither filter
+        flair = tag = ''
     if sort is None:
         sort = ''
     low_bandwidth = request.cookies.get('low_bandwidth', '0') == '1'
@@ -536,7 +528,7 @@ def show_community(community: Community, from_instance=None, merged=None):
         else:
             post_layout = request.args.get('layout', 'list')
     if live and post_layout is not None:
-        post_layout = 'list'        # Live inserts teasers into a list; masonry cannot take them
+        post_layout = 'list'  # Live inserts teasers into a list; masonry cannot take them
 
     # If nothing has changed since their last visit, return HTTP 304
     last_active = max((member.last_active for member in merged if member.last_active),
@@ -549,7 +541,7 @@ def show_community(community: Community, from_instance=None, merged=None):
 
     mods = community_moderators(community.id)
 
-    if current_user.is_authenticated and not user_banned_from_community(current_user.id, community.id):  # D995
+    if current_user.is_authenticated and not user_banned_from_community(current_user.id, community.id):
         is_moderator = any(mod.user_id == current_user.id for mod in mods)
         is_owner = any(mod.user_id == current_user.id and mod.is_owner == True for mod in mods)
         is_admin = user_access('administer all communities', current_user.get_id(), on=community)
@@ -559,7 +551,7 @@ def show_community(community: Community, from_instance=None, merged=None):
         is_admin = False
 
     banned_from_community = False
-    if current_user.is_authenticated and user_banned_from_community(current_user.id, community.id):  # D995
+    if current_user.is_authenticated and user_banned_from_community(current_user.id, community.id):
         ban_details = CommunityBan.query.filter(CommunityBan.user_id == current_user.id,
                                                 CommunityBan.community_id == community.id).first()
         banned_from_community = True
@@ -580,7 +572,7 @@ def show_community(community: Community, from_instance=None, merged=None):
         inactive_mods = User.query.filter(User.id.in_(mod_user_ids),
                                           User.last_seen < utcnow() - timedelta(days=60), User.deleted == False).all()
     else:
-        # a logged-out visitor is shown no local-only moderator (owner ruling 2026-10-21)
+        # a logged-out visitor is shown no local-only moderator
         mod_list = without_local_only_actors(User.query.filter(User.id.in_(mod_user_ids), User.deleted.is_(False)),
                                              User).all()
         inactive_mods = []
@@ -667,7 +659,7 @@ def show_community(community: Community, from_instance=None, merged=None):
     else:   # comments
         content_filters = {}
         # Joined to Post, as `Community.replies` alone would include the discussion under posts the posts view refuses
-        # to show: removed ones and those awaiting review (D1005).
+        # to show: removed ones and those awaiting review.
         replies = PostReply.query.filter(PostReply.community_id.in_(member_ids)) if merged else community.replies
         comments = without_local_only(replies.join(Post, PostReply.post_id == Post.id).filter(
             Post.deleted == False, Post.status > POST_STATUS_REVIEWING, listable_clause(PostReply)), PostReply)
@@ -728,7 +720,7 @@ def show_community(community: Community, from_instance=None, merged=None):
     show_reason_why_no_federation(community.instance_id)
 
     # Upcoming events
-    local_only = f'AND NOT {hidden_here_sql("p", Post)}'   # spec §3.4, follow-up F6
+    local_only = f'AND NOT {hidden_here_sql("p", Post)}'
     upcoming_events = db.session.execute(text(f"""SELECT e.start, p.title, p.id FROM "event" e
                                                  INNER JOIN post p on e.post_id = p.id
                                                  WHERE e.start > now() AND p.deleted is false 
@@ -755,7 +747,7 @@ def show_community(community: Community, from_instance=None, merged=None):
         topics = []
         previous_topic = db.session.get(Topic, community.topic_id)
         topics.append(previous_topic)
-        # the parent may have been deleted, and `seen` ends the walk in a cycle (D1006)
+        # the parent may have been deleted, and `seen` ends the walk in a cycle
         seen = {previous_topic.id}
         while previous_topic.parent_id and previous_topic.parent_id not in seen:
             topic = db.session.get(Topic, previous_topic.parent_id)
@@ -794,7 +786,6 @@ def show_community(community: Community, from_instance=None, merged=None):
             feeds = []
             previous_feed = community_feeds[0]
             feeds.append(previous_feed)
-            # the same walk over feeds (D1006)
             seen_feeds = {previous_feed.id}
             while previous_feed.parent_feed_id and previous_feed.parent_feed_id not in seen_feeds:
                 feed = db.session.get(Feed, previous_feed.parent_feed_id)
@@ -816,7 +807,7 @@ def show_community(community: Community, from_instance=None, merged=None):
     description = page_description(community_text(community), community_context(community.title))
     og_image = community.image.source_url if community.image_id else None
 
-    page_actor = view_actor or (community.name if merged else community.link())   # a merged view's pages stay merged
+    page_actor = view_actor or (community.name if merged else community.link())  # a merged view's pages stay merged
     if content_type in POST_CONTENT_TYPES:
         next_url = url_for('activitypub.community_profile',
                            actor=page_actor,
@@ -849,18 +840,17 @@ def show_community(community: Community, from_instance=None, merged=None):
         recently_downvoted = []
 
     if not community.is_local():
-        # `Community.instance_id` is nullable; unknown is not dead (D1007)
         is_dead = community.instance.gone_forever if community.instance else False
         if is_dead:
             flash(_("This instance no longer online, so posts and comments will only be visible locally"), "warning")
-        if community.is_gone():   # interop C1 item 10
+        if community.is_gone():
             flash(_('This community was deleted on its home server. Its posts and comments can still be read here, '
                     'but nothing new can be added.'), 'warning')
     else:
         is_dead = False
 
-    ap_alternate = None if community_local_only(community) else ap_alternate_url(community)   # 404 elsewhere
-    # Another server's community is noindex, as its posts are (owner ruling 2026-12-20).
+    ap_alternate = None if community_local_only(community) else ap_alternate_url(community)
+    # Another server's community is noindex, as its posts are.
     resp = make_response(render_template('community/community.html', community=community, title=view_actor or community.title,
                                          breadcrumbs=breadcrumbs, is_dead=is_dead,
                                          is_moderator=is_moderator, is_owner=is_owner, is_admin=is_admin, mods=mod_list, posts=posts,
@@ -893,7 +883,7 @@ def show_community(community: Community, from_instance=None, merged=None):
                                          view_joined=from_instance is not None and current_user.is_authenticated
                                          and from_instance.id in joined_server_views(current_user.id),
                                          show_galleries=is_local_microblogs(community),
-                                         # remote microblogs are filed in the primary domain's community (PM4)
+                                         # remote microblogs are filed in the primary domain's community
                                          microblog_servers=busiest_microblog_servers(find_microblogging_community().id)
                                          if is_local_microblogs(community) and not view_actor else None,
                                          live_sse_feed=live_feed_key(community, from_instance),
@@ -907,7 +897,6 @@ def show_community(community: Community, from_instance=None, merged=None):
                                          merged_members=merged or [],
                                          merged_others_to_join=merged_others_to_join(community, merged),
                                          current_feed_title=current_feed_title, user_flair=user_flair, sticky_posts=sticky_posts))
-    # C1 item 1: as the post page (D1086). Both Vary values set below already name Accept.
     if ap_alternate:
         resp.headers.add('Link', f'<{ap_alternate}>; rel="alternate"; type="application/activity+json"')
     if current_user.is_anonymous:
@@ -931,11 +920,11 @@ def show_community_rss(actor):
     community: Community = actor_to_community(actor)
     if community is not None:
         # Before the 304 below: a conditional request must not walk past an access check, nor confirm a guessed
-        # last_active (D1013).
+        # last_active.
         if community.private:
             abort(403)
         if hidden_here(community, local_only_visible_rss()):
-            abort(404)   # as the community's page: a logged-out reader never sees a local-only community
+            abort(404)
 
         # If nothing has changed since their last visit, return HTTP 304
         current_etag = f"{community.id}_{etag_stamp(community.last_active)}"
@@ -950,12 +939,11 @@ def show_community_rss(actor):
         flair_id = find_flair_id(flair.strip(), community.id)
 
 
-        # No Post.private filter, for the same reason as show_community above.
         posts = Post.query.filter(Post.community_id.in_(microblogs_pool(community, rss=True)
                                                         if is_local_microblogs(community) else (community.id,))). \
             filter(Post.from_bot == False, Post.deleted == False,
                                   Post.status > POST_STATUS_REVIEWING, listable_clause(Post))
-        posts = without_local_only(posts, Post, visible=local_only_visible_rss())   # the token is in the cache key
+        posts = without_local_only(posts, Post, visible=local_only_visible_rss())  # the token is in the cache key
         if score:
             posts = posts.filter(Post.score >= score)
         if tag:
@@ -963,7 +951,7 @@ def show_community_rss(actor):
         if flair_id:
             posts = posts.join(post_flair).filter(post_flair.c.flair_id == flair_id)
 
-        is_podcast = community.kind == COMMUNITY_KIND_PODCAST and community.is_local()   # spec §4.5, §10 A17.6
+        is_podcast = community.kind == COMMUNITY_KIND_PODCAST and community.is_local()
         if is_podcast:
             posts = posts.filter(Post.type == POST_TYPE_LINK,
                                  Post.extensions['media']['status'].as_string() == 'ready',
@@ -984,15 +972,16 @@ def show_community_rss(actor):
         podcast = None
         language = None
         if is_podcast:
-            # The SQL filter above is what makes `limit` count episodes; this drops only a corrupt record (rare), one
-            # whose shape SQL cannot test. listable_clause (visibility == public) already implies is_open.
+            # The SQL filter above is what makes `limit` count episodes; this drops only a corrupt record, one whose
+            # shape SQL cannot test. listable_clause (visibility == public) already implies is_open.
             posts = [post for post in posts if uses_podcast_episode(post)]
-            # feedgen offers only a .jpg/.png URL to itunes:image: the first of icon, banner and the site's icon that is one
+            # feedgen offers only a .jpg/.png URL to itunes:image: the first of icon, banner and the site's icon that is
+            # one
             candidates = [storefront_link(urljoin(server_url, served_path(file.file_path or file.source_url)))
                           for file in (community.icon, community.image) if file is not None
                           and (file.file_path or file.source_url)]
             owner = db.session.get(User, community.user_id) if community.user_id else None
-            # people choose these; a control character would fail the whole feed. The route found the name, so it is text
+            # people choose these, and a control character would fail the whole feed
             owner_name = next(name for name in (owner.display_name() if owner else None, community.title, community.name)
                               if name and is_valid_xml_utf8(name))
             podcast = PodcastChannel(
@@ -1034,14 +1023,14 @@ def show_community_ical(actor):
         if community.private:
             abort(403)
         if hidden_here(community):
-            abort(404)   # as the community's page
+            abort(404)
         posts = Post.query.filter(Post.community_id == community.id, Post.type == POST_TYPE_EVENT).\
             filter(Post.from_bot == False, Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
                    listable_clause(Post))
         posts = without_local_only(posts, Post).order_by(desc(Post.created_at)).limit(50).all()
         ical = Calendar(creator='PieFed')
         for post in posts:
-            # a federated event may carry no usable times, and one bad entry must not fail the whole calendar (D1014)
+            # a federated event may carry no usable times, and one bad entry must not fail the whole calendar
             if post.event is None:
                 continue
             evt = Event(uid=post.ap_id)
@@ -1056,8 +1045,8 @@ def show_community_ical(actor):
         ical_data = ical_data.replace("BEGIN:VCALENDAR", f"BEGIN:VCALENDAR\nX-WR-CALNAME:{community.display_name()}\nX-WR-TIMEZONE:UTC")
         resp = make_response(ical_data)
         resp.headers['Content-Disposition'] = 'inline; filename="Events in ' + slugify(community.display_name()) + '.ics"'
-        # cache for 1 hour; only in the reader's own cache when logged in, since that calendar can hold local-only
-        # events (and private-instance ones) a shared cache would replay to the next reader of the URL
+        # only in the reader's own cache when logged in: that calendar can hold local-only (and private-instance) events
+        # a shared cache would replay to the next reader of the URL
         resp.headers['Cache-Control'] = f"{'private' if current_user.is_authenticated else 'public'}, max-age=3600"
         resp.mimetype = 'text/calendar'
         return resp
@@ -1074,7 +1063,7 @@ def live_posts_fragment(actor):
     as a keyword filter can hide every one of them."""
     community = actor_to_community(actor)
     from_instance = None
-    if community is None:   # perhaps a server view: microblogs@<host> (spec 2026-10-08)
+    if community is None:
         from_instance = microblog_server_view(actor)
         if from_instance is not None:
             community = find_microblogging_community(current_storefront())
@@ -1090,7 +1079,7 @@ def live_posts_fragment(actor):
     posts = live_posts(posts_query, after)
     if not posts:
         return '', 204
-    if tab := timeline_live.asked('local', 'federated'):   # Microblog mode's This server and Federated
+    if tab := timeline_live.asked('local', 'federated'):
         return timeline_live.fragment(tab, [post.id for post in posts], max(post.id for post in posts))
 
     user_flair = {flair.user_id: flair.flair
@@ -1116,11 +1105,11 @@ def live_posts_fragment(actor):
 @validation_required
 @approval_required
 def subscribe(actor):
-    # POST only, so login_required checks the CSRF token (D994 sibling). htmx swaps in
-    # the leave button; without JS the button is a plain form, answered with a redirect.
+    # POST only, so login_required checks the CSRF token. htmx swaps in the leave button; without JS the button is a
+    # plain form, answered with a redirect.
     htmx = bool(request.headers.get('HX-Request'))
     if actor_to_community(actor) is None and (instance := microblog_server_view(actor)) is not None:
-        join_server_view(current_user.id, instance)     # a server view: local only (spec 2026-10-13)
+        join_server_view(current_user.id, instance)
         return server_view_button_response(actor, joined=True, htmx=htmx)
     do_subscribe(actor, current_user.id, admin_preload=htmx)
     if htmx:
@@ -1149,13 +1138,13 @@ def merged_others_to_join(community, merged) -> int:
 @validation_required
 @approval_required
 def join_all(actor):
-    """Join every community a merged view shows (plain names spec, "The merged view"): the page at the bare
+    """Join every community a merged view shows: the page at the bare
     /c/<actor>. Ones the reader already joined, asked to join or is banned from are left as they are."""
     members = plain_names.merged_view_members(actor)
     if not members:
         abort(404)
     joined = 0
-    blocked = set(blocked_communities(current_user.id))   # the first member is the page itself, which may be one
+    blocked = set(blocked_communities(current_user.id))
     for member in members:
         if community_membership(current_user, member) == SUBSCRIPTION_NONMEMBER and member.id not in blocked:
             joined += do_subscribe(member.link(), current_user.id, admin_preload=True).get('status') == 'joined'
@@ -1180,10 +1169,10 @@ def server_view_button_response(actor: str, joined: bool, htmx: bool):
 @bp.route('/<actor>/unsubscribe', methods=['POST'])
 @login_required
 def unsubscribe(actor):
-    # POST only, so login_required checks the CSRF token (D994). htmx swaps in the
-    # join button; without JS the button is a plain form, answered with a redirect.
+    # POST only, so login_required checks the CSRF token. htmx swaps in the join button; without JS the button is a
+    # plain form, answered with a redirect.
     community = actor_to_community(actor)
-    if community is None and leave_server_view(current_user.id, actor):     # spec 2026-10-13
+    if community is None and leave_server_view(current_user.id, actor):
         return server_view_button_response(actor, joined=False, htmx=bool(request.headers.get('HX-Request')))
 
     if community is not None:
@@ -1191,10 +1180,10 @@ def unsubscribe(actor):
         if subscription:
             if subscription != SUBSCRIPTION_OWNER:
                 # Undo the Follow
-                if not community.is_local():  # a remote community, so activitypub is needed
+                if not community.is_local():
                     if not community.instance.gone_forever:
                         follow_id = activity_id('follow', current_user)
-                        # D89 (owner ruling): the original Follow's id, for every peer rather than only ovo.st
+                        # the original Follow's id, for every peer rather than only ovo.st
                         join_request = CommunityJoinRequest.query.filter_by(user_id=current_user.id,
                                                                             community_id=community.id).first()
                         if join_request:
@@ -1252,10 +1241,10 @@ def unsubscribe(actor):
 @validation_required
 @approval_required
 def join_then_add(actor):
-    # POST only, so login_required checks the CSRF token (D994). The feed and topic
-    # post pickers reach it with a 307, which re-posts their token-carrying form.
+    # POST only, so login_required checks the CSRF token. The feed and topic post pickers reach it with a 307, which
+    # re-posts their token-carrying form.
     community = actor_to_community(actor)
-    # interop C1 item 10: a Group deleted on its home server takes no new members
+    # a Group deleted on its home server takes no new members
     if community is None or community.is_gone():
         abort(404)
 
@@ -1282,7 +1271,7 @@ def join_then_add(actor):
             db.session.commit()
         flash(Markup(_('You joined %(community_name)s',
                        community_name=community_link_markup(community))))
-    if not user_banned_from_community(current_user.id, community.id):  # D995
+    if not user_banned_from_community(current_user.id, community.id):
         return redirect(url_for('community.add_post', actor=community.link(), type='discussion'))
     else:
         abort(401)
@@ -1338,7 +1327,7 @@ def add_post(actor, type=None):
 
     if type is None:
         type = community.default_post_type or 'link'
-    # Lemmy takes neither, so its form has no button for them; a URL kept from another community's form still names one
+    # Lemmy takes neither, so its form has no button for them; a URL kept from another community's form still names one.
     if (type == 'poll' and not community.instance.can_poll()) or (type == 'event' and not community.instance.can_event()):
         if request.method == 'POST':
             abort(400)
@@ -1358,7 +1347,7 @@ def add_post(actor, type=None):
         post_type = POST_TYPE_VIDEO
         form = CreateVideoForm()
     elif type == 'audio':
-        post_type = POST_TYPE_LINK   # A13.5: an audio post is a link with extensions.media_type 'audio'
+        post_type = POST_TYPE_LINK  # an audio post is a link with extensions.media_type 'audio'
         form = CreateAudioForm()
     elif type == 'poll':
         post_type = POST_TYPE_POLL
@@ -1393,14 +1382,14 @@ def add_post(actor, type=None):
         del form.flair
     untitled = untitled_microblog_form(form, community, type)
 
-    # A13.6: a media file is taken only from a moderator of a video or podcast community whom the upload switch
-    # admits, on the form of that community's kind. Everyone else's form has no file field, so it is never read.
+    # A media file is taken only from a moderator of a video or podcast community whom the upload switch admits, on the
+    # form of that community's kind. Everyone else's form has no file field, so it is never read.
     media_upload = type == media_kind_for(community) and can_upload_media(current_user, community)
     if type in (MEDIA_KIND_VIDEO, MEDIA_KIND_AUDIO) and not media_upload:
         del form.image_file
     if 'episode_number' in form and not (type == MEDIA_KIND_AUDIO and media_upload
                                                 and episode_form_wanted(community)):
-        del form.episode_number, form.season, form.explicit   # A17.4: only a podcast's audio upload has them
+        del form.episode_number, form.season, form.explicit
 
     if form.validate_on_submit() and not refused_media_repeat(form, media_upload) and \
             not refused_empty_microblog(form, untitled, type):
@@ -1409,7 +1398,7 @@ def add_post(actor, type=None):
         else:
             uploaded_file = None
         if media_upload and uploaded_file and uploaded_size(uploaded_file) > upload_byte_limit(type):
-            abort(413)   # A13.2: the exact limit, after parsing; the request cap allows the form's slack
+            abort(413)
         try:
             # Fire before_post_create hook for plugins
             post_data = {
@@ -1427,22 +1416,22 @@ def add_post(actor, type=None):
                 form.body.data = post_data.get('content', form.body.data)
 
             if type == 'gallery':
-                pictures = gallery_form_pictures(form)   # spec 2026-11-01 G-6
+                pictures = gallery_form_pictures(form)
                 if len(pictures) < 2:
                     flash(_('A gallery needs at least two images.'), 'error')
                     return redirect(url_for('community.add_post', actor=community.link(), type='gallery'))
                 post = shared_post.make_post(form, community, post_type, SRC_WEB, album=pictures)
             else:
                 post = shared_post.make_post(form, community, post_type, SRC_WEB, uploaded_file=uploaded_file)
-        except MediaRefused as refusal:   # the bytes are not the kind the form takes: a field error, not a 500
+        except MediaRefused as refusal:
             form.image_file.errors.append(str(refusal))
         except Exception as ex:
             # Logged, not flashed: the text can name a path, a relay or a library internal.
             current_app.logger.exception('post creation failed for user %s in community %s',
                                          current_user.id, community.id)
             if str(ex) == 'invalid visibility':
-                # make_post's own fixed text (a followers-only post aimed at a community other than local
-                # microblogs: the community can be switched in the form), so it is safe to name
+                # make_post's own fixed text (a followers-only post aimed at a community other than local microblogs, as
+                # the community can be switched in the form), so it is safe to name
                 flash(_('Followers-only posts can only be made in the local microblogs community.'), 'error')
             else:
                 flash(_('Your post was not accepted. Please check the server log for details.'), 'error')
@@ -1458,8 +1447,8 @@ def add_post(actor, type=None):
                                    {'user_id': current_user.id, 'timezone': form.timezone.data})
                 db.session.commit()
 
-            # federating post's stickiness is separate from creating it. An unpublished post is featured when it is
-            # published (probe_media, publish_scheduled_posts): an Add would name an object peers cannot fetch yet
+            # An unpublished post is featured when it is published (probe_media, publish_scheduled_posts): an Add would
+            # name an object peers cannot fetch yet.
             if post.sticky and post.status >= POST_STATUS_PUBLISHED:
                 shared_post.sticky_post(post.id, True, SRC_WEB)
 
@@ -1477,8 +1466,8 @@ def add_post(actor, type=None):
             resp.delete_cookie('post_community')
             return resp
     elif request.method == 'GET':
-        # Not for a refused POST, which keeps what was typed (D1002). The cookie is the community picked before
-        # switching post type (scripts.js setupPostTypeSwitcher); one that is not an id is ignored.
+        # Not for a refused POST, which keeps what was typed. The cookie is the community picked before switching post
+        # type (scripts.js setupPostTypeSwitcher); one that is not an id is ignored.
         form.communities.data = request.cookies.get('post_community', type=int) or community.id
         form.notify_author.data = True
         if post_type == POST_TYPE_POLL:
@@ -1504,14 +1493,13 @@ def add_post(actor, type=None):
         # The source query parameter is used when cross-posting - load the source post's content into the form
         if (post_type == POST_TYPE_LINK or post_type == POST_TYPE_VIDEO) and request.args.get('source'):
             source_post = db.session.get(Post, request.args.get('source'))
-            # the id comes from a query parameter
             if source_post is None or source_post.deleted:
                 abort(404)
-            # A followers-only post is never prefilled for anyone, author and followers included: copying it into
-            # a form would let it be re-published as a public post. Same 404 as refuse_invisible.
+            # Never prefilled for anyone, author and followers included: copying a followers-only post into a form would
+            # let it be re-published as a public post. Same 404 as refuse_invisible. Nor is a private (local-only) post
+            # copied where it would federate.
             if not is_open(source_post):
                 abort(404)
-            # Nor is a private (local-only) post copied where it would federate (spec 2026-11-22-private-microblogs)
             if source_post.local_only and not content_local_only(current_user, community):
                 abort(404)
 
@@ -1577,12 +1565,12 @@ def show_community_by_id(community_id):
 @bp.route('/community/<int:community_id>/report', methods=['GET', 'POST'])
 @login_required
 def community_report(community_id: int):
-    # Every report notifies the instance admin, so a banned account may not make them (D973).
+    # Every report notifies the instance admin, so a banned account may not make them.
     if current_user.banned:
         return show_ban_message()
 
     community = db.session.get(Community, community_id) or abort(404)
-    visible_community_or_abort(community)   # the page names the community, as its own page would
+    visible_community_or_abort(community)
     form = ReportCommunityForm()
     if form.validate_on_submit():
         shared_community.report_community(community, current_user, form.reasons_to_string(form.reasons.data),
@@ -1610,34 +1598,33 @@ def community_edit(community_id: int):
         form = EditCommunityForm()
         form.topic.choices = select_choices(topics_for_form(0))
         form.theme.choices = select_choices(community_theme_list(community.home_domain().id, community.theme))
-        if ui.is_modern():   # the theme is the Appearance page's here (custom theme tokens CM1): kept as it is
+        if ui.is_modern():
             del form.theme
         form.languages.choices = select_choices(languages_for_form(all_languages=True))
         if g.site.enable_nsfw is False:
             form.nsfw.render_kw = {'disabled': True}
         if g.site.enable_nsfl is False:
             form.nsfl.render_kw = {'disabled': True}
-        # The kind changes only while the community has no posts, and the microblogs community never
-        # changes it (A15.2). A disabled select is not submitted, so the POST below keeps the stored kind.
+        # The kind changes only while the community has no posts, and the microblogs community never changes it. A
+        # disabled select is not submitted, so the POST below keeps the stored kind.
         locked = db.session.query(Post.id).filter(Post.community_id == community.id).first() is not None
         if community.kind == COMMUNITY_KIND_MICROBLOGS:
             form.kind.choices = select_choices([(COMMUNITY_KIND_MICROBLOGS, _('Microblogs'))])
             locked = True
-        if not community.is_local():   # a remote community keeps 'discussion' (§3.1)
+        if not community.is_local():  # a remote community keeps 'discussion'
             locked = True
         if locked:
             form.kind.render_kw = {'class': 'form-select', 'disabled': True}
         shared_community.hold_community_text(form, community, current_user)
         if form.validate_on_submit():
-            kind = form.kind.data if form.kind.raw_data else community.kind   # a disabled select is not submitted
+            kind = form.kind.data if form.kind.raw_data else community.kind
             refusal = shared_community.apply_kind(community, kind, current_user)
             if refusal is not None:
                 db.session.rollback()
                 form.kind.errors = list(form.kind.errors) + [refusal]
                 return render_template('community/community_edit.html', title=_('Edit community'), form=form,
                                        current_app=current_app, current="edit_settings", community=community)
-            shared_community.apply_podcast_category(community, form.podcast_category.data)   # choices already vetted it
-            # D641: one implementation, shared with the API.
+            shared_community.apply_podcast_category(community, form.podcast_category.data)
             shared_community.edit_community(form, community, SRC_WEB, uploaded_icon_file=request.files.get('icon_file'),
                            uploaded_banner_file=request.files.get('banner_file'))
             flash(_('Saved'))
@@ -1676,7 +1663,7 @@ def community_edit(community_id: int):
 
 
 @bp.route('/community/<int:community_id>/remove_icon', methods=['POST'])
-@fragment_or_back('/')   # modern UI: a plain form POST goes back to the page
+@fragment_or_back('/')
 @login_required
 def remove_icon(community_id):
     community = db.session.get(Community, community_id) or abort(404)
@@ -1710,10 +1697,10 @@ def remove_header(community_id):
     return '<div> ' + _('Banner removed!') + '</div>'
 
 @bp.route('/community/<int:community_id>/<int:user_id>/flip_community_theme_allowed', methods=['POST'])
-@fragment_or_back(to_community)   # modern UI: a plain form POST goes back to the page
+@fragment_or_back(to_community)
 @login_required
 def flip_community_theme_allowed(community_id:int,user_id:int):
-    # a personal preference: nobody else may write it (D1029)
+    # a personal preference: nobody else may write it
     if user_id != current_user.id:
         abort(403)
     community_theme_allowed = not get_community_theme_allowed(community_id,user_id)
@@ -1737,8 +1724,7 @@ def community_delete(community_id: int):
     if community.is_owner() or user_access('administer all communities', current_user.get_id(), on=community):
         form = DeleteCommunityForm()
         if form.validate_on_submit():
-            # The community and who is deleting it, by id: the task runs in a worker, where there is no
-            # current_user (v1.8.10 called it with neither)
+            # By id: the task runs in a worker, where there is no current_user.
             if current_app.debug:
                 delete_community_task(community.id, current_user.id)
             else:
@@ -1765,7 +1751,7 @@ def community_mod_list(community_id: int):
         moderators = User.query.filter(User.banned == False).join(CommunityMember, CommunityMember.user_id == User.id). \
             filter(CommunityMember.community_id == community_id,
                    or_(CommunityMember.is_moderator == True, CommunityMember.is_owner == True))
-        moderators = without_local_only_actors(moderators, User).all()   # none hidden here (follow-up F6)
+        moderators = without_local_only_actors(moderators, User).all()
 
         return render_template('community/community_mod_list.html',
                                title=_('Moderators for %(community)s', community=community.display_name()),
@@ -1783,7 +1769,7 @@ def community_make_owner(community_id: int, user_id: int):
     community = db.session.get(Community, community_id) or abort(404)
     user = db.session.get(User, user_id) or abort(404)
 
-    if shared_community.may_make_owner(community, current_user, user):   # Lemmy's community/transfer asks it too
+    if shared_community.may_make_owner(community, current_user, user):
         shared_community.make_owner(community, current_user, user)
     else:
         abort(401)
@@ -1842,8 +1828,8 @@ def community_add_moderator(community_id: int, user_id: int):
     if current_user.banned:
         return show_ban_message()
 
-    # add_mod_to_community raises Exception('no_permission') for a caller who may not, and NoResultFound for an
-    # unknown community or user (D1018)
+    # add_mod_to_community raises Exception('no_permission') for a caller who may not, and NoResultFound for an unknown
+    # community or user.
     try:
         shared_community.add_mod_to_community(community_id, user_id, SRC_WEB)
     except NoResultFound:
@@ -1908,7 +1894,7 @@ def community_block(community_id: int):
         if "/post/" in curr_url or ("/c/" in curr_url and "/p/" in curr_url):
             post_id = request.args.get('post_id', None)
             if post_id:
-                post = found_here(Post, post_id) or abort(404)   # hidden here or nobody's: one answer (F6)
+                post = found_here(Post, post_id) or abort(404)
                 if post:
                     if post.community.id != community_id:
                         resp.headers['HX-Redirect'] = curr_url
@@ -2061,7 +2047,7 @@ def community_unban_user(community_id: int, user_id: int):
 
 
 @bp.route('/<int:community_id>/notification', methods=['POST'])
-@fragment_or_back(to_community)   # modern UI P1: a plain form POST goes back to the page
+@fragment_or_back(to_community)
 @login_required
 def community_notification(community_id: int):
     try:
@@ -2071,7 +2057,7 @@ def community_notification(community_id: int):
 
 
 @bp.route('/<int:community_id>/fave', methods=['POST'])
-@fragment_or_back(to_community)   # modern UI P1: a plain form POST goes back to the page
+@fragment_or_back(to_community)
 @login_required
 def community_fave(community_id: int):
     try:
@@ -2091,7 +2077,7 @@ def community_move(actor):
         form = MoveCommunityForm()
         if form.validate_on_submit():
 
-            # Notify admin, on the primary storefront: not the requester's (onion spec §3.4)
+            # Mail to the admins, so on the primary storefront, not the requester's.
             with primary_storefront():
                 text_body = flask_render_template('email/move_community.txt', current_user=current_user,
                                                   community=community,
@@ -2142,8 +2128,6 @@ def community_moderate(actor):
                 local_remote = ''
 
             reports = Report.query.filter_by(status=0, in_community_id=community.id)
-            # The page rendered a search box that this query never read, as the admin queue's did (D1384); it
-            # searches the report's own text, as that one does
             if search:
                 reports = reports.filter(or_(Report.reasons.ilike(f"%{search}%"),
                                              Report.description.ilike(f"%{search}%")))
@@ -2155,7 +2139,6 @@ def community_moderate(actor):
                                                                                                     per_page=50,
                                                                                                     error_out=False)
 
-            # the page links keep the filters, or the next page would show the whole queue again
             filters = {name: value for name, value in (('search', search), ('local_remote', local_remote)) if value}
             next_url = url_for('community.community_moderate', actor=actor,
                                page=reports.next_num, **filters) if reports.has_next else None
@@ -2205,8 +2188,8 @@ def community_rss_feed_edit(community_id, rss_feed_id=None):
     if community is not None:
         if (community.is_moderator() or user_access('administer all communities', current_user.get_id(), on=community)) and current_app.config['RSS_FEEDS']:
             rss_feed = db.session.get(RssFeed, rss_feed_id) if rss_feed_id else None
-            # The feed id is from the URL, so check that the feed is this community's: a moderator could otherwise
-            # point another community's feed at a URL of their own (D1010, D1011).
+            # The feed id is from the URL, so check that the feed is this community's: a moderator could otherwise point
+            # another community's feed at a URL of their own.
             if rss_feed_id and (rss_feed is None or rss_feed.community_id != community.id):
                 abort(404)
             form = CommunityRssFeedEdit()
@@ -2250,7 +2233,7 @@ def community_rss_feed_delete(community_id, rss_feed_id):
 
     if community.is_moderator() or user_access('administer all communities', current_user.get_id(), on=community):
         rss_feed = db.session.get(RssFeed, rss_feed_id) or abort(404)
-        # delete_dependencies() deletes every post the feed created, so it must be this community's (D1010)
+        # delete_dependencies() deletes every post the feed created, so it must be this community's
         if rss_feed.community_id != community.id:
             abort(404)
         form = DeleteCommunityRssFeedForm()
@@ -2262,7 +2245,7 @@ def community_rss_feed_delete(community_id, rss_feed_id):
 
         return render_template('generic_form.html', form=form, title=_('Are you sure?'),
                                message=_('Deleting this feed will also delete any posts created from it.'))
-    abort(403)   # a refusal fell off the end here: None, a 500 (tests/test_rbac_parity.py community.rss_feed_delete)
+    abort(403)
 
 
 @bp.route('/<actor>/moderate/subscribers', methods=['GET', 'POST'])
@@ -2288,7 +2271,7 @@ def community_moderate_subscribers(actor):
         if isinstance(user_to_ban, User):
             return redirect(url_for('community.community_ban_user', community_id=community.id, user_id=user_to_ban.id))
         else:
-            flash(_('User: %(name)s unable to be found', name=ban_user_form.user_name.data))  # D964
+            flash(_('User: %(name)s unable to be found', name=ban_user_form.user_name.data))
             return redirect(url_for('community.community_moderate_subscribers', actor=actor))
 
     page = request.args.get('page', 1, type=int)
@@ -2307,7 +2290,7 @@ def community_moderate_subscribers(actor):
                                                                           CommunityMember.user_id == User.id).filter(
         CommunityMember.community_id == community.id)
     subscribers = subscribers.filter(CommunityMember.is_banned == False)
-    subscribers = without_local_only_actors(subscribers.filter(User.deleted == False, User.banned == False), User)   # F6
+    subscribers = without_local_only_actors(subscribers.filter(User.deleted == False, User.banned == False), User)
 
     # Apply search filter
     if search:
@@ -2340,7 +2323,7 @@ def community_moderate_subscribers(actor):
                        sort_by=sort_by, search=search) if subscribers.has_prev and page != 1 else None
 
     banned_people = without_local_only_actors(User.query.join(CommunityBan, CommunityBan.user_id == User.id).filter(
-        CommunityBan.community_id == community.id), User).all()   # none hidden here (follow-up F6)
+        CommunityBan.community_id == community.id), User).all()
 
     return render_template('community/community_moderate_subscribers.html',
                            title=_('Moderation of %(community)s', community=community.display_name()),
@@ -2364,7 +2347,7 @@ def community_moderate_comments(actor):
         abort(401)
 
     replies_page = request.args.get('replies_page', 1, type=int)
-    # D19: moderators get no exemption outside the report queue
+    # moderators get no exemption outside the report queue
     post_replies = PostReply.query.filter_by(community_id=community.id, deleted=False).filter(
         visible_to_clause(PostReply, current_user.id)).order_by(
         desc(PostReply.posted_at)).paginate(page=replies_page, per_page=50, error_out=False)
@@ -2423,7 +2406,7 @@ def community_wiki_add(actor):
     community = actor_to_community(actor)
 
     if community is not None:
-        if community.is_moderator():   # as CommunityWikiPage.can_edit: an instance role may delete a page, not write one
+        if community.is_moderator():  # as CommunityWikiPage.can_edit: an instance role may delete a page, not write one
             low_bandwidth = request.cookies.get('low_bandwidth', '0') == '1'
             form = EditCommunityWikiPageForm()
             if form.validate_on_submit():
@@ -2456,10 +2439,10 @@ def community_wiki_add(actor):
 @login_required_if_private_instance
 def community_wiki_view(actor, slug):
     community = actor_to_community(actor)
-    if community is None:   # it ran only `if community is not None:`, and then returned nothing: a 500
+    if community is None:
         abort(404)
     if community is not None and hidden_here(community):
-        abort(404)   # as the community's page: a logged-out visitor never sees a local-only community
+        abort(404)
 
     if community is not None:
         page: CommunityWikiPage = CommunityWikiPage.query.filter_by(slug=slug, community_id=community.id).first()
@@ -2511,7 +2494,7 @@ def community_wiki_view(actor, slug):
 @login_required
 def community_wiki_view_revision(actor, slug, revision_id):
     community = actor_to_community(actor)
-    if community is None:   # it ran only `if community is not None:`, and then returned nothing: a 500
+    if community is None:
         abort(404)
 
     if community is not None:
@@ -2569,7 +2552,7 @@ def community_wiki_revert_revision(actor, slug, revision_id):
         return show_ban_message()
 
     community = actor_to_community(actor)
-    if community is None:   # it ran only `if community is not None:`, and then returned nothing: a 500
+    if community is None:
         abort(404)
 
     if community is not None:
@@ -2614,7 +2597,7 @@ def community_wiki_edit(actor, page_id):
             if form.validate_on_submit():
                 page.title = form.title.data
                 page.slug = form.slug.data
-                page.body = canonicalise_text(form.body.data, object_base(community))   # its federating base (C3)
+                page.body = canonicalise_text(form.body.data, object_base(community))  # its federating base
                 page.body_html = markdown_to_html(page.body, a_target="", link_base=object_base(community))
                 page.who_can_edit = form.who_can_edit.data
                 page.edited_at = utcnow()
@@ -2751,7 +2734,6 @@ def community_moderate_report_escalate(community_id, report_id):
                 form.reason.data = report.description
                 return render_template('community/community_moderate_report_escalate.html', form=form)
         else:
-            # missing, already handled (the query requires REPORT_STATE_NEW) or another community's
             abort(404)
     else:
         abort(401)
@@ -2767,11 +2749,11 @@ def community_moderate_report_resolve(community_id, report_id):
     if community.is_moderator() or user_access('administer all communities', current_user.get_id(), on=community):
         report = Report.query.filter_by(in_community_id=community.id, id=report_id).first()
         if report:
-            if moderator_refusal(current_user, report, community) is not None:   # oneself, or someone above them
+            if moderator_refusal(current_user, report, community) is not None:
                 abort(403)
             form = ResolveReportForm()
             if form.validate_on_submit():
-                resolve_report(report, form.also_resolve_others.data, current_user, form.note.data)   # app/shared/report.py
+                resolve_report(report, form.also_resolve_others.data, current_user, form.note.data)
                 flash(_('Report resolved.'))
                 return redirect(url_for('community.community_moderate', actor=community.link()))
             else:
@@ -2782,7 +2764,7 @@ def community_moderate_report_resolve(community_id, report_id):
         abort(401)
 
 
-# POST only, as community_unban_user (D955): it acts at once, with no confirmation form.
+# POST only, as community_unban_user: it acts at once, with no confirmation form.
 @bp.route('/community/<int:community_id>/moderate_report/<int:report_id>/ignore', methods=['POST'])
 @login_required
 def community_moderate_report_ignore(community_id, report_id):
@@ -2793,9 +2775,9 @@ def community_moderate_report_ignore(community_id, report_id):
     if community.is_moderator() or user_access('administer all communities', current_user.get_id(), on=community):
         report = Report.query.filter_by(in_community_id=community.id, id=report_id).first()
         if report:
-            if moderator_refusal(current_user, report, community) is not None:   # oneself, or someone above them
+            if moderator_refusal(current_user, report, community) is not None:
                 abort(403)
-            ignore_report(report, current_user)   # app/shared/report.py; it marks this report first, then its siblings
+            ignore_report(report, current_user)
             flash(_('Report ignored.'))
             return redirect(url_for('community.community_moderate', actor=community.link()))
         else:
@@ -2808,7 +2790,7 @@ def community_moderate_report_ignore(community_id, report_id):
 @login_required
 def community_my_flair(actor):
     community = actor_to_community(actor)
-    if community is None:   # it ran only `if community is not None:`, and then returned nothing: a 500
+    if community is None:
         abort(404)
 
     if community is None:
@@ -3064,7 +3046,7 @@ def community_invite_accept(actor, token):
 @bp.route('/lookup/<community>/<domain>')
 def lookup(community, domain):
     hosted = domain_for_host(domain)
-    if hosted is not None:   # one of ours: that domain's own community, named as a path names it here, or none
+    if hosted is not None:
         found = Community.query.filter(local_named(Community, community, hosted)).first() or abort(404)
         return redirect('/c/' + path_name(community, found.site_domain_id))
 
@@ -3083,7 +3065,7 @@ def lookup(community, domain):
             try:
                 new_community = search_for_community(address)
             except Exception as e:
-                # D720: a blocked instance and an unreachable one each get their own message, not also 'not found'
+                # a blocked instance and an unreachable one each get their own message, not also 'not found'
                 lookup_failed = True
                 if 'is blocked.' in str(e):
                     flash(_('Sorry, that instance is blocked, check https://gui.fediseer.com/ for reasons.'), 'warning')
@@ -3110,7 +3092,7 @@ def lookup(community, domain):
             return back('/')
 
 
-# login_required because this fetches a URL the caller supplied, from this server's address (D1025).
+# login_required because this fetches a URL the caller supplied, from this server's address.
 # `is_invalid_get_request_uri` keeps it off private ranges.
 @bp.route('/check_url_already_posted')
 @login_required
@@ -3133,9 +3115,9 @@ def community_changed():
     community_id = request.args.get('communities', type=int)
     if community_id:
         community = db.session.get(Community, community_id)
-        # the refusals of `show_community`, as this fragment shows the community's side pane (D1026)
+        # the refusals of `show_community`, as this fragment shows the community's side pane
         if community is None or community.banned or hidden_here(community):
-            abort(404)   # a local-only community, as its page, for a logged-out visitor too
+            abort(404)
         if community.private and community.id not in community_membership_private(current_user.get_id()):
             abort(403)
         return flask.render_template('community/community_changed.html', community=community)
@@ -3165,8 +3147,8 @@ def community_membership_manage(community_id: int):
         flash(_('Saved'))
         return redirect(url_for('activitypub.community_profile', actor=community.link()))
 
-    # This community's blocks only: another's flair ids are not among this form's choices, and WTForms would refuse
-    # the submission (D1020).
+    # This community's blocks only: another's flair ids are not among this form's choices, and WTForms would refuse the
+    # submission.
     blocked_flair = CommunityFlairBlock.query.filter(
         CommunityFlairBlock.user_id == current_user.id,
         CommunityFlairBlock.community_id == community_id).all()
@@ -3179,9 +3161,9 @@ def community_membership_manage(community_id: int):
 @bp.route('/get_sidebar/<int:community_id>')
 def get_sidebar(community_id):
     community = db.session.get(Community, community_id)
-    # the refusals of `show_community`, the page this fragment belongs to (D1017)
+    # the refusals of `show_community`, the page this fragment belongs to
     if community is None or community.banned or hidden_here(community):
-        abort(404)   # a local-only community, as its page, for a logged-out visitor too
+        abort(404)
     if community.private and community.id not in community_membership_private(current_user.get_id()):
         abort(403)
     return flask.render_template('community/description.html', community=community, hide_community_actions=True)
@@ -3200,13 +3182,11 @@ def retrieve_metadata_of_url(url):
         if response.status_code == 200:
             soup = BeautifulSoup(response.content, 'html.parser')
 
-            # Try og:title first
             og_title = soup.find('meta', property='og:title')
             if og_title and og_title.get('content'):
                 title = og_title.get('content').strip()
 
             if title == '':
-                # Fall back to HTML title
                 title_tag = soup.find('title')
                 if title_tag:
                     title = title_tag.get_text().strip()

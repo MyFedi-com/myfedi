@@ -63,7 +63,7 @@ def send_vote(user_id, object, vote_to_undo, vote_direction, emoji):
         if community.local_only or community.private or not (community.instance_id and community.instance.online()):
             return
 
-        banned = user_banned_from_community(user_id, community.id)  # D995
+        banned = user_banned_from_community(user_id, community.id)
         if banned:
             return
         if not community.is_local():
@@ -73,9 +73,8 @@ def send_vote(user_id, object, vote_to_undo, vote_direction, emoji):
         if community_never_held(object, community):
             return
 
-        # Every check has passed: a Like/Dislike or an Undo is sent or queued. Record on the vote row
-        # whether peers now hold a Like from this user, so `liked` (interop C5) counts only Likes a peer was told
-        # about. A Dislike or an Undo means they hold none.
+        # Every check has passed: a Like/Dislike or an Undo is sent or queued. Record whether peers now hold a Like from
+        # this user, so `liked` counts only Likes a peer was told about. A Dislike or an Undo means they hold none.
         if isinstance(object, Post):
             vote_row = session.query(PostVote).filter_by(user_id=user_id, post_id=object.id).first()
         else:
@@ -172,11 +171,11 @@ def send_vote(user_id, object, vote_to_undo, vote_direction, emoji):
                         # Send the announcement directly
                         send_post_request(instance.inbox, announce, community.private_key, community.public_url() + '#main-key')
 
-            # send announce_activity via redis pub/sub to piefed_notifs service, none for one of our domains (plan C4)
+            # send announce_activity via redis pub/sub to piefed_notifs service, none for one of our domains
             publish_async_posts(send_async)
 
-            # The Announce above reaches the community's followers, not the author of a remote object: a Mastodon
-            # note filed in microblogs would never hear of its Like. Tell the author, with the same activity.
+            # The Announce above reaches the community's followers, not the author of a remote object: a Mastodon note
+            # filed in microblogs would never hear of its Like. Tell the author, with the same activity.
             author = object.author
             if not author.is_local() and author.follow_answer_inbox() and author.instance_id and author.instance.online() and \
                     not instance_banned(author.instance.domain) and not user.has_blocked_instance(author.instance_id):

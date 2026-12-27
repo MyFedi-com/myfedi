@@ -1,5 +1,5 @@
-{#- post.post_translate on a modern page: the body, translated and sanitised by the route, into the post's body, and
-    the title out of band. -#}
+{#- The post's body, translated and sanitised by the route, into the post's body, and the title out of band
+    (post.post_translate). -#}
 <div lang="{{ language }}">{{ body }}</div>
 <p class="m-hint">{{ _('Machine translated') }}</p>
 {%- if request.args.get('card') != 'note' %}{#- a note card's translation is its body alone: no page heading to replace #}

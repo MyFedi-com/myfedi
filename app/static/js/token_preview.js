@@ -1,18 +1,22 @@
-// The customizer's preview bridge (modern UI spec §8, plan P6 task 4). Loaded only on a valid preview
-// (app/tokens/preview.py), which names the customizer's origin in this script's data-origin. It talks to that origin
-// alone, checked exactly both ways: a message from anywhere else is ignored, and every message out is addressed to it.
-//
-// In:  {type: 'tokens', set}       compile the set on the server (the generator publishing uses) and show it live
-//      {type: 'select-mode', on}   outline themable elements under the pointer; a click selects one
-//      {type: 'list'}              the selectable elements, for a keyboard alternative to clicking
-//      {type: 'select', index}     select one of the listed elements
-//      {type: 'audit'}             run axe-core in the page
-// Out: ready, applied, failed, selected, elements, audit, audit-failed.
-// Its own elements are found by tag and id together: a post may carry an id (sanitised HTML keeps them), and one
-// named like these must not stand in for them.
+/**
+ * The customizer's preview bridge. Loaded only on a valid preview (app/tokens/preview.py), which names the
+ * customizer's origin in this script's data-origin. It talks to that origin alone, checked exactly both ways: a
+ * message from anywhere else is ignored, and every message out is addressed to it.
+ *
+ * In:  {type: 'tokens', set}       compile the set on the server (the generator publishing uses) and show it live
+ *      {type: 'select-mode', on}   outline themable elements under the pointer; a click selects one
+ *      {type: 'list'}              the selectable elements, for a keyboard alternative to clicking
+ *      {type: 'select', index}     select one of the listed elements
+ *      {type: 'audit'}             run axe-core in the page
+ * Out: ready, applied, failed, selected, elements, audit, audit-failed.
+ *
+ * Its own elements are found by tag and id together: a post may carry an id (sanitised HTML keeps them), and one
+ * named like these must not stand in for them.
+ */
+
 export const LIVE_ID = 'm-token-live';
 export const LIST_MAX = 200;
-// Roles for elements the templates did not mark with data-token-role, by class
+/** Roles for elements the templates did not mark with data-token-role, by class. The first match wins. */
 export const CLASS_ROLES = [
     ['m-button-secondary', ['surface-raised', 'text', 'control-border']],
     ['m-button', ['accent', 'accent-text']],
@@ -26,6 +30,7 @@ export const CLASS_ROLES = [
 ];
 const SELECTABLE = '[data-token-role], a[href], ' + CLASS_ROLES.map(([name]) => `.${name}`).join(', ');
 
+/** The token roles of one element: its data-token-role, else its class's, else a link's. */
 export function ownRoles(element) {
     const marked = element.getAttribute && element.getAttribute('data-token-role');
     if (marked) {
@@ -42,7 +47,7 @@ export function ownRoles(element) {
     return element.tagName === 'A' ? ['link'] : [];
 }
 
-// The nearest element, from `element` up, that has roles, with them
+/** The nearest element, from `element` up, that has roles, with them. */
 export function rolesOf(element) {
     for (let node = element; node; node = node.parentElement) {
         const roles = ownRoles(node);
@@ -53,17 +58,22 @@ export function rolesOf(element) {
     return { element: null, roles: [] };
 }
 
+/** A short name for an element: its tag and the start of its text. */
 export function label(element) {
     const text = (element.getAttribute('aria-label') || element.textContent || '').replace(/\s+/g, ' ').trim();
     return `${element.tagName.toLowerCase()}${text ? `: ${text.slice(0, 60)}` : ''}`;
 }
 
+/** The URL that compiles a set for this page's preview, or null when nothing is previewed. */
 export function compileUrl(document) {
     const link = document.querySelector('link#m-token-preview');
     return link ? link.getAttribute('href').replace(/\/draft\.css$/, '/compile') : null;
 }
 
-// Compile `set` on the server and show it in place of the draft's stylesheet
+/**
+ * Compiles `set` on the server and shows it in place of the draft's stylesheet. Resolves to the message to send back,
+ * never throws for a refusal.
+ */
 export async function applySet(document, fetch, set) {
     const url = compileUrl(document);
     if (!url) {
@@ -93,11 +103,13 @@ export async function applySet(document, fetch, set) {
     return { type: 'applied' };
 }
 
+/** The first LIST_MAX selectable elements, as the customizer lists them. */
 export function listElements(document) {
     return [...document.querySelectorAll(SELECTABLE)].slice(0, LIST_MAX)
         .map((element, index) => ({ index, roles: rolesOf(element).roles, label: label(element) }));
 }
 
+/** axe-core's violations, cut down to what the customizer shows. */
 export function summarise(results) {
     return results.violations.map(violation => ({
         id: violation.id, impact: violation.impact, help: violation.help, nodes: violation.nodes.length,
@@ -105,7 +117,7 @@ export function summarise(results) {
     }));
 }
 
-// Load axe-core (once) and run it over the page
+/** Loads axe-core (once), runs it over the page and resolves to the message to send back. */
 export function audit(window, document, axeUrl) {
     const run = () => window.axe.run(document, { resultTypes: ['violations'] })
         .then(results => ({ type: 'audit', violations: summarise(results) }));
@@ -121,6 +133,10 @@ export function audit(window, document, axeUrl) {
     });
 }
 
+/**
+ * Listens to the customizer and tells it the page is ready. Returns null when the page is not framed or carries no
+ * bridge.
+ */
 export function setupBridge(window, document, fetch) {
     const script = document.querySelector('script#m-token-bridge');
     if (!script || window.parent === window) {

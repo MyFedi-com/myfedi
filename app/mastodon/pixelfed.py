@@ -1,8 +1,6 @@
-"""Pixelfed's own routes beside Mastodon's, for its official app (plan W1.4a; spec 2026-11-10-pixelfed-app-design §2,
-§3), in the shapes of its server's ApiV1Dot1Controller. Stories are app.mastodon.stories, chats app.mastodon.direct.
-What PieFed has no such thing for answers empty: no Pixelfed push relay (push is Mastodon's Web Push) and no
-collections.
-"""
+"""Pixelfed's own routes beside Mastodon's, for its official app, in the shapes of its server's ApiV1Dot1Controller.
+Stories are app.mastodon.stories, chats app.mastodon.direct. What PieFed has no such thing for answers empty: no
+Pixelfed push relay (push is Mastodon's Web Push) and no collections."""
 from flask import current_app, g, jsonify, request
 
 from app.extensions import db
@@ -32,12 +30,14 @@ _SHOWN = (POST_TYPE_IMAGE, POST_TYPE_GALLERY, POST_TYPE_VIDEO)
 
 
 def _viewer_id() -> int | None:
+    """The signed-in person's id, or None."""
     return g.oauth_user.id if g.oauth_user else None
 
 
 @bp.route('/api/v2/config')
 @require_oauth('read', optional=True)
 def pixelfed_config():
+    """Pixelfed's server configuration (app.mastodon.pixelfed_config)."""
     return jsonify(pixelfed_configuration())
 
 
@@ -51,7 +51,7 @@ def pixelfed_app_config():
     return jsonify({
         'version': PIXELFED_VERSION, 'oauth': True,
         'signup': {'curated': site.registration_mode == 'RequireApplication',
-                   'mobile_registration': signup_code.offered()},   # R5
+                   'mobile_registration': signup_code.offered()},
         'features': {'stories': True, 'video': True, 'timelines': {'local': True, 'network': True},
                      'content_credentials': {'enabled': False, 'signing': False, 'ai_labels': False}},
         'limits': {
@@ -76,6 +76,8 @@ def compose_settings():
 
 
 def _trending(sort: str):
+    """The TRENDING_COUNT photos and videos first in the post list sorted by `sort` that the viewer may read. Twice as
+    many are fetched, to make up for the unreadable."""
     viewer_id = _viewer_id()
     posts = post_listing(g.oauth_user, Restrictions(viewer_id), Listing(sort=sort, ignore_sticky=True),
                          KEYSET_PAGES).posts.filter(Post.type.in_(_SHOWN)).limit(TRENDING_COUNT * 2)
@@ -93,11 +95,12 @@ def trending_posts():
 @bp.route('/api/v1.1/discover/posts/network/trending')
 @require_oauth('read', optional=True)
 def network_trending_posts():
+    """The day's, as trending_posts."""
     return _trending('TopDay')
 
 
 @bp.route('/api/v1.1/discover/accounts/popular')
-@bp.route('/api/v1.2/discover/accounts/popular')   # the app's release (2.0.1) reads this one
+@bp.route('/api/v1.2/discover/accounts/popular')  # the app's release (2.0.1) reads this one
 @bp.route('/api/v1.1/collections/self')
 @require_oauth('read', optional=True)
 def nothing_listed():
@@ -105,14 +108,14 @@ def nothing_listed():
     return jsonify([])
 
 
-TRENDING_TAGS = 20   # Pixelfed's trending.hashtags.limit
+TRENDING_TAGS = 20  # Pixelfed's trending.hashtags.limit
 
 
 @bp.route('/api/v1.1/discover/posts/hashtags')
 @require_oauth('read', optional=True)
 def trending_hashtags():
     """DiscoverController::trendingHashtags: the week's hashtags the most authors used, among what the reader may read
-    (app.reads.trends, Mastodon's /api/v1/trends/tags), each with its uses that week (spec §14.12)."""
+    (app.reads.trends, Mastodon's /api/v1/trends/tags), each with its uses that week."""
     found = trends.tags(g.oauth_user, 0, TRENDING_TAGS)
     base = domain_base_url(current_storefront())
     return jsonify([{'id': tag.id, 'total': sum(int(day['uses']) for day in history),
@@ -128,7 +131,7 @@ def account_by_username(username):
     try:
         person = reads_users.person_named(name, None, None)
         reads_users.refuse_hidden_person(person, g.oauth_user is not None)
-    except Exception:   # nobody by that name here, or one hidden here: one answer
+    except Exception:  # nobody by that name here, or one hidden here: one answer
         return jsonify([])
     return jsonify(account(person, _viewer_id()))
 
@@ -186,7 +189,7 @@ def report():
             report_on = shared_post.report_post if isinstance(row, Post) else shared_reply.report_reply
             report_on(row, {'reason': reason, 'description': '', 'report_remote': True}, SRC_API,
                       Authorised(g.oauth_user))
-    except Exception as error:   # a duplicate or another refusal of the shared report
+    except Exception as error:  # a duplicate or another refusal of the shared report
         db.session.rollback()
         return jsonify({'error': str(error)}), 400
     return jsonify({'msg': 'Successfully sent report', 'code': 200})
@@ -195,7 +198,8 @@ def report():
 @bp.route('/api/v1.1/nag/state')
 @require_oauth('read')
 def push_nag_state():
-    """Pixelfed's push relay (an Expo gateway) is not PieFed's; W1's push is Mastodon's Web Push."""
+    """Whether the app should ask to turn on Pixelfed's push relay (an Expo gateway): never, as push here is Mastodon's
+    Web Push."""
     return jsonify({'active': False})
 
 
@@ -215,7 +219,7 @@ def delete_avatar():
     """The avatar removed, as the web's Remove avatar does; Pixelfed answers with the account."""
     user = g.oauth_user
     if user.avatar_id:
-        picture = db.session.get(File, user.avatar_id)   # there while the avatar points at it (user_avatar_id_fkey)
+        picture = db.session.get(File, user.avatar_id)
         user.avatar_id = None
         picture.delete_from_disk()
         db.session.delete(picture)

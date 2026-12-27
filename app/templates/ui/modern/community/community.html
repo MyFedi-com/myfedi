@@ -1,15 +1,17 @@
-{#- A community's front door in Community mode (plan P1 task 7; mockup Community). The route is show_community's,
-    unchanged; this reads its context as classic community/community.html does. The community's token set applies
-    (`context_tokens`, spec §5.3 layer 3), so its accent and fonts are the moderators' (MU8). -#}
+{#- A community's front page (show_community in app/community/routes.py), read from the same context as classic
+    community/community.html. It takes one of three shapes: a feed of cards, a timeline of notes for the microblogs
+    community, its server views and a community set to Microblog, or a grid of videos for a channel or a show. The
+    community's token set applies (`context_tokens`), so its accent and fonts are the moderators'; on a merged page it
+    is the community chosen for the theme. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/layout.html' import side_card, pager, tabs, sorts with context %}
 {% from 'ui/modern/_components/people.html' import avatar, username, community_link with context %}
-{% set context_tokens = ('community', merged_theme_owner(community, merged_members)) %}   {#- P7: a merged page's chosen theme #}
+{% set context_tokens = ('community', merged_theme_owner(community, merged_members)) %}
 {% set card_layout = 'card' %}
-{% set microblog = community.kind == 'microblogs' %}   {#- P2 task 9: the microblogs community and its server views are timelines #}
-{% set look = community_look(community) %}   {#- P5 task 4: the moderators' header, banner, sidebar and default mode #}
+{% set microblog = community.kind == 'microblogs' %}
+{% set look = community_look(community) %}
 {% set as_notes = microblog or look.mode == 'microblog' %}
-{% set channel = not as_notes and (is_tube_community(community) or look.mode == 'tube') %}   {#- P3 task 7: a video channel or a show, in Tube #}
+{% set channel = not as_notes and (is_tube_community(community) or look.mode == 'tube') %}
 {% set show = channel and community.kind == 'podcast' %}
 {% set claimed = claim_mode('tube') if channel else claim_mode('microblog') if as_notes and not microblog else '' %}
 {% from 'ui/modern/_components/tube.html' import tube_item with context %}
@@ -18,8 +20,8 @@
 {% set is_member = member_state in [SUBSCRIPTION_MEMBER, SUBSCRIPTION_MODERATOR, SUBSCRIPTION_OWNER] %}
 {% set can_see = not (community.private and (current_user.is_anonymous or not community.is_member(current_user))) %}
 {% set may_post = not banned_from_community and (not community.restricted_to_mods or member_state in [SUBSCRIPTION_MODERATOR, SUBSCRIPTION_OWNER]) %}
-{#- the query a sort link keeps after its own ?sort=...: '&', for one query string (a second '?' made the sort
-    unreadable, and the page unordered) #}
+{#- What a sort link keeps after its own ?sort=...: it starts with '&', since a second '?' would make the sort
+    unreadable. #}
 {% set here = '&layout=' ~ (post_layout or '') ~ '&content_type=' ~ (content_type or 'posts') ~ '&flair=' ~ (flair or '') %}
 
 {% block app_content %}
@@ -28,7 +30,7 @@
     <header class="m-front m-front-header-{{ look.header }}{{ ' m-front-dead' if is_dead }}">
       {% set themed = context_banner(context_tokens) if not low_bandwidth and look.header != 'plain' else none -%}
       {% if themed -%}
-      <img class="m-front-banner" src="{{ themed.url }}" alt="{{ themed.alt }}" style="object-position: {{ themed.focus[0] }}% {{ themed.focus[1] }}%">{#- the community's theme's banner (P8) #}
+      <img class="m-front-banner" src="{{ themed.url }}" alt="{{ themed.alt }}" style="object-position: {{ themed.focus[0] }}% {{ themed.focus[1] }}%">{#- A theme's banner replaces the community's own. #}
       {% elif community.header_image() and not low_bandwidth and look.header != 'plain' -%}
       <img class="m-front-banner" src="{{ community.header_image() }}" alt="{{ '' if look.banner_decorative else look.banner_alt }}" style="object-position: {{ look.banner_focus[0] }}% {{ look.banner_focus[1] }}%">
       {% endif -%}
@@ -114,7 +116,7 @@
       {{ sorts(_('Sort posts by'), main_sorts, top, _('Top')) }}
       {%- set post_targets = postable_members(merged_members) if merged_members|length > 1 and not view_actor and may_post else [] %}
       {%- if not view_actor and may_post and post_targets|length > 1 %}
-      <details class="m-more-options m-post-to" id="post_to">{#- P7: a merged page asks which community #}
+      <details class="m-more-options m-post-to" id="post_to">{#- A merged page has no one community to post to, so it asks. #}
         <summary class="m-button">{{ _('New post') }}</summary>
         <p class="m-hint">{{ _('Post to which community called %(name)s?', name=community.title) }}</p>
         <ul class="m-list">{% for member in post_targets %}<li><a href="/community/{{ member.link() }}/submit" rel="nofollow">{{ member.lemmy_link() }}</a></li>{% endfor %}</ul>
@@ -150,8 +152,7 @@
       {% endif -%}
       {% if as_notes and (sticky_posts or (posts and posts.items)) -%}
       {% if microblog and not view_actor and current_user.is_authenticated and may_post %}<p><a class="m-button" href="{{ url_for('ui.timeline_write') }}">{{ _('Write a post') }}</a></p>{% endif %}
-      {#- Live here is the microblogs community's or a server view's: its fragment answers this list with notes, as
-          Federated's (app.timeline_live) #}
+      {#- The fragment is asked for as Federated's, so that it answers this list with notes (app.timeline_live). #}
       <ol class="m-timeline" aria-label="{{ _('Posts') }}"{% if live %} data-live-feed data-live-item="m-timeline-entry"
           data-posts-url="{{ url_for('community.live_posts_fragment', actor=view_actor or community.link(), timeline='federated') }}"
           data-cursor="{{ live_cursor }}"

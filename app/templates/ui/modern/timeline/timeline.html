@@ -1,7 +1,7 @@
-{#- Microblog mode's home (plan P2 task 4; mockup Main): Following, This server and Federated, a composer for members,
-    the entries newest first, a "You're caught up" divider, and "Show older posts", a link: the timeline ends. Live
-    (app.timeline_live), offered to members as classic offers it, makes the list live_feed.js's. The side
-    holds the quiet friends lane (idea 11) and the server views the member joined. -#}
+{#- Microblog mode's home: Following, This server and Federated, a composer for members, the entries newest first, a
+    "You're caught up" divider, and "Show older posts", a link: the timeline ends. Live (app.timeline_live), offered to
+    members as classic offers it, makes the list live_feed.js's. The side holds the quiet friends lane and the server
+    views the member joined. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/layout.html' import side_card, tabs with context %}
 {% from 'ui/modern/_components/people.html' import avatar, username with context %}
@@ -24,10 +24,9 @@
     <p class="m-live-bar"><a class="m-button m-button-secondary" id="live_link" href="{{ url_for(request.endpoint, live=1) }}" aria-label="{{ _('Live: show new posts as they arrive') }}">{{ _('Live') }}</a></p>
     {%- endif %}
     {% if form -%}
-    {#- The composer folds away: open on a plain timeline, closed on a live one so the arriving notes show, until the
-        member shows or hides it; that choice (composer_box.js) then holds on every tab. htmx swaps only the form
-        inside, so a box opened to post stays open. The toggle says what a click does: show the box when it is folded,
-        hide it when it is open (CSS picks the one that shows). #}
+    {#- Open on a plain timeline, closed on a live one so the arriving notes show, until the member shows or hides it;
+        that choice (composer_box.js) then holds on every tab. htmx swaps only the form inside, so a box opened to post
+        stays open. CSS picks which of the toggle's two labels shows. #}
     <details class="m-more-options m-composer-box" id="m-composer-box"{% if composer_open %} open{% endif %}>
       <summary><span class="m-when-closed">{{ _('Show the post box') }}</span><span class="m-when-open">{{ _('Hide the post box') }}</span></summary>
       {% include 'ui/modern/timeline/_composer.html' %}

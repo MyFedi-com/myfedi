@@ -53,7 +53,6 @@ from flask_babel import _, force_locale, gettext
 """
 
 
-
 @celery.task
 def make_reply(send_async, reply_id, parent_id):
     session = get_task_session()
@@ -89,13 +88,12 @@ def send_reply(reply_id, parent_id, edit=False, session=None):
         parent = reply.post
     community = reply.community
 
-    # The parent's author, then any users Mentioned in reply with @user@instance syntax, once each
     recipients = reply_recipients(reply, parent)
 
     # Notify any local users that have been Mentioned
     for recipient in recipients:
         if recipient.is_local() and recipient.id != parent.author.id and can_view(reply, recipient.id) and \
-                not ThreadMute.muted(recipient.id, reply.post_id):   # R4: the thread muted
+                not ThreadMute.muted(recipient.id, reply.post_id):
             if edit:
                 existing_notification = session.query(Notification).filter(Notification.user_id == recipient.id, Notification.url == f"{current_app.config['SERVER_URL']}/comment/{reply.id}").first()
             else:
@@ -122,16 +120,16 @@ def send_reply(reply_id, parent_id, edit=False, session=None):
     if not user.is_local():
         return   # a remote account's reply is its own server's to federate: none of our domains names it
 
-    if community.local_only or community.private or community.is_gone():   # interop C1 item 10: nothing goes to a gone Group
+    if community.local_only or community.private or community.is_gone():   # nothing goes to a deleted Group
         return
 
-    banned = user_banned_from_community(user.id, community.id)  # D995
+    banned = user_banned_from_community(user.id, community.id)
     if banned:
         return
 
-    # Amendment B (S7.3): a followers-only reply goes to the replier's followers, cc the people it answers or names
-    # (R-FOCC: never the follower list), with no Public and no community audience. It never goes to the community,
-    # so the community's host being offline, blocked or banned does not stop it.
+    # A followers-only reply goes to the replier's followers, cc the people it answers or names (never the follower
+    # list), with no Public and no community audience. It never goes to the community, so the community's host being
+    # offline, blocked or banned does not stop it.
     followers_only = not is_open(reply)
     if not followers_only:
         if not (community.instance_id and community.instance.online()):
@@ -151,7 +149,7 @@ def send_reply(reply_id, parent_id, edit=False, session=None):
         tag.append({'href': recipient.public_url(), 'name': recipient.mention_tag(), 'type': 'Mention'})
     tag.extend(reply.tags_for_activitypub())
     language = {'identifier': reply.language_code(), 'name': reply.language_name()}
-    body_html = link_mentions(reply.body_html, recipients)   # the handles the Mention tags above name, linked
+    body_html = link_mentions(reply.body_html, recipients)
     content_map = {reply.language_code(): body_html}
     source = {'content': reply.body, 'mediaType': 'text/markdown'}
     note = {
@@ -196,8 +194,7 @@ def send_reply(reply_id, parent_id, edit=False, session=None):
 
     domains_sent_to = hosted_domain_names()   # never one of ours: its accounts are told here, not sent to
 
-    # send the activity as an Announce if the community is local, or as a Create if not. A followers-only reply is
-    # never Announced, and a remote community's inbox is not its audience either.
+    # A followers-only reply is never Announced, and a remote community's inbox is not its audience either.
     if followers_only:
         pass
     elif community.is_local():
@@ -218,9 +215,8 @@ def send_reply(reply_id, parent_id, edit=False, session=None):
             if instance.inbox and instance.online() and not user.has_blocked_instance(instance.id) and not instance_banned(instance.domain):
                 if instance.software in MICROBLOG_APPS:
                     # Mastodon fetches the id a community announces and takes only a status, a Create or an Announce
-                    # there, and the Create is not served on its own: it gets the comment's id announced, and an edit
-                    # as its author's Update, as for a post (send_post; spec
-                    # 2026-12-11-federation-interop-contracts-design.md §5)
+                    # there, and the Create is not served on its own: it gets the comment's id announced, and an edit as
+                    # its author's Update, as for a post (send_post)
                     if edit:
                         send_post_request(instance.inbox, dict(create, **{'@context': default_context()}),
                                           user.private_key, user.public_url() + '#main-key')

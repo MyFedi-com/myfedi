@@ -1,10 +1,10 @@
-"""Log records of an onion request carry no trace of who made it (onion unlinkability spec 2026-10-26, goals 9 and 10).
+"""Log records of an onion request carry no trace of who made it.
 
 `OnionScrubFilter` rewrites the record itself, so every handler that sees it -- the journal and the `ERRORS_TO` mail,
-which leaves the box through the mail provider -- sees the same scrubbed record. In a request that is an onion
+which leaves the server through the mail provider -- sees the same scrubbed record. In a request that is an onion
 request, the message becomes the exception class name (or `error on an onion request`), the arguments go, and the
 traceback keeps only its frames: file, line, function, no source line and no exception message. Anything else passes
-unchanged, so clearnet output and Celery workers (no request, no onion context) are as they were.
+unchanged, so clearnet output and Celery workers (no request, no onion context) are untouched.
 """
 import logging
 import traceback
@@ -17,13 +17,17 @@ from app.onion import is_onion_request
 ONION_EXCEPTION_MESSAGE = 'Exception on an onion request'
 ONION_GENERIC_MESSAGE = 'error on an onion request'
 
-# `extra=ONION_SAFE` marks a line whose text is fixed and names nothing (the onion store is down): it keeps its words.
+# Pass as `extra=` on a line whose text is fixed and names nothing: it keeps its words on the onion.
 ONION_SAFE = {'onion_safe': True}
 _SCRUBBED = 'onion_scrubbed'
 
 
 class OnionScrubFilter(logging.Filter):
+    """The logging filter that scrubs onion requests' records, as the file header says. Add `scrub`, its one instance,
+    to every handler.
+    """
     def filter(self, record: logging.LogRecord) -> bool:
+        """Scrub `record` in place when this is an onion request. It never drops a record, and scrubs each one once."""
         if getattr(record, _SCRUBBED, False) or getattr(record, 'onion_safe', False) or not is_onion_request():
             return True
         record.error_kind = error_kind(record)     # the error counts want the real frame, which is gone below

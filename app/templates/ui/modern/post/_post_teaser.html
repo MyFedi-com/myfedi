@@ -1,9 +1,8 @@
-{#- A post card (plan P1 task 4; mockups Community and Main). Included with the page's context, as classic's
-    post/_post_teaser.html is, and returned by the set-flair route to a modern page. It reads the same names: post,
-    content_filters, show_post_community, low_bandwidth, recently_upvoted, recently_downvoted, can_upvote_here,
-    can_downvote_here, disable_voting, communities_banned_from_list, joined_communities, reported_posts,
-    moderated_community_ids, user_notes, user_flair, user_pronouns, sort, locale; and `card_layout` ('card', the
-    default, or 'list').
+{#- A post card. Included with the page's context, as classic's post/_post_teaser.html is, and returned by the set-flair
+    route to a modern page. It reads the same names: post, content_filters, show_post_community, low_bandwidth,
+    recently_upvoted, recently_downvoted, can_upvote_here, can_downvote_here, disable_voting,
+    communities_banned_from_list, joined_communities, reported_posts, moderated_community_ids, user_notes, user_flair,
+    user_pronouns, sort, locale; and `card_layout` ('card', the default, or 'list').
 
     The filters are classic's, unchanged: a post hidden by a keyword filter is not rendered; one the viewer's settings
     hide is folded behind a disclosure saying why; one they blur is blurred until revealed. -#}
@@ -98,7 +97,7 @@
     {%- endif %}
     {%- if post.status == 0 and (is_mod or user_access('administer all communities', current_user.get_id(), on=post)) %}
     <span class="m-chip m-chip-warn">{{ _('Awaiting approval') }}</span>
-    {%- if not post.deleted and user_access('moderate all communities', current_user.get_id(), on=post) %}   {#- as the route asks #}
+    {%- if not post.deleted and user_access('moderate all communities', current_user.get_id(), on=post) %}   {#- The approve route asks the same. #}
     <form method="post" action="/post/{{ post.id }}/approve" hx-post="/post/{{ post.id }}/approve" hx-target="this" hx-swap="outerHTML" class="m-inline-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="1">
       <button type="submit" class="m-action">{{ _('Approve') }}{% if title %}<span class="m-visually-hidden">: {{ title }}</span>{% endif %}</button>

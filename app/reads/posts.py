@@ -1,10 +1,10 @@
 """Post listings: the posts a viewer is shown for one listing request, as an ordered query.
 
 One builder, `post_listing`, for every client API. Each filter is stated once, with its raw-SQL spelling beside it, so
-the alpha API's raw-SQL fast path and the query cannot drift apart (D1227, D1228, D1230).
+the alpha API's raw-SQL fast path and the query cannot drift apart.
 
-Alpha's `get_post_list` (offset pages) and `get_post_list2` (keyset pages) disagree in places. Each disagreement is
-a field of `Spelling`, listed in the plan's W0.1 section for the owner to rule on. Paging stays with the caller.
+Alpha's `get_post_list` (offset pages) and `get_post_list2` (keyset pages) disagree in places. Each disagreement is a
+field of `Spelling`. Paging stays with the caller.
 """
 from dataclasses import dataclass, replace
 from datetime import timedelta
@@ -33,21 +33,23 @@ from app.visibility import listable_clause, listable_sql, visible_to_clause, vis
 @dataclass(frozen=True)
 class Listing:
     """One request for a list of posts. `type` is the scope (All, Local, Popular, Subscribed, Moderating or
-    ModeratorView); an All listing narrows to one community (by id or by name), a feed, a topic, an author, a set
-    of authors (`person_ids`: a Mastodon home timeline's, plan W1.2) or a hashtag (`tag`: any community). `nsfw` is
-    '', 'Exclude', 'Only' or 'Include'; `query` searches the full text, or the url when `search_type` is 'Url'."""
+    ModeratorView); an All listing narrows to one community (by id or by name), a feed, a topic, an author, a set of
+    authors (`person_ids`: a Mastodon home timeline's) or a hashtag (`tag`, lower case: any community the viewer may
+    read; `tag_ids`: any of several). `community_ids` lists several communities as one, `boosted_by` the posts those
+    people boosted. With `profile_privacy`, the profile settings of `person_id` bind the viewer. `nsfw` is '',
+    'Exclude', 'Only' or 'Include'; `query` searches the full text, or the url when `search_type` is 'Url'."""
     type: str = 'All'
     sort: str = 'Hot'
     community_id: int | None = None
-    community_ids: tuple[int, ...] | None = None   # several communities as one (every domain's microblogs)
+    community_ids: tuple[int, ...] | None = None
     community_name: str | None = None
     feed_id: int | None = None
     topic_id: int | None = None
     person_id: int | None = None
     person_ids: tuple[int, ...] | None = None
-    boosted_by: tuple[int, ...] | None = None   # the posts these people boosted (the modern UI's Following timeline)
-    tag: str | None = None   # the posts carrying this hashtag, in any community the viewer may read (lower case)
-    tag_ids: tuple[int, ...] | None = None   # the posts carrying any of these hashtags, as `tag` (R7: followed tags)
+    boosted_by: tuple[int, ...] | None = None
+    tag: str | None = None
+    tag_ids: tuple[int, ...] | None = None
     liked_only: bool = False
     saved_only: bool = False
     ignore_sticky: bool = False
@@ -55,22 +57,22 @@ class Listing:
     nsfw: str = ''
     query: str = ''
     search_type: str = 'Posts'
-    profile_privacy: bool = False   # `person_id`'s profile settings bind the viewer (spec 2026-11-26-profile-privacy)
+    profile_privacy: bool = False
 
 
 @dataclass(frozen=True)
 class Spelling:
-    """Where the alpha API's two listings disagreed when they were merged. Kept, not unified, for the owner to rule on;
-    see the plan's W0.1 section for where each one came from."""
-    raw_sql: bool                   # build the raw-SQL fast path where the request allows it
-    languages_in_query: bool        # the viewer's read languages filter the query (the fast path always has them)
-    hides_hidden_posts: bool        # the posts the viewer hid are left out (not while searching)
-    hides_polls: bool               # polls are left out
-    hides_events: bool              # events are left out
-    hides_read_when_searching: bool  # hide_read_posts holds for a search too
-    new_sorts_by_prefix: bool       # any sort starting 'New' is New, not only 'New'
-    active_needs_replies: bool      # Active lists only posts with a reply
-    keyset_tiebreaks: bool          # New, Active and the named Top sorts order again with the id last
+    """Where the alpha API's two listings disagreed when they were merged, one flag for each difference. Pick one of the
+    named spellings below rather than building another; a new difference gets a field here."""
+    raw_sql: bool
+    languages_in_query: bool
+    hides_hidden_posts: bool
+    hides_polls: bool
+    hides_events: bool
+    hides_read_when_searching: bool
+    new_sorts_by_prefix: bool
+    active_needs_replies: bool
+    keyset_tiebreaks: bool
 
 
 OFFSET_PAGES = Spelling(raw_sql=True, languages_in_query=False, hides_hidden_posts=True,
@@ -119,7 +121,12 @@ class PostListing:
 
 
 class _Builder:
-    """The query and its raw-SQL twin, built side by side."""
+    """The query and its raw-SQL twin, built side by side.
+
+    Every filter that has a raw-SQL spelling goes through `where`, so the two stay equal. `fast` turns off for a
+    narrowed listing, a full-text search or a liked or saved list, which have no raw-SQL form; `instance_stickies` holds
+    only for an unnarrowed listing.
+    """
 
     def __init__(self, spelling: Spelling):
         self.spelling = spelling
@@ -127,23 +134,27 @@ class _Builder:
         self.criteria = []
         self.parameters = {}
         self.order_sql = []
-        self.fast = True                # a narrowed listing, a full-text search or a liked/saved list turns it off
-        self.instance_stickies = True   # instance stickies go first only on an unnarrowed listing
+        self.fast = True
+        self.instance_stickies = True
 
     def where(self, clause, sql: str | None = None, **parameters):
+        """Filter the query by `clause` and the fast path by `sql`, its equal; without `sql` only the query changes."""
         self.posts = self.posts.filter(clause)
         self.sql(sql, **parameters)
 
     def sql(self, criterion: str | None, **parameters):
+        """Add a criterion to the raw-SQL twin alone, for a filter the query already has another way."""
         if criterion:
             self.criteria.append(criterion)
         self.parameters.update(parameters)
 
     def narrowed(self):
+        """Call it when the listing is narrowed: no fast path, and instance stickies no longer go first."""
         self.fast = False
         self.instance_stickies = False
 
     def order(self, clause, sql: str, tiebreak: bool):
+        """Order both twins; `tiebreak` adds the id last where the spelling pages by keyset."""
         self.posts = self.posts.order_by(clause)
         self.order_sql.append(sql)
         if tiebreak and self.spelling.keyset_tiebreaks:
@@ -178,7 +189,7 @@ def post_listing(user: User | None, restrictions: Restrictions, listing: Listing
         _nsfw(b, listing.nsfw)
     if listing.minimum_upvotes:
         # `Post.score`, not `Post.up_votes - Post.down_votes`: the score is what the raw SQL reads and every Top sort
-        # orders by, so the same request cannot answer differently depending on which path served it (D1230)
+        # orders by, so the same request cannot answer differently depending on which path served it
         b.where(Post.score >= listing.minimum_upvotes, 'score >= :minimum_upvotes',
                 minimum_upvotes=listing.minimum_upvotes)
     sticky_columns = ()
@@ -204,8 +215,8 @@ def _scope(b: _Builder, user_id, restrictions: Restrictions, listing: Listing, n
     """The listing's scope: the base query, its blocks and its raw-SQL criteria. Answers the viewer's keyword filters
     for the views (none for a scope that has none), and whether it is an author's listing (a profile listing)."""
     r = restrictions
-    # The fast path's blocks hold for every scope (but a domain block, for a moderator's listings); the query's are
-    # each scope's own, below.
+    # The fast path's blocks hold for every scope (but a domain block, for a moderator's listings); the query's are each
+    # scope's own, below.
     if r.blocked_person_ids:
         b.sql('p.user_id NOT IN :blocked_person_ids', blocked_person_ids=tuple(r.blocked_person_ids))
     if r.blocked_community_ids:
@@ -229,7 +240,7 @@ def _scope(b: _Builder, user_id, restrictions: Restrictions, listing: Listing, n
 
     def in_communities(*clauses):
         """Every block, joined to the post's community and narrowed by `clauses`."""
-        # a banned community lists nothing, as the raw-SQL path has it (c.banned = FALSE); the query path left it out
+        # a banned community lists nothing, as the raw-SQL path has it (c.banned = FALSE)
         return Post.query.filter(*published, person, community, domain, instance). \
             join(Community, Community.id == Post.community_id).filter(*clauses, community_instance,
                                                                       Community.banned.isnot(True))
@@ -242,18 +253,16 @@ def _scope(b: _Builder, user_id, restrictions: Restrictions, listing: Listing, n
 
     content_filters, profile_listing = {}, False
     # a community named is the listing whatever the scope, as in Lemmy: its apps ask a community's page with their
-    # current scope (Jerboa: type_=Subscribed&community_id=...), and were answered with the reader's subscriptions
+    # current scope (Jerboa: type_=Subscribed&community_id=...)
     if listing.community_name or listing.community_id or listing.community_ids:
         b.narrowed()
-        # the order the scope gave before a named community narrowed it: a scope's listing (Local, Subscribed, ...)
-        # still puts the instance stickies after the community's own
+        # a scope's listing (Local, Subscribed, ...) still puts the instance stickies after the community's own
         b.instance_stickies = listing.type in SCOPES_WITH_INSTANCE_STICKIES
         b.posts = in_communities(named_community if listing.community_name else
                                  Community.id.in_(listing.community_ids) if listing.community_ids else
                                  Community.id == listing.community_id)
         content_filters = user_filters_posts(user_id) if user_id else {}
     elif listing.type == 'Local':
-        # the local feed domains' own communities: this domain's, or every domain's when it says so
         b.posts = Post.query.filter(*published, person, domain, community). \
             join(Community, Community.id == Post.community_id).filter(Community.ap_id == None). \
             filter(on_local_feed_domains(Community))
@@ -267,7 +276,7 @@ def _scope(b: _Builder, user_id, restrictions: Restrictions, listing: Listing, n
         b.sql('community_id IN (SELECT community_id FROM community_member WHERE user_id = :user_id AND '
               'is_banned = FALSE)', user_id=user_id)
     elif listing.type in ('ModeratorView', 'Moderating') and user_id is not None:
-        b.posts = by_membership((person, community, instance), CommunityMember.is_moderator == True)   # no domain block
+        b.posts = by_membership((person, community, instance), CommunityMember.is_moderator == True)   # no domain block here
         b.sql('community_id IN (SELECT community_id FROM community_member WHERE user_id = :user_id AND '
               'is_moderator = TRUE)', user_id=user_id)
     elif listing.feed_id:
@@ -279,25 +288,22 @@ def _scope(b: _Builder, user_id, restrictions: Restrictions, listing: Listing, n
         b.posts = in_communities(Community.id.in_(_topic_community_ids(listing.topic_id)))
         content_filters = user_filters_posts(user_id) if user_id else {}
     elif listing.tag:
-        # a hashtag's posts wherever they are, as the web's tag page has them: not only the communities shown in
-        # All, which leaves out a microblogs community, where most hashtags are written
+        # not only the communities shown in All, which leaves out a microblogs community, where most hashtags are
+        # written
         b.narrowed()
         b.posts = in_communities(Post.tags.any(and_(Tag.name == listing.tag, Tag.banned == False)))
         content_filters = user_filters_posts(user_id) if user_id else {}
     elif listing.tag_ids is not None:
-        # a person's followed hashtags' posts (R7), wherever they are, as `tag`'s
         b.narrowed()
         b.posts = in_communities(Post.tags.any(and_(Tag.id.in_(listing.tag_ids), Tag.banned == False)))
         content_filters = user_filters_posts(user_id) if user_id else {}
     elif listing.boosted_by is not None:
-        # posts boosted by a set of people, wherever they are: every block holds and only public posts list (a boost
-        # of a followers-only post cannot be made), as for any listing that is not an author's
         b.narrowed()
         boosts = select(PostBoost.post_id).where(PostBoost.user_id.in_(listing.boosted_by or (0,)))
         b.posts = in_communities(Post.id.in_(boosts))
     elif listing.person_id or listing.person_ids is not None:
-        # an author's posts (a profile, shown with no block on its author), or a set of authors' (a home timeline: the
-        # people followed, whom a block still leaves out, as every timeline's people)
+        # one author's posts are shown with no block on the author; a set of authors still leaves out whom the viewer
+        # blocked
         b.narrowed()
         profile_listing = True
         authors = (Post.user_id == listing.person_id,) if listing.person_id else \
@@ -305,8 +311,7 @@ def _scope(b: _Builder, user_id, restrictions: Restrictions, listing: Listing, n
         b.posts = Post.query.filter(*published, community, domain, instance, *authors). \
             join(Community, Community.id == Post.community_id).filter(community_instance)
     elif listing.query:
-        # a search is not the front page: every community the reader may read, a microblogs community (not on the
-        # front page) included, where most of a member's short posts are
+        # a search is not the front page: a microblogs community, which the front page leaves out, is searched too
         b.posts = in_communities()
         content_filters = user_filters_home(user_id) if user_id else {}
     else:
@@ -327,18 +332,16 @@ def _profile_privacy(b: _Builder, person_id: int, user_id):
 
 
 def _feed_community_ids(feed_id: int, user_id) -> list[int]:
-    """The communities of the feed `feed_id`, and of its children when it shows their posts."""
+    """The communities of the feed `feed_id`, and of its children when it shows their posts. A private feed is refused
+    to anybody but its owner, with the answer for an id nobody holds. One hidden here lists no posts."""
     feed = found_here(Feed, feed_id)
-    # D1394: an id this caller may not read is not an id it may list by; `get_feed` refuses a private feed to
-    # anybody but its owner, and so does this
     if feed is None or not feed_readable_by(feed, user_id):
         raise Exception('feed not found')
     feed_ids = shared_feed.get_all_child_feed_ids(feed) if feed.show_posts_in_children else [feed.id]
     community_ids = []
     for fid in feed_ids:
-        # filter_by, not `join(Feed, FeedItem.feed_id == fid)`, which joins the two tables on nothing (D1394)
         items = FeedItem.query.filter_by(feed_id=fid).join(Community, Community.id == FeedItem.community_id)
-        for item in shown_feed_communities(items, user_id is not None):   # one hidden here lists no posts
+        for item in shown_feed_communities(items, user_id is not None):
             community_ids.append(item.community_id)
     return community_ids
 
@@ -353,24 +356,23 @@ def _topic_community_ids(topic_id: int) -> list[int]:
 
 
 def _visible(b: _Builder, user_id, signed_in: bool, restrictions: Restrictions, profile_listing: bool):
-    """Private communities, post visibility and local-only posts."""
+    """Private communities, post visibility and local-only posts. A listing shows public posts only; a profile listing
+    (by person, saved, liked) shows what the viewer may see instead."""
     private_ids = restrictions.private_community_ids
     b.posts = b.posts.filter(or_(Community.private == False, Community.id.in_(private_ids)))
-    # Always a private-community criterion, member of one or not: an anonymous caller is a member of none, and when
-    # the fast path left it out they were handed every private community's posts (D1227)
+    # Always a private-community criterion: an anonymous caller is a member of none, and leaving it out would hand them
+    # every private community's posts
     if private_ids:
         b.sql('(c.private is false OR community_id IN :private_community_ids)',
               private_community_ids=tuple(private_ids))
     else:
         b.sql('c.private is false')
-    # a listing shows public posts only (interop D7); the profile listings (by person, saved, liked) apply the
-    # viewer predicate instead
     if profile_listing:
         b.where(visible_to_clause(Post, user_id), visible_to_sql('p'), visibility_viewer_id=user_id)
     else:
         b.where(listable_clause(Post), listable_sql('p'))
-    b.posts = without_local_only(b.posts, Post, visible=signed_in)   # spec §3.4
-    # the raw SQL's spelling of without_local_only, asked only of a caller with a fast path (it reads the database)
+    b.posts = without_local_only(b.posts, Post, visible=signed_in)
+    # asked only of a caller with a fast path: it reads the database
     if b.spelling.raw_sql and (hidden := hidden_here_sql('p', Post, signed_in)) != 'false':
         b.sql(f'NOT {hidden}')
     if b.spelling.languages_in_query and restrictions.read_language_ids:
@@ -487,8 +489,7 @@ def fast_post_ids(listing: PostListing) -> list[int]:
         parameters.update(boost_parameters)
     else:
         sql = f'SELECT {FAST_COLUMNS} {from_where}'
-        # Only when there is something to order by: Relevance and an unknown sort order nothing, and with the
-        # stickies ignored the query read `ORDER BY  LIMIT 1000` (D1225)
+        # Relevance and an unknown sort order nothing, and an empty ORDER BY is a syntax error
         if raw.order_by:
             sql += ' ORDER BY ' + ', '.join(raw.order_by)
         sql += ' LIMIT 1000'

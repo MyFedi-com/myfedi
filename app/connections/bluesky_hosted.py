@@ -1,18 +1,18 @@
-"""Bluesky accounts PieFed hosts (ATProto spec 2026-11-23-atproto-federation-design.md §8, §9; A3, A8-A10).
+"""Bluesky accounts PieFed hosts.
 
-A member creates `@<name>.<their home domain>` in one click. The account lives on the Bluesky PDS run beside
-PieFed (ATPROTO_PDS_URL), which owns its repo, its handle's well-known answer and its firehose; PieFed holds the
-account's own password and session, sealed like every connection's tokens. It is a Bluesky connection of the
-`hosted` variant, always the member's identity, and its copies go through the same pipeline as an OAuth one's.
+A member creates `@<name>.<their home domain>` in one click. The account lives on the Bluesky PDS run beside PieFed
+(ATPROTO_PDS_URL), which owns its repo, its handle's well-known answer and its firehose; PieFed holds the account's own
+password and session, sealed like every connection's tokens. It is a Bluesky connection of the `hosted` variant, always
+the member's identity, and its copies go through the same pipeline as an OAuth one's.
 
-Slots (§9): at most ATPROTO_MAX_ACCOUNTS are active at once, and the PDS holds at most ATPROTO_HOSTED_LIMIT
-accounts in all (the relay's account limit). A member who asks when none is free waits, in order of followers then
-of joining; the daily task (`daily`) fills free slots and, by ATPROTO_SLOT_POLICY, frees them: `sticky` turns an
-account off after 90 days with no copy (its member may turn it on again), `ranked` keeps the top N. An admin may grant a slot at once, or pin one. Every write
-takes its turn in the PDS-wide budget (app.atproto.budget).
+Slots: at most ATPROTO_MAX_ACCOUNTS are active at once, and the PDS holds at most ATPROTO_HOSTED_LIMIT accounts in all
+(the relay's account limit). A member who asks when none is free waits, in order of followers then of joining; the daily
+task (`daily`) fills free slots and, by ATPROTO_SLOT_POLICY, frees them: `sticky` turns an account off after 90 days
+with no copy (its member may turn it on again), `ranked` keeps the top N. An admin may grant a slot at once, or pin one.
+Every write takes its turn in the PDS-wide budget (app.atproto.budget).
 
-A waiting row has no account yet unless it had one before (it was deactivated): its remote_id is then the DID,
-otherwise `waiting:<user id>`, and its tokens hold only the handle asked for.
+A waiting row has no account yet unless it had one before (it was deactivated): its remote_id is then the DID, otherwise
+`waiting:<user id>`, and its tokens hold only the handle asked for.
 """
 import json
 import re
@@ -42,22 +42,22 @@ from app.utils import get_setting, get_task_session, patch_db_session
 
 HOSTED = 'hosted'
 ACTIVE, WAITING, DEACTIVATED, MOVED = 'active', 'waiting', 'deactivated', 'moved'
-SUSPENDED = 'suspended'       # Bluesky's moderation suspended or took the account down: it takes nothing until restored
-DELETING = 'deleting'         # the PDS has not yet confirmed the account's deletion: tried again daily
-HOSTING = 'bluesky_hosting'     # the switch's name: "Members can create accounts here", for the instance and per domain
-LABEL_MIN, LABEL_MAX = 3, 18    # the PDS's limits on the first label of a handle under its own domains
-INACTIVE = timedelta(days=90)   # sticky: a slot with no copy for this long is freed
-BACKFILL = 50                   # the member's latest microblog posts copied when their account starts
+SUSPENDED = 'suspended'   # suspended or taken down by Bluesky's moderation: it takes nothing until restored
+DELETING = 'deleting'   # the PDS has not confirmed the deletion yet: tried again daily
+HOSTING = 'bluesky_hosting'   # "Members can create accounts here", for the instance and per domain
+LABEL_MIN, LABEL_MAX = 3, 18    # what the PDS takes as a handle's first label
+INACTIVE = timedelta(days=90)
+BACKFILL = 50
 VIDEO_CHUNK = 1 << 20
-CREATE_SPACING_MS = 1000        # account creations at most one a second (the relay allows five)
-PROFILE_IMAGE_BYTES = 950_000   # app.bsky.actor.profile takes avatar and banner up to 1,000,000 bytes
+CREATE_SPACING_MS = 1000   # one account a second (the relay allows five)
+PROFILE_IMAGE_BYTES = 950_000   # app.bsky.actor.profile takes up to 1,000,000 bytes each
 HANDLE_ERRORS = ('HandleNotAvailable', 'InvalidHandle', 'UnsupportedDomain')
-DESCRIBE_KEY = 'atproto:describe'   # the PDS's describeServer, kept ten minutes
-CREATE_KEY = 'atproto:create'       # held for a second after each account creation
-# an account's email: under a reserved domain that never receives mail (RFC 2606), so no reset mail can reach
-# anyone, even if the PDS is given SMTP; PieFed holds the password and never needs one
+DESCRIBE_KEY = 'atproto:describe'
+CREATE_KEY = 'atproto:create'
+# A reserved domain that never receives mail (RFC 2606), so no reset mail can reach anyone, even if the PDS is given
+# SMTP; PieFed holds the password and never needs one
 ACCOUNT_EMAIL_DOMAIN = 'accounts.invalid'
-MAX_NUMBER = 99                     # the highest numbered alternative a member's own name may take
+MAX_NUMBER = 99
 
 
 class HandleRefused(ServiceError):
@@ -69,21 +69,24 @@ class HandleRefused(ServiceError):
         self.suggestion = suggestion
 
 
-# --- the PDS ---
 
 def pds_url() -> str:
+    """The PDS's address, or '' when none is run beside this site."""
     return current_app.config.get('ATPROTO_PDS_URL') or ''
 
 
 def configured() -> bool:
+    """Whether there is a PDS to host accounts on, and its admin password."""
     return bool(pds_url() and current_app.config.get('ATPROTO_PDS_ADMIN_PASSWORD'))
 
 
 def _admin() -> tuple[str, str]:
+    """The PDS's admin login, for the calls no account may make itself."""
     return 'admin', current_app.config['ATPROTO_PDS_ADMIN_PASSWORD']
 
 
 def _error_of(response) -> str | None:
+    """The XRPC error an answer names, or None."""
     try:
         body = response.json()
     except ValueError:
@@ -92,7 +95,7 @@ def _error_of(response) -> str | None:
 
 
 def _handle_refused(response) -> bool:
-    """The PDS will not give the handle asked for: a handle error code, or (as the PDS answers a taken one, §16)
+    """The PDS will not give the handle asked for: a handle error code, or (as the PDS answers a taken one)
     InvalidRequest with a message about the handle."""
     if response.status_code != 400:
         return False
@@ -115,6 +118,7 @@ def describe() -> dict:
 
 
 def handle_domains() -> list[str]:
+    """The domains the PDS gives handles under. None of them while it cannot be reached."""
     try:
         domains = describe().get('availableUserDomains') or []
     except ServiceError:
@@ -123,6 +127,8 @@ def handle_domains() -> list[str]:
 
 
 def _expiry(access: str) -> float:
+    """When an access token runs out. Read without checking its signature, as it came from our own PDS and decides only
+    when to refresh; ten minutes from now when it does not say."""
     try:
         return float(jwt.decode(access, options={'verify_signature': False})['exp'])
     except (jwt.PyJWTError, KeyError, TypeError, ValueError):
@@ -137,8 +143,8 @@ def _tokens(answer: dict, password: str) -> dict:
 
 
 def sign_in(did: str, password: str) -> dict:
-    """A new session with the account's password; when the PDS no longer takes it (it was lost or changed), the
-    admin sets a new one first (§16: admin.updateAccountPassword recovers an account)."""
+    """A new session with the account's password; when the PDS no longer takes it (it was lost or changed), the admin
+    sets a new one first (admin.updateAccountPassword recovers an account)."""
     response = fetch('POST', f'{pds_url()}/xrpc/com.atproto.server.createSession',
                      json={'identifier': did, 'password': password})
     if response.status_code in (400, 401) and _error_of(response) == 'AuthenticationRequired':
@@ -154,8 +160,8 @@ def sign_in(did: str, password: str) -> dict:
 
 
 def refresh(tokens: dict) -> dict:
-    """New tokens: the refresh token's session (a replayed one is accepted within a grace period, §16), else a new
-    sign-in with the password."""
+    """New tokens: the refresh token's session (a replayed one is accepted within a grace period), else a new sign-in
+    with the password."""
     response = fetch('POST', f"{tokens['pds']}/xrpc/com.atproto.server.refreshSession",
                      headers={'Authorization': f"Bearer {tokens['refresh_token']}"})
     if response.status_code < 400:
@@ -174,6 +180,7 @@ class HostedSession(Session):
         self.pds = tokens['pds']
 
     def xrpc(self, method: str, nsid: str, **kwargs):
+        """One call as this account. An expired token raises Transient, so the next attempt refreshes it first."""
         headers = {**kwargs.pop('headers', {}), 'Authorization': f"Bearer {self.tokens['access_token']}"}
         stream = kwargs.pop('stream', None)
         if stream is not None:
@@ -194,9 +201,9 @@ def spend(kind: str) -> None:
                         utcnow() + timedelta(seconds=wait))
 
 
-# --- who may create one, and which handle ---
 
 def home_domain(user):
+    """The domain a member's handle is under."""
     return storefront.domain_by_id(user.site_domain_id)
 
 
@@ -216,8 +223,8 @@ def hosting_on(domain_id: int | None) -> bool:
 
 
 def label_of(name: str) -> str:
-    """A member's name as the first label of a handle (A9): lower case, `_` and `.` as `-`, other characters
-    dropped, within the PDS's 3 to 18 characters."""
+    """A member's name as the first label of a handle: lower case, `_` and `.` as `-`, other characters dropped, within
+    the PDS's 3 to 18 characters."""
     label = re.sub(r'[^a-z0-9-]', '', re.sub(r'[_.]', '-', (name or '').lower()))
     label = re.sub(r'-{2,}', '-', label).strip('-')[:LABEL_MAX].rstrip('-')
     if len(label) < LABEL_MIN:
@@ -248,15 +255,15 @@ def belongs_to_another(user, label: str) -> bool:
 
 
 def own_label(user, wanted: str | None = None) -> str:
-    """The label a member may have: their own name as a label, or one of its numbered alternatives (A9) that is not
-    another member's own name. Nobody may take another member's name, or a name of the site's: HandleRefused offers
-    one of their own."""
+    """The label a member may have: their own name as a label, or one of its numbered alternatives that is not another
+    member's own name. Nobody may take another member's name, or a name of the site's: HandleRefused offers one of their
+    own."""
     base = label_of(user.user_name)
     wanted = (wanted or '').strip().lower() or base
     if number_of(base, wanted) is None:
         raise HandleRefused(_('A Bluesky handle here is your own name.'),
                             next_label(user, base) if base in reserved_labels() else base)
-    if wanted in reserved_labels():   # a host the domain already serves something else on (www, mail, pay...)
+    if wanted in reserved_labels():
         raise HandleRefused(_('@%(handle)s is a name this site keeps for itself.', handle=handle_of(user, wanted)),
                             next_label(user, wanted))
     if wanted != base and belongs_to_another(user, wanted):
@@ -282,59 +289,66 @@ def reserved_labels() -> set[str]:
 
 
 def handle_of(user, label: str) -> str:
+    """The full handle a label gives this member."""
     return f'{label}.{home_domain(user).domain}'
 
 
-# --- slots ---
 
 def hosted_rows():
+    """The query for every hosted account's connection, waiting ones included."""
     return SocialConnection.query.filter_by(service='bluesky', variant=HOSTED)
 
 
 def has_account(connection: SocialConnection) -> bool:
+    """Whether the PDS holds an account for it. One that has only waited so far has none."""
     return connection.remote_id.startswith('did:')
 
 
 def active_count() -> int:
+    """How many slots are taken."""
     return hosted_rows().filter_by(slot_state=ACTIVE).count()
 
 
 def account_count() -> int:
+    """How many accounts the PDS holds, the ones turned off included."""
     return hosted_rows().filter(SocialConnection.remote_id.like('did:%')).count()
 
 
 def slot_free(new_account: bool) -> bool:
+    """Whether one more account may be active. A `new_account` must also fit in the number the PDS may hold."""
     if active_count() >= current_app.config['ATPROTO_MAX_ACCOUNTS']:
         return False
     return not new_account or account_count() < current_app.config['ATPROTO_HOSTED_LIMIT']
 
 
 def followers(user_id: int) -> int:
-    """Everyone who follows the member, here and elsewhere (§9's order)."""
+    """Everyone who follows the member, here and elsewhere; what the waiting list is ordered by."""
     return UserFollower.query.filter(UserFollower.is_accepted.is_(True), db.or_(
         db.and_(UserFollower.local_user_id == user_id, UserFollower.is_inward.is_(True)),
         db.and_(UserFollower.remote_user_id == user_id, UserFollower.is_inward.is_(False)))).count()
 
 
 def _rank(rows: list) -> list:
-    """Rows in §9's order: most followers first, then who joined first."""
+    """Rows in the order they get a slot: most followers first, then who joined first."""
     users = {user.id: user for user in User.query.filter(User.id.in_([row.user_id for row in rows])).all()}
     return sorted(rows, key=lambda row: (-followers(row.user_id), users[row.user_id].created or utcnow(), row.id))
 
 
 def waiting_list() -> list:
+    """Those waiting for a slot, in the order they will get one."""
     return _rank(hosted_rows().filter_by(slot_state=WAITING).all())
 
 
 def place_of(connection: SocialConnection) -> int:
+    """A waiting member's place in that order, from 1."""
     return next(number for number, row in enumerate(waiting_list(), 1) if row.id == connection.id)
 
 
 def hosted_of(user) -> SocialConnection | None:
+    """The member's hosted account's connection, whatever its state, or None."""
     return hosted_rows().filter_by(user_id=user.id).first()
 
 
-# --- an account's life ---
 
 def _space_creations() -> None:
     """Account creations at most one a second, across workers."""
@@ -365,7 +379,7 @@ def create_account(user, label: str) -> dict:
 
 
 def _become_identity(connection: SocialConnection) -> None:
-    """A created account is always the member's identity (A8): any other gives way."""
+    """A created account is always the member's identity: any other gives way."""
     SocialConnection.query.filter(SocialConnection.user_id == connection.user_id,
                                   SocialConnection.id != connection.id).update({'is_identity': False})
     db.session.flush()
@@ -381,12 +395,12 @@ def _start(connection: SocialConnection, tokens: dict) -> None:
 
 
 def request_account(user, label: str | None = None) -> SocialConnection:
-    """The member asked for an account (Create): made now when a slot is free, else they wait. A member who already
-    has one gets it back (reactivated, or still waiting). Raises HandleRefused when the PDS will not give the
-    handle, and ServiceError when it cannot be reached."""
+    """The member asked for an account (Create): made now when a slot is free, else they wait. A member who already has
+    one gets it back (reactivated, or still waiting). Raises HandleRefused when the PDS will not give the handle, and
+    ServiceError when it cannot be reached. An old account still being deleted has to go first."""
     connection = hosted_of(user)
     if connection is not None and connection.slot_state == DELETING and delete_account(connection):
-        connection = None   # the old one is gone at last: a new one may be made
+        connection = None
     if connection is not None:
         if connection.slot_state == DELETING:
             raise Transient(_('Your last Bluesky account is still being deleted: try again later.'))
@@ -410,10 +424,12 @@ def request_account(user, label: str | None = None) -> SocialConnection:
 
 
 def _after_start(connection: SocialConnection) -> None:
+    """What follows a new or returned account, once its row is committed: its profile, its recent posts, and what the
+    member did here before."""
     from app.atproto import identity   # cycle: app.atproto.identity imports this module
     put_profile_later(connection.user_id)
     backfill(connection)
-    identity.caught_up(connection.user_id)   # what the member did here before, on Bluesky now (§8)
+    identity.caught_up(connection.user_id)
 
 
 def grant(connection: SocialConnection) -> bool:
@@ -424,12 +440,12 @@ def grant(connection: SocialConnection) -> bool:
             tokens = sign_in(connection.remote_id, open_tokens(connection)['password'])
             HostedSession(tokens).xrpc('POST', 'com.atproto.server.activateAccount')
         else:
-            try:   # checked again: the label a row was stored with may no longer be this member's to have
+            try:   # checked again: the stored label may no longer be this member's to have
                 label = own_label(connection.user, open_tokens(connection).get('label'))
             except HandleRefused as refused:
                 label = refused.suggestion
             for _attempt in range(5):
-                if label is None:   # no label of the member's is left
+                if label is None:
                     return False
                 try:
                     tokens = create_account(connection.user, label)
@@ -452,8 +468,8 @@ def grant(connection: SocialConnection) -> bool:
 
 
 def deactivate(connection: SocialConnection, state: str = DEACTIVATED) -> None:
-    """The account reads as deactivated on Bluesky and keeps its DID and handle (§8). `state` is DEACTIVATED (the
-    member turned it off) or WAITING (its slot was freed)."""
+    """The account reads as deactivated on Bluesky and keeps its DID and handle. `state` is DEACTIVATED (the member
+    turned it off) or WAITING (its slot was freed)."""
     spend('delete')
     HostedSession(usable_tokens(connection.id, SERVICES['bluesky'])).xrpc(
         'POST', 'com.atproto.server.deactivateAccount', json={})
@@ -494,8 +510,8 @@ def delete_account(connection: SocialConnection) -> bool:
 
 
 def rename(connection: SocialConnection, label: str) -> str:
-    """A new handle under the same domain (§8): the DID stays, the old handle stops resolving at once. The new
-    handle; HandleRefused when it cannot be had."""
+    """A new handle under the same domain: the DID stays, the old handle stops resolving at once. The new handle;
+    HandleRefused when it cannot be had."""
     label = own_label(connection.user, label)
     handle = handle_of(connection.user, label)
     spend('profile')
@@ -510,7 +526,7 @@ def rename(connection: SocialConnection, label: str) -> str:
 
 
 def app_password(connection: SocialConnection) -> str:
-    """A new app password, for signing in to Bluesky apps as this account (§8). Shown once, never stored."""
+    """A new app password, for signing in to Bluesky apps as this account. Shown once, never stored."""
     session = HostedSession(usable_tokens(connection.id, SERVICES['bluesky']))
     name = f'App password {utcnow():%Y-%m-%d %H:%M:%S}'
     return session.xrpc('POST', 'com.atproto.server.createAppPassword', json={'name': name}).json()['password']
@@ -533,7 +549,6 @@ def set_birthdate(connection: SocialConnection, birth: date) -> None:
     session.xrpc('POST', 'app.bsky.actor.putPreferences', json={'preferences': kept})
 
 
-# --- the profile ---
 
 def profile_record(user, session: Session) -> dict:
     """app.bsky.actor.profile for the member: their name, their bio with a link to their profile here, their
@@ -570,6 +585,8 @@ def put_profile(user_id: int) -> int | None:
 
 @celery.task(bind=True, max_retries=None)
 def profile_task(self, user_id: int) -> None:
+    """`put_profile` in a worker. It waits its turn in the budget as often as it takes; a refusal is logged and
+    dropped."""
     session = get_task_session()
     try:
         with patch_db_session(session):
@@ -598,11 +615,10 @@ def put_profile_later(user_id: int) -> None:
         profile_task.delay(user_id)
 
 
-# --- backfill and the daily task ---
 
 def backfill(connection: SocialConnection) -> int:
-    """Queue the member's latest microblog posts for their new account, with their own times, last in the budget
-    (§6). How many."""
+    """Queue the member's latest microblog posts for their new account, with their own times, last in the budget. How
+    many."""
     service = SERVICES['bluesky']
     candidates = Post.query.join(Community, Community.id == Post.community_id).filter(
         Post.user_id == connection.user_id, Community.kind == COMMUNITY_KIND_MICROBLOGS,
@@ -623,6 +639,7 @@ def backfill(connection: SocialConnection) -> int:
 
 
 def _last_copy(connection: SocialConnection):
+    """When the account last took a copy, or when it was connected if it never has."""
     row = SocialCrosspost.query.filter(SocialCrosspost.connection_id == connection.id,
                                        SocialCrosspost.sent_at.isnot(None)).order_by(
         SocialCrosspost.sent_at.desc()).first()
@@ -630,7 +647,8 @@ def _last_copy(connection: SocialConnection):
 
 
 def daily() -> dict:
-    """Free slots by the policy, then fill free slots from the waiting list in order (§9). What it did."""
+    """Free slots by the policy, then fill free slots from the waiting list in order. An account the `ranked` policy
+    frees waits to rank again; one `sticky` frees is off until its member turns it on. What it did."""
     freed = granted = 0
     if not configured():
         return {'deleted': 0, 'freed': 0, 'granted': 0}
@@ -644,7 +662,7 @@ def daily() -> dict:
         leaving = [row for row in active if not row.slot_pinned and row not in ranked]
     else:
         leaving = [row for row in active if not row.slot_pinned and _last_copy(row) < utcnow() - INACTIVE]
-    for row in leaving:   # ranked: they wait to rank again; sticky: off until the member turns it on again
+    for row in leaving:
         try:
             deactivate(row, WAITING if policy == 'ranked' else DEACTIVATED)
             freed += 1
@@ -662,13 +680,14 @@ def daily() -> dict:
         if not slot_free(new_account=not has_account(row)):
             if active_count() >= current_app.config['ATPROTO_MAX_ACCOUNTS']:
                 break
-            continue   # the PDS is full of accounts: only those who have one may come back
+            continue   # the PDS is full: only those who have an account may come back
         granted += grant(row)
     return {'deleted': deleted, 'freed': freed, 'granted': granted}
 
 
 @celery.task
 def daily_task() -> None:
+    """`daily` in a worker, with a session of its own."""
     session = get_task_session()
     try:
         with patch_db_session(session):

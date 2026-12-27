@@ -1,6 +1,7 @@
-{# The domain picker on every admin page with the admin tabs (MT4, RB8; app.admin.picker). One choice, kept for every
-   page: a settings page edits the picked domain, a list shows its rows ("All": every domain's), and an instance-wide
-   page says its settings are every domain's. Picking applies at once; the button is for a browser without scripts. #}
+{# The domain picker on every admin page with the admin tabs (app.admin.picker). One choice, kept for every page: a
+   settings page edits the picked domain, a list shows its rows ("All": every domain's), and an instance-wide page
+   says its settings are every domain's. Picking applies at once; the button is for a browser without scripts. A page
+   whose picker must open elsewhere sets `picker_action`. #}
 {% set picker = admin_picker() -%}
 {% if picker and picker.offered -%}
 <form method="get"{% if picker_action is defined %} action="{{ picker_action }}"{% endif %} class="d-flex flex-wrap gap-2 align-items-center mt-2" id="domain-picker" data-kind="{{ picker.kind }}">

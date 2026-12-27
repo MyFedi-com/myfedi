@@ -1,10 +1,10 @@
+{# Captions and chapters of a video or an episode in the classic UI (_captions_page in app/tube_routes.py). -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}
     {% extends "base.html" -%}
 {% endif -%}
 {% from 'bootstrap5/form.html' import render_form %}
-{#- Captions and chapters of a video or an episode in the classic UI (ui.captions_page; modern UI plan P3 task 5). -#}
 {% block app_content %}
 <div class="row">
     <main class="col-12 col-lg-8 position-relative main_pane">

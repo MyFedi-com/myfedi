@@ -13,13 +13,14 @@ from app.shared.sign_up_blocks import user_email_blocked
 from app.utils import ip_address, record_ip_ban, user_ip_banned, user_cookie_banned, log_login_failure
 
 
-# The codes an account's second factor is tried with, by any API's password login and Lemmy's two-factor settings: one
-# bucket per address, as the web's own second step ("300 per day;10 per 5 minutes", app.auth.routes.totp_login)
+# Any API's password login and Lemmy's two-factor settings share one bucket per address, as the web's own second step
+# has ("300 per day;10 per 5 minutes", app.auth.routes.totp_login)
 TOTP_LIMIT, TOTP_SCOPE = '300 per day;10 per 5 minutes', 'lemmy-totp'
 
 
-# D582: the API's login. The web logs in through app.auth.util.log_user_in.
 def api_log_user_in(input):
+    """The alpha API's login: a token for the account, or the refusal as an Exception with Lemmy's code. The web logs in
+    through app.auth.util.log_user_in instead."""
     user = log_in_with_password(input['username'], input['password'], input.get('totp_2fa_token'))
     refusal = joining_refusal(user)
     if refusal is not None:
@@ -29,10 +30,10 @@ def api_log_user_in(input):
 
 
 def joining_refusal(user) -> str | None:
-    """Why an account whose password was right gets no token yet, in Lemmy's codes (spec 2026-11-30-lemmy-v4-design
-    §6), or None: its address is not checked (`email_not_verified`), or its application waits for an admin
-    (`registration_application_is_pending`), as the web's login sends each to its own page instead of logging it in.
-    Asked by the API logins that hand out a token, after the password, so it tells nobody else anything."""
+    """Why an account whose password was right gets no token yet, in Lemmy's codes, or None: its address is not checked
+    (`email_not_verified`), or its application waits for an admin (`registration_application_is_pending`), as the web's
+    login sends each to its own page instead of logging it in. Asked by the API logins that hand out a token, after the
+    password, so it tells nobody else anything."""
     if not user.verified:
         return 'email_not_verified'
     if user.waiting_for_approval():
@@ -57,27 +58,25 @@ def second_factor_refusal(user, code) -> str | None:
 
 def log_in_with_password(username: str, password: str, totp_code: str | None = None):
     """The account a username (or email, or profile URL) and password log in to, with every check and record of the
-    API's login: raises Exception('incorrect_login') for any refusal, and aborts 429 while the onion gate waits. Also
-    PeerTube's password grant (spec 2026-11-09-peertube-login-design §3, ruling P1) and Lemmy's login.
+    API's login: raises Exception('incorrect_login') for any refusal (a ban, an admin's block and an unpaid first fee
+    included), and aborts 429 while the onion gate waits. Also PeerTube's password grant and Lemmy's login.
 
-    Every API password login comes through here, so none can skip the second factor (owner ruling): an account with
-    two-factor authentication also needs `totp_code`, or raises Exception('missing_totp_token') or
-    Exception('incorrect_totp_token') (second_factor_refusal), which only follow a right password. A caller that
-    passes no code logs such an account in never."""
+    Every API password login comes through here, so none can skip the second factor: an account with two-factor
+    authentication also needs `totp_code`, or raises Exception('missing_totp_token') or
+    Exception('incorrect_totp_token') (second_factor_refusal), which only follow a right password. A caller that passes
+    no code logs such an account in never.
+    """
     ip = ip_address()
     username = username.lower().strip()
     password = password.strip()
 
-    # D584: the web login's finder, so both accept the same forms
     user = auth_util.find_user(username)
-    # Onion only (spec 3.7): failed logins slow down what was typed and the account it names (OnionLoginGate)
     gate = onion_login_gate(username, user)
     if gate.wait:
         abort(429, message=str(onion_wait_message(gate.wait)))
 
     if not user:
-        # No match for username, email or profile url was found. A wrong password's hash work, or the time taken
-        # tells which names have accounts.
+        # The hash work of a wrong password, or the time taken tells which names have accounts.
         verify_password_hash(dummy_password_hash(), password)
         log_login_failure()
         raise Exception('incorrect_login')
@@ -87,18 +86,17 @@ def log_in_with_password(username: str, password: str, totp_code: str | None = N
         log_login_failure()
         raise Exception('incorrect_login')
 
-    if user.registration_pending_since is not None:   # an account that hasn't paid its first fee can't log in (M10)
+    if user.registration_pending_since is not None:
         raise Exception('incorrect_login')
 
     if not user.is_ban_exempt() and (user.banned or user_ip_banned() or user_cookie_banned()):
         # Detect if a banned user tried to log in from a new IP address
         if user.banned and not is_onion_request() and not is_onion_account(user):
-            # If so, ban their new IP address as well, or make a blocklist's row for it the ban's
             record_ip_ban(ip_address(), user.user_name + ' used new IP address')
 
         raise Exception('incorrect_login')
 
-    if user.login_disabled or user_email_blocked(user):   # an admin's disable or address block: a ban's refusal
+    if user.login_disabled or user_email_blocked(user):
         raise Exception('incorrect_login')
 
     second_factor = second_factor_refusal(user, totp_code)
@@ -112,8 +110,8 @@ def log_in_with_password(username: str, password: str, totp_code: str | None = N
     db.session.commit()
 
     try:
-        # the directory is no way round a domain's fee (plan S11), and has no account whose address is still to be
-        # checked: it would tell which sign-ups found theirs taken (app.auth.util.create_new_user)
+        # the directory is no way round a domain's fee, and has no account whose address is still to be checked: it
+        # would tell which sign-ups found theirs taken (app.auth.util.create_new_user)
         if not paid_registration(user.home_domain()) and not auth_util.requires_email_verification(user):
             sync_user_to_ldap(user.user_name, user.email, password.strip())
     except Exception:

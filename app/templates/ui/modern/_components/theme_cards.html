@@ -1,12 +1,8 @@
-{#- The modern UI's theme choice (custom theme tokens spec §3.3, CM1, CM4): a theme field's choices as radio cards, each
-    with a swatch of its counterpart's surface, text and accent colours in the scheme the page shows. A native radio
-    group: it works without JavaScript and is read and moved through as any radio group is. The swatch is
-    decoration; the theme's name is its label. Import `with context`.
-
-    theme_cards(f, label='', hint='', choices=none, selected=none, errors=none)
-        `f` a WTForms SelectField (its name, label, choices, data and errors), or a plain field name with `label`,
-        `choices` [(value, label)], `selected` and `errors` given instead.
--#}
+{#- The theme choice of the settings page and of a community's appearance page. Import `with context`. -#}
+{# A theme field's choices as radio cards, each with a swatch of the theme's surface, text and accent colours in the
+    scheme the page shows. A native radio group, so it works without JavaScript; the swatch is decoration, and the
+    theme's name is its label. `f` is a WTForms SelectField (its name, label, choices, data and errors), or a plain
+    field name with `label`, `choices` [(value, label)], `selected` and `errors` given instead. -#}
 {% macro theme_cards(f, label='', hint='', choices=none, selected=none, errors=none) -%}
 {% set name = f.name if f.name is defined else f -%}
 {% set options = choices if choices is not none else f.choices -%}
@@ -17,7 +13,7 @@
   <legend class="m-label">{{ label or f.label.text }}</legend>
   {% if hint %}<p class="m-hint" id="{{ name }}-hint">{{ hint }}</p>{% endif %}
   <div class="m-theme-grid">
-    {%- for choice in options %}{# (value, label) pairs, or WTForms' SelectChoice #}
+    {%- for choice in options %}
     {%- set value, text = (choice.value, choice.label) if choice.value is defined else (choice[0], choice[1]) %}
     {%- set swatch = theme_swatch(value) %}
     <label class="m-theme-card">

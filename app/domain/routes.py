@@ -40,14 +40,14 @@ def show_domain(domain_id):
         if '.' in domain_id:
             domain = Domain.query.filter_by(name=domain_id, banned=False).first()
         else:
-            # neither a name nor an id, so nothing to find. The id goes as a number, which PostgreSQL compares with
-            # any integer column; as text beyond its range (or in digits not ASCII) it was refused, a 500
+            # Compared as a number: PostgreSQL refuses text beyond an integer column's range, or in non-ASCII digits,
+            # and the page would answer 500.
             if not (domain_id.isascii() and domain_id.isdigit()):
                 abort(404)
             domain = db.session.get(Domain, int(domain_id)) or abort(404)
             if domain.banned:
                 domain = None
-        if domain and host_hidden_here(domain.name):   # a sister local-only domain: not shown off its own
+        if domain and host_hidden_here(domain.name):
             domain = None
         if domain:
             if user_access('manage blocklists', current_user.get_id()):
@@ -73,7 +73,7 @@ def show_domain(domain_id):
                                                           Post.status > POST_STATUS_REVIEWING,
                                                           listable_clause(Post)).order_by(
                     desc(Post.posted_at))
-            posts = without_local_only(posts, Post)   # every reader: off the onion its posts are no one's (F6)
+            posts = without_local_only(posts, Post)  # for every reader: off the onion its posts are no one's
 
             if current_user.is_authenticated:
                 if current_user.ignore_reposters == 1:
@@ -133,14 +133,13 @@ def show_domain_rss(domain_id):
         if '.' in domain_id:
             domain = Domain.query.filter_by(name=domain_id, banned=False).first()
         else:
-            # neither a name nor an id, so nothing to find. The id goes as a number, which PostgreSQL compares with
-            # any integer column; as text beyond its range (or in digits not ASCII) it was refused, a 500
+            # Compared as a number, as in show_domain.
             if not (domain_id.isascii() and domain_id.isdigit()):
                 abort(404)
             domain = db.session.get(Domain, int(domain_id)) or abort(404)
             if domain.banned:
                 domain = None
-        if domain and host_hidden_here(domain.name):   # as show_domain
+        if domain and host_hidden_here(domain.name):
             domain = None
         if domain:
             # If nothing has changed since their last visit, return HTTP 304
@@ -154,12 +153,12 @@ def show_domain_rss(domain_id):
                        Post.private == False, listable_clause(Post))
             posts = without_local_only(posts, Post, visible=local_only_visible_rss()).order_by(
                 desc(Post.posted_at)).limit(20).all()
-            # One entry per url: a domain's feed is its links, and cross-posts of one link would repeat it (D756's
-            # twin). The newest post of each url is kept.
+            # One entry per url, its newest post: a domain's feed is its links, and cross-posts of one link would repeat
+            # it.
             seen_urls = set()
             posts = [post for post in posts if not post.url or not (post.url in seen_urls or seen_urls.add(post.url))]
 
-            server_url = storefront_url()   # the visitor's storefront
+            server_url = storefront_url()
             feed = RSSFeed(title = f'{domain.name} on {domain_site_name(current_storefront(), g.site)}',
                            link = f"{server_url}/d/{domain_id}",
                            description = ' ',
@@ -212,7 +211,7 @@ def domains_blocked_list():
     search = request.args.get('search', '')
 
     domains = Domain.query.filter_by(banned=True)
-    if (shown := host_not_hidden_clause(Domain.name)) is not None:   # as domains()
+    if (shown := host_not_hidden_clause(Domain.name)) is not None:
         domains = domains.filter(shown)
     if search != '':
         domains = domains.filter(Domain.name.ilike(f'%{search}%'))
@@ -243,7 +242,7 @@ def domain_block(domain_id):
 
     block_domain(domain.name, SRC_WEB)
 
-    if not is_local_host(domain.name):  # D581: our own domain was refused, with its own flash
+    if not is_local_host(domain.name):
         flash(_('%(name)s blocked.', name=domain.name))
 
     if request.headers.get("HX-Request"):
@@ -268,8 +267,6 @@ def domain_unblock(domain_id):
         resp = make_response()
         curr_url = request.headers.get("HX-Current-Url")
 
-        # HX-Current-Url is optional; a caller who did not say where they are
-        # cannot be sent back there (D756)
         if curr_url is None or "/d/" in curr_url:
             resp.headers["HX-Redirect"] = url_for("domain.show_domain", domain_id=domain.id)
         else:
@@ -277,7 +274,6 @@ def domain_unblock(domain_id):
 
         return resp
 
-    # the Undo after a block (app.post.routes.flash_with_undo) comes back to where the block was made
     return redirect(safe_redirect_target(request.args.get('redirect'), url_for('domain.show_domain', domain_id=domain.id)))
 
 

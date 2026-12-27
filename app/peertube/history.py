@@ -1,7 +1,7 @@
-"""Watch history in PeerTube's API (spec 2026-11-09-peertube-login-design §3, ruling P5): PieFed's read marks of video
-posts. Watching a video in the app (its periodic POST videos/{id}/views) marks the post read, as opening it on the
-web does; the history lists the read videos, newest read first; removing an entry, or all before a date, takes the
-read mark away, so the web's "hide read posts" shows them again."""
+"""Watch history in PeerTube's API: PieFed's read marks of video posts. Watching a video in the app (its periodic POST
+videos/{id}/views) marks the post read, as opening it on the web does; the history lists the read videos, newest read
+first; removing an entry, or all before a date, takes the read mark away, so the web's "hide read posts" shows them
+again."""
 from datetime import datetime, timedelta, timezone
 
 from flask import g, jsonify, request
@@ -17,12 +17,13 @@ from app.peertube.entities import find_video, not_found
 from app.shared.post import mark_post_read
 from app.shared.views import count_view
 
-REMARK_AFTER = timedelta(minutes=10)   # the app reports every few seconds while it plays: one mark is enough
-MAX_SECONDS = 2 ** 31 - 1   # a player time PeerTube's integer takes
+REMARK_AFTER = timedelta(minutes=10)   # the app reports every few seconds while it plays
+MAX_SECONDS = 2 ** 31 - 1   # what PeerTube's integer takes
 MAX_HISTORY = 1000
 
 
 def _read_at(user_id: int, post_id: int):
+    """When the person last read the post, or None."""
     return db.session.execute(select(read_posts.c.interacted_at).where(
         read_posts.c.user_id == user_id, read_posts.c.read_post_id == post_id)).scalar()
 
@@ -30,8 +31,8 @@ def _read_at(user_id: int, post_id: int):
 @bp.route('/api/v1/videos/<video_id>/views', methods=['POST'])
 @signed_in(optional=True)
 def view(video_id):
-    """A signed-in viewer's watching marks the post read, and counts a view once in a window when they have watched
-    long enough (app.shared.views). `currentTime` is PeerTube's; a report without one counts nothing, as before."""
+    """A signed-in viewer's watching marks the post read, and counts a view once in a window when they have watched long
+    enough (app.shared.views). `currentTime` is PeerTube's; a report without one counts no view."""
     post = find_video(video_id)
     if post is None:
         return not_found()
@@ -53,6 +54,7 @@ def view(video_id):
 @bp.route('/api/v1/users/me/history/videos')
 @signed_in()
 def history():
+    """The videos the person has read and may still read, newest read first, at most MAX_HISTORY."""
     user = g.oauth_user
     start, count = entities.window()
     rows = db.session.query(Post).join(read_posts, read_posts.c.read_post_id == Post.id).filter(
@@ -65,6 +67,7 @@ def history():
 @bp.route('/api/v1/users/me/history/videos/<video_id>', methods=['DELETE'])
 @signed_in('write')
 def forget_one(video_id):
+    """Take the read mark off one video."""
     post = find_video(video_id)
     if post is None:
         return not_found()

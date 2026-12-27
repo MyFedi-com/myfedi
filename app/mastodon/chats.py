@@ -1,17 +1,16 @@
-"""Direct messages from a Mastodon app, bridged to PieFed's chat (the owner's choice, 2026-11-29). Mastodon's apps
-write and read a private message as a status of `direct` visibility; PieFed's are one-to-one chats (Conversation,
-ChatMessage). So:
+"""Direct messages from a Mastodon app, bridged to PieFed's chat. Mastodon's apps write and read a private message as a
+status of `direct` visibility; PieFed's are one-to-one chats (Conversation, ChatMessage).
 
-- a `direct` status naming one other person is a chat message to them, sent through the web chat's own send
-  (app.chat.util.send_message). Its leading mentions are how the app addresses it and are left out. A `direct` reply
-  to a chat message goes into that chat. Who may message whom is app.mastodon.direct.may_message's rule.
-- a chat message reads as a `direct` status, to the conversation's members alone. Its id is the message's own, below
-  2**32, where no post's or comment's is (app.mastodon.ids); it replies to the message before it.
-- /api/v1/conversations lists, reads and hides the person's chats; a message to them is a `mention` notification
-  (app.mastodon.kinds).
+A `direct` status naming one other person is a chat message to them, sent through the web chat's own send
+(app.chat.util.send_message). Its leading mentions are how the app addresses it and are left out. A `direct` reply to a
+chat message goes into that chat. Who may message whom is app.mastodon.direct.may_message's rule. A group (two
+recipients or more) is refused.
 
-A group (two recipients or more) is refused.
-"""
+A chat message reads as a `direct` status, to the conversation's members alone. Its id is the message's own, below
+2**32, where no post's or comment's is (app.mastodon.ids); it replies to the message before it.
+
+/api/v1/conversations lists, reads and hides the person's chats; a message to them is a `mention` notification
+(app.mastodon.kinds)."""
 import re
 
 from flask import g, jsonify, request
@@ -32,20 +31,20 @@ from app.oauth_server.protect import require_oauth
 from app.reads import users as reads_users
 from app.shared.tasks import task_selector
 
-CHAT_ID_LIMIT = 2 ** 31   # a message's id; every post's and comment's status id is at least 2**32
-MAX_CONTEXT = 40          # messages either side of one in its thread
+CHAT_ID_LIMIT = 2 ** 31  # a message's id; every post's and comment's status id is at least 2**32
+MAX_CONTEXT = 40
 MAX_CONVERSATIONS = 40
 MENTION = re.compile(r'(?<![\w@])@([A-Za-z0-9_.-]+)(?:@([A-Za-z0-9.-]+\.[A-Za-z]{2,}))?')
 LEADING_MENTIONS = re.compile(r'^(?:\s*@[A-Za-z0-9_.-]+(?:@[A-Za-z0-9.-]+\.[A-Za-z]{2,})?)+\s*')
 
 
 class DirectRefused(Exception):
+    """A direct message refused: the words and the status its route answers with. Raised by the write functions here,
+    and by the C2S API's use of them."""
     def __init__(self, message: str, status: int = 422):
+        """`message` is shown to the person; `status` is 422 unless given."""
         super().__init__(message)
         self.status = status
-
-
-# ------------------------------------------------------------------------------------------------- reading them
 
 
 def find_chat(raw) -> ChatMessage | None:
@@ -57,6 +56,7 @@ def find_chat(raw) -> ChatMessage | None:
 
 
 def _in(conversation_id: int, viewer_id: int) -> bool:
+    """Whether the viewer is in the conversation now (joined, not left) and it is not hidden here."""
     found = membership.member(conversation_id, viewer_id)
     if found is None or not found.joined:
         return False
@@ -72,11 +72,13 @@ def readable_chat(message: ChatMessage | None, viewer_id: int | None) -> bool:
 
 
 def conversation_messages(conversation_id: int):
+    """A conversation's messages that are neither deleted nor without a recipient."""
     return ChatMessage.query.filter(ChatMessage.conversation_id == conversation_id, ChatMessage.deleted.is_(False),
                                     ChatMessage.recipient_id.isnot(None))
 
 
 def _before(message: ChatMessage):
+    """The conversation's messages before `message`, newest first."""
     return conversation_messages(message.conversation_id).filter(ChatMessage.id < message.id).order_by(ChatMessage.id.desc())
 
 
@@ -125,15 +127,13 @@ def delete_chat(message: ChatMessage, viewer_id: int) -> dict:
     return entity
 
 
-# ------------------------------------------------------------------------------------------------- writing them
-
-
 def _person(name: str, host: str | None) -> User | None:
+    """The person a mention names, or None for nobody and for one hidden here alike, so an answer tells nobody which."""
     remote_named = and_(func.lower(User.user_name) == name.lower(), func.lower(User.ap_domain) == host.lower()) \
         if host else None
     try:
         person = reads_users.person_named(name.lower(), host.lower() if host else None, remote_named)
-    except Exception:   # nobody by that name: the same answer as one hidden here
+    except Exception:
         return None
     return visible_person(person)
 
@@ -150,6 +150,8 @@ def visible_person(person: User) -> User | None:
 
 
 def _recipient(text: str, sender: User) -> User:
+    """The one person the text's mentions name, the sender aside. Raises DirectRefused for nobody or for more than
+    one."""
     named = {(name.lower(), (host or '').lower()) for name, host in MENTION.findall(text)}
     people, nobody = [], False
     for name, host in named:
@@ -189,6 +191,7 @@ def write_direct_to(recipient: User, text: str, files: list) -> ChatMessage:
 
 
 def _conversation_with(me: User, recipient: User) -> Conversation:
+    """The chat the two already have, or a new one, when the sender may message the recipient; else DirectRefused."""
     refusal = may_message(me, recipient)
     if refusal:
         raise DirectRefused(refusal[0].get_json()['error'], refusal[1])
@@ -197,6 +200,8 @@ def _conversation_with(me: User, recipient: User) -> Conversation:
 
 
 def _send(me: User, conversation: Conversation, text: str, files: list) -> ChatMessage:
+    """Sends a message into the conversation, asking again whether each member may be messaged, and brings the chat back
+    for anyone who left it. Raises DirectRefused for that rule, or for a message with neither words nor files."""
     for other in conversation.members:
         refusal = None if other.id == me.id else may_message(me, other)
         if refusal:
@@ -209,10 +214,8 @@ def _send(me: User, conversation: Conversation, text: str, files: list) -> ChatM
     return send_message(body, conversation.id, user=me, src=SRC_API, files=files)
 
 
-# ---------------------------------------------------------------------------------------------- conversations
-
-
 def member_conversation(raw) -> Conversation | None:
+    """The conversation an id names, if the signed-in person is in it and it is not hidden here; else None."""
     raw = str(raw)
     if not raw.isdigit() or len(raw) > 10 or int(raw) >= CHAT_ID_LIMIT:
         return None
@@ -221,10 +224,12 @@ def member_conversation(raw) -> Conversation | None:
 
 
 def unread_messages(conversation: Conversation, viewer_id: int):
+    """The conversation's messages to the viewer that they have not read."""
     return conversation_messages(conversation.id).filter(ChatMessage.recipient_id == viewer_id, ChatMessage.read.is_(False))
 
 
 def conversation_entity(conversation: Conversation) -> dict:
+    """Mastodon's Conversation, as the signed-in person sees it."""
     viewer_id = g.oauth_user.id
     last = conversation_messages(conversation.id).order_by(ChatMessage.id.desc()).first()
     return {'id': str(conversation.id), 'unread': unread_messages(conversation, viewer_id).first() is not None,
@@ -233,6 +238,7 @@ def conversation_entity(conversation: Conversation) -> dict:
 
 
 def _not_found():
+    """Mastodon's 404 answer."""
     return jsonify({'error': 'Record not found'}), 404
 
 
@@ -330,6 +336,6 @@ def direct_timeline():
     if ascending:
         rows.reverse()
     response = jsonify([chat_status(row, me) for row in rows if readable_chat(row, me)])
-    if rows:   # the rows read, as the notifications' Link
+    if rows:
         response.headers['Link'] = links(str(rows[0].id), str(rows[-1].id))
     return response

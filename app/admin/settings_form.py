@@ -1,4 +1,4 @@
-"""A settings page's fields for one domain (spec 2026-11-20-multitenant-domain-config-design.md, MT3 and MT4).
+"""A settings page's fields for one domain.
 
 Each `Setting` names a form field and the `domain_config` column it edits. The default domain's page shows its row's
 values as the form declares its fields. On a sister domain's page each field can also say "the default domain's": a
@@ -20,13 +20,16 @@ YES, NO = 'y', 'n'
 
 
 class Setting(NamedTuple):
-    field: str               # the form field
-    column: str = ''         # the domain_config column it edits: the field's name when blank
+    """One form field and the `domain_config` column it edits."""
+
+    field: str
+    column: str = ''         # the field's name when blank
     scale: int = 1           # the column holds the page's value times this: megabytes on the page, bytes stored
     upper: bool = False      # country codes: shown in capitals, stored as typed with the ends trimmed
 
     @property
     def name(self) -> str:
+        """The column's name."""
         return self.column or self.field
 
 
@@ -46,16 +49,19 @@ def _kind(form_class, field: str) -> str:
 
 
 def _blank_is_none(coerce):
+    """`coerce` for a sister's choice, where the inherited option becomes None."""
     def coerced(value):
         return None if value in (INHERIT, None) else coerce(value)
     return coerced
 
 
 def _keyword(unbound, name, default=None):
+    """A keyword an unbound WTForms field was declared with."""
     return unbound.kwargs.get(name, default)
 
 
 def _label(unbound):
+    """The label an unbound WTForms field was declared with, given by position or by name."""
     return unbound.args[0] if unbound.args else unbound.kwargs.get('label')
 
 
@@ -123,7 +129,7 @@ def offer_inheritance(form, form_class, settings: list[Setting], first: dict) ->
 def load(form, form_class, settings: list[Setting], stored, sister: bool, defaults: dict | None = None) -> None:
     """Fill `form` from `stored`, the domain's own row (None: a sister that has set nothing). On the default domain a
     NULL shows the value it stands for, from `defaults`: a box shown unticked for a setting in effect would turn it
-    off on the next save (D1398)."""
+    off on the next save."""
     for setting in settings:
         kind = _kind(form_class, setting.field)
         value = getattr(stored, setting.name) if stored is not None else None

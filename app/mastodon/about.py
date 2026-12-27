@@ -41,12 +41,14 @@ def _page(url: str):
 
 
 def _members_only():
+    """The refusal of a CMS page for members only, to someone not signed in."""
     return jsonify({'error': 'This page is for members'}), 401
 
 
 @bp.route('/api/v1/instance/extended_description')
 @require_oauth('read', optional=True, public=True)
 def extended_description():
+    """Mastodon's extended description of the instance."""
     page, refused = _page('/about')
     if refused:
         return _members_only()
@@ -67,6 +69,7 @@ def _shipped_privacy() -> str:
 @bp.route('/api/v1/instance/privacy_policy')
 @require_oauth('read', optional=True, public=True)
 def privacy_policy():
+    """The instance's privacy policy."""
     page, refused = _page('/privacy')
     if refused:
         return _members_only()
@@ -76,6 +79,7 @@ def privacy_policy():
 
 
 def _terms():
+    """Mastodon's TermsOfService holding a link to the site's terms, or None when no URL is set."""
     url = (g.site.tos_url or '').strip()
     if not url:
         return None
@@ -86,6 +90,7 @@ def _terms():
 @bp.route('/api/v1/instance/terms_of_service')
 @require_oauth('read', optional=True, public=True)
 def terms_of_service():
+    """The terms in effect now."""
     terms = _terms()
     return jsonify(terms) if terms is not None else (jsonify({'error': 'Record not found'}), 404)
 
@@ -107,6 +112,7 @@ def terms_of_service_on(date):
 @bp.route('/api/v1/instance/peers')
 @require_oauth('read', optional=True)
 def peers():
+    """The servers this one knows, but for those banned, gone, hidden on this domain or hosted here."""
     banned = db.session.query(BannedInstances.domain)
     hidden = hidden_instance_ids() | set(hosted_instance_ids())
     servers = Instance.query.filter(Instance.gone_forever.is_(False), Instance.domain.is_not(None),
@@ -115,17 +121,20 @@ def peers():
 
 
 def _week_start(moment: datetime) -> datetime:
+    """Midnight of the Monday of `moment`'s week."""
     day = moment.replace(hour=0, minute=0, second=0, microsecond=0)
-    return day - timedelta(days=day.weekday())   # Monday, as Mastodon's weeks begin
+    return day - timedelta(days=day.weekday())  # Mastodon's weeks begin on Monday
 
 
 def _count(query, column, start: datetime, end: datetime) -> int:
+    """The rows of `query` whose `column` is in [start, end)."""
     return query.filter(column >= start, column < end).count()
 
 
 @bp.route('/api/v1/instance/activity')
 @require_oauth('read', optional=True)
 def activity():
+    """The last WEEKS weeks' figures, newest first."""
     here, domain = current_instance_id(), current_storefront()
     people = User.query.filter(User.ap_id.is_(None), User.deleted.is_(False), on_domain(domain))
     posts = Post.query.filter(Post.instance_id == here, Post.deleted.is_(False))
@@ -152,9 +161,10 @@ def _asked_pairs(endpoint: str) -> dict:
 
 
 def _language_pairs(endpoint: str) -> dict:
+    """The translator's pairs, or none while it is down; the failure is not cached, so it is asked again next time."""
     try:
         return _asked_pairs(endpoint)
-    except Exception:   # the translator down or refusing: no pairs now, and asked again next time
+    except Exception:
         current_app.logger.warning('the translator could not list its languages')
         return {}
 
@@ -162,5 +172,6 @@ def _language_pairs(endpoint: str) -> dict:
 @bp.route('/api/v1/instance/translation_languages')
 @require_oauth('read', optional=True)
 def translation_languages():
+    """The language pairs a status can be translated between."""
     endpoint = current_app.config['TRANSLATE_ENDPOINT']
     return jsonify(_language_pairs(endpoint) if endpoint else {})

@@ -1,6 +1,16 @@
-"""probe_media (spec §5.2, A13): validate an uploaded file in a sandbox, thumbnail it, then publish its post. Then
-make_renditions (W2.1b): a ready video's smaller copies. And video_thumbnail: a picture for a peer's video post that came
-without one."""
+"""What happens to an uploaded video or audio file after its post is made, and pictures for video posts that came
+without one. The work runs in Celery tasks, and a video or audio file is decoded only by ffmpeg in its sandbox
+(app.shared.ffmpeg).
+
+- `probe_media` validates an upload, thumbnails it, then publishes its post. `requeue_stuck_media` is the sweep that
+  recovers an upload whose task was lost.
+- `make_renditions` makes a ready video's smaller copies.
+- `make_hls` packages those copies as HLS, while the admin offers it.
+- `video_thumbnail` gives a video post a picture of its own.
+
+A post's upload is described by its media record, `extensions['media']`: status `processing` (waiting), `probing`
+(claimed by one run), then `ready` or `failed`. Only `_MOVE_MEDIA_STATUS` claims, so of two runs one works.
+"""
 import json
 import math
 import os
@@ -45,11 +55,12 @@ VIDEO_CODECS = {'h264', 'vp9', 'av1'}
 AUDIO_CODECS = {'aac', 'mp3', 'opus', 'vorbis'}
 THUMBNAIL_AT = 0.1   # a video's thumbnail is the frame a tenth of the way in
 TMP_DIRECTORY = 'app/static/tmp'
-# What the S3 work can raise. Their texts can name the endpoint or the bucket, so the author is told less.
+# Their texts can name the endpoint or the bucket, so the author is told less.
 _STORE_ERRORS = (BotoCoreError, ClientError, Boto3Error, OSError)
 
 
 def _fps(rate) -> int | None:
+    """ffprobe's 'num/den' frame rate as a whole number, or None when it is unusable."""
     try:
         num, den = (int(x) for x in rate.split('/'))
         fps = round(num / den) if den else 0
@@ -59,6 +70,7 @@ def _fps(rate) -> int | None:
 
 
 def _duration(probe: dict) -> float:
+    """The file's length in seconds by ffprobe's account, or 0.0 when it gives none that is usable."""
     try:
         duration = float(probe['format']['duration'])
     except (KeyError, TypeError, ValueError, OverflowError):   # a 309-digit JSON integer is an int float() refuses
@@ -67,13 +79,15 @@ def _duration(probe: dict) -> float:
 
 
 def _is_cover_art(stream) -> bool:
-    if not isinstance(stream, dict):   # ffprobe's streams are untrusted JSON: a number or a list is no cover art
+    """Whether a stream is a picture attached to the file rather than a video."""
+    if not isinstance(stream, dict):   # ffprobe's streams are untrusted JSON
         return False
     disposition = stream.get('disposition')
     return isinstance(disposition, dict) and bool(disposition.get('attached_pic'))
 
 
 def _in(codec, allowed: set) -> bool:
+    """Whether ffprobe's `codec`, which may be of any type, is one of `allowed`."""
     return isinstance(codec, str) and codec in allowed   # a list or dict codec_name is unhashable
 
 
@@ -95,7 +109,7 @@ def validate_probe(probe: dict, kind: str) -> dict:
         if not _in(video.get('codec_name'), VIDEO_CODECS):
             raise MediaToolError(f"video codec {video.get('codec_name')} is not h264, vp9 or av1")
         width, height = video.get('width') or 0, video.get('height') or 0
-        if not all(type(side) is int and side > 0 for side in (width, height)):   # ffprobe writes integers
+        if not all(type(side) is int and side > 0 for side in (width, height)):
             raise MediaToolError('the video has no dimensions')
         meta = {'duration_s': math.ceil(duration), 'width': width, 'height': height, 'codec': video['codec_name']}
         fps = _fps(video.get('avg_frame_rate'))
@@ -110,10 +124,9 @@ def validate_probe(probe: dict, kind: str) -> dict:
     return {'duration_s': math.ceil(duration), 'codec': audio['codec_name']}
 
 
-# One UPDATE moves the media status, only from `from_status` (and, given a token, only for the run that claimed with
-# it) and only for an undeleted post still POST_STATUS_PROCESSING, and merges `fields` and the `counter` (attempts, or
-# requeues) into the media record. Postgres re-reads the WHERE of a row another UPDATE changed meanwhile, so of two
-# runs racing for one upload exactly one moves it.
+# Moves the media status only from `from_status` (and, given a token, only for the run that claimed with it) and only
+# for an undeleted post still POST_STATUS_PROCESSING. Postgres re-reads the WHERE of a row another UPDATE changed
+# meanwhile, so of two runs racing for one upload exactly one moves it.
 _MOVE_MEDIA_STATUS = text(
     "UPDATE post SET extensions = jsonb_set(extensions::jsonb, '{media}', (extensions::jsonb -> 'media')"
     " || CAST(:fields AS jsonb)"
@@ -130,6 +143,9 @@ MAX_ATTEMPTS = 3
 
 def _move_media_status(post_id, from_status: str, to_status: str, bump: int = 0, token: str | None = None,
                        counter: str = 'attempts', **stamps) -> bool:
+    """Move a post's media record from one status to another and commit; whether this call moved it. `stamps` are merged
+    into the record, and `bump` is added to its `counter` ('attempts' or 'requeues'). With a `token`, only the run that
+    claimed with it can move it. A compare-and-set, so of two callers racing exactly one gets True."""
     moved = db.session.execute(_MOVE_MEDIA_STATUS, {
         'post_id': post_id, 'from_status': from_status, 'bump': bump, 'token': token, 'counter': counter,
         'processing': POST_STATUS_PROCESSING,
@@ -151,12 +167,16 @@ def _release(post_id, token: str) -> None:
 
 @celery.task
 def probe_media(send_async, post_id):
+    """Celery task: validate, thumbnail and publish the upload of `post_id`. Queue it with `queue_probe`.
+
+    The run claims the upload first, so a second delivery of the task leaves it alone. An unexpected error puts the
+    upload back to processing and is raised.
+    """
     session = get_task_session()
     try:
         with patch_db_session(session):
-            # 'probing' while this run works: a second delivery of the task finds it claimed and leaves it alone. The
-            # claim's probing_since is this run's token: if the sweep takes the upload back from a run it thinks lost
-            # and another run claims it, this one sees a different token and writes nothing.
+            # This run's token: if the sweep takes the upload back from a run it thinks lost and another run claims it,
+            # this one sees a different token and writes nothing.
             token = utcnow().isoformat()
             if not _move_media_status(post_id, 'processing', 'probing', bump=1, probing_since=token):
                 return
@@ -226,15 +246,15 @@ def _probe(post_id, token: str) -> None:
         make_image_sizes(thumbnail.id, 512, 1200, 'posts', post.community.low_quality)
     if refusal is None and wants_renditions(post):   # after the local copy went to the bucket: the post never waits
         task_selector('make_renditions', post_id=post.id)
-    elif refusal is None and wants_hls(post):   # no renditions to wait for (H4)
+    elif refusal is None and wants_hls(post):   # no renditions to wait for
         task_selector('make_hls', post_id=post.id)
     if published:
         _announce_post(post)
 
 
 def _thumbnail(post, path, kind, probe, written) -> File | None:
-    """The post's thumbnail as a File (A13.4), or None for audio with no cover art. Only the File row is written: the
-    caller makes it post.image once it holds the claim, so the post's row is not locked meanwhile."""
+    """The post's thumbnail as a File, or None for audio with no cover art. Only the File row is written: the caller
+    makes it post.image once it holds the claim, so the post's row is not locked meanwhile."""
     if kind == MEDIA_KIND_VIDEO:
         def grab(out):
             extract_frame(path, _duration(probe) * THUMBNAIL_AT, out)
@@ -250,7 +270,7 @@ def _thumbnail(post, path, kind, probe, written) -> File | None:
         image_place, (width, height) = _save_thumbnail_image(frame, written)
     finally:
         _remove(frame)
-    # on the post's domain, as its media is: a worker acts as whoever queued it, which need not be the author (C3)
+    # on the post's domain, as its media is: a worker acts as whoever queued it, which need not be the author
     file = File(source_url=f"{federation_base(post)}{served_path(image_place)}", width=width, height=height,
                 file_name=os.path.basename(image_place))   # our own file (File.wrote_its_source)
     db.session.add(file)
@@ -280,12 +300,14 @@ def _save_thumbnail_image(frame, written, max_dimension=None) -> tuple:
 
 
 def _remove(path: str) -> None:
+    """Delete a local file, if it is there."""
     if os.path.exists(path):
         os.unlink(path)
 
 
 def _s3_key(local_path: str) -> str:
-    return 'posts/' + local_path.removeprefix(MEDIA_DIRECTORY + '/')   # posts/xx/yy/<name><ext>
+    """The bucket key of a file in the media tree: posts/xx/yy/<name><ext>, as its path there."""
+    return 'posts/' + local_path.removeprefix(MEDIA_DIRECTORY + '/')
 
 
 def _move_to_s3(post, path, thumbnail, written) -> str:
@@ -335,8 +357,8 @@ def _drop_local_copy(post, path) -> None:
 
 
 def _fail(post, thumbnail, written, reason: str) -> None:
-    """A13.9: the post stays unpublished, its media record says why, its author is told, and its file goes: no retry
-    reads it, and keeping it would host bytes nobody can see."""
+    """The post stays unpublished, its media record says why, its author is told, and its file goes: no retry reads it,
+    and keeping it would host bytes nobody can see."""
     if thumbnail is not None:   # never post.image: only a ready post gets its thumbnail
         thumbnail.delete_from_disk()
         db.session.delete(thumbnail)
@@ -355,8 +377,8 @@ def _fail(post, thumbnail, written, reason: str) -> None:
 
 
 def _remove_media_file(post) -> None:
-    """Remove a failed post's media, locally or in the bucket, as the owning post's purge does (A13.8): a post that
-    only links to its URL is not a reference, and does not keep it."""
+    """Remove a failed post's media, locally or in the bucket, as the owning post's purge does: a post that only links
+    to its URL is not a reference, and does not keep it."""
     local = media_local_path(post)
     if local is not None:
         with suppress(FileNotFoundError):
@@ -372,7 +394,7 @@ def _remove_media_file(post) -> None:
 def publish_refusal(post) -> str | None:
     """Why `post` may not be published now, or None. The upload was allowed when it was made, but the author, the
     community or the post can change while it is probed, so can_create_post is asked again, as the scheduled publisher
-    does (app/cli.py, F7). The author's and community's rows are read again, and moderator status from its row, not the
+    does (app/cli.py). The author's and community's rows are read again, and moderator status from its row, not the
     cached Community.moderators list. The caller has just read the post again, under lock (_holds_claim)."""
     db.session.flush()
     for row in (post.author, post.community):
@@ -382,7 +404,7 @@ def publish_refusal(post) -> str | None:
         return 'the post was deleted'
     if community.banned or community.is_gone():
         return 'the community is gone'
-    # A moderator is an owner or a moderator, as in Community.moderators: an AP Remove can leave an owner unflagged
+    # As in Community.moderators: an AP Remove can leave an owner unflagged
     still_moderates = db.session.query(CommunityMember).filter(
         CommunityMember.user_id == author.id, CommunityMember.community_id == community.id,
         or_(CommunityMember.is_moderator == True, CommunityMember.is_owner == True),
@@ -403,8 +425,8 @@ def _commit_ready_post(post) -> bool:
     """Commit the ready post as published, as held for review if its author's posts need approval, or as scheduled
     if it has a schedule; whether it was published now."""
     if post.author.ban_posts:
-        # v1.8.10's approval queue: make_post holds such an author's other posts for review, and an upload is held
-        # the same way when it is ready, whether the flag was set before the upload or while it was processing
+        # make_post holds such an author's other posts for review, and an upload is held the same way when it is ready,
+        # whether the flag was set before the upload or while it was processing
         post.status = POST_STATUS_REVIEWING
         db.session.commit()
         notify_admins_of_post_needing_approval(post)
@@ -429,6 +451,7 @@ def _announce_post(post) -> None:
 
 
 def _stamp(value) -> datetime | None:
+    """A time from the media record, or None when it is missing or unreadable."""
     try:
         return datetime.fromisoformat(value)
     except (TypeError, ValueError):
@@ -436,8 +459,8 @@ def _stamp(value) -> datetime | None:
 
 
 def requeue_stuck_media() -> None:
-    """A13.9: the per-minute sweep for uploads a lost run left behind: Celery acks early, so a worker killed mid-probe
-    loses its task.
+    """The per-minute sweep for uploads a lost run left behind: Celery acks early, so a worker killed mid-probe loses
+    its task.
 
     A probe claimed more than STUCK_AFTER ago, and an upload not claimed within UNCLAIMED_AFTER (longer, as it may only
     be waiting its turn) of its upload or of its last requeue, is put back to processing and queued again. At
@@ -458,6 +481,7 @@ def requeue_stuck_media() -> None:
 
 
 def _sweep(post, now) -> None:
+    """Requeue or fail one upload, if it has waited longer than its status allows. See `requeue_stuck_media`."""
     media = media_of(post) or {}
     status = media.get('status')
     if status == 'probing':
@@ -465,7 +489,7 @@ def _sweep(post, now) -> None:
     elif status == 'processing':
         since, budget = _stamp(media.get('requeued_at')) or post.created_at, UNCLAIMED_AFTER
     else:
-        return   # ready, failed or unknown: nothing is waiting. The query leaves these out, but the row was read earlier
+        return   # The query leaves these out, but the row was read earlier
     if since is not None and since > now - budget:
         return
     if max(media.get('attempts') or 0, media.get('requeues') or 0) >= MAX_ATTEMPTS:
@@ -475,8 +499,6 @@ def _sweep(post, now) -> None:
                             requeued_at=utcnow().isoformat()):
         queue_probe(post.id)
 
-
-# renditions (W2.1b, ruling V3)
 
 def rendition_sides(media: dict) -> list[int]:
     """The rendition sizes a video of `media`'s dimensions gets: each of RENDITION_SIDES below its short side."""
@@ -494,6 +516,7 @@ def wants_renditions(post) -> bool:
 
 @celery.task
 def make_renditions(send_async, post_id):
+    """Celery task: `_make_renditions` for `post_id`, in a session of its own."""
     session = get_task_session()
     try:
         with patch_db_session(session):
@@ -568,6 +591,7 @@ def _rendition_source(post_id, local, key) -> str | None:
 
 
 def _dimensions(path) -> tuple[int, int]:
+    """The width and height of the video at `path`; MediaToolError when it has none."""
     video = next((stream for stream in run_ffprobe(path).get('streams', [])
                   if isinstance(stream, dict) and stream.get('codec_type') == 'video'), {})
     width, height = video.get('width'), video.get('height')
@@ -595,13 +619,14 @@ def _record_renditions(post_id, made, in_s3: bool) -> None:
     with_media(post, renditions=[{'side': side, 'width': width, 'height': height, 'bytes': size}
                                  for side, width, height, size, _ in made])
     db.session.commit()
-    if wants_hls(post):   # its variants made, the HLS copies can be (H4)
+    if wants_hls(post):   # its variants made, the HLS copies can be
         task_selector('make_hls', post_id=post.id)
     if made and post.status == POST_STATUS_PUBLISHED and uses_peertube_video(post):
         task_selector('edit_post', post_id=post.id)   # peers that have the Video learn its new files
 
 
 def _discard_renditions(post_id, made, in_s3: bool) -> None:
+    """Delete the files of renditions no post will name."""
     current_app.logger.warning(f'make_renditions: post {post_id}: gone or no longer ready; its renditions go')
     if in_s3:
         if made:
@@ -611,17 +636,13 @@ def _discard_renditions(post_id, made, in_s3: bool) -> None:
         _remove(where)
 
 
-# HLS (owner rulings H4, HL1-HL3): while the admin offers it, a ready video upload, once its renditions are made, is
-# also offered as HLS: each MP4 it has (the upload itself when its codecs play in HLS, then each rendition) repackaged,
-# never encoded again, into `<name>_hls/` beside it (or in the bucket), with a master playlist naming them. The admin's
-# backfill makes them for older uploads, and the admin's delete removes them all.
-
 HLS_VIDEO_CODECS = {'h264'}
 HLS_AUDIO_CODECS = {'aac', 'mp3'}
 _PLAYLIST_TYPE = 'application/vnd.apple.mpegurl'
 
 
 def hls_offered() -> bool:
+    """Whether the admin offers videos as HLS."""
     return bool(get_setting(HLS_SETTING, False))
 
 
@@ -634,6 +655,11 @@ def wants_hls(post) -> bool:
 
 @celery.task
 def make_hls(send_async, post_id):
+    """Celery task: offer a ready video upload as HLS too, once its renditions are made.
+
+    Each MP4 it has (the upload itself when its codecs play in HLS, then each rendition) is repackaged, never encoded
+    again, into `<name>_hls/` beside it or in the bucket, with a master playlist naming them.
+    """
     session = get_task_session()
     try:
         with patch_db_session(session):
@@ -711,6 +737,7 @@ def _hls_source(post_id, local, key, side) -> str | None:
 
 
 def _write_master(path: str, made) -> None:
+    """Write the master playlist naming each packaged variant with its bandwidth and size."""
     lines = ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-INDEPENDENT-SEGMENTS']
     for name, width, height, bandwidth, _size in made:
         lines += [f'#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={width}x{height}', f'{name}.m3u8']
@@ -739,6 +766,7 @@ def _upload_hls(post_id, directory, key, made) -> list:
 
 
 def _remove_directory(directory: str) -> None:
+    """Delete a directory and the files in it. One that gained a file meanwhile stays."""
     if os.path.isdir(directory):
         for name in os.listdir(directory):
             _remove(os.path.join(directory, name))
@@ -769,6 +797,7 @@ def _record_hls(post_id, made, in_s3: bool, local) -> None:
 
 
 def _discard_hls(post_id, local, key) -> None:
+    """Delete a post's HLS copies: in the bucket when `key` names its upload there, else on disk."""
     if key is not None:
         delete_from_s3(hls_names(key))
     elif local is not None:
@@ -776,6 +805,7 @@ def _discard_hls(post_id, local, key) -> None:
 
 
 def _in_task_session(work) -> None:
+    """Run `work` in a task's own session: rolled back on an error, always closed."""
     session = get_task_session()
     try:
         with patch_db_session(session):
@@ -795,11 +825,12 @@ def _video_ids() -> list[int]:
 
 @celery.task
 def backfill_hls(send_async):
-    """HL1: the admin's button. Every local video upload that HLS would be made for now, queued for it."""
+    """The admin's button. Every local video upload that HLS would be made for now, queued for it."""
     _in_task_session(_backfill_hls)
 
 
 def _backfill_hls() -> None:
+    """Queue `make_hls` for every video that wants it."""
     queued = 0
     for post_id in _video_ids():
         if wants_hls(db.session.get(Post, post_id)):
@@ -810,12 +841,13 @@ def _backfill_hls() -> None:
 
 @celery.task
 def delete_all_hls(send_async):
-    """HL2: the admin's button. Every recorded HLS copy removed, on disk and in the bucket, and its record with it, so
-    a later backfill makes it again."""
+    """The admin's button. Every recorded HLS copy removed, on disk and in the bucket, and its record with it, so a
+    later backfill makes it again."""
     _in_task_session(_delete_all_hls)
 
 
 def _delete_all_hls() -> None:
+    """Remove every video's HLS record, then its files."""
     removed = 0
     for post_id in _video_ids():
         post = db.session.get(Post, post_id)
@@ -833,15 +865,6 @@ def _delete_all_hls() -> None:
     current_app.logger.info(f'delete_all_hls: removed the HLS copies of {removed} videos')
 
 
-# --- a picture of its own for every video post ---
-# (spec 2026-12-12-video-post-thumbnails-design.md). video_thumbnail_kind (app/shared/media.py) says what a post needs:
-# NEW, no picture: a YouTube link's thumbnail from its fixed address on img.youtube.com, or a frame of a video file.
-# COPY, a peer's picture that is not copied here yet.
-# FRAME, a picture that is the video file itself (a loops.video link): a frame becomes its thumbnail.
-# A frame is taken from the head of the file, at most MEDIA_MAX_BYTES, probed and validated as an upload is, by ffmpeg
-# in the sandbox. Every picture is copied here, so readers load it from this server, never from YouTube or the peer.
-# Never on the inbox path (C4 ruling R2): queue_video_thumbnail queues it once the post is committed.
-
 VIDEO_THUMBNAIL_SIZES = (512, 1200)   # an uploaded video's thumbnail's (_probe)
 # Only this post's own picture: a run that finds one already there (an Update brought one) writes nothing
 _ATTACH_THUMBNAIL = text('UPDATE post SET image_id = :file_id WHERE id = :post_id AND image_id IS NULL')
@@ -849,8 +872,18 @@ _ATTACH_THUMBNAIL = text('UPDATE post SET image_id = :file_id WHERE id = :post_i
 
 @celery.task
 def video_thumbnail(send_async, post_id) -> bool:
-    """Give post `post_id` a picture of its own; True when it got one. One that cannot be made leaves the post as it
-    was, and a peer's picture that cannot be copied is marked so (File.local_copy_failed), as the resizer marks it."""
+    """Celery task: give post `post_id` a picture of its own; True when it got one. Queue it with
+    `queue_video_thumbnail` once the post is committed. Never call it while handling an inbox request: it fetches from
+    other servers.
+
+    `video_thumbnail_kind` (app.shared.media) says what the post needs. NEW: it has no picture, so a YouTube link takes
+    YouTube's thumbnail and a video file a frame. COPY: a peer's picture is not copied here yet. FRAME: its picture is
+    the video file itself, so a frame becomes its thumbnail. Every picture is copied here, so readers load it from this
+    server.
+
+    One that cannot be made leaves the post as it was, and a peer's picture that cannot be copied is marked so
+    (File.local_copy_failed), as the resizer marks it.
+    """
     session = get_task_session()
     try:
         with patch_db_session(session):
@@ -904,20 +937,24 @@ def _frame_thumbnail(post, file) -> bool:
     else:
         file.thumbnail_path = frame[0] if frame[4] else frame[3]   # the bucket's URL, or our local path
         file.thumbnail_width, file.thumbnail_height = frame[1], frame[2]
-        file.thumbnail_written_by_us = True   # our thumbnailer wrote it (follow-up F3)
+        file.thumbnail_written_by_us = True   # our thumbnailer wrote it
     db.session.commit()
     return frame is not None
 
 
 def _frame(post, url, max_dimension=None) -> tuple | None:
     """A frame of the video file at `url`, saved here: (its URL, width, height, its local path, whether it went to S3),
-    or None when none can be made. In S3 the URL is the bucket's and the local copy is gone."""
+    or None when none can be made. In S3 the URL is the bucket's and the local copy is gone.
+
+    Only the head of the file is fetched, at most MEDIA_MAX_BYTES (and its end, by `_add_tail`, when the index is
+    there). A URL that is not safe to fetch is refused, and the file is validated as an upload is before it is decoded.
+    """
     if is_invalid_get_request_uri(url):
         return None
     try:
         response = _capped_get(url, headers={'Range': f'bytes=0-{MEDIA_MAX_BYTES - 1}'},
                                max_bytes=MEDIA_MAX_BYTES, max_seconds=MEDIA_MAX_SECONDS)
-    except Exception as error:   # a peer's file we could not fetch, one over the cap included: no picture, as before
+    except Exception as error:   # a peer's file we could not fetch, one over the cap included: no picture
         current_app.logger.info(f'video_thumbnail: post {post.id}: {url} was not fetched: {error!r}')
         return None
     if response.status_code not in (200, 206):
@@ -985,6 +1022,7 @@ def _add_tail(post, url, path, response) -> bool:
 
 
 def register_video_thumbnail_commands(app) -> None:
+    """Add the `video-thumbnails` command, for the posts made before they got pictures."""
     @app.cli.command('video-thumbnails')
     def video_thumbnails_command():
         """Give the video posts already here a picture of their own (video_thumbnail_kind): newest first, one post at a
@@ -1001,7 +1039,7 @@ def register_video_thumbnail_commands(app) -> None:
         for post_id in ids:
             try:
                 made += bool(video_thumbnail(send_async=False, post_id=post_id))
-            except Exception as error:   # one post the task could not handle does not stop the others
+            except Exception as error:
                 db.session.rollback()
                 click.echo(f'Post {post_id}: no picture: {error!r}', err=True)
         click.echo(f'{made} of {len(ids)} video posts got a picture of their own.')

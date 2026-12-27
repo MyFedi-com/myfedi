@@ -65,7 +65,7 @@ def get_search(auth, data):
 def feed_view_arguments(user_id):
     """Everything `feed_view` needs beyond the feed itself.
 
-    Depends on the caller, not the query: a query of any shape can resolve to a feed (D1192).
+    Depends on the caller, not the query: a query of any shape can resolve to a feed.
     """
     arguments = {"variant": 2, "user_id": user_id, "include_communities": False}
     if user_id:
@@ -88,7 +88,7 @@ def feed_view_arguments(user_id):
 
 def _own_host_author(ap_json):
     """The object's attributedTo actor id when it is on the host the object was fetched from -- the author
-    resolve_remote_post hands find_community (D24 R2) -- or None. The attributedTo walk is create_resolved_object's."""
+    resolve_remote_post hands find_community -- or None. The attributedTo walk is create_resolved_object's."""
     attributed_to = ap_json.get('attributedTo')
     if isinstance(attributed_to, dict):
         attributed_to = [attributed_to]
@@ -109,7 +109,7 @@ def _owning_authority(server: str) -> str:
 
 
 def _post_open_to(post: Post, user_id: int) -> bool:
-    """Whether the post page would show `post` to the user `user_id` (follow-up F2)."""
+    """Whether the post page would show `post` to the user `user_id`."""
     return post_refusal(post, db.session.get(User, user_id)) is None
 
 
@@ -154,24 +154,28 @@ def _post_result(post: Post, user_id: int, recursive: bool = False):
 
 
 def _reply_result(reply: PostReply, user_id: int, recursive: bool = False):
+    """As _post_result, for a comment."""
     if not _reply_open_to(reply, user_id):
         raise Exception(NOT_FOUND)
     return reply_view(reply=reply, variant=5, user_id=user_id) if not recursive else reply
 
 
 def _community_result(community: Community, user_id: int, recursive: bool = False):
+    """As _post_result, for a community."""
     if not _community_open_to(community, user_id):
         raise Exception(NOT_FOUND)
     return community_view(community=community, variant=6, user_id=user_id) if not recursive else community
 
 
 def _user_result(user: User, user_id: int, recursive: bool = False):
+    """As _post_result, for an account."""
     if not _user_open_to(user, user_id):
         raise Exception(NOT_FOUND)
     return user_view(user=user, variant=7, user_id=user_id) if not recursive else user
 
 
 def _feed_result(feed: Feed, feed_dict: dict | None, user_id: int, recursive: bool = False):
+    """As _post_result, for a feed. `feed_dict` is the caller's own feed_view_arguments, when it has them."""
     if not _feed_open_to(feed, user_id):
         raise Exception(NOT_FOUND)
     return feed_view(feed=feed, **(feed_dict or feed_view_arguments(user_id))) if not recursive else feed
@@ -200,8 +204,8 @@ def get_resolve_object(auth, data, user_id=None, recursive=False):
     if auth:
         user_id = authorise_api_user(auth)
     elif user_id is None:
-        # PERM-1: resolving can fetch and store remote content, so the API
-        # requires an authenticated caller; in-app callers pass user_id.
+        # resolving can fetch and store remote content, so the API requires an authenticated caller; in-app callers pass
+        # user_id
         raise Exception('incorrect_login')
 
     query = data['q']
@@ -245,7 +249,7 @@ def get_resolve_object(auth, data, user_id=None, recursive=False):
     if not server:  # can't find server
         raise Exception(NOT_FOUND)
     
-    if is_local_host(server):   # a link on any of this site's domains
+    if is_local_host(server):
         local_request = True
     else:
         if query.startswith('!'):
@@ -271,8 +275,7 @@ def get_resolve_object(auth, data, user_id=None, recursive=False):
     if local_request:
 
         # Communities
-        # The '/comment/' test covers every form: a comment URL may name its community, as `/c/<name>/comment/<id>`
-        # does (D1190).
+        # The '/comment/' test covers every form: a comment URL may name its community, as `/c/<name>/comment/<id>` does
         if ('/comment/' not in query) and (
             (query.startswith('!')) or
             (('/c/' in query) and ('/p/' not in query)) or
@@ -314,7 +317,7 @@ def get_resolve_object(auth, data, user_id=None, recursive=False):
                     raise Exception(NOT_FOUND)
             
             # This is a user specified by url
-            user_pattern = re.compile(r"/u/(.*?)(/|$)")  # D1193, as above
+            user_pattern = re.compile(r"/u/(.*?)(/|$)")
             matches = re.search(user_pattern, query)
             user_name = matches.group(1)
 
@@ -337,7 +340,7 @@ def get_resolve_object(auth, data, user_id=None, recursive=False):
                 # Post url from more recent piefed versions
                 post_pattern = re.compile(r"/p/(\d*)(/|$)")
             else:
-                # Post url from mbin; the enclosing any(...) guarantees one of /post/, /p/ or /t/ is present
+                # the enclosing any(...) guarantees one of /post/, /p/ or /t/ is present
                 post_pattern = re.compile(r"/t/(\d*)(/|$)")
 
             # Do the regex
@@ -353,8 +356,6 @@ def get_resolve_object(auth, data, user_id=None, recursive=False):
             # Since this is a local request, just search for the post by id
             object = db.session.get(Post, post_id)
 
-            # A post this caller may not open (followers-only, unpublished, in a private or banned community, ...) is
-            # as unknown to them as an id nobody holds: the gates the post page applies
             if not object:
                 raise Exception(NOT_FOUND)
             return _post_result(object, user_id)
@@ -391,7 +392,7 @@ def get_resolve_object(auth, data, user_id=None, recursive=False):
                     raise Exception(NOT_FOUND)
             
             # This is a feed specified by url
-            feed_pattern = re.compile(r"/[f]/(.*?)($)")  # D1193, as above
+            feed_pattern = re.compile(r"/[f]/(.*?)($)")
             matches = re.search(feed_pattern, query)
             feed_name = "~" + matches.group(1)
 
@@ -422,7 +423,7 @@ def get_resolve_object(auth, data, user_id=None, recursive=False):
         if object and feed_dict:
             return _feed_result(object, feed_dict, user_id)
     # if the instance is following the lemmy convention, a '/u/' means user and '/c/' means community
-    if '/u/' in query or (('/comment/' not in query) and (  # D1190's twin
+    if '/u/' in query or (('/comment/' not in query) and (
         (query.startswith('!')) or
         (('/c/' in query) and ('/p/' not in query)) or
         (('/m/' in query) and ('/t/' not in query)))):
@@ -436,7 +437,7 @@ def get_resolve_object(auth, data, user_id=None, recursive=False):
                 return _feed_result(object, feed_dict, user_id)
 
     # no more hints from query
-    ap_json = remote_object_to_json(query, retry_delay=0)   # a request path: no sleep, no retry (D738)
+    ap_json = remote_object_to_json(query, retry_delay=0)   # a request path: no sleep, no retry
     if not ap_json:
         raise Exception(NOT_FOUND)
     if not 'id' in ap_json:
@@ -464,9 +465,8 @@ def get_resolve_object(auth, data, user_id=None, recursive=False):
 
     # a post or a reply
     author = _own_host_author(ap_json)
-    community = find_community(ap_json, author=author)  # D24 R2: a podcast's own episode names its twin community
+    community = find_community(ap_json, author=author)  # a podcast's own episode names its twin community
     if not community and not ap_json.get('inReplyTo') and author:
-        # D24: a top-level episode from a Castopod podcast belongs in the podcast's community, as in the inbox
         route = podcast_route_for(db.session.query(User).filter_by(ap_profile_id=author.lower()).first())
         if route is PODCAST_DROP:   # a banned podcast's episode is dropped
             raise Exception(NOT_FOUND)
@@ -481,7 +481,7 @@ def get_resolve_object(auth, data, user_id=None, recursive=False):
                     if not potential_id.startswith('https://www.w3.org') and not potential_id.endswith('/followers'):
                         potential_community = _fetch_inner(potential_id, user_id, required=False)
                         if isinstance(potential_community, Community) and \
-                                not podcast_twin_named_by_other(potential_community, author):  # D24 R2
+                                not podcast_twin_named_by_other(potential_community, author):
                             community = potential_community
                             break
                 if isinstance(potential_id, list):
@@ -489,7 +489,7 @@ def get_resolve_object(auth, data, user_id=None, recursive=False):
                         if not c.startswith('https://www.w3.org') and not c.endswith('/followers'):
                             potential_community = _fetch_inner(c, user_id, required=False)
                             if isinstance(potential_community, Community) and \
-                                    not podcast_twin_named_by_other(potential_community, author):  # D24 R2
+                                    not podcast_twin_named_by_other(potential_community, author):
                                 community = potential_community
                                 break
 
@@ -536,7 +536,7 @@ def get_resolve_object(auth, data, user_id=None, recursive=False):
 def _suggestion_thread(post_id, user_id):
     """The post whose repliers a person suggestion puts first, or None. A post hidden here, one the caller may not see,
     and one in a private community they are no member of are None, as one nobody holds is, so the suggestions never
-    tell them apart (follow-up F6)."""
+    tell them apart."""
     if post_id is None:
         return None
     try:
@@ -600,7 +600,7 @@ def get_suggestion(data, auth=None):
             result.append(community.lemmy_link()[1:])
     elif query.startswith('~'):
         feeds = without_hidden_here(Feed.query.filter(Feed.public.is_(True), Feed.name.istartswith(prefix, autoescape=True)),
-                                    Feed, visible)   # a local-only domain's feeds, as its accounts (audit H1, F6)
+                                    Feed, visible)
         for feed in feeds.order_by(desc(Feed.subscriptions_count)).limit(7).all():
             result.append(feed.lemmy_link()[1:])
     return {'result': result}
@@ -625,8 +625,8 @@ def get_modlog(auth, data):
     comment_id = int(data['comment_id']) if 'comment_id' in data else 0
 
     user = authorise_api_user(auth, return_type='model') if auth else None
-    # As the web modlog (RB9): every entry for an instance-wide holder of `view modlog`; for a holder on some
-    # domains, those about their domains beside the public ones
+    # Every entry for an instance-wide holder of `view modlog`; for a holder on some domains, those about their domains
+    # beside the public ones
     view_domains = domains_for('view modlog', user.id) if user else frozenset()
     is_admin = view_domains is None
 
@@ -634,22 +634,22 @@ def get_modlog(auth, data):
     base_q = ModLog.query
     if not is_admin:
         base_q = base_q.filter(or_(ModLog.public == True, modlog_domain_clause(view_domains)))
-    unhidden = modlog_local_only_clause(user is not None)   # as the web modlog (spec §3.4, F6)
+    unhidden = modlog_local_only_clause(user is not None)
     if mod_person_id:
         base_q = base_q.filter(ModLog.user_id == mod_person_id)
     if community_id:
         base_q = base_q.filter(ModLog.community_id == community_id)
     if other_person_id:
         base_q = base_q.filter(ModLog.target_user_id == other_person_id)
-        if not is_admin:   # R3: those entries name no target user to this reader, outside their own domains'
+        if not is_admin:   # those entries name no target user to this reader, outside their own domains'
             base_q = base_q.filter(or_(modlog_open_clause(), modlog_domain_clause(view_domains)))
     if post_id:
         base_q = base_q.filter(ModLog.post_id == post_id)
     if comment_id:
         base_q = base_q.filter(ModLog.reply_id == comment_id)
     if unhidden is not None:
-        # the entries that name something hidden, read once: the clause is large, and planning it for each of the
-        # categories' eighteen queries cost about a second a call (follow-up F6, round 5)
+        # the entries that name something hidden, read once: the clause is large, and slow to plan in each of the
+        # categories' queries
         hidden_ids = [id_ for id_, in base_q.filter(not_(unhidden)).with_entities(ModLog.id)]
         if hidden_ids:
             base_q = base_q.filter(ModLog.id.notin_(hidden_ids))
@@ -765,7 +765,7 @@ def get_modlog(auth, data):
                 'moderator': user_view(entry.author, variant=1) if entry.author else None,
                 'comment': (reply_view(entry.reply, variant=1) if can_view(entry.reply, viewer_id)
                             else reply_removal_ack_view(entry.reply)['comment']) if entry.reply else None,
-                # R3: admins see who; anyone else, not for an entry about content that is not open
+                # admins see who; anyone else, not for an entry about content that is not open
                 'commenter': (user_view(entry.reply.user_id, variant=1)
                               if is_admin or not names_hidden_content(entry) else neutral_person())
                 if entry.reply else None,

@@ -1,10 +1,10 @@
-"""/admin/sidebar: the order of the picked domain's sidebar boxes and which are hidden (app/sidebar.py; spec
-2026-11-20-multitenant-domain-config MT4). /admin/domains/<id>/sidebar opens it with that domain picked.
+"""/admin/sidebar: the order of the picked domain's sidebar boxes and which are hidden (app/sidebar.py).
+/admin/domains/<id>/sidebar opens it with that domain picked.
 
-The default domain's order needs `change instance settings`; a sister domain's needs `edit domain branding` on it.
-Until a sister sets one it shows the default domain's, and its first change starts from that. Each button is its own
-POST: it moves one box up or down, hides or shows one, or (on a sister) goes back to the default domain's order.
-Nothing needs JavaScript.
+The default domain's order needs `change instance settings`; a sister domain's needs `edit domain branding` on it. Until
+a sister sets one it shows the default domain's, and its first change starts from that. Each button is its own POST: it
+moves one box up or down, hides or shows one, or (on a sister) goes back to the default domain's order. Nothing needs
+JavaScript.
 """
 from flask import abort, redirect, request, url_for
 from flask_babel import _
@@ -46,12 +46,12 @@ def sidebars(values: dict, inherited: dict) -> list[dict]:
 
 def sidebar_page(values: dict, inherited: dict, save, **context):
     """The page for one domain's sidebars, and the POST of one of its buttons."""
-    if request.method == 'POST':   # login_required has checked its CSRF token
+    if request.method == 'POST':
         result = apply_action(values, inherited, request.form.get('action', ''))
         if result is None:
             abort(400)
         save(result)
-        db.session.commit()   # the commit clears each domain's memoised configuration (app.domain_config)
+        db.session.commit()
         area = next(part for part in request.form['action'].split(':') if part in BOXES)
         return redirect(url_for('admin.admin_sidebar', domain=context['tenant'].id) + f'#sidebar-{area}')
     return render_template('admin/sidebar.html', title=_('Sidebar boxes'),
@@ -59,6 +59,7 @@ def sidebar_page(values: dict, inherited: dict, save, **context):
 
 
 def site_values(config) -> dict:
+    """The default domain's stored layouts, by sidebar."""
     return {area: getattr(config, field) or '' for area, field in FIELDS.items()}
 
 
@@ -90,6 +91,6 @@ def admin_sidebar():
 @bp.route('/domains/<int:domain_id>/sidebar', methods=['GET', 'POST'])
 @login_required
 def admin_domain_sidebar(domain_id):
-    """A domain's sidebars are on the Sidebar page with the domain picked (MT4)."""
+    """A domain's sidebars are on the Sidebar page with the domain picked."""
     row = db.session.get(SiteDomain, domain_id) or abort(404)
     return redirect(url_for('admin.admin_sidebar', domain=row.id))

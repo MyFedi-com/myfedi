@@ -1,7 +1,8 @@
-"""A local person's profile change, federated (modern UI plan P4 task 2; spec §6, MU19).
+"""A local person's profile change, federated, and the check of the links on any profile.
 
 An `Update` of the Person (app.activitypub.person), which carries the fields and the `featured` collection of pinned
-posts, goes to the instances of their accepted followers, as Mastodon sends one.
+posts, goes to the instances of their accepted followers, as Mastodon sends one. A profile field's link is verified when
+the page it names links back with rel="me": checked after a change and again every RECHECK_AFTER.
 """
 import app.extensions as app_pkg
 from flask import current_app
@@ -21,6 +22,7 @@ PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 
 
 def person_update(user: User) -> dict:
+    """The Update activity for `user`'s Person document, to Public and their followers."""
     document = person_document(user)
     document.pop('@context', None)
     document['updated'] = ap_datetime(utcnow())
@@ -30,6 +32,8 @@ def person_update(user: User) -> dict:
 
 @celery.task
 def update_person(send_async, user_id):
+    """Celery task: send `person_update` to every follower's instance that is online. Queue it with
+    `queue_person_update`, which spaces the sends out. Nothing for a remote, deleted, banned or keyless account."""
     with current_app.app_context():
         session = get_task_session()
         try:
@@ -48,8 +52,6 @@ def update_person(send_async, user_id):
             session.close()
 
 
-# --- link verification (modern UI P4 task 4; spec §6)
-
 from datetime import timedelta   # noqa: E402
 from urllib.parse import urlsplit   # noqa: E402
 
@@ -64,11 +66,11 @@ from app.utils import get_request  # noqa: E402
 from app.capped_fetch import PAGE_MAX_BYTES  # noqa: E402
 
 RECHECK_AFTER = timedelta(days=7)
-RECHECK_DAILY = 500   # local people a day, and as many remote people (P8)
+RECHECK_DAILY = 500   # local people a day, and as many remote people
 QUEUE_GAP_SECONDS = 60
 REMOTE_GAP_SECONDS = 24 * 60 * 60   # a remote person's links, checked at most once a day whatever their server sends
-REMOTE_PER_INSTANCE_DAILY = 200   # people of one remote server checked a day on arrival (review: a server can make many)
-REMOTE_PORTS = (None, 80, 443)    # a remote person's links are fetched on the web's own ports only (review)
+REMOTE_PER_INSTANCE_DAILY = 200   # people of one remote server checked a day on arrival: a server can make many
+REMOTE_PORTS = (None, 80, 443)    # a remote person's links are fetched on the web's own ports only
 
 
 def _normal(url: str) -> str | None:
@@ -84,11 +86,11 @@ def _normal(url: str) -> str | None:
 
 
 def profile_urls(user) -> set[str]:
-    """Every address of the person's profile a page may link back to: their actor id, and /u/<name> and /@<name> on
-    each of this site's domains; for a remote person (P8), their actor id and the profile page their server names."""
+    """Every address of the person's profile a page may link back to: their actor id, and /u/<name> and /@<name> on each
+    of this site's domains; for a remote person, their actor id and the profile page their server names."""
     if not user.is_local():
-        # their actor id, the profile page their server names, and /@name on their server, which Mastodon's rel="me"
-        # links name (their server's own paths: nothing names another person's)
+        # /@name on their server is what Mastodon's rel="me" links name (their server's own paths: nothing names another
+        # person's)
         host = urlsplit(user.ap_profile_id or '').netloc
         urls = (user.ap_profile_id, user.ap_public_url, f'https://{host}/@{user.user_name}' if host else None)
         return {normal for normal in (_normal(url) for url in urls) if normal}
@@ -126,8 +128,8 @@ def check_link(url: str, targets: set[str]) -> bool:
 
 @celery.task
 def verify_links(send_async, user_id):
-    """Check each of a person's field links, setting or clearing when it was verified: a local person's, and since
-    P8 a remote person's, against the addresses `profile_urls` gives."""
+    """Check each of a person's field links, setting or clearing when it was verified: a local person's, or a remote
+    person's, against the addresses `profile_urls` gives."""
     with current_app.app_context():
         session = get_task_session()
         try:
@@ -139,11 +141,11 @@ def verify_links(send_async, user_id):
                 if not targets:
                     return
                 results = []
-                checking = [(field.id, field.text) for field in user.extra_fields]   # the text as it was checked
+                checking = [(field.id, field.text) for field in user.extra_fields]
                 for number, (field_id, text) in enumerate(checking):   # each alone: one's trouble never stops others
                     try:
                         link = field_link(text)
-                        # the first FIELDS_MAX only: a server sending a hundred fields asks for no more fetches (P8)
+                        # the first FIELDS_MAX only: a server sending a hundred fields asks for no more fetches
                         verified = number < FIELDS_MAX and link is not None and shows_its_address(link) and \
                             (user.is_local() or urlsplit(link[0]).port in REMOTE_PORTS) and \
                             check_link(link[0], targets)
@@ -152,8 +154,8 @@ def verify_links(send_async, user_id):
                     results.append((field_id, text, verified))
                 now = utcnow()
                 for field_id, text, verified in results:
-                    # compare-and-set on the text that was checked: an edit made while the page was fetched keeps
-                    # no mark it did not earn (security review)
+                    # compare-and-set on the text that was checked: an edit made while the page was fetched keeps no
+                    # mark it did not earn
                     session.query(UserExtraField).filter(UserExtraField.id == field_id, UserExtraField.text == text) \
                         .update({'verified_at': now if verified else None, 'checked_at': now}, synchronize_session=False)
                 session.commit()
@@ -169,8 +171,8 @@ UPDATE_GAP_SECONDS = 30
 
 def queue_person_update(user) -> bool:
     """Queue the Person Update, at most once every UPDATE_GAP_SECONDS for each person (a Redis key), sent after the gap
-    so it carries the latest state (security review: a profile change fans out to every follower's instance). Answers
-    whether one was queued."""
+    so it carries the latest state (a profile change fans out to every follower's instance). Answers whether one was
+    queued."""
     redis_client = app_pkg.redis_client   # read when called: create_app rebinds it
     if not user.is_local():
         return False
@@ -210,8 +212,8 @@ def queue_link_check(user) -> bool:
 
 @celery.task
 def recheck_profile_links():
-    """Daily: the people whose field links were last checked a week ago or never, at most RECHECK_DAILY local people
-    and as many remote ones (P8), so neither can crowd out the other."""
+    """Daily: the people whose field links were last checked a week ago or never, at most RECHECK_DAILY local people and
+    as many remote ones, so neither can crowd out the other."""
     with current_app.app_context():
         due = utcnow() - RECHECK_AFTER
         for where in (User.ap_id.is_(None), User.ap_id.isnot(None)):
@@ -229,8 +231,9 @@ def recheck_profile_links():
 
 
 def federate_profile(user) -> None:
-    """(Here, beside the tasks it queues, since modern UI P8: app.profiles loads before the tasks.) Send the person's profile out again (an `Update` of the Person, app/shared/tasks/people.py): after an edit of
-    what the actor document carries. A remote or not-yet-federating account sends nothing; the task checks."""
+    """Send the person's profile out again (an `Update` of the Person) and check its links, after an edit of what the
+    actor document carries. Call it once the edit is committed. A remote or not-yet-federating account sends no Update.
+    """
     if user.is_local():
-        queue_person_update(user)   # at most one every 30 seconds, with the latest state
-        queue_link_check(user)   # its links may have changed: checked again, at most once a minute
+        queue_person_update(user)
+        queue_link_check(user)

@@ -1,7 +1,7 @@
-"""A moderator's and an admin's part of Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §3): the reports, removing,
-locking and featuring, the vote lists, bans and the modlog, each over v3's code (app.lemmy.moderation) and alpha's
-handlers with their permission checks. Lemmy 1.0 lists every kind of report in one queue and every kind of modlog
-entry in one log: each is read as v3 reads its parts, merged newest first."""
+"""A moderator's and an admin's part of Lemmy 1.0's API: the reports, removing, locking and featuring, the vote lists,
+bans and the modlog, each over v3's code (app.lemmy.moderation) and alpha's handlers with their permission checks. Lemmy
+1.0 lists every kind of report in one queue and every kind of modlog entry in one log: each is read as v3 reads its
+parts, merged newest first."""
 from datetime import datetime
 
 from flask import g, request
@@ -37,18 +37,17 @@ import app.shared.admin as shared_admin
 from app.permissions import domains_for
 from app.utils import authorise_api_user, user_access
 
-FEATURE_TYPES = {'community': 'Community', 'local': 'Local'}   # PostFeatureType as alpha names it
+FEATURE_TYPES = {'community': 'Community', 'local': 'Local'}
 REPORT_KINDS = {'all': ('post', 'comment', 'private_message', 'community'), 'posts': ('post',),
                 'comments': ('comment',), 'private_messages': ('private_message',), 'communities': ('community',)}
 DEFAULT_LIMIT = 20
-# what makes a report one of each kind
 REPORT_CLAUSES = {'post': lambda: and_(Report.suspect_post_id.isnot(None), Report.suspect_post_reply_id.is_(None)),
                   'comment': lambda: Report.suspect_post_reply_id.isnot(None),
                   'private_message': lambda: Report.targets.op('->')('suspect_message_id').isnot(None),
                   'community': lambda: Report.type == REPORT_TYPE_COMMUNITY}
-# v3's modlog lists (alpha's get_modlog) as Lemmy 1.0's kinds: each entry's key, whether its flag undoes the action
-# (`is_revert` is the flag's negation, or the flag itself) and the targets it carries, each required as v3 requires
-# it (an entry whose object is gone is left out, as one bad entry would fail the list)
+# By v3's list name: Lemmy 1.0's kind, the entry's key, its flag, whether the flag itself says the action was undone
+# (else its negation does), and the targets. An entry whose target is gone is left out, as an app fails the whole list
+# on one bad entry
 MODLOG = {'removed_posts': ('mod_remove_post', 'mod_remove_post', 'removed', False,
                             {'post': 'target_post', 'community': 'target_community'}),
           'locked_posts': ('mod_lock_post', 'mod_lock_post', 'locked', False,
@@ -66,7 +65,6 @@ MODLOG = {'removed_posts': ('mod_remove_post', 'mod_remove_post', 'removed', Fal
           'added_to_community': ('mod_add_to_community', 'mod_add_community', 'removed', True,
                                  {'community': 'target_community', 'modded_person': 'target_person'}),
           'added': ('admin_add', 'mod_add', 'removed', True, {'modded_person': 'target_person'})}
-# ModlogKindFilter as alpha's modlog type; Lemmy's kinds PieFed's modlog records none of list nothing
 MODLOG_TYPES = {'all': 'All', **{kind: alpha for alpha, (kind, *_rest) in zip(
     ('ModRemovePost', 'ModLockPost', 'ModFeaturePost', 'ModRemoveComment', 'ModRemoveCommunity',
      'ModBanFromCommunity', 'ModBan', 'ModAddCommunity', 'ModAdd'), MODLOG.values())}}
@@ -127,10 +125,12 @@ def comment_report_view(alpha: dict) -> dict:
 
 
 def _post_response(alpha: dict):
+    """PostResponse, from alpha's."""
     return answer({'post_view': shapes.post_view(alpha['post_view'])})
 
 
 def _comment_response(alpha: dict):
+    """CommentResponse, from alpha's."""
     return answer({'comment_view': shapes.comment_view(alpha['comment_view'])})
 
 
@@ -143,6 +143,7 @@ def _no_children(fields: dict) -> None:
 
 @bp.route('/post/remove', methods=['POST'])
 def remove_post():
+    """A moderator removes a post, or restores it."""
     _no_children(arguments.fields())
     return _post_response(post_post_remove(arguments.auth(), arguments.body(RemovePostRequest)))
 
@@ -167,6 +168,7 @@ def feature_post():
 
 @bp.route('/comment/remove', methods=['POST'])
 def remove_comment():
+    """A moderator removes a comment, or restores it."""
     _no_children(arguments.fields())
     return _comment_response(post_reply_remove(arguments.auth(), arguments.body(RemoveCommentRequest)))
 
@@ -181,6 +183,7 @@ def _not_for_the_instance(fields: dict) -> None:
 
 @bp.route('/post/report', methods=['POST'])
 def report_post():
+    """Reports a post to its community's moderators."""
     _not_for_the_instance(arguments.fields())
     alpha = post_post_report(arguments.auth(), arguments.body(ReportPostRequest))
     return answer({'post_report_view': post_report_view(alpha['post_report_view'])})
@@ -188,6 +191,7 @@ def report_post():
 
 @bp.route('/comment/report', methods=['POST'])
 def report_comment():
+    """Reports a comment to its community's moderators."""
     _not_for_the_instance(arguments.fields())
     alpha = post_reply_report(arguments.auth(), arguments.body(ReportCommentRequest))
     return answer({'comment_report_view': comment_report_view(alpha['comment_report_view'])})
@@ -202,6 +206,7 @@ def _no_conclusion(fields: dict) -> None:
 
 @bp.route('/post/report/resolve', methods=['PUT'])
 def resolve_post_report():
+    """Resolves a report of a post, or reopens it."""
     _no_conclusion(arguments.fields())
     alpha = put_post_report_resolve(arguments.auth(), arguments.body(PutPostReportResolveRequest))
     return answer({'post_report_view': post_report_view(alpha['post_report_view'])})
@@ -209,6 +214,7 @@ def resolve_post_report():
 
 @bp.route('/comment/report/resolve', methods=['PUT'])
 def resolve_comment_report():
+    """Resolves a report of a comment, or reopens it."""
     _no_conclusion(arguments.fields())
     alpha = put_reply_report_resolve(arguments.auth(), arguments.body(PutCommentReportResolveRequest))
     return answer({'comment_report_view': comment_report_view(alpha['comment_report_view'])})
@@ -216,6 +222,7 @@ def resolve_comment_report():
 
 @bp.route('/private_message/report/resolve', methods=['PUT'])
 def resolve_private_message_report():
+    """Resolves a report of a private message, or reopens it."""
     _no_conclusion(arguments.fields())
     alpha = put_private_message_report_resolve(arguments.auth(), arguments.body(PutPrivateMessageReportResolveRequest))
     return answer({'private_message_report_view': private_message_report_view(alpha['private_message_report_view'])})
@@ -224,8 +231,9 @@ def resolve_private_message_report():
 def _warned(model, field: str):
     """The signed-in person and the post or comment `field` names, readable to them, with the warning's words; or the
     refusal. A warning is PieFed's account warning (app.shared.account_state.warn): told to the author, kept on their
-    warnings page, given by who administers the author's account as the users page lets them (spec
-    2026-11-30-peertube-pixelfed-completion §14.12). A community's moderator who is not that has none to give."""
+    warnings page, given by who administers the author's account as the users page lets them. One nobody can be given
+    (to oneself, the first account or a remote author, whom no warning reaches) is not_supported. A community's
+    moderator who is not that has none to give."""
     user = authorise_api_user(arguments.auth(), return_type='model')
     fields = arguments.fields()
     target_id, reason = fields.get(field), fields.get('reason')
@@ -238,19 +246,21 @@ def _warned(model, field: str):
         raise Exception('not_an_admin')
     try:
         account_state.warn(user, row.author, 'none', reason)
-    except account_state.StateRefused:   # oneself, the first account, or a remote author, whom no warning reaches
+    except account_state.StateRefused:
         raise Exception('not_supported') from None
     return user, row
 
 
 @bp.route('/post/warn', methods=['POST'])
 def warn_post():
+    """Warns a post's author."""
     user, post = _warned(Post, 'post_id')
     return answer({'post_view': shapes.post_view(post_view(post=post, variant=2, user_id=user.id))})
 
 
 @bp.route('/comment/warn', methods=['POST'])
 def warn_comment():
+    """Warns a comment's author."""
     _user, reply = _warned(PostReply, 'comment_id')
     return answer({'comment_view': shapes.comment_view(get_reply(arguments.auth(), {'id': reply.id})['comment_view'])})
 
@@ -265,15 +275,18 @@ def _votes(listed, schema, key: str, target: str):
 
 @bp.route('/post/like/list')
 def post_votes():
+    """Who voted on a post."""
     return _votes(get_post_like_list, ListPostLikesRequest, 'post_likes', 'post_id')
 
 
 @bp.route('/comment/like/list')
 def comment_votes():
+    """Who voted on a comment."""
     return _votes(get_reply_like_list, ListCommentLikesRequest, 'comment_likes', 'comment_id')
 
 
 def _report_kind(report) -> str:
+    """Which of REPORT_KINDS a report is. A report of a comment also names its post, so the comment is asked first."""
     if report.type == REPORT_TYPE_COMMUNITY:
         return 'community'
     if report.suspect_post_reply_id is not None:
@@ -282,6 +295,7 @@ def _report_kind(report) -> str:
 
 
 def _report_view(report, user_id: int) -> dict:
+    """ReportCombinedView of one report, of whatever kind."""
     kind = _report_kind(report)
     if kind == 'post':
         view = post_report_view(alpha_post_report_view(report, report.suspect_post_id, user_id, variant=2))
@@ -296,6 +310,7 @@ def _report_view(report, user_id: int) -> dict:
 
 
 def _integer_arg(name: str) -> int | None:
+    """An optional number of the query; invalid_request for one that is no number."""
     given = request.args.get(name) or ''
     if given and not given.isdigit():
         raise Exception('invalid_request')
@@ -314,7 +329,6 @@ def list_reports():
     community_id, post_id = _integer_arg('community_id'), _integer_arg('post_id')
     if community_id is not None or post_id is not None or not user_access('administer all users', user.id):
         kinds = tuple(kind for kind in kinds if kind != 'private_message')
-    # a community's reports go to the admins who administer users where it is (the admin reports queue's scope)
     domains = domains_for('administer all users', user.id)
     if post_id is not None or (domains is not None and not domains):
         kinds = tuple(kind for kind in kinds if kind != 'community')
@@ -377,7 +391,7 @@ def modlog_view(alpha: dict, list_name: str) -> dict | None:
 @bp.route('/modlog')
 def modlog():
     """PagedResponse<ModlogView>: alpha's modlog, which shows each reader what the web modlog shows them, its lists
-    merged newest first. A cursor is the last entry a page answered (spec §4): each list is read from after it, at
+    merged newest first. A cursor is the last entry a page answered: each list is read from after it, at
     most `limit + 1` entries of each, so no cursor makes a list read more than a page."""
     kind = request.args.get('type_') or 'all'
     before, limit = paging.keyset(), paging.limit(DEFAULT_LIMIT)
@@ -396,12 +410,13 @@ def modlog():
     page = entries[:limit]
     views = [view for _, _, name, row in page if (view := modlog_view(row, name))]
     answered = {'items': views}
-    if len(entries) > limit:   # the last entry this reader was shown: alpha's rules showed them
+    if len(entries) > limit:
         answered['next_page'] = paging.keyset_cursor(datetime.fromisoformat(page[-1][0].rstrip('Z')), page[-1][1])
     return answer(answered)
 
 
 def _person_response(person_id: int, viewer_id: int):
+    """PersonResponse of an account as the viewer sees it."""
     return answer({'person_view': shapes.person_view(user_view(user=person_id, variant=2, user_id=viewer_id))})
 
 

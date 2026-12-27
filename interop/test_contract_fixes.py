@@ -1,5 +1,4 @@
-"""The fixes the Mastodon and PeerTube contracts found, against the real servers (spec 2026-12-11-federation-interop-
-contracts-design.md §3.7, §8):
+"""What the Mastodon and PeerTube contracts ask of PieFed, against the real servers:
 
 - a comment in a local community reaches Mastodon through the community, which announces the comment's id; its edit
   reaches it as the author's Update, and its removal, by its author or by a moderator, as the author's Delete;

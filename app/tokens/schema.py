@@ -1,12 +1,12 @@
-"""The token set format (modern UI spec §5.1, plan P0 task 6): a subset of the W3C Design Tokens Community Group format,
-version 2025.10, so a set exports to and imports from design tools.
+"""The token set format: a subset of the W3C Design Tokens Community Group format, version 2025.10, so a set exports to
+and imports from design tools.
 
-A set is a JSON object of groups. Every token is `{"$type": ..., "$value": ...}` at a path this module names; any
-other key, path or type is refused. The groups:
+A set is a JSON object of groups. Every token is `{"$type": ..., "$value": ...}` at a path this module names; any other
+key, path or type is refused. The groups:
 
 - `color.<role>.light` and `color.<role>.dark`: DTCG colours in sRGB, `{"colorSpace": "srgb", "components": [r, g, b]}`
   with each component in 0..1 (`alpha`, if present, must be 1; `hex` is ignored, the components decide). A set that
-  sets any colour sets every role in both schemes, so its contrast is checked whole (§5.2).
+  sets any colour sets every role in both schemes, so its contrast is checked whole.
 - `type.body`, `type.heading`: `fontFamily`, one of FONTS' names or `asset:<id>`, a font uploaded for the set's owner
   (never a family string: the CSS is ours).
 - `type.scale` (0.875 to 1.25) and `type.line-height` (1.3 to 1.8): `number`.
@@ -21,13 +21,13 @@ import os
 
 SCHEMA_VERSION = 1
 
-# Colour roles. `border` is decorative (a card's hairline: WCAG 1.4.11 does not ask for contrast); `control-border` is
-# the boundary that identifies a form control, and is checked.
+# Colour roles. `border` is a decorative hairline, which WCAG 1.4.11 does not cover; `control-border` identifies a form
+# control, so its contrast is checked.
 ROLES = ('surface', 'surface-raised', 'text', 'text-muted', 'accent', 'accent-text', 'link', 'border',
          'control-border', 'focus', 'danger', 'success', *(f'flair-{n}' for n in range(1, 9)))
 SCHEMES = ('light', 'dark')
 
-# (foreground, background, minimum ratio): WCAG 2.2 AA, 4.5:1 for text and 3:1 for UI components and focus
+# (foreground, background, minimum ratio): WCAG 2.2 AA
 PAIRS = (
     *((fg, bg, 4.5) for fg in ('text', 'text-muted', 'link', 'danger', 'success') for bg in ('surface', 'surface-raised')),
     ('accent-text', 'accent', 4.5),
@@ -35,7 +35,7 @@ PAIRS = (
     *(('text', f'flair-{n}', 4.5) for n in range(1, 9)),
 )
 
-# The fonts a set may name, and the stacks they compile to. The modern UI's own three are served from this site.
+# The fonts a set may name, and the stacks they compile to
 FONTS = {
     'inter': "'Inter', system-ui, sans-serif",
     'source-serif': "'Source Serif 4', Georgia, serif",
@@ -44,7 +44,7 @@ FONTS = {
     'system-serif': "Georgia, 'Times New Roman', serif",
 }
 
-# path -> (DTCG $type, bounds or allowed values)
+# path -> (lowest, highest) allowed
 NUMBERS = {
     ('type', 'scale'): (0.875, 1.25),
     ('type', 'line-height'): (1.3, 1.8),
@@ -59,6 +59,7 @@ FLAGS = (('motion', 'reduce'),)
 
 
 def _defaults() -> dict:
+    """The shipped default set without its description, for the schema's x-defaults."""
     with open(os.path.join(os.path.dirname(__file__), 'default.tokens.json'), encoding='utf-8') as handle:
         data = json.load(handle)
     data.pop('$description', None)
@@ -90,7 +91,6 @@ def json_schema() -> dict:
                                           'required': ['value', 'unit'],
                                           'properties': {'value': {'type': 'number', 'minimum': low, 'maximum': high},
                                                          'unit': {'const': 'px'}}}}}
-    # a shipped font, or one uploaded for the set's owner (P8: `asset:<id>`, checked against their uploads)
     family = {'type': 'object', 'additionalProperties': False, 'required': ['$type', '$value'],
               'properties': {'$type': {'const': 'fontFamily'},
                              '$value': {'anyOf': [{'enum': sorted(FONTS)},
@@ -125,10 +125,9 @@ def json_schema() -> dict:
             'motion': {'type': 'object', 'additionalProperties': False, 'properties': {'reduce': flag}},
             'imagery': {'type': 'object', 'additionalProperties': False, 'properties': {'banner': banner}},
         },
-        # The modern UI's defaults, the layer beneath every set: what a set that leaves a token unset shows
+        # What a set that leaves a token unset shows
         'x-defaults': _defaults(),
-        # What publishing checks beyond the shapes above (§5.2), so a client's check matches the server's at every
-        # threshold: each pair in both schemes
+        # So that a client's contrast check matches the server's at every threshold
         'x-contrast': {
             'algorithm': 'WCAG 2.x relative luminance of 8-bit sRGB (components rounded to the nearest 1/255); '
                          'ratio (L1 + 0.05) / (L2 + 0.05), floored to two decimals before comparing',

@@ -1,8 +1,8 @@
-"""A connection's tokens: sealed at rest, refreshed one at a time (spec §8).
+"""A connection's tokens: sealed at rest, refreshed one at a time.
 
-Bluesky revokes a whole session when a used refresh token is replayed (spec §2), so two workers must never refresh one
-connection at once. The refresh runs holding the connection row (SELECT ... FOR UPDATE), reads the tokens again under
-the lock, since another worker may have refreshed them already, and commits the new ones before anything uses them.
+Bluesky revokes a whole session when a used refresh token is replayed, so two workers must never refresh one connection
+at once. The refresh runs holding the connection row (SELECT ... FOR UPDATE), reads the tokens again under the lock,
+since another worker may have refreshed them already, and commits the new ones before anything uses them.
 """
 from flask_babel import _
 
@@ -18,10 +18,13 @@ REAUTH = 'reauth'
 
 
 def seal_tokens(tokens: dict) -> str:
+    """Tokens encrypted for a connection's row."""
     return seal_with(KEY, tokens)
 
 
 def open_tokens(connection: SocialConnection) -> dict:
+    """A connection's tokens as they are stored, maybe expired: for revoking them or reading what is kept beside them. A
+    call that needs a working token uses `usable_tokens`."""
     return unseal_with(KEY, connection.sealed_tokens)
 
 

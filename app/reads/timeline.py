@@ -1,10 +1,11 @@
-"""Microblog mode's timelines (modern UI plan P2 task 2; spec §4.1, §4.2): Following, Local and Federated, the quiet
-friends lane, self-thread lengths and a reply's ancestors. Built on the shared reads (`post_listing`,
-`comment_listing`), so every block, visibility rule and content filter holds.
+"""Microblog mode's timelines: Following, Local and Federated, the quiet friends lane, self-thread lengths and a reply's
+ancestors. Built on the shared reads (`post_listing`, `comment_listing`), so every block, visibility rule and content
+filter holds.
 
 A timeline is a list of entries, newest first: a post, a reply (a conversation the viewer's people are in), or a
 boost. Each source is ordered by (time, kind, row id) and cut at the cursor, and the page is the top of the sources
-merged, as in app.mastodon.paging. Replies to one post on a page fold into one entry (idea 6)."""
+merged, as in app.mastodon.paging. Replies to one post on a page fold into one entry (idea 6).
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -40,28 +41,37 @@ QUIET_SHOWN = 5
 
 @dataclass
 class Entry:
-    kind: str                       # 'post', 'reply' or 'boost'
-    at: datetime                    # when it reached the timeline: posted, replied or boosted
-    row_id: int                     # the post's, the reply's or the boost's id
+    """One line of a timeline: a post, a reply shown under its root post, or a boost.
+
+    `at` is when it reached the timeline (posted, replied or boosted) and `row_id` the id of the post's, reply's or
+    boost's own row. `tag` is the followed hashtag that brought a post in. `more` holds the other replies from the
+    viewer's people folded into this entry.
+    """
+    kind: str
+    at: datetime
+    row_id: int
     post: Post
     reply: PostReply | None = None
     booster: User | None = None
-    tag: Tag | None = None          # a post Following shows for a hashtag the viewer follows (TD1): the hashtag
-    more: list = field(default_factory=list)   # other replies from the viewer's people, folded into this entry
+    tag: Tag | None = None
+    more: list = field(default_factory=list)
 
     @property
     def key(self) -> tuple:
+        """Its place in the timeline's order: time, then kind, then row id."""
         return self.at, KINDS[self.kind], self.row_id
 
     @property
     def cursor(self) -> str:
+        """The address-bar form of `key`, which `parse_cursor` reads back."""
         return f'{(self.at - EPOCH) // timedelta(microseconds=1)}.{KINDS[self.kind]}.{self.row_id}'
 
 
 @dataclass
 class Timeline:
+    """One page of a timeline. `older` is the cursor of the next, older page, or None at the end."""
     entries: list[Entry]
-    older: str | None       # the cursor of the next, older page; None at the end
+    older: str | None
 
 
 def parse_cursor(raw: str | None) -> tuple | None:
@@ -87,6 +97,7 @@ def _before(column, id_column, kind: int, at: tuple):
 
 
 def _cut(query, column, id_column, kind: int, before, limit: int):
+    """One source's rows for a page: older than the cursor `before`, newest first, at most `limit`."""
     if before is not None:
         query = query.filter(_before(column, id_column, kind, before))
     return query.order_by(None).order_by(desc(column), desc(id_column)).limit(limit)
@@ -101,19 +112,23 @@ def followed_ids(user_id: int) -> tuple[int, ...]:
 
 
 def _microblog_posts():
-    """The lens (§4.1): posts in a microblogs community, local or a peer's."""
+    """The filter every timeline here uses: posts in a microblogs community, local or a peer's."""
     return Post.community_id.in_(select(Community.id).where(Community.kind == COMMUNITY_KIND_MICROBLOGS))
 
 
 def _posts(user, restrictions, listing: Listing):
+    """The posts `listing` shows the viewer, with every block and visibility rule, as a query to narrow further."""
     return post_listing(user, restrictions, listing, KEYSET_PAGES).posts
 
 
 def _muted(user) -> list[int]:
+    """The ids of the people the viewer muted; none when signed out."""
     return muted_ids(user.id) if user else []
 
 
 def _merge(sources: list[list[Entry]], limit: int) -> Timeline:
+    """The page: the newest `limit` entries of all the sources, folded, and the cursor to what is older. Give each
+    source one row more than `limit`, or the page cannot tell that an older one exists."""
     entries = sorted((entry for source in sources for entry in source), key=lambda entry: entry.key, reverse=True)
     older = entries[limit - 1].cursor if len(entries) > limit else None
     return Timeline(_fold(entries[:limit]), older)
@@ -135,8 +150,8 @@ def _fold(entries: list[Entry]) -> list[Entry]:
 
 
 def unfolded(entries: list[Entry]) -> list[Entry]:
-    """A page's entries with each folded reply an entry of its own again, newest first (the owner's C2S read of a
-    timeline lists every one: spec 2026-12-21-c2s-timelines-read-design T4)."""
+    """A page's entries with each folded reply an entry of its own again, newest first (the account owner's C2S read of
+    a timeline lists every one)."""
     replies = [Entry('reply', reply.posted_at or reply.created_at, reply.id, reply.post, reply=reply)
                for entry in entries for reply in entry.more]
     return sorted([*entries, *replies], key=lambda entry: entry.key, reverse=True)
@@ -148,22 +163,22 @@ def _authors(user) -> tuple[int, ...]:
 
 
 def _following_posts(user, restrictions, authors, muted):
-    """Following's posts: the authors' microblog posts the viewer may list."""
-    # a set of authors' listing leaves out whom the viewer blocked, as its replies (comment_listing) and boosts do
+    """Following's posts: the authors' microblog posts the viewer may list. Whom the viewer blocked is left out, as from
+    its replies and boosts."""
     posts = _posts(user, restrictions, Listing(sort='', person_ids=authors, ignore_sticky=True)) \
         .filter(_microblog_posts(), feed_posts_clause())
     return posts.filter(Post.user_id.not_in(muted)) if muted else posts
 
 
 def _followed_tag_ids(user) -> tuple[int, ...]:
-    """The hashtags whose posts Following shows (spec 2026-12-12 TD1): the viewer's followed ones, when they asked for
-    them in their home feed, else none."""
+    """The hashtags whose posts Following shows: the viewer's followed ones, when they asked for them in their home
+    feed, else none."""
     return tuple(sorted(featured.followed_tag_ids(user.id))) if user.home_followed_tags else ()
 
 
 def _tagged_posts(user, restrictions, authors, tag_ids, muted):
-    """Following's hashtag posts (TD1): the microblog posts the viewer may list that carry a hashtag they follow.
-    Those by `authors` are left out, as an author source already brings them."""
+    """Following's hashtag posts: the microblog posts the viewer may list that carry a hashtag they follow. Those by
+    `authors` are left out, as an author source already brings them."""
     posts = _posts(user, restrictions, Listing(sort='', tag_ids=tag_ids, ignore_sticky=True)) \
         .filter(_microblog_posts(), feed_posts_clause(), Post.user_id.not_in(authors))
     return posts.filter(Post.user_id.not_in(muted)) if muted else posts
@@ -185,13 +200,13 @@ def _tag_entries(posts: list[Post], tag_ids: tuple[int, ...]) -> list[Entry]:
 def _following_replies(user, restrictions, authors, muted):
     """Following's replies: the authors' replies in microblog conversations the viewer may list, under a root and a
     parent the viewer may see."""
-    # A conversation entry names its root, so the root must be one the viewer may list: visible, not blocked,
-    # published and not deleted.
+    # A conversation entry names its root, so the root must be one the viewer may list: visible, not blocked, published
+    # and not deleted.
     community_ids = _microblogs_ids()
     roots = _posts(user, restrictions, Listing(sort='', community_ids=community_ids, ignore_sticky=True)) \
         .with_entities(Post.id).order_by(None) if community_ids else select(Post.id).where(Post.id.is_(None))
-    # and a reply to a reply answers someone: one the viewer may not see (its audience, or whom they blocked) is not
-    # theirs to learn of through the answer (Microblog Live, 2026-12-01)
+    # A reply to a reply answers someone: one the viewer may not see (its audience, or whom they blocked) is not theirs
+    # to learn of through the answer
     parent = aliased(PostReply)
     seen_parent = exists().where(parent.id == PostReply.parent_id, visible_to_clause(parent, user.id),
                                  parent.user_id.not_in(restrictions.blocked_person_ids),
@@ -203,9 +218,9 @@ def _following_replies(user, restrictions, authors, muted):
 
 
 def following(user, before: tuple | None = None, limit: int = PAGE) -> Timeline:
-    """The viewer's people, in time order (idea 19: chronological, and it ends): their microblog posts and the
-    viewer's own, their replies in microblog conversations, the posts they boosted, Group posts included (Q3), and,
-    when the viewer asked for them, the microblog posts carrying a hashtag they follow (spec 2026-12-12 TD1)."""
+    """The viewer's people, in time order (chronological, and it ends): their microblog posts and the viewer's own,
+    their replies in microblog conversations, the posts they boosted, Group posts included, and, when the viewer asked
+    for them, the microblog posts carrying a hashtag they follow."""
     restrictions = Restrictions(user.id)
     authors = _authors(user)
     muted = _muted(user)
@@ -246,8 +261,8 @@ def following(user, before: tuple | None = None, limit: int = PAGE) -> Timeline:
 
 
 def _microblogs_ids() -> tuple[int, ...]:
-    """Every domain's local microblogs community's id, the primary's first, without creating one (a read never
-    writes): one shared pool (spec 2026-12-09-per-domain-microblogs-design.md PM5)."""
+    """Every domain's local microblogs community's id, the primary's first, without creating one (a read never writes):
+    one shared pool."""
     return local_microblogs_ids()
 
 
@@ -288,8 +303,8 @@ def live(user, tab: str, post_ids) -> list[Entry]:
 
 
 def _post_sources(user, restrictions, authors, muted) -> list:
-    """Following's post queries with the hashtags each one is for: the authors' (none), and the followed hashtags'
-    when the viewer has them in their feed (TD1)."""
+    """Following's post queries with the hashtags each one is for: the authors' (none), and the followed hashtags' when
+    the viewer has them in their feed."""
     sources = [(_following_posts(user, restrictions, authors, muted), ())]
     if tag_ids := _followed_tag_ids(user):
         sources.append((_tagged_posts(user, restrictions, authors, tag_ids, muted), tag_ids))
@@ -347,8 +362,8 @@ def federated(user, before: tuple | None = None, limit: int = PAGE) -> Timeline:
 
 
 def quiet_friends(user, shown: int = QUIET_SHOWN) -> list[tuple[User, Post]]:
-    """People the viewer follows who post now and then (idea 11), newest first, each with their latest post the viewer
-    may see. Nothing is ranked but recency."""
+    """People the viewer follows who post now and then, newest first, each with their latest post the viewer may see.
+    Nothing is ranked but recency."""
     people = followed_ids(user.id)
     if not people:
         return []
@@ -370,15 +385,16 @@ def quiet_friends(user, shown: int = QUIET_SHOWN) -> list[tuple[User, Post]]:
     return [(people_rows[pid], by_person[pid]) for _, pid in quiet if pid in by_person]
 
 
-THREAD_ROWS = 200   # a self-thread longer than this many of the author's replies is counted to here
+THREAD_ROWS = 200
 
 
 def thread_lengths(posts: list[Post], viewer_id=None) -> dict[int, int]:
-    """For each post with a self-thread, how many notes the viewer may see in it: the post and its author's own
-    replies, each to the one before (idea 6, "Thread · 1 of N"). Posts without one are left out.
+    """For each post with a self-thread, how many notes the viewer may see in it: the post and its author's own replies,
+    each to the one before ("Thread · 1 of N"). Posts without one are left out.
 
     At most THREAD_ROWS replies are read per page of posts, only the author's own and only those the viewer may
-    see."""
+    see.
+    """
     if not posts:
         return {}
     authored = or_(*(and_(PostReply.post_id == post.id, PostReply.user_id == post.user_id) for post in posts))
@@ -398,8 +414,9 @@ def thread_lengths(posts: list[Post], viewer_id=None) -> dict[int, int]:
 
 
 def reply_ancestors(reply: PostReply, viewer_id) -> list[PostReply]:
-    """The replies above `reply`, top-down, that the viewer may see: from its `path` when that is whole, else by
-    walking `parent_id`. A deleted ancestor stays (its place in the conversation does); the template says so."""
+    """The replies above `reply`, top-down, that the viewer may see: from its `path` when that is whole, else by walking
+    `parent_id`. A deleted ancestor stays (its place in the conversation does); the template says so. What the viewer
+    blocked, or what is hidden here, is left out as their own pages leave it."""
     ids = [row_id for row_id in (reply.path or [])[1:-1]]
     found = {row.id: row for row in PostReply.query.filter(PostReply.id.in_(ids))} if ids else {}
     if ids and len(found) == len(ids) and (reply.parent_id is None or ids[-1] == reply.parent_id):
@@ -414,7 +431,6 @@ def reply_ancestors(reply: PostReply, viewer_id) -> list[PostReply]:
             chain.append(parent)
             parent_id = parent.parent_id
         chain.reverse()
-    # what the viewer blocked, or what is hidden here, is left out as their own pages leave it (security review)
     restrictions = Restrictions(viewer_id)
     blocked_people, blocked_instances = set(restrictions.blocked_person_ids), set(restrictions.blocked_instance_ids)
     return [row for row in chain if can_view(row, viewer_id) and not hidden_here(row, signed_in=bool(viewer_id))

@@ -1,11 +1,10 @@
-"""PeerTube's administration, where PieFed's admin pages do the same (owner instruction 2026-11-30; spec
-2026-11-30-peertube-pixelfed-completion §3.5): the users, the registration requests, the reports (abuses) and the
-blocklist of servers. The rest is refused in app.peertube.absent.
+"""PeerTube's administration, where PieFed's admin pages do the same: users, registration requests, reports (abuses),
+the blocklists of accounts and servers and their subscriptions, the video blacklist and watched words; and, to read
+only, deliveries, logs and the site's settings. The rest is refused in app.peertube.absent.
 
 As in app.mastodon.admin, a token needs the admin scopes and reaches no further than the permissions the person holds
 (app.oauth_server.admin_scopes); each route then asks its web page's permission on the row acted on and writes through
-that page's code. PeerTube's own password grant asks for no scope, so its local client's tokens never reach here (spec
-§7 O12).
+that page's code. PeerTube's own password grant asks for no scope, so its local client's tokens never reach here.
 """
 from datetime import datetime, timedelta, timezone
 
@@ -47,10 +46,11 @@ from app.utils import Authorised
 USER_SORTS = {'createdAt': (asc, User.created), '-createdAt': (desc, User.created),
               'username': (asc, User.user_name), '-username': (desc, User.user_name)}
 REGISTRATION_STATES = {0: {'id': 1, 'label': 'Pending'}, 1: {'id': 3, 'label': 'Accepted'}}
-ACCEPTED, REJECTED, PENDING_STATE = 3, 2, 1   # PeerTube's abuse states a moderator sets
+ACCEPTED, REJECTED, PENDING_STATE = 3, 2, 1   # PeerTube's abuse states
 
 
 def _may(permission: str, writing: bool) -> bool:
+    """Whether the token's scopes and the person's permissions both allow `permission`, for a read or a write."""
     return permission in admin_permissions(g.oauth_token.scope, g.oauth_user, writing)
 
 
@@ -61,19 +61,20 @@ def _may_instance_wide(permission: str, writing: bool) -> bool:
 
 
 def _forbidden():
+    """The 403 for lacking the permission."""
     return problem(403, 'forbidden', 'You do not have the right to do this')
 
 
 def _fields() -> dict:
+    """The request's JSON object, or its form when it sent none."""
     body = request.get_json(silent=True)
     return body if isinstance(body, dict) else request.form.to_dict()
 
 
 def _text(value, limit: int = 3000) -> str:
+    """`value` trimmed and cut to `limit`, or '' when it is not text."""
     return value.strip()[:limit] if isinstance(value, str) else ''
 
-
-# Users: the admin users page ('administer all users'), the profile's ban, the users page's delete -------------------
 
 def admin_user(person: User) -> dict:
     """PeerTube's User as its admin sees one: the person's own view (app.peertube.me), with the address the users page
@@ -100,6 +101,8 @@ def admin_users():
 
 
 def _administered(user_id: int, permission: str = 'administer all users', writing: bool = False):
+    """(account, None) for a local account the person administers, or (None, refusal): 403 without the permission, 404
+    for an account out of their reach."""
     if not _may(permission, writing):
         return None, _forbidden()
     person = found_here(User, user_id)
@@ -112,19 +115,20 @@ def _administered(user_id: int, permission: str = 'administer all users', writin
 @bp.route('/api/v1/users/<int:user_id>')
 @signed_in('admin:read')
 def admin_user_one(user_id):
+    """One local account as its admin sees it."""
     person, refusal = _administered(user_id)
     return refusal or jsonify(admin_user(person))
 
 
-USER_ROLE = 2   # PeerTube's role of an account with no role: the only one an API may give (roles are granted on the web)
+USER_ROLE = 2   # PeerTube's role of an account with no role, the only one an API may give
 
 
 @bp.route('/api/v1/users', methods=['POST'])
 @signed_in('admin:write')
 def admin_user_create():
     """The add user page (AddUserForm's rules, app.shared.admin's write), on this storefront's domain, by someone who
-    may add an account there, set up as the page sets one up. PeerTube's role must be User: roles are granted on the web
-    (RB5). Quotas other than unlimited are refused, as PieFed keeps none per account."""
+    may add an account there, set up as the page sets one up. PeerTube's role must be User: roles are granted on the
+    web. Quotas other than unlimited are refused, as PieFed keeps none per account."""
     if not _may('administer all users', True):
         return _forbidden()
     home = next((row for row in creatable_domains(g.oauth_user) if row.id == current_storefront().id), None)
@@ -142,7 +146,7 @@ def admin_user_create():
         'password2': password, 'site_domain': str(home.id or 0), 'ignore_bots': '0', 'hide_nsfw': '1',
         'hide_nsfl': '1',
     }), meta={'csrf': False})
-    form.site_domain.choices = [(home.id or 0, home.domain)]   # 0: an install's synthesised default, as the page's
+    form.site_domain.choices = [(home.id or 0, home.domain)]   # 0: an install's default domain, which has no row
     if not form.validate():
         field, errors = next(iter(form.errors.items()))
         taken = any(word in str(errors[0]).lower() for word in ('exists', 'taken', 'in use'))
@@ -158,11 +162,12 @@ def admin_user_create():
 def admin_user_update(user_id):
     """The admin edit page's change of what PeerTube's edit carries: `emailVerified` (the page's "Email address is
     verified", setting the account up as the page does). The address, the role and the quotas are what they are: a
-    change to any is refused, as the edit page changes none of them."""
+    change to any is refused, as the edit page changes none of them. As on that page, no one changes an account above
+    their own."""
     person, refusal = _administered(user_id, writing=True)
     if refusal:
         return refusal
-    if not may_act_on_user(g.oauth_user, person, 'administer all users'):   # RB6, as the edit page
+    if not may_act_on_user(g.oauth_user, person, 'administer all users'):
         return _forbidden()
     fields = _fields()
     if fields.get('email') not in (None, person.email):
@@ -226,8 +231,6 @@ def admin_user_unblock(user_id):
     return '', 204
 
 
-# Registration requests: the approve registrations page ('approve registrations') --------------------------------------
-
 def registration(row: UserRegistration) -> dict:
     """PeerTube's UserRegistration for an application. A denied one is gone with its account, so none is Rejected."""
     person = row.user
@@ -243,6 +246,7 @@ def registration(row: UserRegistration) -> dict:
 @bp.route('/api/v1/users/registrations')
 @signed_in('admin:read')
 def admin_registrations():
+    """The applications the person may review, newest first unless asked, by PeerTube's search."""
     applied = shared_admin.applications(g.oauth_user) if _may('approve registrations', False) else None
     if applied is None:
         return _forbidden()
@@ -286,11 +290,10 @@ def admin_registration_delete(registration_id):
     return '', 204
 
 
-# Reports: the admin reports queue ('administer all users') -----------------------------------------------------------
-
 def admin_abuse(row: Report) -> dict:
-    """PeerTube's Abuse as its moderators see it: the account that filed it and the account it is about."""
-    reporter = shared_admin.shown_reporter(row)   # none for one hidden here, as the web's queue shows it
+    """PeerTube's Abuse as its moderators see it: the account that filed it and the account it is about. A reporter
+    hidden here is left out."""
+    reporter = shared_admin.shown_reporter(row)
     flagged = db.session.get(User, row.suspect_user_id) if row.suspect_user_id else None
     return {'id': row.id, 'reason': row.description or row.reasons or '', 'predefinedReasons': [],
             'reporterAccount': entities.account(reporter) if reporter is not None else None,
@@ -301,7 +304,7 @@ def admin_abuse(row: Report) -> dict:
             'updatedAt': entities.timestamp(row.updated or row.created_at)}
 
 
-QUEUE_STATES = {'1': 'open', '2': 'ignored', '3': 'resolved'}   # PeerTube's abuse state as the queue's filter
+QUEUE_STATES = {'1': 'open', '2': 'ignored', '3': 'resolved'}
 
 
 @bp.route('/api/v1/abuses')
@@ -327,7 +330,7 @@ def admin_abuse_update(abuse_id):
     report = shared_admin.report_of(g.oauth_user, abuse_id)
     if report is None:
         return not_found()
-    if admin_refusal(g.oauth_user, report) is not None:   # oneself, or an account above them (RB6)
+    if admin_refusal(g.oauth_user, report) is not None:
         return _forbidden()
     fields = _fields()
     state = fields.get('state')
@@ -360,8 +363,6 @@ def admin_abuse_delete(abuse_id):
     delete_report(report, g.oauth_user)
     return '', 204
 
-
-# The server's blocked accounts: the profile's ban of an account, of any server ('ban users') -----------------------
 
 def _named_account(name: str) -> User | None:
     """The account PeerTube's `accountName` names (`name`, or `name@host`), as shown here; nothing is fetched."""
@@ -419,6 +420,7 @@ def admin_account_block():
 @bp.route('/api/v1/server/blocklist/accounts/<account_name>', methods=['DELETE'])
 @signed_in('admin:write')
 def admin_account_unblock(account_name):
+    """The profile's unban of the account named, by its rule."""
     if not _may('ban users', True):
         return _forbidden()
     person = _named_account(account_name)
@@ -431,16 +433,15 @@ def admin_account_unblock(account_name):
     return '', 204
 
 
-# The server blocklist of servers: the federation page's blocklist ('change instance settings') ---------------------
-
 def _may_federate(writing: bool) -> bool:
+    """Whether the person may change the instance's blocklist, which takes the permission instance-wide."""
     return _may('change instance settings', writing) and shared_admin.may_change_federation(g.oauth_user)
 
 
 def server_block(row: BannedInstances) -> dict:
     """PeerTube's ServerBlock: the admin who made it, when the bare name the page keeps names a default-domain
     account, else the first account, which speaks for the instance."""
-    # the page keeps a bare name: the primary domain's account of that name, as NNTP reads a bare name
+    # The page keeps a bare name, read as an account of the primary domain
     by = User.query.filter(User.ap_id.is_(None), User.deleted.is_(False),
                            local_named(User, row.initiator, primary_domain())).first() if row.initiator else None
     return {'byAccount': entities.account(by or db.session.get(User, 1)), 'blockedServer': {'host': row.domain},
@@ -450,6 +451,7 @@ def server_block(row: BannedInstances) -> dict:
 @bp.route('/api/v1/server/blocklist/servers')
 @signed_in('admin:read')
 def admin_server_blocks():
+    """The servers blocked by an admin here, without a subscription's."""
     if not _may_federate(False):
         return _forbidden()
     blocks = shared_admin.instance_blocks()
@@ -479,6 +481,7 @@ def admin_server_block():
 @bp.route('/api/v1/server/blocklist/servers/<domain>', methods=['DELETE'])
 @signed_in('admin:write')
 def admin_server_unblock(domain):
+    """Take a server off the blocklist, as the federation page does."""
     if not _may_federate(True):
         return _forbidden()
     host = normalise_host(domain.strip()) if domain.strip() else ''
@@ -487,8 +490,6 @@ def admin_server_unblock(domain):
     shared_admin.unblock_instance(g.oauth_user, host)
     return '', 204
 
-
-# The video blacklist: a post hidden from the whole site without being deleted (app.shared.site_hidden) -------------
 
 def blacklisted(post: Post) -> dict:
     """PeerTube's VideoBlacklist. Hiding here never withdraws the post from other servers, so `unfederated` is false."""
@@ -500,13 +501,13 @@ def blacklisted(post: Post) -> dict:
 @bp.route('/api/v1/videos/blacklist')
 @signed_in('admin:read')
 def admin_video_blacklist():
-    """The videos hidden from the site in the communities of the domains the person may show them again on, newest
-    first (`sort=createdAt` oldest first), by PeerTube's `search` of their names."""
+    """The videos hidden from the site in the communities of the domains the person may show them again on, newest first
+    (`sort=createdAt` oldest first), by PeerTube's `search` of their names. `type=2`, automatic blocks, lists none."""
     if not _may(site_hidden.PERMISSION, False):
         return _forbidden()
     query = site_hidden.hidden_posts(domains_for(site_hidden.PERMISSION, g.oauth_user.id)).filter(
         Post.type == POST_TYPE_VIDEO)
-    if request.args.get('type') == '2':   # automatic blocks: none is made here (watched words only tag)
+    if request.args.get('type') == '2':
         query = query.filter(false())
     if request.args.get('sort') == 'createdAt':
         query = query.order_by(None).order_by(asc(Post.site_hidden_at), asc(Post.id))
@@ -541,6 +542,7 @@ def _blacklisted_video(video_id) -> Post | None:
 @bp.route('/api/v1/videos/<video_id>/blacklist', methods=['PUT'])
 @signed_in('admin:write')
 def admin_video_blacklist_update(video_id):
+    """Change the reason a hidden video was hidden for."""
     if not _may(site_hidden.PERMISSION, True):
         return _forbidden()
     post = _blacklisted_video(video_id)
@@ -553,6 +555,7 @@ def admin_video_blacklist_update(video_id):
 @bp.route('/api/v1/videos/<video_id>/blacklist', methods=['DELETE'])
 @signed_in('admin:write')
 def admin_video_blacklist_remove(video_id):
+    """Show a hidden video again."""
     if not _may(site_hidden.PERMISSION, True):
         return _forbidden()
     post = _blacklisted_video(video_id)
@@ -562,20 +565,21 @@ def admin_video_blacklist_remove(video_id):
     return '', 204
 
 
-# Server watched words and automatic tags (app.shared.watched_words) ------------------------------------------------
-
 def watched_list(row: WatchedWordList) -> dict:
+    """A list of watched words as PeerTube's."""
     return {'id': row.id, 'listName': row.list_name, 'words': list(row.words), 'subscriptionUrl': None,
             'createdAt': timestamp(row.created_at), 'updatedAt': timestamp(row.updated_at)}
 
 
 def _words_refused(why: watched_words.WordsRefused):
+    """A refused list in PeerTube's shape: 409 for a conflict, else 400."""
     return problem(409 if why.conflict else 400, 'conflict' if why.conflict else 'invalid_request', str(why))
 
 
 @bp.route('/api/v1/watched-words/server/lists')
 @signed_in('admin:read')
 def admin_watched_lists():
+    """The server's lists of watched words."""
     if not _may_instance_wide(watched_words.PERMISSION, False):
         return _forbidden()
     rows = watched_words.lists().all()
@@ -585,6 +589,7 @@ def admin_watched_lists():
 @bp.route('/api/v1/watched-words/server/lists', methods=['POST'])
 @signed_in('admin:write')
 def admin_watched_list_create():
+    """Add a list."""
     if not _may_instance_wide(watched_words.PERMISSION, True):
         return _forbidden()
     fields = _fields()
@@ -598,6 +603,7 @@ def admin_watched_list_create():
 @bp.route('/api/v1/watched-words/server/lists/<int:list_id>', methods=['PUT'])
 @signed_in('admin:write')
 def admin_watched_list_update(list_id):
+    """Change a list's name or words."""
     if not _may_instance_wide(watched_words.PERMISSION, True):
         return _forbidden()
     row = watched_words.find_list(list_id)
@@ -614,6 +620,7 @@ def admin_watched_list_update(list_id):
 @bp.route('/api/v1/watched-words/server/lists/<int:list_id>', methods=['DELETE'])
 @signed_in('admin:write')
 def admin_watched_list_delete(list_id):
+    """Delete a list."""
     if not _may_instance_wide(watched_words.PERMISSION, True):
         return _forbidden()
     row = watched_words.find_list(list_id)
@@ -626,6 +633,7 @@ def admin_watched_list_delete(list_id):
 @bp.route('/api/v1/automatic-tags/server/available')
 @signed_in('admin:read')
 def admin_available_tags():
+    """Every automatic tag a comment or video can carry."""
     if not _may_instance_wide(watched_words.PERMISSION, False):
         return _forbidden()
     return jsonify({'available': watched_words.available_tags()})
@@ -643,15 +651,14 @@ def admin_video_tag_policies():
 @bp.route('/api/v1/automatic-tags/policies/server/videos', methods=['PUT'])
 @signed_in('admin:write')
 def admin_video_tag_policies_update():
+    """Always refused: a tag blocks nothing here."""
     if not _may_instance_wide(watched_words.PERMISSION, True):
         return _forbidden()
     return problem(403, 'forbidden', 'Automatic tags only mark content for review here; a video is hidden by a '
                                      'moderator (the blacklist)')
 
 
-# Every comment on the videos of the person's domains, with its automatic tags (PeerTube's comments list) -------------
-
-TAG_SCAN = 500   # the newest comments a tag filter looks through: the tags are computed, not stored
+TAG_SCAN = 500   # the newest comments a tag filter looks through, as tags are computed, not stored
 
 
 @bp.route('/api/v1/videos/comments')
@@ -698,12 +705,11 @@ def admin_video_comments():
 
 
 def _tagged_comment(reply: PostReply, tags) -> dict:
+    """A comment with the automatic tags `tags` computes for it."""
     entity = owner_comment(reply)
     entity['automaticTags'] = tags(reply.body, reply.body_html)
     return entity
 
-
-# Server blocklist subscriptions: the federation page's defederation subscriptions (app.shared.admin) --------------
 
 def blocklist_subscription(row: DefederationSubscription) -> dict:
     """PeerTube's BlocklistSubscription. A subscription here mutes servers only, never accounts; it keeps no dates of
@@ -718,6 +724,7 @@ def blocklist_subscription(row: DefederationSubscription) -> dict:
 @bp.route('/api/v1/server/blocklist/subscriptions')
 @signed_in('admin:read')
 def admin_blocklist_subscriptions():
+    """The lists of blocked servers this instance subscribes to."""
     if not _may_federate(False):
         return _forbidden()
     rows = shared_admin.defederation_subscriptions()
@@ -749,6 +756,7 @@ def admin_blocklist_subscribe():
 @bp.route('/api/v1/server/blocklist/subscriptions/<int:subscription_id>', methods=['DELETE'])
 @signed_in('admin:write')
 def admin_blocklist_unsubscribe(subscription_id):
+    """Drop a subscription, as the federation page does."""
     if not _may_federate(True):
         return _forbidden()
     row = db.session.get(DefederationSubscription, subscription_id) if subscription_id <= 2 ** 31 - 1 else None
@@ -758,10 +766,7 @@ def admin_blocklist_unsubscribe(subscription_id):
     return '', 204
 
 
-# Read-only views of what the web's admin pages show: the outgoing deliveries (jobs) and every activity (logs) of the
-# Activities page, the admin entries of the modlog (audit logs), and the site profile (custom config) ----------------
-
-LOG_LIMIT = 500   # the most entries one read of the logs answers
+LOG_LIMIT = 500   # the most entries one read answers
 JOB_STATES = {'completed': 'success', 'failed': 'failure', 'active': False, 'waiting': False,
               'delayed': False}
 
@@ -791,9 +796,10 @@ def job(row: ActivityPubLog) -> dict:
 @bp.route('/api/v1/jobs/<any(active, completed, failed, waiting, delayed):_kind>')
 @signed_in('admin:read')
 def admin_jobs(_kind):
-    """The Activities page's outgoing activities, newest first, by PeerTube's state: done ones are completed or
-    failed; none is ever waiting, active or delayed here, as the page keeps only what was sent."""
-    if not _may_instance_wide('change instance settings', False):   # the whole instance's federation log
+    """The Activities page's outgoing activities, newest first, by PeerTube's state: done ones are completed or failed;
+    none is ever waiting, active or delayed here, as the page keeps only what was sent. The log is the whole instance's,
+    so the permission must be held instance-wide."""
+    if not _may_instance_wide('change instance settings', False):
         return _forbidden()
     result = JOB_STATES[_kind]
     rows = ActivityPubLog.query.filter(ActivityPubLog.direction == 'out')
@@ -809,8 +815,9 @@ def admin_jobs(_kind):
 @signed_in('admin:read')
 def admin_logs():
     """The Activities page's entries between `startDate` (by default a day ago) and `endDate`, oldest first, at most
-    500, as PeerTube's log lines: a failure at level error, the rest info. `level=error` keeps the failures."""
-    if not _may_instance_wide('change instance settings', False):   # the whole instance's federation log
+    500, as PeerTube's log lines: a failure at level error, the rest info. `level=error` keeps the failures. The log is
+    the whole instance's, so the permission must be held instance-wide."""
+    if not _may_instance_wide('change instance settings', False):
         return _forbidden()
     start = _moment('startDate', utcnow() - timedelta(days=1))
     end = _moment('endDate', None)
@@ -855,7 +862,7 @@ def admin_custom_config():
     they are changed on the web's admin pages (writing stays refused)."""
     domain = current_storefront()
     if not (_may('change instance settings', False) and
-            user_access('change instance settings', g.oauth_user.id, on=domain)):   # this domain's settings
+            user_access('change instance settings', g.oauth_user.id, on=domain)):
         return _forbidden()
     signup = signup_config()
     return jsonify({

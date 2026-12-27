@@ -1,5 +1,5 @@
 """Pixelfed's admin API (`/api/admin/*`, for the admin screens of Pixelfed's app), mapped onto what PieFed's admin
-pages do (owner instruction 2026-11-30; spec 2026-11-30-peertube-pixelfed-completion §11.4).
+pages do.
 
 As in app.mastodon.admin, a token needs the admin scopes and reaches no further than the permissions the person holds
 (app.oauth_server.admin_scopes); anyone else gets Pixelfed's 404. Each route then asks its web page's permission on
@@ -50,9 +50,9 @@ from app.storefront import current_storefront, domain_base_url, domain_for_host,
     hosted_instance_ids
 from app.utils import Authorised
 
-REPORTS_PAGE, USERS_PAGE, INSTANCES_PAGE, PROFILES_PAGE = 6, 10, 10, 20   # Pixelfed's
-MOST_PAGES = 10_000   # a page number past this lists nothing anyone could page to
-PIXELFED_KINDS = (REPORT_TYPE_USER, REPORT_TYPE_POST, REPORT_TYPE_REPLY)   # a profile's or a status's
+REPORTS_PAGE, USERS_PAGE, INSTANCES_PAGE, PROFILES_PAGE = 6, 10, 10, 20
+MOST_PAGES = 10_000
+PIXELFED_KINDS = (REPORT_TYPE_USER, REPORT_TYPE_POST, REPORT_TYPE_REPLY)
 STATUS_CLASS, PROFILE_CLASS = 'App\\Status', 'App\\Profile'
 REPORT_ACTIONS = ('ignore', 'cw', 'unlist')
 USER_ACTIONS = ('unlisted', 'cw', 'no_autolink', 'refresh_stats', 'verify_email', 'delete')
@@ -66,8 +66,7 @@ NO_FORM = {
     'refresh_stats': "PieFed keeps an account's counts as they change, with nothing to recount",
     'auto_cw': "PieFed does not put an instance's posts behind a content warning",
 }
-# A post's moderation (moderate/post, and a report's cw and unlist): the permission each asks on the post, as the
-# web asks it for the same change (the label form, the removal); never on an admin's post (Pixelfed's rule, RB6)
+# The permission each asks on the post, as the web asks it for the same change (the label form, the removal)
 MARKS = {'cw': 'moderate all communities', 'unlist': 'moderate all communities',
          'mark-unlisted': 'moderate all communities', 'delete': 'remove and restore content',
          'mark-spammer': 'moderate all communities'}
@@ -81,7 +80,8 @@ AT_ADMINS = 'Cannot moderate admin accounts'
 
 def _post_refusal(post: Post, permission: str):
     """Why the person may not moderate `post` with `permission`, as Pixelfed answers it, or None: the token's role
-    must hold it (the admin scopes reach no further), and the person must hold it on the post."""
+    must hold it (the admin scopes reach no further), and the person must hold it on the post. An admin's post is
+    refused to everyone but its author, as Pixelfed has it."""
     if permission not in _held(writing=True):
         return _refused('This action is not allowed', 403)
     if post.author is not None and post.author.is_local() and post.author.is_admin() and \
@@ -93,10 +93,12 @@ def _post_refusal(post: Post, permission: str):
 
 
 def _refused(reason: str, status: int = 422):
+    """An error answer in Pixelfed's shape."""
     return jsonify({'error': reason}), status
 
 
 def _not_found():
+    """The 404 answer, also given to anyone without the permission."""
     return _refused('Record not found', 404)
 
 
@@ -152,12 +154,11 @@ def _cursor_page(query, column, order, per_page: int, path: str, entity, positio
 
 
 def _whole(raw: str) -> int:
+    """A row id of at most ten digits. Raises ValueError for anything else."""
     if not raw.isdigit() or len(raw) > 10:
         raise ValueError(raw)
     return int(raw)
 
-
-# Who reaches it -------------------------------------------------------------------------------------------------------
 
 @bp.route('/api/admin/supported')
 @require_oauth('read')
@@ -165,8 +166,6 @@ def pixelfed_admin_supported():
     """Whether the token reaches administration at all."""
     return jsonify({'supported': True}) if _held() else _not_found()
 
-
-# Reports: the admin reports queue ('administer all users') ------------------------------------------------------------
 
 def _queue(status: str = 'open'):
     """The queue's reports the person may see in `status`, of a profile or a status (a community's or a
@@ -183,6 +182,7 @@ def _kind_of(report: Report) -> str:
 
 
 def _status(row, viewer: User) -> dict:
+    """One status, as the viewer is shown it."""
     return Page(viewer, [row]).statuses([row])[0]
 
 
@@ -252,7 +252,7 @@ def pixelfed_mod_report_handle():
     report = shared_admin.report_of(g.oauth_user, _whole_or_none(raw), 'open')
     if report is None or report.type not in PIXELFED_KINDS:
         return _not_found()
-    if admin_refusal(g.oauth_user, report) is not None:   # oneself, or an account above them (RB6)
+    if admin_refusal(g.oauth_user, report) is not None:  # oneself, or an account above them
         return _refused('This action is not allowed', 403)
     if action == 'ignore':
         ignore_report(report, g.oauth_user)
@@ -272,13 +272,12 @@ def pixelfed_mod_report_handle():
 
 
 def _whole_or_none(raw) -> int | None:
+    """`_whole`, with None for no id."""
     try:
         return _whole(str(raw))
     except ValueError:
         return None
 
-
-# Autospam: PieFed flags none ------------------------------------------------------------------------------------------
 
 @bp.route('/api/admin/autospam/list')
 @require_oauth('read')
@@ -299,8 +298,6 @@ def pixelfed_autospam_handle():
     return _not_found()
 
 
-# Configuration: Pixelfed's config cache, which PieFed has none of ---------------------------------------------------
-
 def _no_config_cache(writing: bool):
     """Pixelfed's configuration screen edits its config cache, which a Pixelfed with it off answers 400; PieFed's
     settings are its admin pages'."""
@@ -312,16 +309,16 @@ def _no_config_cache(writing: bool):
 @bp.route('/api/admin/config')
 @require_oauth('read')
 def pixelfed_admin_config():
+    """The configuration screen, which is refused."""
     return _no_config_cache(False)
 
 
 @bp.route('/api/admin/config/update', methods=['POST'])
 @require_oauth('write')
 def pixelfed_admin_config_update():
+    """A change to the configuration, which is refused."""
     return _no_config_cache(True)
 
-
-# Users: the admin users page's local accounts ('administer all users') ---------------------------------------------
 
 def admin_user(person: User) -> dict:
     """Pixelfed's AdminUser, with personal data only as the web's admin pages show it to the actor for this account
@@ -354,6 +351,7 @@ def moderation(person: User) -> dict:
 
 
 def _local_accounts(writing: bool = False):
+    """The local accounts the users page lists the person, or None when they may not see it."""
     if 'administer all users' not in _held(writing):
         return None
     people = shared_admin.accounts(g.oauth_user)
@@ -403,10 +401,10 @@ def pixelfed_admin_user():
 @bp.route('/api/admin/users/action', methods=['POST'])
 @require_oauth('write')
 def pixelfed_admin_user_action():
-    """`delete` is the users page's delete (never the first account, nor anyone the person may not act on, as the
-    page's RB6 rule has it); `unlisted` and `cw` toggle silenced and sensitized, `verify_email` is the edit page's
-    "Email address is verified" (not while the account's application waits). Never on an admin, as Pixelfed's.
-    PieFed strips no links and keeps its counts as they change: those two are refused."""
+    """`delete` is the users page's delete (never the first account, nor anyone the person may not act on, as the page
+    has it); `unlisted` and `cw` toggle silenced and sensitized, `verify_email` is the edit page's "Email address is
+    verified" (not while the account's application waits). Never on an admin, as Pixelfed's. PieFed strips no links and
+    keeps its counts as they change: those two are refused."""
     if _local_accounts(writing=True) is None:
         return _not_found()
     fields = _fields()
@@ -426,7 +424,7 @@ def pixelfed_admin_user_action():
     if not shared_admin.may_administer(g.oauth_user, person) or person.is_admin():
         return _refused(AT_ADMINS, 400)
     if action == 'verify_email':
-        if pending_application(person):   # its application decides first: checked here, it would skip the queue
+        if pending_application(person):  # its application decides first: checked here, it would skip the queue
             return _refused('Its registration application is still waiting for a decision')
         shared_admin.set_verified(person, True)
         db.session.commit()
@@ -449,8 +447,6 @@ def _toggled(person: User, key: str, value: bool | None):
         return _refused(str(why), 400)
     return None
 
-
-# Profiles: every account the users page lists, local and remote ('administer all users') -------------------------
 
 def admin_profile(person: User) -> dict:
     """Pixelfed's AdminProfile: the account, its domain, and the limits on it as PieFed's states (`moderation`)."""
@@ -533,8 +529,6 @@ def pixelfed_admin_profile_moderate():
     return refused if refused is not None else jsonify(admin_profile(person))
 
 
-# Instances: the instances page ('change instance settings'); a ban is the federation page's blocklist -------------
-
 def _instances(writing: bool = False):
     """The instance rows the instances page lists, none hidden on this storefront, or None when the person may not
     see the page."""
@@ -544,6 +538,7 @@ def _instances(writing: bool = False):
 
 
 def _blocked(domain: str) -> bool:
+    """Whether the federation page's blocklist names the domain."""
     return shared_admin.instance_blocks().filter(BannedInstances.domain == domain).first() is not None
 
 
@@ -589,6 +584,7 @@ def pixelfed_admin_instances():
 
 
 def _instance(raw, writing: bool = False) -> Instance | None:
+    """The row an id names, of those the instances page lists the person, or None."""
     rows = _instances(writing)
     found = _whole_or_none(raw if raw is not None else '')
     return rows.filter(Instance.id == found).first() if rows is not None and found is not None else None
@@ -597,6 +593,7 @@ def _instance(raw, writing: bool = False) -> Instance | None:
 @bp.route('/api/admin/instances/get')
 @require_oauth('read')
 def pixelfed_admin_instance():
+    """One instance."""
     row = _instance(request.args.get('id'))
     return jsonify(admin_instance(row)) if row is not None else _not_found()
 
@@ -620,7 +617,7 @@ def pixelfed_admin_instance_moderate():
         return _not_found()
     if key == 'auto_cw':
         return _refused(NO_FORM[key])
-    if key == 'unlisted':   # the instance edit page's silencing, whose page asks 'manage remote instances' (O23)
+    if key == 'unlisted':  # the page that silences an instance asks this permission too
         if 'manage remote instances' not in _held(writing=True) or \
                 not user_access('manage remote instances', g.oauth_user.id):
             return _refused('This action is not allowed', 403)
@@ -634,8 +631,6 @@ def pixelfed_admin_instance_moderate():
         shared_admin.unblock_instance(g.oauth_user, row.domain)
     return jsonify(admin_instance(row))
 
-
-# Stats: the admin home's counts, each as the person may see its page ---------------------------------------------
 
 @bp.route('/api/admin/stats')
 @require_oauth('read')
@@ -689,6 +684,7 @@ def _days(query, column) -> list[dict]:
 
 
 def _summary(days: list[dict], total: int) -> dict:
+    """One graph of Pixelfed's: the days, the total, and their least, most and sum."""
     counts = [day['count'] for day in days]
     return {'days': days, 'total': total, 'min': min(counts), 'max': max(counts), 'change': sum(counts)}
 
@@ -715,13 +711,12 @@ def pixelfed_admin_instance_stats():
     })
 
 
-# Posts: what the content page could list ('administer communities pages'); a post's moderation as the web's ------
-
-POSTS_PAGE = 30   # Pixelfed's
+POSTS_PAGE = 30
 POST_FILTERS = ('all', 'local', 'remote', 'nsfw', 'unlisted', 'private')
 
 
 def _content_posts(writing: bool = False):
+    """The posts the content page could list the person, or None when they may not see it."""
     if 'administer communities pages' not in _held(writing):
         return None
     return shared_admin.content_posts(g.oauth_user)

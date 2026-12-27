@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# interop/run.sh on another machine's podman: the stack is heavy, and the owner keeps test containers off the laptop.
+# interop/run.sh on another machine's podman, since the stack is heavy.
 #
 #   interop/run_remote.sh apps               the client-app harness (interop/apps/README.md)
 #   interop/run_remote.sh test -k pixelfed   any interop/run.sh command and its arguments
@@ -29,9 +29,9 @@ port=22
 case "$authority" in
     *:*) port=${authority##*:}; authority=${authority%:*} ;;
 esac
+# Runs a command on the podman host, over the connection's own user and port. Never prompts.
 remote() { ssh -p "$port" -o BatchMode=yes "$authority" "$@"; }
 
-# the generated files that survive a re-copy, relative to the checkout
 STATE="interop/.env.interop interop/.env.pixelfed interop/.env.loops interop/.tokens.json interop/.loops_clip.mp4"
 
 echo "Copying this checkout to $REMOTE_PODMAN:~/$REMOTE_INTEROP_DIR..."

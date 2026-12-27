@@ -1,21 +1,31 @@
-// Admin > Roles > the role form (app/templates/admin/role_form.html). The form works without scripts: every
-// permission's domain controls are shown. With scripts:
-// - a permission's domain controls show only while it is granted, and its domain toggles only for "Selected domains";
-// - each group's heading counts what it grants, and grants all or none of it at once;
-// - a search box and a "granted only" switch narrow the list, opening the groups that still show something;
-// - the role-wide domains are applied to every granted permission that can be limited to domains.
-// It finds what it works on by class name alone.
+/**
+ * Admin > Roles > the role form (app/templates/admin/role_form.html). The form works without scripts: every
+ * permission's domain controls are shown. With scripts:
+ *
+ * - a permission's domain controls show only while it is granted, and its domain toggles only for "Selected domains";
+ * - each group's heading counts what it grants, and grants all or none of it at once;
+ * - a search box and a "granted only" switch narrow the list, opening the groups that still show something;
+ * - the role-wide domains are applied to every granted permission that can be limited to domains.
+ *
+ * It finds what it works on by class name alone.
+ */
 
 const HIDDEN = 'd-none';
 
+/** The elements under `root` with class `name`, as an array. */
 function all(root, name) {
     return Array.from(root.querySelectorAll('.' + name));
 }
 
+/** The first element under `root` with class `name`, or null. */
 function first(root, name) {
     return all(root, name)[0] || null;
 }
 
+/**
+ * One permission's row: its controls, its search text, `sync` to show the domain controls its state calls for, and
+ * `reach` to give it a domain choice, which does nothing while it is not granted.
+ */
 export function permissionRow(row) {
     const box = first(row, 'perm-box');
     const scope = first(row, 'perm-scope');
@@ -37,6 +47,7 @@ export function permissionRow(row) {
     return { row, box, select, sync, reach, text: (row.dataset.search || '').toLowerCase() };
 }
 
+/** Wires the whole form and shows the tools that need a script (.role-js). Returns false on a page without it. */
 export function setupRoleForm(document) {
     const form = document.getElementById('role-form');
     if (!form) {
@@ -102,7 +113,7 @@ export function setupRoleForm(document) {
             rows.forEach(row => row.reach(select.value, chosen));
         });
     }
-    all(form, 'role-js').forEach(element => element.classList.remove(HIDDEN));   // the tools need a script
+    all(form, 'role-js').forEach(element => element.classList.remove(HIDDEN));
     counts();
     return true;
 }

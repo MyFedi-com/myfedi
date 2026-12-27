@@ -10,11 +10,13 @@ from app.utils import markdown_to_html, piefed_markdown_to_lemmy_markdown, user_
 
 
 def set_profile_text(user: User, display_name: str | None, note: str | None) -> None:
-    """Each one given replaces the old (an empty name clears it); None leaves it as it was."""
+    """Set `user`'s display name and bio, as the profile page does, and commit. None leaves a field as it was; an empty
+    name clears it.
+    """
     if display_name is not None:
         user.title = display_name or None
     if note is not None:
-        user.about = piefed_markdown_to_lemmy_markdown(note, owner_base(user))   # as the profile page (C3)
+        user.about = piefed_markdown_to_lemmy_markdown(note, owner_base(user))
         user.about_html = markdown_to_html(note, link_base=owner_base(user))
     db.session.commit()
     cache.delete_memoized(user_pronouns)

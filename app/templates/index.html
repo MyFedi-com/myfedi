@@ -19,7 +19,7 @@
             <div id="home_announcement">{{ announcement|safe }}</div>
         {% endif -%}
         {#- Below md the sort and the view filter take a line each: side by side, a signed-in reader's five or six
-            filter buttons ran off a phone's screen. #}
+            filter buttons run off a phone's screen. #}
         <div class="row home_navs">
             <div class="col-12 col-md-6 col-xl-auto pe-md-1">
                 {% include "_home_nav.html" %}
@@ -60,7 +60,8 @@
     </main>
 
     <aside id="side_pane" class="col-12 col-lg-4 side_pane" role="complementary">
-        {#- Each box by name, written in the order and with the boxes this domain shows (app/sidebar.py) #}
+        {#- Each box is rendered into a variable first: sidebar_boxes (app/sidebar.py) writes those this domain shows,
+            in its order. #}
         {% set new_communities_box -%}
         {% if new_communities and len(new_communities) > 0 -%}
         <div id="new_communities_card" class="card">

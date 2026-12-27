@@ -1,4 +1,4 @@
-"""`flask tokens`: the modern UI's token sets from the command line (plan P0 task 6): a domain's set is installed from
+"""`flask tokens`: the modern UI's token sets from the command line: a domain's set is installed from
 a file, and the default set's stylesheet is regenerated from its JSON.
 
 - `flask tokens build-default`: writes app/static/css/modern/tokens.default.css from app/tokens/default.tokens.json.
@@ -16,11 +16,13 @@ from app.tokens import DEFAULT_CSS_PATH, default_css, load, store
 
 
 def domain_instance_id(name: str) -> int | None:
+    """The instance id that owns a hosted domain's set, or None for a domain not hosted here."""
     found = domain_for_host(name)
     return found.instance_id if found is not None else None
 
 
 def register_token_commands(app) -> None:
+    """Add the `flask tokens` group to the app's CLI."""
     @app.cli.group('tokens')
     def tokens():
         """The modern UI's design token sets."""

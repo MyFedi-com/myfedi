@@ -1,3 +1,3 @@
-{#- Notification type 5 (plan P1 task 12; classic user/notifs/5.html). -#}
+{#- A notification of type 5 (NOTIF_FEED): a new post in a feed the member follows. -#}
 {% extends 'ui/modern/user/notifs/_row.html' %}
 {% block detail %}<p class="m-hint">{{ _('New Post in followed feed ') }} <a href="/f/{{ stored_feed_path(notification.targets.feed_link) if notification.targets.feed_link else notification.targets.feed_name }}">{{ notification.targets.feed_name }}</a> / {{ target_link(notification.targets, 'community_name') }}</p>{% endblock %}

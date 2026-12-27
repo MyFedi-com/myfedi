@@ -1,4 +1,4 @@
-{#- Notification type 3 (plan P1 task 12; classic user/notifs/3.html). -#}
+{#- A notification of type 3 (NOTIF_POST): a comment on a post. -#}
 {% extends 'ui/modern/user/notifs/_row.html' %}
 {% from 'ui/modern/user/notifs/_preview.html' import preview with context %}
 {% block heading %}{{ target_link(notification.targets, 'author_user_name') }} {{ _('replied to post') }} <a href="/post/{{ notification.targets.post_id }}">{{ notification.targets.post_title }}</a>{% endblock %}

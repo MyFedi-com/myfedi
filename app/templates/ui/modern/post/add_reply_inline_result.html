@@ -1,5 +1,5 @@
-{#- A reply just made inline (post.add_reply_inline, POST; plan P1 task 8). It replaces the parent's reply slot: an
-    empty slot again, then the new comment, nested under its parent as the thread shows it. -#}
+{#- A reply just made inline (post.add_reply_inline, POST). It replaces the parent's reply slot: an empty slot again,
+    then the new comment, nested under its parent as the thread shows it. -#}
 <div id="reply_to_{{ post_reply.parent_id or post_reply.post_id }}"></div>
 <ol class="m-comments m-new-reply" aria-live="polite">
   {%- with children=[], recently_upvoted_replies=[], recently_downvoted_replies=[] %}{% include 'ui/modern/post/_post_reply_teaser.html' %}{% endwith %}

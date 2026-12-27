@@ -1,11 +1,13 @@
-// The modern chrome's controls that need a script: the colour scheme button, the button that collapses the side
-// menu to icons, closing the site menu, and remembering which side cards the reader closed. Both buttons are drawn hidden and shown here, so with scripts off the
-// page has no control that does nothing (MU1); the site menu is a <details>, which opens and closes without this.
-// The choices are kept in localStorage and applied before paint by modern_prefs.js.
+/**
+ * The modern chrome's controls that need a script: the colour scheme button, the button that collapses the side menu
+ * to icons, closing the site menu, and remembering which side cards the reader closed. Both buttons are drawn hidden
+ * and shown here, so with scripts off the page has no control that does nothing. The choices are kept in
+ * localStorage; modern_prefs.js applies the scheme and the side menu before paint.
+ */
 
 export const SCHEMES = ['auto', 'light', 'dark'];
 
-// The stored scheme: `theme`, shared with the classic UI. Anything but light or dark follows the system.
+/** The stored scheme: `theme`, shared with the classic UI. Anything but light or dark follows the system. */
 export function storedScheme(storage) {
     try {
         const scheme = storage.getItem('theme');
@@ -15,10 +17,12 @@ export function storedScheme(storage) {
     }
 }
 
+/** The scheme after this one, in the order the button goes through them. */
 export function nextScheme(scheme) {
     return SCHEMES[(SCHEMES.indexOf(scheme) + 1) % SCHEMES.length];
 }
 
+/** Keeps a choice; never throws. */
 function store(storage, key, value) {
     try {
         storage.setItem(key, value);
@@ -27,6 +31,7 @@ function store(storage, key, value) {
     }
 }
 
+/** Puts the scheme on the page's root element; 'auto' leaves it to the system. */
 export function applyScheme(root, scheme) {
     if (scheme === 'light' || scheme === 'dark') {
         root.setAttribute('data-scheme', scheme);
@@ -35,7 +40,7 @@ export function applyScheme(root, scheme) {
     }
 }
 
-// The button names the scheme in use; its label is in data-<scheme>.
+/** Makes the button name the scheme in use; its label is in data-<scheme>. */
 function showScheme(button, scheme) {
     const label = button.dataset[scheme];
     button.dataset.choice = scheme;
@@ -43,6 +48,7 @@ function showScheme(button, scheme) {
     button.querySelector('.m-visually-hidden').textContent = label;
 }
 
+/** Shows the scheme button and wires it. Returns false where the page has none. */
 export function setupScheme(document, storage) {
     const button = document.getElementById('m-scheme');
     if (!button) {
@@ -59,6 +65,7 @@ export function setupScheme(document, storage) {
     return true;
 }
 
+/** Whether the side menu was last left collapsed. */
 export function railCollapsed(storage) {
     try {
         return storage.getItem('m-rail') === 'collapsed';
@@ -67,7 +74,10 @@ export function railCollapsed(storage) {
     }
 }
 
-// Collapsed, each link's name is only in its visually hidden text, so a pointer gets it as a tooltip.
+/**
+ * Collapses or opens the side menu. Collapsed, each link's name is only in its visually hidden text, so a pointer
+ * gets it as a tooltip.
+ */
 export function applyRail(document, button, collapsed) {
     const root = document.documentElement;
     if (collapsed) {
@@ -96,6 +106,7 @@ export function applyRail(document, button, collapsed) {
     }
 }
 
+/** Shows the collapse button and wires it. Returns false where the page has none. */
 export function setupRail(document, storage) {
     const button = document.getElementById('m-rail-toggle');
     if (!button) {
@@ -111,7 +122,10 @@ export function setupRail(document, storage) {
     return true;
 }
 
-// The site menu closes on Escape (focus back on its button) and on a click or focus anywhere outside it.
+/**
+ * Closes the site menu on Escape (focus back on its button) and on a click or focus anywhere outside it. It is a
+ * <details>, which opens and closes without this.
+ */
 export function setupMenu(document) {
     const menu = document.getElementById('m-site-menu');
     if (!menu) {
@@ -134,10 +148,10 @@ export function setupMenu(document) {
     return true;
 }
 
-// Side cards whose heading opens and closes them (calm reading §8): each one's state, open or closed, kept in this
-// browser by the card's id, and applied over what the page drew. With scripts off the cards still open and close.
+/** The storage key for the side cards: each one's state, open or closed, by the card's id. */
 export const CARDS_KEY = 'm-side-cards';
 
+/** The stored states, or {} when there are none or they cannot be read. */
 export function storedCards(storage) {
     try {
         const cards = JSON.parse(storage.getItem(CARDS_KEY) || '{}');
@@ -147,6 +161,10 @@ export function storedCards(storage) {
     }
 }
 
+/**
+ * Applies each card's stored state over what the page drew, and keeps each change. With scripts off the cards still
+ * open and close. Returns the number of cards.
+ */
 export function setupSideCards(document, storage) {
     const cards = document.querySelectorAll('details.m-side-fold[data-card]');
     const stored = storedCards(storage);

@@ -1,5 +1,5 @@
-"""Placeholder values that code renders: the lists in the unread notifications email (spec 2026-11-24-admin-messaging
-D8). Called under the recipient's storefront, like the bundled templates they stand in for."""
+"""Placeholder values that code renders: the lists in the unread notifications email. Called under the recipient's
+storefront, like the bundled templates they stand in for."""
 import html
 
 from flask import url_for
@@ -20,10 +20,12 @@ def _items(pairs) -> Value:
 
 
 def _post_url(post) -> str:
+    """Where a post is read on the current storefront: its slug when it has one."""
     return storefront_url() + post.slug if post.slug else url_for('activitypub.post_ap', post_id=post.id, _external=True)
 
 
 def digest_values(user, notifications, posts) -> dict:
+    """The placeholder values of the unread notifications email, for an admin's own wording of it."""
     return {
         'name': Value(user.display_name()),
         'site_name': Value(mail_name(user)),

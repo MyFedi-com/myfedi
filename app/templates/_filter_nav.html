@@ -1,12 +1,12 @@
-{# One icon button nav (spec 2026-10-30 G4). Whole words no longer fit, so each choice is an icon: a plain link (no
-   JavaScript needed), its description as hover text, its name as text for screen readers in place of the icon (which
-   is hidden from them), and the current choice marked for both. `icon` names a Feather glyph (fe-<icon>). The current choice also shows its name as a word from the sm breakpoint up (usability M10); below it,
-   where there is no room, filter_caption says it. #}
+{# The icon button navs of the home, community and people pages, and the caption that says their current choices. Each
+   choice is a plain link, so it works without JavaScript. `filter_link` draws one: `icon` names a Feather glyph
+   (fe-<icon>), the description is its hover text, and the name is its text for screen readers. The current choice
+   also shows its name from the sm breakpoint up; below it, where there is no room, `filter_caption` says it. #}
 {% macro filter_link(href, icon, name, description, current) -%}
 <a href="{{ href }}" class="btn {{ 'btn-primary' if current else 'btn-outline-secondary' }}" rel="nofollow noindex" title="{{ description or name }}"{% if current %} aria-current="page"{% endif %}><span class="fe fe-{{ icon }}" aria-hidden="true"></span><span class="{{ 'filter_label' if current else 'visually-hidden' }}">{{ name }}</span></a>
 {%- endmacro %}
 
-{# `choices`: (href, icon, name, description, current) per choice #}
+{# A row of choices. `choices`: (href, icon, name, description, current) per choice. #}
 {% macro filter_nav(choices, label, classes='') -%}
 <nav class="btn-group filter_nav {{ classes }}" aria-label="{{ label }}">
 {%- for href, icon, name, description, current in choices %}
@@ -29,8 +29,8 @@
 {%- endmacro %}
 
 
-{# The current choices in words, on every screen (usability M10): touch readers never see hover text.
-   `parts`: (name, description) per choice. #}
+{# The current choices in words, on every screen: touch readers never see hover text. `parts`: (name, description) per
+   choice. #}
 {% macro filter_caption(parts, id='') -%}
 <p class="filter_caption small text-body-secondary mb-2"{% if id %} id="{{ id }}"{% endif %}>{{ _('Showing:') }}
 {%- for name, description in parts %}{{ ' ·' if not loop.first }} <strong>{{ name }}</strong> ({{ description }}){% endfor %}</p>

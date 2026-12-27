@@ -1,4 +1,4 @@
-"""The admin scopes of an app's token (owner ruling 2026-11-09): Mastodon's `admin:read` and `admin:write` and their
+"""The admin scopes of an app's token: Mastodon's `admin:read` and `admin:write` and their
 parts map to one RBAC role, which an admin chooses on the misc settings page (`oauth_admin_role_id`; the role named
 Staff until one is chosen). A person is granted them only while holding that role (Admin holds every role's
 permissions); asked by anyone else, they are left out of the token. What they let a token do is never more than the
@@ -23,6 +23,7 @@ def admin_role() -> Role | None:
 
 
 def _holds(user: User, role: Role) -> bool:
+    """Whether `user` has an unexpired grant of `role`."""
     return db.session.query(RoleGrant.id).filter(RoleGrant.user_id == user.id, RoleGrant.role_id == role.id,
                                                  unexpired_grant(RoleGrant.__table__)).first() is not None
 
@@ -45,7 +46,8 @@ def granted(scope: str, user: User | None) -> str:
 
 
 def _role_permissions(role: Role) -> set[str]:
-    if role.built_in:   # Admin holds every permission implicitly (RB2)
+    """Every permission `role` gives. The built-in Admin role stores none, as it holds them all."""
+    if role.built_in:
         return {permission.name for permission in CATALOGUE}
     return {held.permission for held in role.permissions}
 

@@ -1,4 +1,4 @@
-"""Identity: a handle to its DID, a DID to its document, a document to its PDS and handle (spec §4)."""
+"""ATProto identity: a handle to its DID, a DID to its document, a document to its PDS and handle."""
 from urllib.parse import urlencode
 
 from flask import current_app
@@ -9,10 +9,11 @@ from app.connections import Permanent, ServiceError
 from app.connections.http import call
 
 DEFAULT_SERVER = 'https://bsky.social'
-DOCUMENT_BYTES = 64_000     # an identity document from a server someone named: small, or refused
+DOCUMENT_BYTES = 64_000     # an identity document comes from a server someone named: small, or refused
 
 
 def json_of(url: str) -> dict:
+    """The JSON an identity server answers, capped in size; Permanent when it is not JSON."""
     try:
         return call('GET', url, max_bytes=DOCUMENT_BYTES, headers={'Accept': 'application/json'}).json()
     except ValueError:
@@ -36,6 +37,7 @@ def resolve_handle(handle: str) -> str | None:
 
 
 def did_document(did: str) -> dict:
+    """A DID's document, from the PLC directory or, for did:web, its own domain; Permanent for any other method."""
     if did.startswith('did:plc:'):
         plc = current_app.config.get('BLUESKY_PLC_URL') or 'https://plc.directory'
         return json_of(f'{plc}/{did}')
@@ -45,6 +47,7 @@ def did_document(did: str) -> dict:
 
 
 def pds_of(document: dict) -> str:
+    """The https address of the PDS a DID document names; Permanent when it names none."""
     for service in document.get('service') or []:
         if isinstance(service, dict) and str(service.get('id', '')).endswith('#atproto_pds'):
             endpoint = service.get('serviceEndpoint')
@@ -54,6 +57,7 @@ def pds_of(document: dict) -> str:
 
 
 def handle_of(document: dict) -> str | None:
+    """The handle a DID document claims, None when it claims none. A claim only: actors.verified_handle checks it."""
     for alias in document.get('alsoKnownAs') or []:
         if isinstance(alias, str) and alias.startswith('at://'):
             return alias.removeprefix('at://')

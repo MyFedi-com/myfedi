@@ -1,8 +1,7 @@
-"""Media from a Mastodon app (plan W1.3): POST /api/v2/media stores an image through the shared upload
+"""Media from a Mastodon app: POST /api/v2/media stores an image through the shared upload
 (app.shared.upload.process_upload) and answers it processed (200); GET and PUT /api/v1/media/:id read it and set its
 description, DELETE deletes it. Only the uploader reaches an upload. Images only: PieFed takes video and audio with a
-post (spec A13.6).
-"""
+post."""
 import mimetypes
 import os
 
@@ -41,9 +40,9 @@ def _named_by_its_type(upload) -> None:
 
 
 def store_upload(upload) -> File | tuple:
-    """The token's person's upload stored through the shared upload, or the refusal to answer: the shared upload
-    refuses a type it does not take (is_refused_upload), and nothing is taken from someone already over their storage
-    quota, as the website's media library takes nothing then. Pixelfed's stories take theirs this way (ruling S5)."""
+    """The token's person's upload stored through the shared upload, or the refusal to answer: the shared upload refuses
+    a type it does not take (is_refused_upload), and nothing is taken from someone already over their storage quota, as
+    the website's media library takes nothing then. Pixelfed's stories take theirs this way too."""
     if over_storage_quota(g.oauth_user.id):
         return jsonify({'error': 'Validation failed: your storage quota is used up'}), 422
     _named_by_its_type(upload)
@@ -55,6 +54,7 @@ def store_upload(upload) -> File | tuple:
 
 
 def description_text(value) -> str | None:
+    """An image's description as stored: trimmed, cut at ALT_TEXT_MAX, and None for a blank one or for none."""
     return value.strip()[:ALT_TEXT_MAX] or None if isinstance(value, str) else None
 
 
@@ -62,6 +62,7 @@ def description_text(value) -> str | None:
 @bp.route('/api/v1/media', methods=['POST'])
 @require_oauth('write:media')
 def upload_media():
+    """Stores an image, with its description."""
     upload = request.files.get('file')
     if upload is None or not upload.filename:
         return jsonify({'error': 'Validation failed: File is missing'}), 422
@@ -74,6 +75,7 @@ def upload_media():
 
 
 def _own(media_id: int) -> File | None:
+    """The person's own upload `media_id`, or None."""
     found = own_uploads(g.oauth_user.id, [media_id])
     return found[0] if found else None
 
@@ -81,6 +83,7 @@ def _own(media_id: int) -> File | None:
 @bp.route('/api/v1/media/<int:media_id>')
 @require_oauth('write:media')
 def get_media(media_id):
+    """One of the person's own uploads."""
     file = _own(media_id)
     return (jsonify(attachment(file)), 200) if file is not None else (jsonify({'error': 'Record not found'}), 404)
 
@@ -88,6 +91,7 @@ def get_media(media_id):
 @bp.route('/api/v1/media/<int:media_id>', methods=['PUT'])
 @require_oauth('write:media')
 def update_media(media_id):
+    """Sets the description of one of the person's own uploads."""
     file = _own(media_id)
     if file is None:
         return jsonify({'error': 'Record not found'}), 404

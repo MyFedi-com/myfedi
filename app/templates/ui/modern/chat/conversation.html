@@ -5,6 +5,7 @@
 {% from 'ui/modern/_components/layout.html' import side_card with context %}
 {% from 'ui/modern/_components/people.html' import avatar with context %}
 {% set names = conversation.member_names(current_user.id) %}
+{# Conversations as links, by who is in them, the open one marked and an unread one said in words. -#}
 {% macro people(rows) -%}
 <ul class="m-list">
   {%- for row in rows %}

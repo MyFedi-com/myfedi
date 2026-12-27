@@ -1,5 +1,6 @@
-{#- A comment the viewer may not see (D18): post_reply is an app.visibility.RestrictedReply (id, depth, parent_id,
-    post_id). It says only that, and its replies render below as any comment's do (plan P1 task 4). -#}
+{#- A comment the viewer may not see, included wherever a comment tree is drawn. post_reply is an
+    app.visibility.RestrictedReply (id, depth, parent_id, post_id), so there is nothing else to leak. It says only that,
+    and its replies (`children`) render below as any comment's do. -#}
 <li class="m-comment-item" id="comment_{{ post_reply.id }}">
   <p class="m-comment m-comment-restricted m-hint">{{ _('Visible to followers only') }}</p>
 {%- if children %}

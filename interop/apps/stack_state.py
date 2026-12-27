@@ -1,5 +1,5 @@
-"""PieFed's state in the harness stack, taken once the session has seeded it and put back around every test (owner
-ruling H1, 2026-11-12: each test starts from the same clean state, and its teardown removes whatever it changed).
+"""PieFed's state in the harness stack, taken once the session has seeded it and put back around every test:
+each starts from the same clean state, and its teardown removes whatever it changed.
 
 PieFed's state is its database, its Redis (the cache and Celery's queues) and its media and tmp folders. All three are
 reached from the apps-runner: Postgres and Redis over the stack's network, the two folders as the volumes PieFed's
@@ -33,21 +33,26 @@ IDLE_TIMEOUT = 300
 
 
 def _tables(cursor) -> list[str]:
+    """PieFed's tables, by name."""
     cursor.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename")
     return [row[0] for row in cursor.fetchall()]
 
 
 def _sequences(cursor) -> list[str]:
+    """PieFed's sequences, by name."""
     cursor.execute("SELECT sequencename FROM pg_sequences WHERE schemaname = 'public' ORDER BY sequencename")
     return [row[0] for row in cursor.fetchall()]
 
 
 def _redis_databases(client: redis.Redis) -> list[int]:
+    """The numbers of the Redis databases that hold keys."""
     return sorted(int(name[2:]) for name in client.info('keyspace'))
 
 
 @dataclass
 class Snapshot:
+    """What `take` recorded outside the database and the folders: the tables it copied, Redis's keys, and the
+    fingerprint a restore must match. The rest is in the schema SNAPSHOT and under /harness-snapshot."""
     tables: list[str] = field(default_factory=list)
     redis_keys: dict[int, list[tuple[bytes, bytes, int]]] = field(default_factory=dict)   # db -> (key, dump, pttl)
     fingerprint: dict[str, tuple[int, str]] = field(default_factory=dict)

@@ -1,4 +1,4 @@
-"""The OAuth 2 endpoints client apps call (spec docs/superpowers/specs/2026-11-07-mastodon-client-api-design.md §3.1)."""
+"""The OAuth 2 endpoints client apps call, and the settings page where a person sees and ends an app's access."""
 from urllib.parse import parse_qs, urlsplit
 
 from authlib.common.urls import add_params_to_uri
@@ -19,13 +19,16 @@ from app.storefront import current_storefront, domain_base_url, storefront_url
 from app.utils import login_required, render_template
 
 def _refuse(reason: str):
+    """Mastodon's 422 for a registration that does not validate."""
     return jsonify({'error': f'Validation failed: {reason}'}), 422
 
 
 @bp.route('/api/v1/apps', methods=['POST'])
 @limiter.limit('30 per 5 minutes;300 per day', methods=['POST'])
 def register_app():
-    """Mastodon's app registration: open to anyone, as Mastodon's is; the secret is shown here once."""
+    """Mastodon's app registration: open to anyone, as Mastodon's is; the secret is shown here once. An unknown scope is
+    named in the refusal, so the app's developer knows which.
+    """
     fields = request.get_json(silent=True) if request.is_json else request.form
     if not isinstance(fields, dict) and fields is not request.form:
         return _refuse("Name can't be blank")
@@ -41,7 +44,7 @@ def register_app():
         redirect_uris = _redirect_uris(fields.get('redirect_uris'))
         try:
             scope = parse_scope(fields.get('scopes'))
-        except ValueError as unknown:   # named, so an app's developer knows which
+        except ValueError as unknown:
             raise _Invalid(f'Scopes are invalid ({unknown})') from None
     except _Invalid as invalid:
         return _refuse(str(invalid))
@@ -57,7 +60,6 @@ SCOPE_LABELS = {
     'follow': _l('Follow, block and mute people and communities'),
     'push': _l('Receive notifications'),
     'profile': _l('See your profile'),
-    # the granular scopes an ActivityPub client-to-server app asks for (C2S spec 2026-12-18)
     'read:statuses': _l('Read the posts and comments your account can see, and your private messages'),
     'write:statuses': _l('Write, edit and delete your posts, comments and private messages, and boost posts'),
     'read:favourites': _l('See the posts and comments you have upvoted'),
@@ -68,7 +70,6 @@ SCOPE_LABELS = {
     'write:follows': _l('Follow and unfollow people and communities'),
     'read:blocks': _l('See the people, communities, servers and websites you have blocked'),
     'write:blocks': _l('Block and unblock people, communities, servers and websites'),
-    # mutes and keyword filters (C2S stage 27, spec 2026-12-26-c2s-mutes-filters-design §4.5a)
     'read:mutes': _l('See the people you have muted'),
     'write:mutes': _l('Mute and unmute people'),
     'read:filters': _l('See your keyword filters'),
@@ -76,7 +77,6 @@ SCOPE_LABELS = {
     'write:reports': _l('Report posts, comments, conversations, people and communities'),
     'write:accounts': _l('Change your profile and your account\'s settings'),
     'write:media': _l('Upload pictures and other media for your posts and your profile'),
-    # saves (C2S stage 22, spec 2026-12-24-c2s-votes-boosts-saves-design S3)
     'read:bookmarks': _l('See the posts and comments you have saved'),
     'write:bookmarks': _l('Save posts and comments, and unsave them'),
     'admin:read': _l('Read moderation and admin data, as far as your role allows'),
@@ -84,7 +84,6 @@ SCOPE_LABELS = {
     'security:read': _l("Your account's security settings (not given to apps here)"),
     'security:write': _l("Change your account's security settings (not given to apps here)"),
     GPODDER_SCOPE: _l('Sync your podcast subscriptions and listening (an app password)'),
-    # modern UI P6: the theme customizer's
     'tokens': _l('Read and change the themes you may edit: your own, your profile\'s, your communities\', and, '
                  'for an admin, the site\'s'),
     'tokens:read': _l('Read the themes you may edit'),
@@ -94,6 +93,7 @@ APP_PASSWORD_NAME_MAX = 50
 
 
 def _framed_never(response):
+    """`response`, refused inside any frame, so no other site can trick a person into pressing Allow."""
     response.headers['X-Frame-Options'] = 'DENY'
     policy = response.headers.get('Content-Security-Policy')
     response.headers['Content-Security-Policy'] = f"{policy}; frame-ancestors 'none'" if policy \
@@ -132,14 +132,16 @@ def _naming_issuer(response):
 @bp.route('/oauth/authorize', methods=['GET', 'POST'])
 @login_required(csrf=True)
 def authorize():
-    """The person, signed in, allows or denies the app what it asks for. Until the app and its redirect check out,
-    an error is shown here and nobody is sent anywhere."""
+    """The person, signed in, allows or denies the app what it asks for. Until the app and its redirect check out, an
+    error is shown here and nobody is sent anywhere. Admin scopes the person may not hold are shown as withheld, and
+    a client known by its metadata document is shown with its host.
+    """
     try:
         grant = server.get_consent_grant(end_user=current_user)
     except OAuth2Error as error:
         if _registered_redirect(error.redirect_uri):
             return _naming_issuer(server.handle_error_response(None, error))
-        status = 503 if isinstance(error, TemporarilyUnavailable) else 400   # a client's document, not fetched now
+        status = 503 if isinstance(error, TemporarilyUnavailable) else 400   # a client's metadata document not fetched
         return _page('oauth/error.html', status, error=error.description or error.error)
     if request.method == 'POST':
         allowed = 'approve' in request.form
@@ -148,13 +150,12 @@ def authorize():
             return _naming_issuer(response)
         code = parse_qs(urlsplit(response.headers['Location']).query).get('code', [None])[0]
         return _page('oauth/oob.html', code=code, app=grant.client)
-    withheld = not admin_scopes.may_hold(current_user)   # admin scopes asked by someone not holding their role
-    # a scope with no label of its own is shown by its code alone, not twice
+    withheld = not admin_scopes.may_hold(current_user)
     scopes = [(name, SCOPE_LABELS.get(name), withheld and is_admin(name)) for name in grant.request.scope.split()]
     role = admin_scopes.admin_role()
     return _page('oauth/authorize.html', app=grant.client, scopes=scopes, user=current_user,
                  admin_role=role.name if role is not None else None,
-                 client_host=urlsplit(grant.client.client_id).hostname)   # shown for a metadata-document client
+                 client_host=urlsplit(grant.client.client_id).hostname)
 
 
 @bp.route('/oauth/token', methods=['POST'])
@@ -167,6 +168,7 @@ def issue_token():
 @bp.route('/oauth/revoke', methods=['POST'])
 @limiter.limit('60 per 5 minutes;1000 per day', methods=['POST'])
 def revoke_token():
+    """RFC 7009: an app ends its own token."""
     return server.create_endpoint_response('revocation')
 
 
@@ -187,7 +189,7 @@ def authorization_server_metadata():
         'code_challenge_methods_supported': ['S256'],
         'grant_types_supported': ['authorization_code', 'refresh_token', 'client_credentials'],
         'token_endpoint_auth_methods_supported': ['client_secret_basic', 'client_secret_post', 'none'],
-        'client_id_metadata_document_supported': True,   # app.oauth_server.cimd
+        'client_id_metadata_document_supported': True,
     })
 
 
@@ -202,7 +204,7 @@ def authorised_apps():
 @bp.route('/user/settings/apps/passwords', methods=['POST'])
 @login_required(csrf=True)
 def new_app_password():
-    """An app password for gpodder sync (plan W4, ruling G1), named by the person and shown on this answer alone."""
+    """An app password for gpodder sync, named by the person and shown on this answer alone."""
     name = (request.form.get('name') or '').strip()
     if not name or len(name) > APP_PASSWORD_NAME_MAX:
         abort(400, description=_l('An app password needs a name of up to %(max)d characters',
@@ -219,5 +221,6 @@ def new_app_password():
 @bp.route('/user/settings/apps/<int:app_id>/revoke', methods=['POST'])
 @login_required(csrf=True)
 def revoke_app(app_id):
+    """End one app's access to the signed-in person's account."""
     tokens.revoke_app_for(current_user, app_id)
     return redirect(url_for('oauth_server.authorised_apps'))

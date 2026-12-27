@@ -1,7 +1,6 @@
-"""Organizer reward periods, told and followed up (spec 2026-12-17-organizer-referral-reward-design.md D4, OR10; code
-review 2026-12-17): telling the member, whether a reward period follows a subscription, stopping again a renewal the
-member turned back on, and ending the reward periods a refund leaves unpaid for. Apart from `rewards`, which imports
-`core`, so that `core` and `tasks` may import this at the top."""
+"""Organizer reward periods, told and followed up: telling the member, whether a reward period follows a subscription,
+stopping again a renewal the member turned back on, and ending the reward periods a refund leaves unpaid for. Apart from
+`rewards`, which imports `core`, so that `core` and `tasks` may import this at the top."""
 from flask import current_app
 from flask_babel import _, force_locale
 
@@ -17,14 +16,14 @@ from app.utils import get_recipient_language
 GRANTED, NOT_RENEWED, RESTOPPED, WITHDRAWN = 'granted', 'not_renewed', 'restopped', 'withdrawn'
 SUBTYPES = {GRANTED: 'organizer_reward_granted', NOT_RENEWED: 'organizer_reward_ended',
             RESTOPPED: 'organizer_reward_restopped', WITHDRAWN: 'organizer_reward_withdrawn'}
-MAILED = (GRANTED, NOT_RENEWED)   # the others are told by notification alone
+MAILED = (GRANTED, NOT_RENEWED)
 SUBSCRIPTION_PAGE = '/user/settings/subscription'
 
 
 def tell(event: str, user_id: int, subscription_id: int) -> None:
-    """Tell the member, in their language (OR10): a notification, and for GRANTED and NOT_RENEWED an email. What was
-    decided stands whatever happens here: a failure is logged and not tried again, and leaves the next member's telling
-    to go ahead (code review 2026-12-17)."""
+    """Tell the member, in their language: a notification, and for GRANTED and NOT_RENEWED an email. What was decided
+    stands whatever happens here: a failure is logged and not tried again, and leaves the next member's telling to go
+    ahead."""
     try:
         _tell(event, user_id, subscription_id)
     except Exception as error:
@@ -33,6 +32,7 @@ def tell(event: str, user_id: int, subscription_id: int) -> None:
 
 
 def _title(event: str, date: str, needed: int, plan: str) -> str:
+    """The notification's text, in the locale already forced by the caller."""
     if event == GRANTED:
         return _('Your membership is free until %(date)s, because %(num)d of the members you referred are paying.',
                  date=date, num=needed)
@@ -47,14 +47,16 @@ def _title(event: str, date: str, needed: int, plan: str) -> str:
 
 
 def _tell(event: str, user_id: int, subscription_id: int) -> None:
+    """Make and commit the notification, then send the email where the event has one. Only the email's failure is
+    swallowed here."""
     user = db.session.get(User, user_id)
     row = db.session.get(MemberSubscription, subscription_id)
     offer = db.session.get(Offer, row.offer_id)
-    until, needed = row.current_period_end or row.ends_at, threshold()   # a renewal stopped: its cancelled end
+    until, needed = row.current_period_end or row.ends_at, threshold()
     with force_locale(get_recipient_language(user.id)):
         date = until.strftime('%Y-%m-%d')
         title = _title(event, date, needed, offer.title)
-        # author_id is the recipient, as for the delivery alerts: the API's schema requires an author
+        # The recipient is the author too: the API's schema requires one
         db.session.add(Notification(title=title[:150], url=SUBSCRIPTION_PAGE, user_id=user.id, author_id=user.id,
                                     notif_type=NOTIF_DEFAULT, subtype=SUBTYPES[event], targets={'gen': '0'}))
         user.unread_notifications = (user.unread_notifications or 0) + 1
@@ -84,8 +86,8 @@ def reward_follows(row: MemberSubscription) -> bool:
 
 def stop_again(kind: str, reference: str) -> None:
     """A renewal the reward stopped, which the member turned back on at the provider (Stripe's billing portal), while a
-    reward period follows: stopped again, so nothing is charged for time the reward covers, and the member told why
-    (code review 2026-12-17). A ProviderError is the caller's to retry."""
+    reward period follows: stopped again, so nothing is charged for time the reward covers, and the member told why. A
+    ProviderError is the caller's to retry."""
     row = MemberSubscription.query.filter_by(provider_kind=kind, provider_reference=reference, status='active').first()
     if row is None or row.reward_stopped_at is None or not reward_follows(row):
         db.session.commit()
@@ -98,8 +100,8 @@ def stop_again(kind: str, reference: str) -> None:
 
 
 def withdraw_rewards(row: MemberSubscription) -> list[tuple[str, int, int]]:
-    """A refund ended `row` (at once, refund policy 2026-12-18): the reward periods following it in its group end now
-    too, as the period they followed is no longer paid for (code review 2026-12-17). In the caller's transaction; who to tell, once it is committed."""
+    """A refund ended `row` (at once): the reward periods following it in its group end now too, as the period they
+    followed is no longer paid for. In the caller's transaction; who to tell, once it is committed."""
     offer = db.session.get(Offer, row.offer_id) if row.offer_id is not None else None
     if offer is None:
         return []

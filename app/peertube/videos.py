@@ -1,6 +1,6 @@
-"""PeerTube's videos, their comments, video search and the instance config (spec 2026-11-09-peertube-read-api-design
-§3, §3.2, §3.4). Every list of posts is the read layer's for a signed-out reader (app.reads), narrowed to the videos
-(V1); a video or a thread asked by id is found only if that same reader may read it."""
+"""PeerTube's videos, their comments, video search and the instance config. Every list of posts is the read layer's for
+a signed-out reader (app.reads), narrowed to the videos; a video or a thread asked by id is found only if that same
+reader may read it."""
 from flask import g, jsonify, request
 from sqlalchemy import desc, false, func, or_
 
@@ -28,23 +28,25 @@ SORTS = {
     '-publishedAt': (desc(Post.posted_at),),
     '-createdAt': (desc(Post.posted_at),),
     'publishedAt': (Post.posted_at,),
-    '-views': (desc(Post.view_count), desc(Post.posted_at)),   # app.shared.views
+    '-views': (desc(Post.view_count), desc(Post.posted_at)),
 }
 
 
 @bp.errorhandler(BadRequest)
 def _bad_request(_error):
+    """A malformed argument anywhere on the blueprint is a 400."""
     return error(400, 'Bad request')
 
 
 def videos(listing: Listing, sort: str | None = None):
-    """The videos `listing` names, as the request's sort orders them and its window pages them."""
+    """The videos `listing` names, as the request's sort orders them and its window pages them. `isLive=true` lists
+    none, as PieFed has no live streams."""
     posts = post_listing(entities.viewer(), Restrictions(entities.viewer_id()), listing, KEYSET_PAGES).posts.filter(
         entities.playable_clause())
-    if request.args.get('isLocal', '').lower() == 'true':   # the local feed domains' (app.storefront)
+    if request.args.get('isLocal', '').lower() == 'true':
         posts = posts.filter(Post.instance_id.in_(local_feed_instance_ids()))
     order = SORTS.get(sort or request.args.get('sort', '-publishedAt'), SORTS['-publishedAt'])
-    if request.args.get('isLive', '').lower() == 'true':   # PieFed has no live streams
+    if request.args.get('isLive', '').lower() == 'true':
         posts = posts.filter(false())
     return paged(posts.order_by(*order, desc(Post.id)), entities.video)
 
@@ -56,9 +58,8 @@ UNLIMITED = -1   # PeerTube's quota for no limit
 
 @bp.route('/api/v1/config')
 def config():
-    """The instance as PeerTube's apps read it. Every field the official app requires is here (spec
-    2026-11-09-peertube-login-design §2), each feature PieFed has not got (live, imports, plugins, captions) answered
-    as switched off."""
+    """The instance as PeerTube's apps read it. Every field the official app requires is here, each feature PieFed has
+    not got (live, imports, plugins) answered as switched off."""
     domain = current_storefront()
     image = {'size': {'max': IMAGE_MAX_BYTES}, 'extensions': IMAGE_EXTENSIONS}
     return jsonify({
@@ -110,12 +111,14 @@ def config_about():
 @bp.route('/api/v1/videos')
 @signed_in(optional=True)
 def list_videos():
+    """Every video this reader is listed here."""
     return videos(Listing(sort='', ignore_sticky=True))
 
 
 @bp.route('/api/v1/videos/<video_id>')
 @signed_in(optional=True)
 def get_video(video_id):
+    """One video whole, its files included."""
     post = find_video(video_id)
     return jsonify(entities.video(post, whole=True)) if post is not None else not_found()
 
@@ -123,6 +126,7 @@ def get_video(video_id):
 @bp.route('/api/v1/videos/<video_id>/description')
 @signed_in(optional=True)
 def video_description(video_id):
+    """A video's whole description, which lists cut short."""
     post = find_video(video_id)
     return jsonify({'description': post.body or ''}) if post is not None else not_found()
 
@@ -130,7 +134,7 @@ def video_description(video_id):
 @bp.route('/api/v1/videos/<video_id>/captions')
 @signed_in(optional=True)
 def video_captions(video_id):
-    """The video's caption tracks (modern UI P3 task 6), each a cleaned WebVTT file at the web's own address."""
+    """The video's caption tracks, each a cleaned WebVTT file at the web's own address."""
     post = find_video(video_id)
     if post is None:
         return not_found()
@@ -145,6 +149,7 @@ def video_captions(video_id):
 @bp.route('/api/v1/videos/<video_id>/chapters')
 @signed_in(optional=True)
 def video_chapters(video_id):
+    """A video's chapters."""
     post = find_video(video_id)
     if post is None:
         return not_found()
@@ -154,10 +159,9 @@ def video_chapters(video_id):
 @bp.route('/api/v1/videos/<video_id>/storyboards')
 @signed_in(optional=True)
 def video_storyboards(video_id):
+    """Always empty: no storyboard is made."""
     return jsonify({'storyboards': []}) if find_video(video_id) is not None else not_found()
 
-
-# comments (§3.2)
 
 def _thread(post: Post) -> list[dict]:
     """The post's readable replies as a tree: deleted ones, and any whose parent is not shown, left out."""
@@ -168,12 +172,14 @@ def _thread(post: Post) -> list[dict]:
 
 
 def _descendants(entry: dict):
+    """Every reply below a tree entry."""
     for child in entry['replies']:
         yield child['comment']
         yield from _descendants(child)
 
 
 def comment_entity(entry: dict, post: Post, thread_id: int) -> dict:
+    """A reply_tree entry as PeerTube's comment, its replies counted and not carried."""
     reply = entry['comment']
     below = list(_descendants(entry))
     return {'id': reply.id, 'threadId': thread_id, 'inReplyToCommentId': reply.parent_id, 'videoId': post.id,
@@ -185,6 +191,7 @@ def comment_entity(entry: dict, post: Post, thread_id: int) -> dict:
 
 
 def _branch(entry: dict, post: Post, thread_id: int) -> dict:
+    """A tree entry with every reply below it, as PeerTube's thread."""
     return {'comment': comment_entity(entry, post, thread_id),
             'children': [_branch(child, post, thread_id) for child in entry['replies']]}
 
@@ -203,6 +210,7 @@ def _sorted_threads(threads: list[dict], sort: str) -> list[dict]:
 @bp.route('/api/v1/videos/<video_id>/comment-threads/')   # PeerTube's app asks with the slash
 @signed_in(optional=True)
 def comment_threads(video_id):
+    """The top-level comments of a video."""
     post = find_video(video_id)
     if post is None:
         return not_found()
@@ -216,6 +224,7 @@ def comment_threads(video_id):
 @bp.route('/api/v1/videos/<video_id>/comment-threads/<int:thread_id>')
 @signed_in(optional=True)
 def comment_thread(video_id, thread_id):
+    """One top-level comment and all its replies."""
     post = find_video(video_id)
     if post is None:
         return not_found()
@@ -249,9 +258,8 @@ def comment_replies(video_id, comment_id):
                     'data': [_branch(child, post, thread_id) for child in children[start:start + count]]})
 
 
-# search (§3.4)
-
 def _tags() -> list[str]:
+    """The tags asked for, repeated, bracketed or joined by commas; at most five."""
     named = request.args.getlist('tagsOneOf') + request.args.getlist('tagsOneOf[]')
     return [tag.strip().lower().lstrip('#') for value in named for tag in value.split(',') if tag.strip()][:5]
 
@@ -259,6 +267,7 @@ def _tags() -> list[str]:
 @bp.route('/api/v1/search/videos')
 @signed_in(optional=True)
 def search_videos():
+    """The videos whose post matches the search, and which carry one of the tags when any are asked."""
     query = request.args.get('search', '').strip()[:256]
     listing = Listing(sort='', ignore_sticky=True, query=query)
     posts = post_listing(entities.viewer(), Restrictions(entities.viewer_id()), listing, KEYSET_PAGES).posts.filter(
@@ -266,7 +275,7 @@ def search_videos():
     if tags := _tags():
         posts = posts.filter(Post.tags.any(Tag.name.in_(tags) & (Tag.banned == False)))
     order = SORTS.get(request.args.get('sort', '-publishedAt'), SORTS['-publishedAt'])
-    if request.args.get('isLive', '').lower() == 'true':   # PieFed has no live streams
+    if request.args.get('isLive', '').lower() == 'true':
         posts = posts.filter(false())
     return paged(posts.order_by(*order, desc(Post.id)), entities.video)
 
@@ -280,6 +289,7 @@ def listable_communities(query):
 @bp.route('/api/v1/search/video-channels')
 @signed_in(optional=True)
 def search_channels():
+    """The channels whose name or title contains the text, most followed first; none for no text."""
     start, count = entities.window()
     text = request.args.get('search', '').strip()[:256].lower()
     if not text:
@@ -294,6 +304,7 @@ def search_channels():
 @bp.route('/api/v1/search/video-playlists')
 @signed_in(optional=True)
 def search_playlists():
+    """Always empty: no playlist is kept."""
     return entities.empty()
 
 
@@ -307,10 +318,12 @@ def server_following():
 @bp.route('/api/v1/video-playlists')
 @signed_in(optional=True)
 def list_playlists():
+    """Always empty: no playlist is kept."""
     return entities.empty()
 
 
 @bp.route('/api/v1/video-playlists/<int:playlist_id>')
 @signed_in(optional=True)
 def get_playlist(playlist_id):
+    """Always 404: no playlist is kept."""
     return not_found()

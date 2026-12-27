@@ -1,5 +1,5 @@
-"""Reading a token set from a request body: the token set API's and a preview's live patches (modern UI P6). Its own
-module, so app.tokens.preview need not import the API, which imports the routes."""
+"""Reading a token set from a request body: the token set API's and a preview's live patches. Its own module, so
+app.tokens.preview need not import the API, which imports the routes."""
 from __future__ import annotations
 
 import json
@@ -22,4 +22,5 @@ def _body():
 
 
 def _failed(failures: list[str]):
+    """The 422 answer that names each failure."""
     return jsonify({'failures': failures}), 422

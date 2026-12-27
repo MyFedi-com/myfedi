@@ -1,3 +1,5 @@
+{# Reminds a member that a prepaid subscription, which does not renew by itself, is about to end
+   (send_prepaid_reminder). -#}
 <p>{{ _('Hello %(name)s,', name=user.display_name()) }}</p>
 <p>{% if days_left > 1 %}{{ ngettext('Your subscription %(plan)s runs out in %(num)d day, on %(date)s. It does not renew by itself.', 'Your subscription %(plan)s runs out in %(num)d days, on %(date)s. It does not renew by itself.', days_left, plan=plan, date=ends.strftime('%Y-%m-%d')) }}{% elif days_left == 1 %}{{ _('Your subscription %(plan)s runs out tomorrow, %(date)s. It does not renew by itself.', plan=plan, date=ends.strftime('%Y-%m-%d')) }}{% else %}{{ _('Your subscription %(plan)s runs out today, %(date)s. It does not renew by itself.', plan=plan, date=ends.strftime('%Y-%m-%d')) }}{% endif %}</p>
 <p>{{ _('Renew it now to keep everything it gives you. Any time you have left carries over, so renewing early costs you nothing.') }}</p>

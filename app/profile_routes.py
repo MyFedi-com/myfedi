@@ -1,7 +1,8 @@
-"""Profile customization's routes (modern UI plan P4), on the `ui` blueprint: pinning posts, and reordering pins.
+"""Profile customization's routes, on the `ui` blueprint: pinning posts, reordering pins, and the featured section.
 
-Every change is the signed-in person's own profile, checked again here (the templates only hide what one cannot do),
-and federates the profile again (an Update of the Person carries its `featured` collection)."""
+Every change is the signed-in person's own profile, checked again here (the templates only hide what one cannot do). A
+change of pins federates the profile again (an Update of the Person carries its `featured` collection).
+"""
 from __future__ import annotations
 
 from flask import abort, flash, redirect, url_for
@@ -21,6 +22,7 @@ _PG_INT_MAX = 2 ** 31 - 1
 
 
 def _post(post_id: int) -> Post:
+    """The post, or a 404. Its callers check what the person may do with it."""
     post = db.session.get(Post, post_id) if 0 < post_id <= _PG_INT_MAX else None
     if post is None:
         abort(404)
@@ -33,10 +35,13 @@ def _post(post_id: int) -> Post:
 @validation_required
 @approval_required
 def pin_post(post_id: int):
+    """Pin one of the person's own posts to their profile, up to PINS_MAX. The person's row is locked first, so two pins
+    at once cannot both pass the cap.
+    """
     post = _post(post_id)
     if not pinnable(post, current_user):
         abort(403)
-    lock_person(current_user)   # two pins at once cannot both pass the cap (security review)
+    lock_person(current_user)
     pins = pins_of(current_user)
     if any(pin.post_id == post.id for pin in pins):
         return render_template('user/_pin_state.html', post=post, pinned=True)
@@ -53,6 +58,7 @@ def pin_post(post_id: int):
 @fragment_or_back(to_post)
 @login_required
 def unpin_post(post_id: int):
+    """Unpin a post. One that is not pinned is no error."""
     post = _post(post_id)
     pin = ProfilePin.query.filter_by(user_id=current_user.id, post_id=post.id).first()
     if pin is not None:
@@ -65,6 +71,7 @@ def unpin_post(post_id: int):
 @bp.route('/user/pins/<int:pin_id>/<direction>', methods=['POST'])
 @login_required
 def move_pin(pin_id: int, direction: str):
+    """Move a pin one place up or down, then back to the profile form."""
     if direction not in ('up', 'down'):
         abort(404)
     pins = pins_of(current_user)
@@ -75,8 +82,6 @@ def move_pin(pin_id: int, direction: str):
         flash(_('That pin cannot move that way.'))
     return redirect(url_for('user.edit_profile', actor=current_user.link()) + '#pins')
 
-
-# --- the featured section (task 7)
 
 import re   # noqa: E402
 
@@ -91,6 +96,7 @@ _POST_ADDRESS = re.compile(r'(?:^|/post/)(\d{1,10})(?:[/?#].*)?$')
 
 
 def _edit_page():
+    """Back to the featured section of the profile form."""
     return redirect(url_for('user.edit_profile', actor=current_user.link()) + '#featured')
 
 
@@ -112,13 +118,14 @@ def _feature_target(kind: str, value: str):
         return None
     model = Community if kind == 'community' else Feed
     row = model.query.filter(named_by_actor(model, name)).first()
-    # one answer for what does not exist and what the person may not see: a name confirms nothing
+    # One answer for what does not exist and what the person may not see: a name confirms nothing
     return (row.id, None) if visible_target(kind, row, current_user) else None
 
 
 @bp.route('/user/features', methods=['POST'])
 @login_required
 def add_feature():
+    """Add an item to the end of the person's featured section, up to FEATURES_MAX."""
     kind = request.form.get('kind', '')
     title = (request.form.get('title') or '').strip()[:TITLE_MAX]
     if kind not in FEATURE_KINDS:
@@ -142,6 +149,7 @@ def add_feature():
 
 
 def _own_feature(feature_id: int) -> ProfileFeature:
+    """The signed-in person's featured item, or a 404 for anybody else's."""
     feature = db.session.get(ProfileFeature, feature_id) if 0 < feature_id <= _PG_INT_MAX else None
     if feature is None or feature.user_id != current_user.id:
         abort(404)
@@ -151,6 +159,7 @@ def _own_feature(feature_id: int) -> ProfileFeature:
 @bp.route('/user/features/<int:feature_id>/delete', methods=['POST'])
 @login_required
 def delete_feature(feature_id: int):
+    """Remove an item from the person's featured section."""
     db.session.delete(_own_feature(feature_id))
     db.session.commit()
     return _edit_page()
@@ -159,6 +168,7 @@ def delete_feature(feature_id: int):
 @bp.route('/user/features/<int:feature_id>/<direction>', methods=['POST'])
 @login_required
 def move_feature(feature_id: int, direction: str):
+    """Move a featured item one place up or down."""
     if direction not in ('up', 'down'):
         abort(404)
     _own_feature(feature_id)

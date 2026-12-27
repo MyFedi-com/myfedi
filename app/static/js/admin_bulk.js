@@ -1,6 +1,12 @@
-// Bulk actions in the admin lists (app/templates/admin/_bulk.html): the "Select all on this page" box ticks or
-// clears every row's box in its form, and follows them as they are ticked by hand. Without scripts each row's box
-// still works alone. The boxes are named `ids`, or as the toggle's data-bulk-name says.
+/**
+ * Bulk actions in the admin lists (app/templates/admin/_bulk.html): the "Select all on this page" box. Without
+ * scripts each row's box still works alone.
+ */
+
+/**
+ * Makes each toggle tick or clear every row's box in its form, and follow them as they are ticked by hand. The boxes
+ * are named `ids`, or as the toggle's data-bulk-name says. Returns the number of toggles.
+ */
 export function setupBulkSelect(document) {
     const toggles = document.querySelectorAll('input[data-bulk-all]');
     toggles.forEach((toggle) => {

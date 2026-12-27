@@ -49,7 +49,7 @@ from app.constants import MICROBLOGS_COMMUNITY_NAME, SUBSCRIPTION_NONMEMBER, SUB
     POST_STATUS_PUBLISHED, POST_TYPE_VIDEO, INVITE_MEMBERS_ONLY, INVITE_MODS_ONLY, INVITE_OWNER_ONLY, POST_TYPE_GALLERY, \
     POST_TYPE_IMAGE, VISIBILITY_PUBLIC, VISIBILITY_UNLISTED
 import app.extensions as app_pkg
-# The module, not the name: app.storefront reads SiteDomain from this module (import cycle: storefront)
+# The module, not the name: app.storefront reads SiteDomain from this module.
 import app.storefront as storefront
 import app.local_only as local_only
 import app.email_address as email_address
@@ -76,7 +76,7 @@ def federation_base(obj) -> str:
     `federation_urls.object_base` returns this (that module imports this one)."""
     for actor in (obj.author, obj.community):
         if actor is not None and actor.is_local():
-            return storefront.federating_base(actor.home_domain())   # a local-only domain's: the primary's
+            return storefront.federating_base(actor.home_domain())  # a local-only domain's: the primary's
     return storefront.domain_base_url(storefront.primary_domain())
 
 
@@ -89,7 +89,7 @@ def media_local_path(post) -> str | None:
     if media_of(post) is None or not post.is_local() or not isinstance(post.url, str):
         return None
     name = ''
-    # the post's domain names a new upload (plan C3); one stored before that is on SERVER_URL
+    # the post's domain names a new upload; an older one is on SERVER_URL
     for base in (federation_base(post), current_app.config['SERVER_URL']):
         prefix = base + served_path(MEDIA_DIRECTORY) + '/'
         if post.url.startswith(prefix):
@@ -109,7 +109,7 @@ def is_local_url(url) -> bool:
     """True when `url` is on the primary domain: SERVER_URL itself, or SERVER_URL then '/' (a bare prefix would match
     https://piefed.example.evil.com).
 
-    The primary domain only, on purpose (plan C3): it backs User/Community/Feed.is_local. Use `is_hosted_url` for
+    The primary domain only, on purpose: it backs User/Community/Feed.is_local. Use `is_hosted_url` for
     any hosted domain's URL, and `storefront.is_federating_url` for federation's inbound "is it ours"."""
     base = current_app.config['SERVER_URL']
     return isinstance(url, str) and (url == base or url.startswith(base + '/'))
@@ -126,13 +126,13 @@ def _hosted_bases() -> tuple[str, ...]:
 
 
 def is_hosted_url(url) -> bool:
-    """`is_local_url` for any hosted domain: a post, comment or private message is named on its owner's domain
-    (plan C3)."""
+    """`is_local_url` for any hosted domain: a post, comment or private message is named on its owner's domain."""
     return is_local_url(url) or (isinstance(url, str) and
                                  any(url == base or url.startswith(base + '/') for base in _hosted_bases()))
 
 
 def votes_cast_key(user_id: int) -> str:
+    """The redis key counting the votes `user_id` cast today."""
     return f'votes_cast_{date.today()}_{user_id}'
 
 
@@ -166,20 +166,19 @@ def recent_ai_detections(user_id: int, detection: dict, now: float) -> list:
     with onion_store_optional():
         redis = request_redis()
         redis.zadd(redis_key, {json.dumps(detection): now})
-        redis.zremrangebyscore(redis_key, 0, now - 86400)   # entries older than 24h
+        redis.zremrangebyscore(redis_key, 0, now - 86400)
         if is_onion_request():
             # the onion store's tally is gone after a day, not only when the user posts again
             redis.expire(redis_key, 86400)
         detections = redis.zrange(redis_key, 0, -1) + read_other_store(
-            lambda other: other.zrangebyscore(redis_key, now - 86400, '+inf'), [])   # not pruned there: read-only
+            lambda other: other.zrangebyscore(redis_key, now - 86400, '+inf'), [])  # not pruned there: read-only
     return detections
 
 
 def ai_verdict(response):
-    """The AI-detection endpoint's answer as `(detection_result, confidence)`, or None when it is not usable (D1331).
+    """The AI-detection endpoint's answer as `(detection_result, confidence)`, or None when it is not usable.
 
-    A `bool` confidence is refused: `True` is an `int` and would count as certainty.
-    """
+    A `bool` confidence is refused: `True` is an `int` and would count as certainty."""
     try:
         payload = response.json()
     except Exception:
@@ -196,11 +195,9 @@ def ai_verdict(response):
 
 
 def adjust_domain_post_count(post, delta):
-    """Move `Domain.post_count` by `delta` for the domain this post's url belongs to, never below 0 (D1362).
+    """Move `Domain.post_count` by `delta` for the domain this post's url belongs to, never below 0.
 
-    No nightly job recounts domains, and the domain page's feed link and the feed's ETag both depend on the count.
-    """
-    # saves a SELECT for the many posts that have no url
+    No nightly job recounts domains, and the domain page's feed link and the feed's ETag both depend on the count."""
     if not post.domain_id:
         return
     domain = db.session.get(Domain, post.domain_id)
@@ -210,13 +207,12 @@ def adjust_domain_post_count(post, delta):
 
 
 def markdown_source(document, require_media_type=True):
-    """The markdown a peer offered in an object's `source`, or None if it offered none usable (D1346).
+    """The markdown a peer offered in an object's `source`, or None if it offered none usable.
 
-    `source` is optional in ActivityPub and its shape is the peer's choice. On None, callers use the HTML in
-    `content`. An empty string is markdown the peer really sent, so it is returned.
+    `source` is optional in ActivityPub and its shape is the peer's choice. On None, callers use the HTML in `content`.
+    An empty string is markdown the peer really sent, so it is returned.
 
-    `require_media_type=False` also accepts a `source` with no `mediaType`, for a caller with no HTML to fall back
-    to.
+    `require_media_type=False` also accepts a `source` with no `mediaType`, for a caller with no HTML to fall back to.
     """
     if not isinstance(document, dict):
         return None
@@ -231,12 +227,11 @@ def markdown_source(document, require_media_type=True):
 
 
 def s3_object_is_referenced_elsewhere(url, file_id=None, post_id=None):
-    """Whether any row other than this one still names the bucket object `url` names (D1343).
+    """Whether any row other than this one still names the bucket object `url` names.
 
-    A peer can put this instance's S3 URL in its own post, and cross-posts share a `Post.url`, so deleting one row
-    must not take the file from the others. Compared by the key each value resolves to (`s3_key_from_url`), as one
-    object's URL has many spellings.
-    """
+    A peer can put this instance's S3 URL in its own post, and cross-posts share a `Post.url`, so deleting one row must
+    not take the file from the others. Compared by the key each value resolves to (`s3_key_from_url`), as one object's
+    URL has many spellings."""
     key = s3_key_from_url(url)
     if key is None:
         return False
@@ -273,7 +268,7 @@ def _local_owners(file_ids) -> dict[int, set[int]]:
              select(User.cover_id, User.id).where(User.cover_id.in_(file_ids), User.instance_id.in_(hosted)),
              select(Post.image_id, Post.user_id).where(Post.image_id.in_(file_ids), Post.user_id.in_(local_users)),
              select(post_file.c.file_id, Post.user_id).join(Post, Post.id == post_file.c.post_id).where(
-                 post_file.c.file_id.in_(file_ids), Post.user_id.in_(local_users)),   # a local post's album
+                 post_file.c.file_id.in_(file_ids), Post.user_id.in_(local_users)),
              select(PostReply.image_id, PostReply.user_id).where(PostReply.image_id.in_(file_ids),
                                                                  PostReply.user_id.in_(local_users))]
     for model in (Community, Feed):
@@ -349,8 +344,8 @@ def local_file_is_referenced_elsewhere(path: str, file_id: int, in_s3: bool = Fa
     """Whether a record other than File `file_id`, our upload at `path` (with `in_s3`, a bucket key), keeps that file.
 
     Kept by a File naming it by a path only we write, or by another record of the uploader's own (`_local_owners`).
-    Another account's reference does not keep it, nor a peer's. An upload no account owns is kept by any locally
-    owned record."""
+    Another account's reference does not keep it, nor a peer's. An upload no account owns is kept by any locally owned
+    record."""
     written, by_url, authors, unsure = _records_naming(path, file_id, in_s3=in_s3)
     if unsure or written:
         return True
@@ -392,6 +387,7 @@ class FullTextSearchQuery(Query):
     """A legacy Query with `.search()`, through SQLAlchemy-Searchable's module-level search()."""
 
     def search(self, search_query, vector=None, regconfig=None, sort=False):
+        """Narrows the query to the rows whose search vector matches `search_query`."""
         return fulltext_search(self, search_query, vector=vector, regconfig=regconfig, sort=sort)
 
 
@@ -444,9 +440,10 @@ class Instance(db.Model):
     popular = db.Column(db.Boolean, default=True)  # New communities from here have their popular flag set
     active_6mo = db.Column(db.Integer, default=0)
     active_1mo = db.Column(db.Integer, default=0)
-    signature_format = db.Column(db.String(16), nullable=False, server_default='cavage')  # S5: 'cavage' or 'rfc9421', learned by double-knocking
+    # 'cavage' or 'rfc9421', learned by double-knocking
+    signature_format = db.Column(db.String(16), nullable=False, server_default='cavage')
     # The server's own actor (Lemmy's site actor, Mastodon's /actor) and its key, learned when it signed a fetch under
-    # secure mode (spec 2026-12-10-secure-mode-instance-signers-design.md). Never a User: it stands for the server.
+    # secure mode. Never a User: it stands for the server.
     server_actor_id = db.Column(db.String(512))
     server_actor_public_key = db.Column(db.Text)
     server_actor_key_at = db.Column(db.DateTime)
@@ -629,9 +626,8 @@ conversation_member = db.Table('conversation_member',
                                db.Column('user_id', db.Integer, db.ForeignKey('user.id')),
                                db.Column('conversation_id', db.Integer, db.ForeignKey('conversation.id')),
                                db.Column('joined', db.Boolean, default=True),
-                               # each member's own (spec 2026-11-10-pixelfed-app-design §6): 'active', or 'request'
-                               # until a recipient who does not follow the sender accepts or answers; hidden until the
-                               # next message; muted (no notifications)
+                               # each member's own: 'active', or 'request' until a recipient who does not follow the
+                               # sender accepts or answers; hidden until the next message; muted (no notifications)
                                db.Column('state', db.String(10), nullable=False, default='active',
                                          server_default='active'),
                                db.Column('hidden', db.Boolean, nullable=False, default=False, server_default='false'),
@@ -640,8 +636,7 @@ conversation_member = db.Table('conversation_member',
                                )
 
 
-# a message's pictures, in order (W1.4b2, spec 2026-11-10-pixelfed-app-design §6): uploaded first, or a peer's
-# attachment; deleted with the message
+# a message's pictures, in order: uploaded first, or a peer's attachment; deleted with the message
 chat_message_file = db.Table('chat_message_file',
                              db.Column('chat_message_id', db.Integer,
                                        db.ForeignKey('chat_message.id', ondelete='CASCADE')),
@@ -726,8 +721,8 @@ post_file = db.Table('post_file', db.Column('post_id', db.Integer, db.ForeignKey
                       db.Column('weight', db.Integer),
                       db.PrimaryKeyConstraint('post_id', 'file_id')
                       )
-# A post_file row of this weight is not part of the album: it remembers a gallery image an Update brought
-# that matched a blocked image, so an unchanged album is recognised and not rebuilt (and rehashed) every time
+# A post_file row of this weight is not part of the album: it remembers a gallery image an Update brought that matched a
+# blocked image, so an unchanged album is recognised and not rebuilt (and rehashed) every time.
 GALLERY_BLOCKED_WEIGHT = -1  # any other weight (even none) is an album image
 
 
@@ -751,7 +746,7 @@ class File(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     file_path = db.Column(db.String(255))
     # True when our server wrote the file at file_path. Set only by the code that writes the file, never from what a
-    # peer, an API caller or a form supplies (follow-up F3).
+    # peer, an API caller or a form supplies.
     file_written_by_us = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
     file_name = db.Column(db.String(255))
     width = db.Column(db.Integer)
@@ -759,22 +754,21 @@ class File(db.Model):
     alt_text = db.Column(db.String(ALT_TEXT_MAX))
     source_url = db.Column(db.String(1024))
     thumbnail_path = db.Column(db.String(255))
-    # The same for thumbnail_path (follow-up F3). False on older rows: a path shaped like our thumbnailer's is no
-    # proof.
+    # The same for thumbnail_path. False on older rows: a path shaped like our thumbnailer's is no proof.
     thumbnail_written_by_us = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
     thumbnail_width = db.Column(db.Integer)
     thumbnail_height = db.Column(db.Integer)
     hash = db.Column(BIT(256), index=True)
     # True once our resizer failed to copy a peer's image. Feeds then show no preview rather than load the peer's
-    # original, which may be many megabytes (usability L1); the post page still loads it.
+    # original, which may be many megabytes; the post page still loads it.
     local_copy_failed = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
 
     user = db.relationship('User', lazy='dynamic', secondary=user_file)
 
     @staticmethod
     def _origin(canonical: bool, base: str | None = None) -> str:
-        """Where a local file is served from: `base` when given (the domain federating it, plan C3), else the
-        visitor's storefront, or with `canonical` the federation origin, for what a peer receives (spec §3.4)."""
+        """Where a local file is served from: `base` when given (the domain federating it), else the visitor's
+        storefront, or with `canonical` the federation origin, for what a peer receives."""
         if base is not None:
             return base
         return storefront.canonical_url() if canonical else storefront.storefront_url()
@@ -838,8 +832,7 @@ class File(db.Model):
                 return ''
         if self.thumbnail_path.startswith('http'):
             return self.thumbnail_path
-        # image paths must include fqdn (not just starting with /) because apps need
-        # to make a request from outside
+        # with the fqdn, not just a leading /, because apps request it from outside
         return f"{self._origin(canonical, base)}{served_path(self.thumbnail_path)}"
 
     def thumb_width(self):
@@ -857,9 +850,9 @@ class File(db.Model):
         return ''
 
     def is_image(self):
-        # `thumbnail_url()` falls back to `source_url`, which a peer or an API client supplied. For a `javascript:`
-        # URL the path is whatever follows the colon, so an extension proves nothing; `admin/media.html` gates a link
-        # on this (D1409).
+        # `thumbnail_url()` falls back to `source_url`, which a peer or an API client supplied. For a `javascript:` URL
+        # the path is whatever follows the colon, so an extension proves nothing; `admin/media.html` gates a link on
+        # this.
         common_image_extensions = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.tiff', '.webp', '.avif', '.svg+xml',
                                    '.svg+xml; charset=utf-8']
         url = self.thumbnail_url()
@@ -871,12 +864,11 @@ class File(db.Model):
 
     @staticmethod
     def local_path_for_url(url: str):
-        """The file this URL names on this server's disk, or None if it names none (D1324).
+        """The file this URL names on this server's disk, or None if it names none.
 
-        A peer supplies `source_url`, so the host must equal this server's (SERVER_NAME, or a hosted domain's
-        origin), the path is unquoted before it is resolved (`%2e%2e` is `..`), and the result must be inside the
-        media folders: inside `app/` would let a peer name the application's own code.
-        """
+        A peer supplies `source_url`, so the host must equal this server's (SERVER_NAME, or a hosted domain's origin),
+        the path is unquoted before it is resolved (`%2e%2e` is `..`), and the result must be inside the media folders:
+        inside `app/` would let a peer name the application's own code."""
         try:
             parsed = urlparse(url)
             if parsed.hostname != current_app.config['SERVER_NAME'] and \
@@ -890,7 +882,8 @@ class File(db.Model):
             if not candidate.startswith(media_root + os.sep):
                 return None
             return candidate
-        except ValueError:   # a peer's URL that urlparse cannot read ('https://[abc/x.png'), or a NUL in its path
+        # a peer's URL that urlparse cannot read ('https://[abc/x.png'), or a NUL in its path
+        except ValueError:
             return None
 
     def wrote_its_source(self) -> bool:
@@ -925,7 +918,7 @@ class File(db.Model):
 
     def _left_on_disk(self, path: str) -> None:
         """Log a local file that a delete left in place: the caller may blank the record, and an admin may still
-        need to find an abusive original and remove it by hand (final re-review N-M3)."""
+        need to find an abusive original and remove it by hand."""
         current_app.logger.info(f'delete_from_disk: File {self.id} left {path} on disk: its record cannot prove the '
                                 f'file is ours to remove')
 
@@ -933,22 +926,21 @@ class File(db.Model):
         """Remove this record's files from disk or the bucket, and purge the CDN copies of any of ours.
 
         A file named by `source_url` goes only when our upload code wrote it (`wrote_its_source`) and no record that
-        keeps it still names it (`local_file_is_referenced_elsewhere`); a moderation or admin purge (`purge`) skips
-        the second test, never the first. `file_path` and `thumbnail_path` follow `_may_remove_written`.
+        keeps it still names it (`local_file_is_referenced_elsewhere`); a moderation or admin purge (`purge`) skips the
+        second test, never the first. `file_path` and `thumbnail_path` follow `_may_remove_written`.
 
-        `cache_urls`, when given, receives the URLs to purge, so a caller deleting many files flushes once (D1350).
-        `purge_cdn=False` skips the CDN.
-        """
+        `cache_urls`, when given, receives the URLs to purge, so a caller deleting many files flushes once.
+        `purge_cdn=False` skips the CDN."""
         purge_from_cache = []
         s3_files_to_delete = []
         if self.file_path:
             s3_key = s3_key_from_url(self.file_path) if _store_files_in_s3() else None
-            if s3_key:   # the bucket follows the disk's rule: only a record that is ours removes it (N-I1)
+            if s3_key:  # the bucket follows the disk's rule: only a record that is ours removes it
                 if self._may_remove_written(s3_key, in_s3=True, written_by_us=self.file_written_by_us):
                     s3_files_to_delete.append(s3_key)
                 purge_from_cache.append(self.file_path)
             else:
-                # purged even when the local file is already gone: an edge may still hold it (D1349)
+                # purged even when the local file is already gone: an edge may still hold it
                 written = self._in_the_media_folders(self.file_path)
                 if written and os.path.isfile(written):
                     if self._may_remove_written(written, written_by_us=self.file_written_by_us):
@@ -968,7 +960,7 @@ class File(db.Model):
                 purge_from_cache.append(self.thumbnail_path)
             else:
                 written = self._in_the_media_folders(self.thumbnail_path)
-                if written and os.path.isfile(written):  # D1349, as above
+                if written and os.path.isfile(written):
                     if self._may_remove_written(written, written_by_us=self.thumbnail_written_by_us):
                         try:
                             os.unlink(written)
@@ -979,18 +971,18 @@ class File(db.Model):
                 purge_from_cache.append(
                     self.thumbnail_path.replace('app/', f"{current_app.config['SERVER_URL']}/"))
         if self.source_url:
-            # a peer writes `source_url`, so naming an object in our bucket is no proof this row owns it (D1343)
+            # a peer writes `source_url`, so naming an object in our bucket is no proof this row owns it
             s3_key = s3_key_from_url(self.source_url) if _store_files_in_s3() else None
-            if s3_key:   # as on disk (N-I1): only our upload's record, and only while nothing keeps the object
+            # as on disk: only our upload's record, and only while nothing keeps the object
+            if s3_key:
                 if self.wrote_its_source() and not _too_vague(s3_key) and \
                         (purge or not local_file_is_referenced_elsewhere(s3_key, self.id, in_s3=True)):
                     s3_files_to_delete.append(s3_key)
                 purge_from_cache.append(self.source_url)
             elif self.source_url.startswith('http'):
-                # None for anything that is not a file of ours (D1324)
                 local_path = self.local_path_for_url(self.source_url)
                 if local_path:
-                    purge_from_cache.append(self.source_url)   # whoever wrote it, as at BASE: the edge refetches
+                    purge_from_cache.append(self.source_url)  # whoever wrote it: the edge refetches
                     # only our upload's record removes it, purge or not: a peer or a typed URL can name anyone's file
                     if self.wrote_its_source() and not _too_vague(local_path):
                         if purge or not local_file_is_referenced_elsewhere(local_path, self.id):
@@ -1006,7 +998,7 @@ class File(db.Model):
             purge_from_cache.append(f"{current_app.config['SERVER_URL']}/media/jpeg/{self.id}.jpg")
             try:
                 os.unlink(jpeg_rendition_path(self.id))
-            except FileNotFoundError:   # another worker removed it first (D1349's race)
+            except FileNotFoundError:  # another worker removed it first
                 ...
 
         if len(s3_files_to_delete) > 0:
@@ -1092,7 +1084,7 @@ def flush_cdn_cache_task(to_purge: Union[str, List[str]]):
                     }
 
             if body:
-                # Cloudflare's purge_cache takes at most 30 files per request and answers 400 for more (D1351).
+                # Cloudflare's purge_cache takes at most 30 files per request and answers 400 for more.
                 batches = [{'purge_everything': True}] if 'purge_everything' in body \
                     else [{'files': body['files'][index:index + 30]}
                           for index in range(0, len(body['files']), 30)]
@@ -1122,8 +1114,8 @@ class Topic(db.Model):
 
     def path(self):
         return_value = [self.machine_name]
-        # `seen` ends the walk when topics name each other in a cycle: the form refuses new ones (D1307), but a
-        # database can already hold one (D1308).
+        # `seen` ends the walk when topics name each other in a cycle: the form refuses new ones, but a database can
+        # already hold one.
         seen = {self.id}
         parent_id = self.parent_id
         while parent_id is not None and parent_id not in seen:
@@ -1151,8 +1143,8 @@ class Community(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'))
     name = db.Column(db.String(256), index=True)
     title = db.Column(db.String(256))
-    kind = db.Column(db.String(20), nullable=False, server_default='discussion')   # COMMUNITY_KIND_*
-    podcast_category = db.Column(db.String(64))   # APPLE_PODCAST_CATEGORIES; read by a podcast's feed (§4.5)
+    kind = db.Column(db.String(20), nullable=False, server_default='discussion')  # COMMUNITY_KIND_*
+    podcast_category = db.Column(db.String(64))  # APPLE_PODCAST_CATEGORIES
     description = db.Column(db.Text)  # markdown
     description_html = db.Column(db.Text)  # html equivalent of above markdown
     theme = db.Column(db.String(20), default='')
@@ -1166,7 +1158,7 @@ class Community(db.Model):
     nsfl = db.Column(db.Boolean, default=False)
     ai_generated = db.Column(db.Boolean, default=False, index=True)
     instance_id = db.Column(db.Integer, db.ForeignKey('instance.id'), index=True)
-    site_domain_id = db.Column(db.Integer, db.ForeignKey('site_domain.id'))  # the hosted domain it belongs to; NULL for remote rows
+    site_domain_id = db.Column(db.Integer, db.ForeignKey('site_domain.id'))  # NULL for remote rows
     low_quality = db.Column(db.Boolean, default=False)  # upvotes earned in low quality communities don't improve reputation
     created_at = db.Column(db.DateTime, default=utcnow)
     last_active = db.Column(db.DateTime, default=utcnow)
@@ -1175,9 +1167,9 @@ class Community(db.Model):
     content_retention = db.Column(db.Integer, default=-1)
     topic_id = db.Column(db.Integer, db.ForeignKey('topic.id'), index=True)
     default_layout = db.Column(db.String(15))
-    default_sort = db.Column(db.String(25))   # the modern page's sort when the URL names none (modern UI P5)
-    default_mode = db.Column(db.String(12))   # community, microblog or tube: how its page lists posts (P5)
-    appearance = db.Column(JSONB)   # header style, banner alt and focal point, sidebar order (app/community_look.py)
+    default_sort = db.Column(db.String(25))  # the modern page's sort when the URL names none
+    default_mode = db.Column(db.String(12))  # community, microblog or tube
+    appearance = db.Column(JSONB)  # its shape: app/community_look.py
     default_post_type = db.Column(db.String(15))
     posting_warning = db.Column(db.String(512))
     posting_warning_override = db.Column(db.String(512))
@@ -1293,8 +1285,8 @@ class Community(db.Model):
     def display_name(self) -> str:
         if self.ap_id is None:
             return self.title
-        if has_request_context() and g.get('_plain_hide_domains'):   # app.plain_names.HIDE_DOMAINS_FLAG: a web page
-            return self.title                                         # for a reader without instance details
+        if has_request_context() and g.get('_plain_hide_domains'):  # app.plain_names.HIDE_DOMAINS_FLAG
+            return self.title
         return f"{self.title}@{self.ap_domain}"
 
     def link(self) -> str:
@@ -1311,7 +1303,7 @@ class Community(db.Model):
         else:
             return f"!{self.ap_id.lower()}"
 
-    @cache.memoize(timeout=300, make_name=shaped_memo_name)   # CommunityMember rows, each with its User
+    @cache.memoize(timeout=300, make_name=shaped_memo_name)  # CommunityMember rows, each with its User
     def moderators(self):
         return CommunityMember.query.filter((CommunityMember.community_id == self.id) &
                                             (or_(
@@ -1369,8 +1361,8 @@ class Community(db.Model):
         else:
             return False
 
-    # A local community with no stored URL is named on its home domain (plan C3). home_domain, not owner_base:
-    # is_local reads profile_id, so asking whether the community is local here would never return.
+    # A local community with no stored URL is named on its home domain. home_domain, not owner_base: is_local reads
+    # profile_id, so asking whether the community is local here would never return.
     def profile_id(self):
         retval = self.ap_profile_id if self.ap_profile_id else \
             f"{storefront.domain_base_url(self.home_domain())}/c/{self.name}"
@@ -1385,9 +1377,8 @@ class Community(db.Model):
         return self.ap_id is None or is_local_url(self.profile_id())
 
     def is_gone(self) -> bool:
-        """A remote Group whose home server deleted it, as verified there (delete_remote_group; interop C1 item
-        10). It stays readable and searchable, but nothing is posted, replied, voted, joined or delivered there.
-        There is no undelete."""
+        """A remote Group whose home server deleted it, as verified there (delete_remote_group). It stays readable and
+        searchable, but nothing is posted, replied, voted, joined or delivered there. There is no undelete."""
         return self.ap_deleted_at is not None
 
     def local_url(self):
@@ -1432,7 +1423,6 @@ class Community(db.Model):
             {'community_id': self.id, 'type': NOTIF_COMMUNITY}).scalars())
 
 
-    # instances that have users which are members of this community. (excluding every hosted instance)
     def following_instances(self, include_dormant=False, mod_hosts_only=False) -> List[Instance]:
         # The membership-derived instance ids are cached; dormant/gone_forever are checked fresh on every call
         instance_ids = _community_following_instance_ids(self.id, mod_hosts_only)
@@ -1463,11 +1453,10 @@ class Community(db.Model):
         return 'gifs' in self.name
 
     def scale_by(self) -> int:
-        """The boost this community's posts get in `ranking_scaled`: 0 to 4, bigger for a smaller community, so a
-        large one does not drown the feed.
+        """The boost this community's posts get in `ranking_scaled`: 0 to 4, bigger for a smaller community, so a large
+        one does not drown the feed.
 
-        At one subscriber or none it returns the largest boost without the cached query (D1378).
-        """
+        At one subscriber or none it returns the largest boost without the cached query."""
         if self.subscriptions_count <= 1:
             return 4
         largest_community = _large_community_subscribers()
@@ -1487,7 +1476,7 @@ class Community(db.Model):
 
     def flair_tag_id(self, flair, base_if_remote: str) -> str:
         """The `lemmy:CommunityTag` id of one of this community's flairs: on the community's own domain when it is
-        ours (plan C3), else on `base_if_remote`, the domain of whoever names our copy of it."""
+        ours, else on `base_if_remote`, the domain of whoever names our copy of it."""
         if self.is_local():
             return f'{storefront.domain_base_url(self.home_domain())}/c/{self.name}/tag/{flair.id}'
         return f'{base_if_remote}/c/{self.link()}/tag/{flair.id}'
@@ -1496,7 +1485,7 @@ class Community(db.Model):
         result = []
 
         if version == 1:
-            default_base = storefront.domain_base_url(storefront.primary_domain())   # a remote community's: as before C3
+            default_base = storefront.domain_base_url(storefront.primary_domain())  # a remote community has no home domain here
             for flair in self.flair:
                 result.append({'type': 'lemmy:CommunityTag',
                             'id': self.flair_tag_id(flair, default_base),
@@ -1519,11 +1508,10 @@ class Community(db.Model):
         return result
 
     def delete_dependencies(self):
-        # its token set and history go with it (modern UI P5; the owner columns name no foreign key), and its uploads,
-        # files and all (P8)
+        # its token set, history and uploads: the owner columns name no foreign key
         db.session.query(TokenSet).filter_by(owner_kind='community', owner_id=self.id).delete()
         for asset in db.session.query(TokenAsset).filter_by(owner_kind='community', owner_id=self.id):
-            db.session.delete(asset)   # its file goes once this commits (app.tokens.assets, a delete event)
+            db.session.delete(asset)  # its file goes once this commits (app.tokens.assets, a delete event)
         cache_urls = []
         for rss_feed in self.rss_feeds:
             rss_feed.delete_dependencies()
@@ -1564,8 +1552,8 @@ def _holds_built_in_role(user_id: int, version: int) -> bool:
 
 
 class RoleGrant(db.Model):
-    """A user holds a role, until `expires_at` if it is set (RB11). Which domains that reaches is the role's own
-    permissions' to say (RolePermission). Only Admin makes or revokes grants (RB5)."""
+    """A user holds a role, until `expires_at` if it is set. Which domains that reaches is the role's own permissions'
+    to say (RolePermission). Only Admin makes or revokes grants."""
     __tablename__ = 'role_grant'
     __table_args__ = (
         Index('uq_role_grant_user_role', 'user_id', 'role_id', unique=True),
@@ -1578,7 +1566,7 @@ class RoleGrant(db.Model):
     granted_by = db.Column(db.Integer, db.ForeignKey('user.id', name='fk_role_grant_granted_by', ondelete='SET NULL'))
     granted_at = db.Column(db.DateTime, nullable=False, default=utcnow, server_default=text("timezone('utc', now())"))
     expires_at = db.Column(db.DateTime)
-    # Held through a subscription tier (plan 2026-11-16-tier-roles D2): app.tier_roles grants it and ends it, never an admin
+    # Held through a subscription tier: app.tier_roles grants it and ends it, never an admin.
     via_tier = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
 
 
@@ -1600,15 +1588,15 @@ read_posts = db.Table('read_posts',
 
 class StoryView(db.Model):
     """A story (a microblog post with a picture, of the last day) its viewer has seen, which greys it out for them
-    alone. Written only by Pixelfed's app's stories `seen` (W1.4c; spec 2026-11-10-pixelfed-app-design §7, ruling
-    S1). Rows older than two days are pruned as new ones are written."""
+    alone. Written only by Pixelfed's app's stories `seen`. Rows older than two days are pruned as new ones are written.
+    """
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
     post_id = db.Column(db.Integer, db.ForeignKey('post.id', ondelete='CASCADE'), primary_key=True, index=True)
     created_at = db.Column(db.DateTime, default=utcnow, nullable=False)
 
 
 class StoryExpiry(db.Model):
-    """A story its author expired early (ruling S2): no longer in any carousel, still a post. Pruned as StoryView."""
+    """A story its author expired early: no longer in any carousel, still a post. Pruned as StoryView."""
     post_id = db.Column(db.Integer, db.ForeignKey('post.id', ondelete='CASCADE'), primary_key=True)
     created_at = db.Column(db.DateTime, default=utcnow, nullable=False, index=True)
 
@@ -1655,12 +1643,11 @@ def verify_password_hash(password_hash, password) -> tuple[bool, bool]:
         verify_password_hash(dummy_password_hash(), password)
         return False, False
     if isinstance(password, str):
-        password = password.strip()  # D862, as set_password stores it
+        password = password.strip()  # as set_password stores it
     try:
         return check_password_hash(password_hash, password), False
     except ValueError:
         # Caused when invalid hash method used, check bcrypt as a fallback
-        # (after this try, not in this handler, so that its own failures are caught too).
         pass
     except Exception:
         return False, False
@@ -1668,8 +1655,7 @@ def verify_password_hash(password_hash, password) -> tuple[bool, bool]:
     try:
         return bool(app_bcrypt.check_password_hash(password_hash, password)), True
     except Exception:
-        # The hash is not usable by werkzeug OR by bcrypt: nothing can
-        # authenticate against it, which is a failed login, not an error.
+        # usable by neither werkzeug nor bcrypt: a failed login, not an error
         return False, False
 
 
@@ -1681,7 +1667,8 @@ class User(UserMixin, db.Model):
     title = db.Column(db.String(256))
     email = db.Column(db.String(255), index=True)
     password_hash = db.Column(db.String(165))
-    verified = db.Column(db.Boolean, default=False, server_default='false', nullable=False)  # NOT NULL: guards read `not user.verified` (D645)
+    # NOT NULL: guards read `not user.verified`
+    verified = db.Column(db.Boolean, default=False, server_default='false', nullable=False)
     verification_token = db.Column(db.String(16), index=True)
     banned = db.Column(db.Boolean, default=False, index=True)
     banned_until = db.Column(db.DateTime)  # null == permanent ban
@@ -1713,16 +1700,18 @@ class User(UserMixin, db.Model):
     attitude = db.Column(db.Float, default=None)  # (upvotes cast - downvotes cast) / (upvotes + downvotes). A number between 1 and -1 is the ratio between up and down votes they cast
     post_count = db.Column(db.Integer, default=0)
     post_reply_count = db.Column(db.Integer, default=0)
-    site_domain_id = db.Column(db.Integer, db.ForeignKey('site_domain.id'))  # the hosted domain it belongs to; NULL for remote rows
-    requires_login = db.Column(db.Boolean, nullable=False, default=False, server_default='false')  # an ATProto account that asks to be shown to signed-in readers only (!no-unauthenticated)
+    site_domain_id = db.Column(db.Integer, db.ForeignKey('site_domain.id'))  # NULL for remote rows
+    # an ATProto account's !no-unauthenticated label
+    requires_login = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
     stripe_customer_id = db.Column(db.String(50))
     stripe_subscription_id = db.Column(db.String(50))
-    donor_until = db.Column(db.DateTime)   # app/payments/core.py keeps this; DONOR_WHILE_SUBSCRIBED while subscribed
-    registration_pending_since = db.Column(db.DateTime)   # a paid domain's signup that hasn't paid: can't log in (M10)
-    access_lapsed_at = db.Column(db.DateTime)   # when what paid for a paid domain ran out; grace counts from here (M12)
+    donor_until = db.Column(db.DateTime)  # kept by app/payments/core.py; DONOR_WHILE_SUBSCRIBED while subscribed
+    registration_pending_since = db.Column(db.DateTime)  # a paid domain's signup that hasn't paid: can't log in
+    access_lapsed_at = db.Column(db.DateTime)  # when what paid for a paid domain ran out; grace counts from here
     searchable = db.Column(db.Boolean, default=True)        # whether their profile is visible in profile list
     indexable = db.Column(db.Boolean, default=True)         # whether posts appear in search results
-    profile_in_search = db.Column(db.Boolean, nullable=False, default=False, server_default='false')  # robots.txt allows search engines this profile (app/profile_search.py)
+    # robots.txt allows search engines this profile
+    profile_in_search = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
     bot = db.Column(db.Boolean, default=False, index=True)
     bot_override = db.Column(db.Boolean, default=False, index=True)
     reposter = db.Column(db.Boolean, default=False, index=True)
@@ -1733,10 +1722,11 @@ class User(UserMixin, db.Model):
     finished_onboarding = db.Column(db.Boolean, default=False)
     ignore_bots = db.Column(db.Integer, default=0)
     ignore_reposters = db.Column(db.Integer, default=0)
-    unread_notifications = db.Column(db.Integer, default=0, server_default='0', nullable=False)  # NOT NULL: read as `+= 1` everywhere (D274)
+    # NOT NULL: read as `+= 1` everywhere
+    unread_notifications = db.Column(db.Integer, default=0, server_default='0', nullable=False)
     ip_address = db.Column(db.String(50))
     ip_address_country = db.Column(db.String(50))
-    ip_address_at = db.Column(db.DateTime)   # when ip_address was recorded; cleared a year on (privacy policy, 2026-11-16)
+    ip_address_at = db.Column(db.DateTime)  # when ip_address was recorded; cleared a year on (privacy policy)
     instance_id = db.Column(db.Integer, db.ForeignKey('instance.id'), index=True)
     reports = db.Column(db.Integer, default=0)  # how many times this user has been reported.
     default_sort = db.Column(db.String(25), default='hot')
@@ -1744,55 +1734,55 @@ class User(UserMixin, db.Model):
     default_filter = db.Column(db.String(25), default='subscribed')
     theme = db.Column(db.String(20), default='')
     font = db.Column(db.String(25), default='')
-    ui = db.Column(db.String(10), nullable=False, default='', server_default='')   # '' = the domain's default UI
+    ui = db.Column(db.String(10), nullable=False, default='', server_default='')  # '' = the domain's default UI
     allow_community_themes = db.Column(db.Boolean, default=True, server_default="1")
-    # Single-key shortcuts (j, k, a, z, x, l, Enter, ?) can be turned off: WCAG 2.1.4, speech input types letters
+    # Single-key shortcuts can be turned off: WCAG 2.1.4, speech input types letters.
     keyboard_shortcuts = db.Column(db.Boolean, nullable=False, default=True, server_default='true')
-    timeline_seen_at = db.Column(db.DateTime)   # the top of the Following timeline, last seen (modern UI P2)
-    home_seen_at = db.Column(db.DateTime)   # the top of the Community home's New list, last seen (calm reading §3)
-    # 'standard' or 'calm': no Live, and the home page's side cards start closed (calm reading §8)
+    timeline_seen_at = db.Column(db.DateTime)  # the top of the Following timeline
+    home_seen_at = db.Column(db.DateTime)  # the top of the Community home's New list
+    # 'standard' or 'calm': no Live, and the home page's side cards start closed
     reading_style = db.Column(db.String(10), nullable=False, default='standard', server_default='standard')
-    # modern UI P4: layout, avatar shape, focal points, banner alt text (app/profile_style.py reads it defensively)
+    # its shape: app/profile_style.py, which reads it defensively
     profile_style = db.Column(JSONB)
-    profiles_layout = db.Column(db.String(12), nullable=False, default='', server_default='')   # '' = each owner's
-    # Plain community names (spec 2026-11-19): off hides instance details from the web view
+    profiles_layout = db.Column(db.String(12), nullable=False, default='', server_default='')  # '' = each owner's
+    # off hides instance details from the web view (plain community names)
     show_instance_details = db.Column(db.Boolean, default=False, server_default="0")
-    # What Mastodon and other microblog software see of this user (app.microblog_feed, spec 2026-11-21)
+    # what Mastodon and other microblog software see of this user (app.microblog_feed)
     microblog_feed = db.Column(db.String(16), nullable=False, default='microblog', server_default='microblog')
-    # A new microblog post is private (local_only: not federated) unless the author says otherwise (spec 2026-11-22)
+    # a new microblog post is local_only unless the author says otherwise
     microblogs_private = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
-    # What other people see on this user's profile (app.profile_privacy, spec 2026-11-26): microblog posts always,
-    # community posts and comments only when opted in, and their followers as a list, a count or not at all
+    # What other people see on this user's profile (app.profile_privacy): microblog posts always, community posts and
+    # comments only when opted in, and their followers as a list, a count or not at all.
     profile_community_posts = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
     profile_comments = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
     profile_followers = db.Column(db.String(8), nullable=False, default='list', server_default='list')
-    # The sidebars' boxes as this user arranged them, NULL for the domain's order (app/sidebar.py)
+    # NULL for the domain's order (app/sidebar.py)
     home_sidebar = db.Column(db.Text)
     community_sidebar = db.Column(db.Text)
-    # What the sidebar's live feed box shows: 'all' posts, or 'subscribed' (followed people and communities)
+    # 'all' or 'subscribed'
     sidebar_live_feed = db.Column(db.String(16), nullable=False, default='all', server_default='all')
     community_keyword_filter = db.Column(db.String(150))
     referrer = db.Column(db.String(256))
-    # Referral codes (spec 2026-10-31): NULL until the user generates one; regenerating replaces both (app/referral.py)
+    # NULL until the user generates one; regenerating replaces both (app/referral.py)
     referral_nonce = db.Column(db.String(64))
     referral_code = db.Column(db.String(36), unique=True, index=True)
-    # The tier a pending account chose at /register, which logging in again goes back to paying for (plan M3)
+    # The tier a pending account chose at /register, which logging in again goes back to paying for.
     pending_offer_id = db.Column(db.Integer, db.ForeignKey('offer.id', ondelete='SET NULL', name='fk_user_pending_offer'))
-    # A discount code typed at /register, which its checkout applies (plan phase 3 D1)
-    # use_alter: promo_code.owner_id names user, so the two tables' keys form a cycle SQLAlchemy can't sort otherwise
+    # A discount code typed at /register, which its checkout applies. use_alter: promo_code.owner_id names user, so the
+    # two tables' keys form a cycle SQLAlchemy can't sort otherwise.
     pending_promo_code_id = db.Column(db.Integer, db.ForeignKey('promo_code.id', ondelete='SET NULL', name='fk_user_pending_promo_code',
                                                                 use_alter=True))
     markdown_editor = db.Column(db.Boolean, default=True)
     interface_language = db.Column(db.String(10))  # a locale that the translation system understands e.g. 'en' or 'en-us'. If empty, use browser default
     language_id = db.Column(db.Integer, db.ForeignKey('language.id'))  # the default choice in the language dropdown when composing posts & comments. NOT UI language
     read_language_ids = db.Column(MutableList.as_mutable(ARRAY(db.Integer)))
-    # Account migration: the actor URLs of this account's other accounts (ActivityPub `alsoKnownAs`). A local user
-    # lists an old account here before moving from it, as Mastodon requires of a Move's target
+    # The actor URLs of this account's other accounts (ActivityPub `alsoKnownAs`). A local user lists an old account
+    # here before moving from it, as Mastodon requires of a Move's target.
     also_known_as = db.Column(MutableList.as_mutable(ARRAY(db.String(512))))
     reply_collapse_threshold = db.Column(db.Integer, default=-10)
     reply_hide_threshold = db.Column(db.Integer, default=-20)
     feed_auto_follow = db.Column(db.Boolean, default=True)  # does the user want to auto-follow feed communities
-    feed_auto_leave = db.Column(db.Boolean, default=False)  # does the user want to auto-leave feed communities (D663: off, as the form says)
+    feed_auto_leave = db.Column(db.Boolean, default=False)
     accept_private_messages = db.Column(db.Integer, default=3)  # None or 0 = do not accept, 1 = This instance, 2 = Trusted instances, 3 = All instances
     google_oauth_id = db.Column(db.String(64), unique=True, index=True)
     hide_low_quality = db.Column(db.Boolean, default=False)
@@ -1808,12 +1798,12 @@ class User(UserMixin, db.Model):
     num_followers = db.Column(db.Integer, default=0)    # number of users that follow this user
     rss_token = db.Column(db.String(20), index=True)
     # An admin's states short of a ban (Mastodon's admin actions; app.shared.account_state): no sign-in of any kind
-    # while `login_disabled`, and every post they make or send marked sensitive while `sensitized`
+    # while `login_disabled`, and every post they make or send marked sensitive while `sensitized`.
     login_disabled = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
     sensitized = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
-    # `email` in the one normal form (app.email_address), kept by `_email_normal_forms` on every change (column `email_domain`), which every
-    # check of an address against a block reads (app.models.user_email_refused, app.shared.sign_up_blocks)
-    email_normal_domain = db.Column('email_domain', db.String(255), index=True)   # (email_domain() is the raw one)
+    # `email` in the one normal form (app.email_address), kept by `_email_normal_forms` on every change, which every
+    # check of an address against a block reads (user_email_refused, app.shared.sign_up_blocks).
+    email_normal_domain = db.Column('email_domain', db.String(255), index=True)  # (email_domain() is the raw one)
     email_canonical_hash = db.Column(db.String(64), index=True)
 
     avatar = db.relationship('File', lazy='joined', foreign_keys=[avatar_id], single_parent=True, cascade="all, delete-orphan")
@@ -1831,8 +1821,8 @@ class User(UserMixin, db.Model):
     ap_preferred_username = db.Column(db.String(255))
     ap_manually_approves_followers = db.Column(db.Boolean, default=False)
     ap_deleted_at = db.Column(db.DateTime)
-    ap_inbox_url = db.Column(db.String(255))                 # where activities are delivered: the shared inbox if any
-    ap_own_inbox_url = db.Column(db.String(255))             # the actor's own `inbox`, where a Follow is answered
+    ap_inbox_url = db.Column(db.String(255))  # where activities are delivered: the shared inbox if any
+    ap_own_inbox_url = db.Column(db.String(255))  # the actor's own `inbox`, where a Follow is answered
     ap_domain = db.Column(db.String(255))
 
     search_vector = db.Column(TSVectorType('user_name', 'about', 'keywords', auto_index=False))
@@ -1841,8 +1831,8 @@ class User(UserMixin, db.Model):
     post_replies = db.relationship('PostReply', lazy='dynamic', cascade="all, delete-orphan")
     extra_fields = db.relationship('UserExtraField', lazy='dynamic', cascade="all, delete-orphan",
                                    order_by='(UserExtraField.position, UserExtraField.id)')
-    # The roles held instance-wide and not expired. A domain-scoped grant is not here: it is checked against the
-    # object acted on (spec 2026-11-03-rbac-design.md, Check API). Appending adds an instance-wide grant.
+    # The roles held instance-wide and not expired. A domain-scoped grant is not here: it is checked against the object
+    # acted on. Appending adds an instance-wide grant.
     roles = db.relationship('Role', secondary=role_grant, lazy='dynamic',
                             primaryjoin=lambda: and_(User.id == role_grant.c.user_id, unexpired_grant()),
                             secondaryjoin=lambda: Role.id == role_grant.c.role_id)
@@ -1853,7 +1843,8 @@ class User(UserMixin, db.Model):
     modlog_actor = db.relationship('ModLog', lazy='dynamic', foreign_keys="ModLog.user_id", back_populates='author', cascade="all, delete-orphan")
 
     hide_read_posts = db.Column(db.Boolean, default=False)
-    home_followed_tags = db.Column(db.Boolean, default=False, server_default=db.text('false'), nullable=False)   # R7: followed hashtags in the web home
+    # followed hashtags in the web home
+    home_followed_tags = db.Column(db.Boolean, default=False, server_default=db.text('false'), nullable=False)
     # db relationship tracked by the "read_posts" table
     # this is the User side, so its referencing the Post side
     # read_by is the corresponding Post object variable
@@ -1895,13 +1886,12 @@ class User(UserMixin, db.Model):
     def set_password(self, password, revoke_sessions=True):
         """Change the password, and by default stamp password_updated_at.
 
-        authorise_api_user() refuses a bearer token issued before the stamp, and nothing else signs API clients out
-        when a password changes. So revoke_sessions=False is only for check_password(), which re-saves the hash of a
-        password the user has just proved they know.
+        authorise_api_user() refuses a bearer token issued before the stamp, and nothing else signs API clients out when
+        a password changes. So revoke_sessions=False is only for check_password(), which re-saves the hash of a password
+        the user has just proved they know.
 
         Edge whitespace is stripped here and in check_password, so a password means the same whichever form or API
-        submits it (D862).
-        """
+        submits it."""
         self.password_hash = generate_password_hash(password.strip())
         if revoke_sessions:
             self.password_updated_at = utcnow()
@@ -1916,7 +1906,7 @@ class User(UserMixin, db.Model):
         if refuse:
             return False
 
-        # revoke_sessions=False: the hash changes, not the password
+        # the hash changes, not the password
         if matched and legacy:
             self.set_password(password, revoke_sessions=False)
             db.session.commit()
@@ -2000,6 +1990,7 @@ class User(UserMixin, db.Model):
         return storefront.domain_by_id(self.site_domain_id)
 
     def is_donor(self) -> bool:
+        """Whether the donor label shows on this account now."""
         return self.donor_until is not None and self.donor_until > utcnow()
 
     def is_local(self):
@@ -2007,14 +1998,14 @@ class User(UserMixin, db.Model):
 
     @property
     def is_active(self):
-        """flask_login refuses to log in an account that isn't: one that hasn't paid its first fee yet (M10)."""
+        """flask_login refuses to log in an account that isn't: one that hasn't paid its first fee yet."""
         return self.registration_pending_since is None
 
     def access_has_lapsed(self) -> bool:
-        """Whether this member of a paid domain is past their grace period, so may only renew or leave (M12).
+        """Whether this member of a paid domain is past their grace period, so may only renew or leave.
 
-        Never an admin or anyone holding a role, who would lock themselves out of the pages that put it right
-        (PM5), nor an account made before its domain began charging (PM5, plan M2)."""
+        Never an admin or anyone holding a role, who would lock themselves out of the pages that put it right, nor an
+        account made before its domain began charging."""
         if self.access_lapsed_at is None:
             return False
         home = storefront.domain_by_id(self.site_domain_id)
@@ -2029,20 +2020,20 @@ class User(UserMixin, db.Model):
         return application is not None
 
     def is_admin(self):
-        """User 1, or a holder of the built-in Admin role instance-wide (RB2, RB16)."""
+        """User 1, or a holder of the built-in Admin role instance-wide."""
         if self.id == 1:
             return True
         return _holds_built_in_role(self.id, permission_version(self.id))
 
     def listed_role_names(self) -> list[str]:
         """The ordinary roles this user holds instance-wide that are listed publicly, by name: what their profile shows
-        beside Admin (spec 2026-11-03-rbac-design.md, Public display of roles)."""
+        beside Admin."""
         return [role.name for role in self.roles.filter(Role.built_in.is_(False), Role.listed_publicly.is_(True))
                 .order_by(Role.name)]
 
     def is_ban_exempt(self):
-        # D583: user 1 is the account that set the instance up. No ban -- account, IP or cookie -- stops it logging
-        # in, and nobody may ban it, so an instance can never lock out its founder. Every ban check asks this.
+        """User 1 is the account that set the instance up. No ban (account, IP or cookie) stops it logging in, and
+        nobody may ban it, so an instance can never lock out its founder. Every ban check asks this."""
         return self.id == 1
 
     def is_instance_admin(self):
@@ -2096,14 +2087,13 @@ class User(UserMixin, db.Model):
             return self.instance.domain
 
     def email_domain(self):
-        return (self.email or '').partition('@')[2]   # '' for an account without an address
+        return (self.email or '').partition('@')[2]  # '' for an account without an address
 
     def reset_password_fingerprint(self):
-        """A short digest of the password hash a reset token is issued against (D1130).
+        """A short digest of the password hash a reset token is issued against.
 
-        It makes the stateless token single-use: the reset changes the hash, so the digest no longer matches. A
-        digest, not the hash, because a JWT is signed but not encrypted.
-        """
+        It makes the stateless token single-use: the reset changes the hash, so the digest no longer matches. A digest,
+        not the hash, because a JWT is signed but not encrypted."""
         return sha256((self.password_hash or '').encode()).hexdigest()[:16]
 
     def get_reset_password_token(self, expires_in=600):
@@ -2118,6 +2108,8 @@ class User(UserMixin, db.Model):
         return self.other_holder_of(email) is not None
 
     def other_holder_of(self, email):
+        """Another account with this address, in any case, or None; one that is not deleted comes first. Ask before
+        giving this account the address."""
         return User.query.filter(func.lower(User.email) == func.lower(email.strip()), User.id != self.id)\
             .order_by(User.deleted, User.id).first()
 
@@ -2246,7 +2238,7 @@ class User(UserMixin, db.Model):
         return Community.query.filter(Community.banned == False). \
             join(CommunityMember).filter(CommunityMember.is_banned == False, CommunityMember.user_id == self.id).all()
 
-    # A local account with no stored URL is named on its home domain (plan C3)
+    # a local account with no stored URL is named on its home domain
     def profile_id(self):
         result = self.ap_profile_id if self.ap_profile_id else \
             f"{storefront.domain_base_url(self.home_domain())}/u/{self.user_name.lower()}"
@@ -2257,9 +2249,8 @@ class User(UserMixin, db.Model):
             f"{storefront.domain_base_url(self.home_domain())}/u/{self.user_name}"
 
     def follow_answer_inbox(self):
-        """Where the Accept or Reject of this remote user's Follow goes: their own `inbox` (spec 2026-10-14 §10
-        A12), as PeerTube ignores one at its shared inbox. `ap_inbox_url` stands in until a refresh stores the own
-        one."""
+        """Where the Accept or Reject of this remote user's Follow goes: their own `inbox`, as PeerTube ignores one at
+        its shared inbox. `ap_inbox_url` stands in until a refresh stores the own one."""
         return self.ap_own_inbox_url or self.ap_inbox_url
 
     def created_recently(self):
@@ -2289,7 +2280,7 @@ class User(UserMixin, db.Model):
         user = db.session.get(User, id)
         if user is None:
             return
-        # a token is spent once the password it was issued against changes, by any route (D1130)
+        # a token is spent once the password it was issued against changes, by any route
         if payload.get('pw') != user.reset_password_fingerprint():
             return
         return user
@@ -2529,7 +2520,6 @@ class User(UserMixin, db.Model):
             return sender.is_local() or (sender.instance is not None and sender.instance.trusted)
         return True
 
-    # instances that have users which follow this user. (excluding every hosted instance). Optionally limit to instances of the specificed software type
     def following_instances(self, include_dormant=False, software: List[str] | None = None) -> List[Instance]:
         instances = db.session.query(Instance).join(User, User.instance_id == Instance.id).\
             join(UserFollower, UserFollower.remote_user_id == User.id).filter(UserFollower.local_user_id == self.id,
@@ -2553,7 +2543,7 @@ class User(UserMixin, db.Model):
                 return 'following'
             elif user_follow.is_accepted is None:
                 return 'pending'
-            # R265: a pending follow is stored as None, so False is the other side's refusal
+            # a pending follow is stored as None, so False is the other side's refusal
             elif user_follow.is_accepted is False:
                 return 'refused'
         return 'no'
@@ -2567,13 +2557,13 @@ class ActivityLog(db.Model):
     timestamp = db.Column(db.DateTime, index=True, default=utcnow)
 
 
-# Called as hook(post, community, backfill) after new_post has stored a post. A module that
-# imports this one (and so cannot be imported from here) registers itself by appending.
+# Called as hook(post, community, backfill) after new_post has stored a post. A module that imports this one (and so
+# cannot be imported from here) registers itself by appending.
 post_stored_hooks = []
 
 
 def mark_audio_attachment(post, attachment):
-    """A17.3: an attachment whose mediaType is audio/* makes the post an audio post (a PieFed episode)."""
+    """An attachment whose mediaType is audio/* makes the post an audio post (a PieFed episode)."""
     if str(attachment.get('mediaType', '')).startswith('audio/'):
         post.extensions = {**(post.extensions or {}), 'media_type': 'audio'}
 
@@ -2618,13 +2608,14 @@ class Post(db.Model):
     has_embed = db.Column(db.Boolean, default=False)
     reply_count = db.Column(db.Integer, default=0, index=True)
     reply_count_cross_posted = db.Column(db.Integer, default=0)
-    # The seven columns the API's post sorts page by are NOT NULL: sqlakeyset compares `(sort columns) < (the last
-    # row's values)`, and a row with a NULL there would come back on no page of that sort.
+    # The seven columns the API's post sorts page by are NOT NULL: sqlakeyset compares `(sort columns) < (the last row's
+    # values)`, and a row with a NULL there would come back on no page of that sort.
     score = db.Column(db.Integer, default=0, server_default='0', index=True, nullable=False)  # used for 'top' ranking
     nsfw = db.Column(db.Boolean, default=False, index=True)
     nsfl = db.Column(db.Boolean, default=False, index=True)
     content_warning = db.Column(db.Text)  # a peer's `summary`, shown collapsed above the body
-    gallery_count = db.Column(db.Integer, default=0, server_default='0', nullable=False)  # rows in post.gallery, so a listing need not count them
+    # rows in post.gallery, so a listing need not count them
+    gallery_count = db.Column(db.Integer, default=0, server_default='0', nullable=False)
     sticky = db.Column(db.Boolean, default=False, server_default='false', index=True, nullable=False)
     instance_sticky = db.Column(db.Boolean, default=False, server_default='false', index=True, nullable=False)
     ai_generated = db.Column(db.Boolean, default=False, index=True)
@@ -2636,15 +2627,17 @@ class Post(db.Model):
     relay_id = db.Column(db.Integer, db.ForeignKey('relay.id', ondelete='SET NULL', name='fk_post_relay_id'), nullable=True)
     visibility = db.Column(db.String(10), default='public', server_default='public', nullable=False, index=True)
     created_at = db.Column(db.DateTime, index=True, default=utcnow)  # this is when the content arrived here
-    posted_at = db.Column(db.DateTime, index=True, default=utcnow, server_default=db.func.now(), nullable=False)  # this is when the original server created it
-    # A new post's last activity is its own arrival, as Community.last_active and Feed.last_active have it.
+    # this is when the original server created it
+    posted_at = db.Column(db.DateTime, index=True, default=utcnow, server_default=db.func.now(), nullable=False)
+    # a new post's last activity is its own arrival
     last_active = db.Column(db.DateTime, index=True, default=utcnow, server_default=db.func.now(), nullable=False)
     ip = db.Column(db.String(50))
     up_votes = db.Column(db.Integer, default=0)
     down_votes = db.Column(db.Integer, default=0)
     ranking = db.Column(db.Float, default=0.0, server_default='0', index=True, nullable=False)  # used for 'hot' ranking
-    view_count = db.Column(db.Integer, nullable=False, default=0, server_default='0')   # app.shared.views
-    ranking_scaled = db.Column(db.Float, default=0.0, server_default='0', index=True, nullable=False)  # used for 'scaled' ranking
+    view_count = db.Column(db.Integer, nullable=False, default=0, server_default='0')
+    # used for 'scaled' ranking
+    ranking_scaled = db.Column(db.Float, default=0.0, server_default='0', index=True, nullable=False)
     edited_at = db.Column(db.DateTime)
     reports = db.Column(db.Integer, default=0)  # how many times this post has been reported. Set to -1 to ignore reports
     language_id = db.Column(db.Integer, db.ForeignKey('language.id'), index=True)
@@ -2654,7 +2647,7 @@ class Post(db.Model):
     stop_repeating = db.Column(db.DateTime, index=True)  # No more repeats after this datetime
     emoji_reactions = db.Column(db.JSON)            # a cache of the emoji reactions a post has received, to avoid joins
     post_boosts = db.Column(db.JSON)                # a cache of the boosts(retweets) a microblog post has received, to avoid joins
-    extensions = db.Column(db.JSON)                 # fork per-post data (D8/D24), e.g. {'podcast': {'credits': [...]}}
+    extensions = db.Column(db.JSON)  # per-post data, e.g. {'podcast': {'credits': [...]}}
     tags = db.relationship('Tag', lazy='joined', secondary=post_tag, backref=db.backref('posts', lazy='dynamic'))
     timezone = db.Column(db.String(30))
     archived = db.Column(db.String(100))
@@ -2662,8 +2655,8 @@ class Post(db.Model):
                             backref=db.backref('posts', lazy='dynamic'))
 
     ap_id = db.Column(db.String(255), index=True, unique=True)
-    quote_ap_id = db.Column(db.String(255))  # C2: the id this inbound object quotes (FEP-044f quote or a legacy key)
-    language_variants = db.Column(JSONB)  # C3: {code: {title, body_html, cw}} for each non-default language a peer sent
+    quote_ap_id = db.Column(db.String(255))  # the id this inbound object quotes (FEP-044f quote or a legacy key)
+    language_variants = db.Column(JSONB)  # {code: {title, body_html, cw}} for each non-default language a peer sent
     ap_create_id = db.Column(db.String(255))
     ap_announce_id = db.Column(db.String(255))
     ap_updated = db.Column(db.DateTime)  # When the remote instance edited the Post. Useful when local instance has been offline and a flurry of potentially out of order updates are coming in.
@@ -2693,9 +2686,11 @@ class Post(db.Model):
     read_by = db.relationship('User', secondary=read_posts, back_populates='read_post', lazy='dynamic')
     hidden_by = db.relationship('User', secondary=hidden_posts, back_populates='hidden_post', lazy='dynamic')
 
-    local_only = db.Column(db.Boolean, nullable=False, default=False, server_default='false')  # not federated: stays on its own domain
-    requires_login = db.Column(db.Boolean, nullable=False, default=False, server_default='false')  # its author asks that only signed-in readers see it (ATProto !no-unauthenticated)
-    # hidden from every read without being deleted (PeerTube's video blacklist: app.shared.site_hidden), by whom, and why
+    # not federated: stays on its own domain
+    local_only = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
+    # only signed-in readers see it (ATProto !no-unauthenticated)
+    requires_login = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
+    # hidden from every read without being deleted (PeerTube's video blacklist: app.shared.site_hidden)
     site_hidden_at = db.Column(db.DateTime)
     site_hidden_by = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL', name='fk_post_site_hidden_by'))
     site_hidden_reason = db.Column(db.Text)
@@ -2763,7 +2758,7 @@ class Post(db.Model):
             'community_id', desc('sticky'), desc('posted_at'),
             postgresql_where=db.text('deleted = false AND status > 0')
         ),
-        Index(   # interop C1 item 7: the user outbox, newest first
+        Index(  # the user outbox, newest first
             'ix_post_user_posted',
             'user_id', desc('posted_at').nulls_last(),
             postgresql_where=db.text('deleted = false')
@@ -2771,7 +2766,7 @@ class Post(db.Model):
     )
 
     def is_local(self):
-        return self.ap_id is None or is_hosted_url(self.ap_id)   # its owner's domain may be a sister (plan C3)
+        return self.ap_id is None or is_hosted_url(self.ap_id)  # its owner's domain may be a sister
 
     @classmethod
     def get_by_ap_id(cls, ap_id):
@@ -2797,8 +2792,8 @@ class Post(db.Model):
         if delete_only:
             return
 
-        # Amendment B (S7.4): a followers-only post is never cross-referenced with another post, either way -- the
-        # other post's page would link to it. (app.visibility imports this module, so is_open is spelled out here.)
+        # A followers-only post is never cross-referenced with another post, either way: the other post's page would
+        # link to it. (app.visibility imports this module, so is_open is spelled out here.)
         open_visibilities = (VISIBILITY_PUBLIC, VISIBILITY_UNLISTED)
         if self.visibility not in open_visibilities:
             return
@@ -2835,9 +2830,8 @@ class Post(db.Model):
 
     def delete_dependencies(self, cache_urls=None):
         # Handle non-cascading deletes and special cleanup
-        #
         # `cache_urls` collects the URLs to purge from the CDN, so a caller deleting many posts makes one request;
-        # without it, this method flushes its own at the end (D1350).
+        # without it, this method flushes its own at the end.
         owns_cache_urls = cache_urls is None
         if owns_cache_urls:
             cache_urls = []
@@ -2860,8 +2854,8 @@ class Post(db.Model):
 
         # Handle file deletions from disk before cascade deletes the File records
         # The gallery first: post_file has no cascade, and its File rows belong to this post alone. A picture may be a
-        # copy naming the image's own files (migration c3e9a7d1f5b2), which go only once no other record names them,
-        # so the copies are deleted and flushed first.
+        # copy naming the image's own files, which go only once no other record names them, so the copies are deleted
+        # and flushed first.
         gallery_ids = [row.file_id for row in db.session.execute(
             post_file.select().where(post_file.c.post_id == self.id)).all()]
         if gallery_ids:
@@ -2872,24 +2866,22 @@ class Post(db.Model):
             db.session.flush()
         if self.image_id and self.image:
             self.image.delete_from_disk(cache_urls=cache_urls)
-        # A13.8: the post that owns the media record always takes its media with it. A post that only links to the
-        # URL is not a reference: anyone, a remote peer included, can make one, and it must not stop a takedown
+        # The post that owns the media record always takes its media with it. A post that only links to the URL is not a
+        # reference: anyone, a remote peer included, can make one, and it must not stop a takedown.
         owns_media = media_of(self) is not None and self.is_local()
-        local_media = media_local_path(self)   # only the strict stored name is ever unlinked
+        local_media = media_local_path(self)  # only the strict stored name is ever unlinked
         if local_media:
             for path in [local_media] + [rendition_name(local_media, side) for side in RENDITION_SIDES] + \
                     hls_names(local_media):
                 with suppress(FileNotFoundError):
                     os.unlink(path)
-            with suppress(OSError):   # emptied above; gone already, or holding something not ours, it stays
+            with suppress(OSError):  # gone already, or holding something not ours, it stays
                 os.rmdir(hls_directory(local_media))
         if (owns_media or self.type == POST_TYPE_VIDEO) and _store_files_in_s3() and self.url:
-            # `url` is written by the peer and shared by cross-posts, so the object goes only when no other row names
-            # it (D1343)
+            # `url` is written by the peer and shared by cross-posts, so the object goes only when no other row names it
             s3_key = s3_key_from_url(self.url)
             if s3_key and (owns_media or not s3_object_is_referenced_elsewhere(self.url, post_id=self.id)):
-                # an upload's renditions and HLS copies sit beside it in the bucket (W2.1b, H4); a mirrored video
-                # has none of ours
+                # an upload's renditions and HLS copies sit beside it in the bucket; a mirrored video has none of ours
                 keys = [s3_key] + ([rendition_name(s3_key, side) for side in RENDITION_SIDES] + hls_names(s3_key)
                                    if owns_media else [])
                 if current_app.debug:
@@ -2965,7 +2957,7 @@ class Post(db.Model):
 
             if 'v' in query_params:
                 video_id = query_params.pop('v')[0]
-                # the iframe player ignores `t` and honours `start` (D1424)
+                # the iframe player ignores `t` and honours `start`
                 if 't' in query_params:
                     query_params['start'] = query_params.pop('t')[0]
                 if rel:
@@ -3004,7 +2996,7 @@ class Post(db.Model):
         return 'https://' + furl(self.url).host + '/'
 
     def generate_ap_id(self, community: Community):
-        base = federation_base(self)   # the author's domain (plan C3): SERVER_URL for the primary domain
+        base = federation_base(self)  # the author's domain: SERVER_URL for the primary domain
         if not community.post_url_type or community.post_url_type == 'friendly':
             # Make the ActivityPub ID of a post in the format of instance.tld/c/community@instance/p/post_id/post-title-as-slug
             # Use this for posts this instance is creating only - remote posts will already have an AP ID.
@@ -3061,13 +3053,12 @@ class Post(db.Model):
         if self.user_id == user_id:
             return False
 
-        # S2: a viewer may be shown a language variant, so its title is filtered too. Newline-joined, so a
-        # multi-word keyword cannot match across the end of one title and the start of the next
+        # A viewer may be shown a language variant, so its title is filtered too. Newline-joined, so a multi-word
+        # keyword cannot match across the end of one title and the start of the next.
         texts = [self.title] + [v['title'] for v in (self.language_variants or {}).values() if v['title']]
         title_lower = '\n'.join(texts).lower()
 
-        # a keyword matches a whole word, or a whole phrase of them (upstream's multi-word keywords), never part of a
-        # word: "class" does not hide a title about a classic
+        # A whole word, or a whole phrase of them, never part of a word: "class" does not hide a title about a classic.
         for name, keywords in (content_filters or {}).items():
             for keyword in keywords:
                 if re.search(rf'(?<!\w){re.escape(keyword.lower())}(?!\w)', title_lower):
@@ -3084,8 +3075,8 @@ class Post(db.Model):
                 self.spoiler_flair()
 
     def album_images(self) -> list:
-        """The post's pictures in order, as it federates them (Pixelfed interop R5): a gallery post's gallery by
-        weight (spec 2026-11-01 G-2), any other post's own image, if it has one."""
+        """The post's pictures in order, as it federates them: a gallery post's gallery by weight, any other post's own
+        image, if it has one."""
         if self.type == constants.POST_TYPE_GALLERY:
             return self.gallery_pictures()
         if self.image is None:
@@ -3123,7 +3114,7 @@ class Post(db.Model):
         return pendulum.instance(self.last_active if sort == 'active' and self.last_active else self.posted_at).format('YYYY-MM-DD HH:mm:ss ZZ')
 
     def thread_muted_by(self, user_id: int) -> bool:
-        """Whether `user_id` muted this post's thread (R4): the web's toggle beside the replies bell."""
+        """Whether `user_id` muted this post's thread: the web's toggle beside the replies bell."""
         return ThreadMute.muted(user_id, self.id)
 
     def notify_new_replies(self, user_id: int) -> bool:
@@ -3183,7 +3174,7 @@ class Post(db.Model):
                         'icon': {
                             'type': 'Image',
                             'mediaType': guess_mime_type(emoji.url),  # or store this in DB
-                            'url': storefront.link_on(emoji.url, federation_base(self)),   # our files: plan C3
+                            'url': storefront.link_on(emoji.url, federation_base(self)),  # our files, on the author's domain
                         },
                     })
 
@@ -3271,7 +3262,7 @@ class Post(db.Model):
                     return None  # No undo, vote stays as-is with new emoji
 
                 with app_pkg.redis_client.lock(f"lock:vote:{existing_vote.id}", timeout=10, blocking_timeout=6):
-                    # the old vote's worth is taken back and the new one's added (D1302, D1303)
+                    # the old vote's worth is taken back and the new one's added
                     same_direction = (existing_vote.effect > 0) == (vote_direction == 'upvote')
                     new_effect = 0.0 if same_direction else -existing_vote.effect
                     with app_pkg.redis_client.lock(f"lock:user:{self.user_id}", timeout=10, blocking_timeout=6):
@@ -3372,6 +3363,8 @@ class Post(db.Model):
         ]
 
     def update_boost_cache(self):
+        """Rebuilds `post_boosts`, the boosters kept on the post so a listing need not query them; call it after a boost
+        is added or taken back. The caller commits."""
         rows = db.session.query(PostBoost.user_id, User.ap_id, User.user_name, PostBoost.created_at). \
             join(User, User.id == PostBoost.user_id). \
             filter(PostBoost.post_id == self.id). \
@@ -3423,8 +3416,8 @@ class PostReply(db.Model):
     collapsible = db.Column(db.Boolean, default=True)
 
     ap_id = db.Column(db.String(255), index=True, unique=True)
-    quote_ap_id = db.Column(db.String(255))  # C2: the id this inbound object quotes (FEP-044f quote or a legacy key)
-    language_variants = db.Column(JSONB)  # C3: {code: {title, body_html, cw}} for each non-default language a peer sent
+    quote_ap_id = db.Column(db.String(255))  # the id this inbound object quotes (FEP-044f quote or a legacy key)
+    language_variants = db.Column(JSONB)  # {code: {title, body_html, cw}} for each non-default language a peer sent
     ap_create_id = db.Column(db.String(255))
     ap_announce_id = db.Column(db.String(255))
     ap_updated = db.Column(db.DateTime)  # When the remote instance edited the PostReply. Useful when local instance has been offline and a flurry of potentially out of order updates are coming in.
@@ -3439,8 +3432,10 @@ class PostReply(db.Model):
     votes = db.relationship('PostReplyVote', lazy='dynamic', backref='reply', cascade='all, delete-orphan', passive_deletes=True)
     bookmarks = db.relationship('PostReplyBookmark', backref='reply', cascade='all, delete-orphan')
 
-    local_only = db.Column(db.Boolean, nullable=False, default=False, server_default='false')  # not federated: stays on its own domain
-    requires_login = db.Column(db.Boolean, nullable=False, default=False, server_default='false')  # an ATProto reply that asks to be shown to signed-in readers only (!no-unauthenticated)
+    # not federated: stays on its own domain
+    local_only = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
+    # only signed-in readers see it (ATProto !no-unauthenticated)
+    requires_login = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
 
     __table_args__ = (
         db.Index(
@@ -3463,7 +3458,7 @@ class PostReply(db.Model):
             'community_id', 'posted_at',
             postgresql_where=db.text('from_bot = false')
         ),
-        db.Index(   # interop C1 item 7: the user outbox, newest first
+        db.Index(  # the user outbox, newest first
             'ix_post_reply_user_posted',
             'user_id', desc('posted_at').nulls_last(),
             postgresql_where=db.text('deleted = false')
@@ -3483,7 +3478,7 @@ class PostReply(db.Model):
             return 'English'
 
     def is_local(self):
-        return self.ap_id is None or is_hosted_url(self.ap_id)   # its owner's domain may be a sister (plan C3)
+        return self.ap_id is None or is_hosted_url(self.ap_id)  # its owner's domain may be a sister
 
     @classmethod
     def get_by_ap_id(cls, ap_id):
@@ -3545,7 +3540,7 @@ class PostReply(db.Model):
                         'icon': {
                             'type': 'Image',
                             'mediaType': guess_mime_type(emoji.url),  # or store this in DB
-                            'url': storefront.link_on(emoji.url, federation_base(self)),   # our files: plan C3
+                            'url': storefront.link_on(emoji.url, federation_base(self)),  # our files, on the author's domain
                         },
                     })
 
@@ -3556,7 +3551,7 @@ class PostReply(db.Model):
         Handle non-cascading deletes and special cleanup.
         Note: PostReplyBookmark and PostReplyVote are now handled by cascade='all, delete-orphan'
 
-        `cache_urls` collects the URLs to purge, as in `Post.delete_dependencies` (D1350).
+        `cache_urls` collects the URLs to purge, as in `Post.delete_dependencies`.
         """
         owns_cache_urls = cache_urls is None
         if owns_cache_urls:
@@ -3573,7 +3568,7 @@ class PostReply(db.Model):
 
         # Handle file deletion from disk before cascade deletes the File record
         if self.image_id and self.image:
-            self.image.delete_from_disk(cache_urls=cache_urls)  # D1350
+            self.image.delete_from_disk(cache_urls=cache_urls)
         if owns_cache_urls and cache_urls:
             flush_cdn_cache(cache_urls)
 
@@ -3592,15 +3587,14 @@ class PostReply(db.Model):
         return self.reports > 0 and current_user.is_authenticated and self.community.is_moderator()
 
     def blocked_by_content_filter(self, content_filters, user_id):
-        r"""The title of the first of the user's keyword filters that the reply's text matches, else False. Your own
+        """The title of the first of the user's keyword filters that the reply's text matches, else False. Your own
         reply is never filtered.
 
-        A keyword matches as a whole word or phrase, in any case, as in `Post.blocked_by_content_filter` (D1364).
-        """
+        A keyword matches as a whole word or phrase, in any case, as in `Post.blocked_by_content_filter`."""
         if self.user_id == user_id:
             return False
 
-        # S2: a viewer may be shown a language variant, so its text is filtered too
+        # a viewer may be shown a language variant, so its text is filtered too
         texts = [self.body or ''] + [html_to_text(v['body_html']) for v in (self.language_variants or {}).values()]
         body_lower = '\n'.join(texts).lower()
 
@@ -3645,7 +3639,7 @@ class PostReply(db.Model):
                     db.session.commit()
                     return None  # No undo, vote stays as-is with new emoji
 
-                # as in `Post.vote` (D1302, D1305)
+                # the old vote's worth is taken back and the new one's added, as in `Post.vote`
                 same_direction = (existing_vote.effect > 0) == (vote_direction == 'upvote')
                 new_effect = 0.0 if same_direction else -existing_vote.effect
                 with app_pkg.redis_client.lock(f"lock:user:{self.user_id}", timeout=10, blocking_timeout=6):
@@ -3756,7 +3750,6 @@ class ScheduledPost(db.Model):
     @classmethod
     def new(cls, user, community: Community, request_json: dict):
         ...
-        # use new_post() for inspiration
 
 
 class Domain(db.Model):
@@ -3774,7 +3767,6 @@ class Domain(db.Model):
         return block is not None
 
     def purge_content(self):
-        # one flush for the whole domain (D1350)
         cache_urls = []
         posts = Post.query.filter_by(domain_id=self.id).all()
         for post in posts:
@@ -3807,7 +3799,7 @@ class CommunityBlock(db.Model):
 
 
 class CommunityDeletion(db.Model):
-    """An admin's deletion of a community, waiting out its grace period (usability D8). The community is hidden
+    """An admin's deletion of a community, waiting out its grace period. The community is hidden
     (banned) until `due_at`, when the daily job deletes it for good; until then an admin may restore it, and
     `was_banned` is what `banned` goes back to."""
     community_id = db.Column(db.Integer, db.ForeignKey('community.id', ondelete='CASCADE'), primary_key=True)
@@ -3829,7 +3821,7 @@ class CommunityMember(db.Model):
     notify_new_posts = db.Column(db.Boolean, default=False)
     joined_via_feed = db.Column(db.Boolean, default=False)
     created_at = db.Column(db.DateTime, default=utcnow)
-    # What the member's home feed draws from it: 0 the Joined feed, 1 the Quiet view, 2 neither (calm reading §4)
+    # what the member's home feed draws from it: 0 the Joined feed, 1 the Quiet view, 2 neither
     feed_level = db.Column(db.SmallInteger, nullable=False, default=0, server_default='0')
 
     user = db.relationship('User', foreign_keys=[user_id], lazy='joined')
@@ -3839,9 +3831,10 @@ class CommunityMember(db.Model):
     )
 
 
-# A user who joined a server view (/c/microblogs@<host>): that server's public microblogs reach their
-# Subscribed feed. Local only; nothing federates (spec 2026-10-13-server-view-join-design.md).
 class ServerViewMember(db.Model):
+    """A user who joined a server view (/c/microblogs@<host>): that server's public microblogs reach their Subscribed
+    feed. Local only; nothing federates."""
+
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
     instance_id = db.Column(db.Integer, db.ForeignKey('instance.id', ondelete='CASCADE'), primary_key=True,
                             index=True)
@@ -3862,7 +3855,7 @@ class CommunityWikiPage(db.Model):
     body_html = db.Column(db.Text)
     created_at = db.Column(db.DateTime, default=utcnow)
     edited_at = db.Column(db.DateTime, default=utcnow)
-    who_can_edit = db.Column(db.Integer, default=0)  # 0 = mods, 1 = trusted, 2 = community members, 3 = anyone
+    who_can_edit = db.Column(db.Integer, default=0)
     revisions = db.relationship('CommunityWikiPageRevision', backref=db.backref('page'), cascade='all,delete',
                                 lazy='dynamic')
 
@@ -3873,7 +3866,7 @@ class CommunityWikiPage(db.Model):
             return False
         if user.is_anonymous:
             return False
-        # Its own moderators', not an instance role's, Admin included (spec 2026-11-03-rbac-design.md, follow-up 2)
+        # its own moderators', not an instance role's, Admin included
         moderates = community.is_moderator(user)
         if self.who_can_edit == 0:
             if moderates:
@@ -3934,13 +3927,13 @@ class UserExtraField(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), index=True)
     label = db.Column(db.String(1024))
     text = db.Column(db.String(1024))
-    position = db.Column(db.Integer, nullable=False, default=0, server_default='0')   # modern UI P4: the owner's order
-    verified_at = db.Column(db.DateTime)   # its link links back with rel="me", as this site last checked (P4)
-    checked_at = db.Column(db.DateTime)    # when this site last looked
+    position = db.Column(db.Integer, nullable=False, default=0, server_default='0')
+    verified_at = db.Column(db.DateTime)  # its link links back with rel="me", as this site last checked
+    checked_at = db.Column(db.DateTime)
 
 
 class ProfilePin(db.Model):
-    """A post its author pinned to their profile (modern UI P4; federated as the actor's `featured`, MU19)."""
+    """A post its author pinned to their profile, federated as the actor's `featured`."""
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
     post_id = db.Column(db.Integer, db.ForeignKey('post.id', ondelete='CASCADE'), nullable=False, index=True)
@@ -3950,7 +3943,7 @@ class ProfilePin(db.Model):
 
 
 class ProfileFeature(db.Model):
-    """An item of a person's featured section (modern UI P4, local only): a heading, a post, a community, a feed or a
+    """An item of a person's featured section (local only): a heading, a post, a community, a feed or a
     link. `target_id` names the post, community or feed; a target since gone is left out when shown."""
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
@@ -3970,7 +3963,7 @@ class UserBlock(db.Model):
 
 
 class FollowedTag(db.Model):
-    """`user_id` follows the hashtag `tag_id` (ruling R7, Mastodon's followed tags): its posts join their Mastodon home
+    """`user_id` follows the hashtag `tag_id` (Mastodon's followed tags): its posts join their Mastodon home
     timeline."""
     __tablename__ = 'followed_tag'
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
@@ -3979,7 +3972,7 @@ class FollowedTag(db.Model):
 
 
 class FeaturedTag(db.Model):
-    """A hashtag `user_id` features on their profile (ruling R7, Mastodon's featured tags), kept on this server."""
+    """A hashtag `user_id` features on their profile (Mastodon's featured tags), kept on this server."""
     __tablename__ = 'featured_tag'
     __table_args__ = (db.UniqueConstraint('user_id', 'tag_id', name='uq_featured_tag_pair'),)
     id = db.Column(db.Integer, primary_key=True)
@@ -3989,7 +3982,7 @@ class FeaturedTag(db.Model):
 
 
 class Endorsement(db.Model):
-    """`user_id` features the account `target_id` on their profile (ruling R7, Mastodon's endorsements, its account
+    """`user_id` features the account `target_id` on their profile (Mastodon's endorsements, its account
     pins), kept on this server. Shown only while they follow it, as Mastodon drops an endorsement with the follow."""
     __tablename__ = 'endorsement'
     __table_args__ = (db.UniqueConstraint('user_id', 'target_id', name='uq_endorsement_pair'),)
@@ -4000,7 +3993,7 @@ class Endorsement(db.Model):
 
 
 class ThreadMute(db.Model):
-    """`user_id` muted the thread of post `post_id` (ruling R4, Mastodon's conversation mute): no notification of a
+    """`user_id` muted the thread of post `post_id` (Mastodon's conversation mute): no notification of a
     reply or mention anywhere in it reaches them. The thread stays in every listing."""
     __tablename__ = 'thread_mute'
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
@@ -4028,9 +4021,9 @@ class AccountWarning(db.Model):
 
 
 class UserMute(db.Model):
-    """`muter_id` muted `muted_id` (owner ruling 2026-11-08) until `expires_at` (None: until unmuted): their posts
-    and comments leave the muter's timelines, and with `notifications` their notifications too. Unlike a block, the
-    muted can still see, reply to and follow the muter."""
+    """`muter_id` muted `muted_id` until `expires_at` (None: until unmuted): their posts and comments leave the muter's
+    timelines, and with `notifications` their notifications too. Unlike a block, the muted can still see, reply to and
+    follow the muter."""
     __tablename__ = 'user_mute'
     __table_args__ = (db.UniqueConstraint('muter_id', 'muted_id', name='uq_user_mute_pair'),)
     id = db.Column(db.Integer, primary_key=True)
@@ -4081,7 +4074,7 @@ class UserRegistration(db.Model):
     def search_similar_names(self):
         similar = User.query.filter(or_(func.lower(User.user_name) == self.user.user_name.lower(),
                                         User.title == self.user.title), User.id != self.user.id)
-        similar = local_only.without_local_only_actors(similar, User)   # none hidden here (follow-up F6)
+        similar = local_only.without_local_only_actors(similar, User)
         return similar.order_by(desc(User.banned)).order_by(User.reputation).limit(15)
 
 
@@ -4092,8 +4085,10 @@ class PostVote(db.Model):
     post_id = db.Column(db.Integer, db.ForeignKey('post.id', ondelete='CASCADE'), index=True)
     effect = db.Column(db.Float, index=True)
     emoji = db.Column(db.String(50))
-    federated_like = db.Column(db.Boolean, nullable=True)  # True once send_vote sent a Like for this vote (peers hold it); False after a Dislike or Undo; NULL = never federated
-    atproto_like = db.Column(db.Boolean, nullable=False, default=False, server_default='false')  # a public upvote a Bluesky identity may like (ATProto spec §6); a private vote never is
+    # True while peers hold a Like for this vote; False after a Dislike or Undo; NULL = never federated
+    federated_like = db.Column(db.Boolean, nullable=True)
+    # a public upvote a Bluesky identity may like; a private vote never is
+    atproto_like = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
     created_at = db.Column(db.DateTime, default=utcnow)
 
     __table_args__ = (
@@ -4114,8 +4109,10 @@ class PostReplyVote(db.Model):
     post_reply_id = db.Column(db.Integer, db.ForeignKey('post_reply.id', ondelete='CASCADE'), index=True)
     effect = db.Column(db.Float)
     emoji = db.Column(db.String(50))
-    federated_like = db.Column(db.Boolean, nullable=True)  # True once send_vote sent a Like for this vote (peers hold it); False after a Dislike or Undo; NULL = never federated
-    atproto_like = db.Column(db.Boolean, nullable=False, default=False, server_default='false')  # a public upvote a Bluesky identity may like (ATProto spec §6); a private vote never is
+    # True while peers hold a Like for this vote; False after a Dislike or Undo; NULL = never federated
+    federated_like = db.Column(db.Boolean, nullable=True)
+    # a public upvote a Bluesky identity may like; a private vote never is
+    atproto_like = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
     created_at = db.Column(db.DateTime, default=utcnow)
 
     __table_args__ = (
@@ -4160,8 +4157,8 @@ class Filter(db.Model):
 
 
 class Role(db.Model):
-    """A named bundle of permissions. Exactly one role is `built_in`: Admin, which implicitly holds every permission
-    and is found by that flag, never by its name or id (RB2, RB16). Every other role is an admin's to edit."""
+    """A named bundle of permissions. Exactly one role is `built_in`: Admin, which implicitly holds every permission and
+    is found by that flag, never by its name or id. Every other role is an admin's to edit."""
     __table_args__ = (
         Index('uq_role_name_lower', func.lower(text('name')), unique=True),
         Index('uq_role_one_built_in', 'built_in', unique=True, postgresql_where=text('built_in')),
@@ -4169,8 +4166,8 @@ class Role(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(50))
     built_in = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
-    listed_publicly = db.Column(db.Boolean, nullable=False, default=False, server_default='false')   # on profiles
-    # Its holders are named as the site's moderators: on /about and beside the admins in the API's site document
+    listed_publicly = db.Column(db.Boolean, nullable=False, default=False, server_default='false')  # on profiles
+    # Its holders are named as the site's moderators: on /about and beside the admins in the API's site document.
     listed_on_about = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
     description = db.Column(db.String(512))
     created_at = db.Column(db.DateTime, default=utcnow, server_default=text("timezone('utc', now())"))
@@ -4193,6 +4190,8 @@ class RolePermission(db.Model):
 
 
 class RolePermissionDomain(db.Model):
+    """One hosted domain that a role's permission is limited to."""
+
     __tablename__ = 'role_permission_domain'
     __table_args__ = (db.ForeignKeyConstraint(['role_id', 'permission'],
                                               ['role_permission.role_id', 'role_permission.permission'],
@@ -4215,19 +4214,19 @@ class Notification(db.Model):
     subtype = db.Column(db.String(50), index=True)
     targets = db.Column(db.JSON)
     # Whether it may name a local-only domain's row (app.local_only.notification_stamps, stamped as it is flushed): one
-    # that does not is hidden on no storefront, so a count reads only the stamped ones (follow-up F6, round 5)
+    # that does not is hidden on no storefront, so a count reads only the stamped ones.
     local_only = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
 
-    # The counts' index (app.hidden_routes._hidden_counts): declared here so a database built by create_all has it too
+    # for the counts (app.hidden_routes._hidden_counts); declared here so a database built by create_all has it too
     __table_args__ = (Index('ix_notification_user_local_only', 'user_id', postgresql_where=local_only),)
 
 
 @event.listens_for(Session, 'after_flush')
 def stamp_new_notifications(session, flush_context):
     """Stamp `local_only` on each notification this flush inserted, or whose link, targets or author it changed, by
-    `app.local_only.notification_stamps` (follow-up F6), in one UPDATE of the stamps that changed."""
+    `app.local_only.notification_stamps`, in one UPDATE of the stamps that changed."""
     new = [row for row in session.new if isinstance(row, Notification)]
-    new += [row for row in session.dirty if isinstance(row, Notification) and any(   # one whose link changed too
+    new += [row for row in session.dirty if isinstance(row, Notification) and any(  # one whose link changed too
         inspect(row).attrs[name].history.has_changes() for name in ('url', 'targets', 'author_id'))]
     if not new:
         return
@@ -4253,16 +4252,17 @@ class Report(db.Model):
     suspect_post_reply_id = db.Column(db.Integer, db.ForeignKey('post_reply.id'))
     suspect_conversation_id = db.Column(db.Integer, db.ForeignKey('conversation.id'))
     in_community_id = db.Column(db.Integer, db.ForeignKey('community.id'))
-    source_instance_id = db.Column(db.Integer, db.ForeignKey('instance.id'))  # the instance of the reporter. mostly used to distinguish between local (a hosted instance) and remote reports
+    # the reporter's: mostly tells local (a hosted instance) from remote reports
+    source_instance_id = db.Column(db.Integer, db.ForeignKey('instance.id'))
     created_at = db.Column(db.DateTime, default=utcnow)
     updated = db.Column(db.DateTime, default=utcnow)
     targets = db.Column(db.JSON)
-    ap_id = db.Column(db.String(255), index=True)   # the inbound Flag's id, so its Undo can find this report
+    ap_id = db.Column(db.String(255), index=True)  # the inbound Flag's id, so its Undo can find this report
     # deleted from the queue (app.shared.report.delete_report): kept as evidence, left out of every read but one that
     # asks for it (`include_deleted_reports`, the queue's Deleted filter for an instance-wide admin)
     deleted_at = db.Column(db.DateTime, index=True)
     deleted_by = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL', name='fk_report_deleted_by'))
-    # the admin who took it on (app.shared.report.assign_report); None while nobody has
+    # the admin who took it on (app.shared.report.assign_report)
     assigned_account_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL', name='fk_report_assigned_account'),
                                     index=True)
 
@@ -4375,7 +4375,7 @@ class Event(db.Model):
     participant_count = db.Column(db.Integer, default=0)
     full = db.Column(db.Boolean, default=False)
     online_link = db.Column(db.String(1024))
-    more_info_url = db.Column(db.String(1024))                      # R223: the event's 'More info' link
+    more_info_url = db.Column(db.String(1024))
     join_mode = db.Column(db.String(10), default='free')            # free, restricted, external, invite
     external_participation_url = db.Column(db.String(1024))         # join_made = external: the link to the place to RSVP, e.g. meetup.com
     anonymous_participation = db.Column(db.Boolean, default=False)
@@ -4394,7 +4394,8 @@ event_user = db.Table('event_user', db.Column('post_id', db.Integer, db.ForeignK
 
 
 class QuoteAuthorization(db.Model):
-    # R205: a FEP-044f QuoteRequest this instance Accepted. /quote_boost_auth vouches for these and nothing else.
+    """A FEP-044f QuoteRequest this instance Accepted. /quote_boost_auth vouches for these and nothing else."""
+
     id = db.Column(db.Integer, primary_key=True)
     post_id = db.Column(db.Integer, db.ForeignKey('post.id', ondelete='CASCADE'), index=True)  # the quoted post,
     post_reply_id = db.Column(db.Integer, db.ForeignKey('post_reply.id', ondelete='CASCADE'), index=True)  # or reply
@@ -4423,7 +4424,7 @@ class ModLog(db.Model):
     post_id = db.Column(db.Integer, db.ForeignKey('post.id'), nullable=True, index=True)
     reply_id = db.Column(db.Integer, db.ForeignKey('post_reply.id'), nullable=True, index=True)
     target_user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True, index=True)
-    # the domain a scoped grant acted under, or a grant's own domain (RB9); NULL for instance-wide
+    # the domain a scoped grant acted under, or a grant's own domain; NULL for instance-wide
     site_domain_id = db.Column(db.Integer, db.ForeignKey('site_domain.id', name='fk_mod_log_site_domain_id',
                                                          ondelete='SET NULL'))
     type = db.Column(db.String(10))  # 'mod' or 'admin'
@@ -4471,12 +4472,10 @@ class ModLog(db.Model):
         'revoke_role': _l('Revoked role'),
         'grant_expired': _l('Role expired'),
         'edit_offer_roles': _l("Changed a subscription's roles"),
-        # a community's design token set (modern UI P5, spec §5.4): public, as its other settings' changes are
         'publish_community_look': _l('Published community theme'),
         'rollback_community_look': _l('Restored an earlier community theme'),
         'remove_community_look': _l('Removed community theme'),
         'create_theme': _l('Created theme'),
-        # a custom theme's modern UI counterpart (custom theme tokens spec §3.1)
         'publish_theme_look': _l("Published a theme's modern look"),
         'rollback_theme_look': _l("Restored an earlier modern look of a theme"),
         'remove_theme_look': _l("Removed a theme's modern look"),
@@ -4527,8 +4526,8 @@ class ModLog(db.Model):
         'site_show_post': _l('Showed hidden post again'),
     }
 
-    # Actions recorded for admins only, whatever the public_modlog setting (D942). Role changes are among them: a
-    # grant of a role that is not listed publicly is not public either.
+    # Recorded for admins only, whatever the public_modlog setting. Role changes are among them: a grant of a role that
+    # is not listed publicly is not public either.
     admin_only_actions = {'masquerade', 'create_role', 'edit_role', 'delete_role', 'grant_role', 'change_grant_expiry',
                           'revoke_role', 'grant_expired', 'edit_offer_roles', 'create_theme', 'rename_theme',
                           'edit_theme', 'retire_theme', 'unretire_theme', 'delete_theme', 'add_theme_file',
@@ -4537,16 +4536,13 @@ class ModLog(db.Model):
                           'remove_theme_look',
                           # that something was reported is not public, even where the modlog is
                           'resolve_report', 'ignore_report',
-                          # the audit of admin settings and federation lists (app.admin.audit, D7 and D12)
                           'edit_settings', 'defederate', 'undo_defederate', 'edit_defederation', 'allow_instance',
                           'disallow_instance', 'edit_instance', 'approve_registration', 'deny_registration',
                           'add_cms_page', 'edit_cms_page', 'delete_cms_page',
-                          # an admin's states short of a ban, and their warnings (app.shared.account_state)
                           'disable_user', 'enable_user', 'silence_user', 'unsilence_user', 'sensitize_user',
                           'unsensitize_user', 'warn_user', 'reopen_report', 'assign_report', 'unassign_report', 'delete_report',
-                          # a post hidden from the whole site: the public modlog would name what it hides
+                          # the public modlog would name what it hides
                           'site_hide_post', 'site_show_post',
-                          # the sign-up blocks page (app.shared.sign_up_blocks)
                           'add_ip_block', 'remove_ip_block', 'add_email_domain_block', 'remove_email_domain_block',
                           'add_email_block', 'remove_email_block'}
 
@@ -4565,7 +4561,7 @@ class ModLog(db.Model):
         else:
             return self.link
 
-IP_BAN_FROM_BAN = 'ban'                      # a user ban, or a banned account's new address: the ban's to lift
+IP_BAN_FROM_BAN = 'ban'  # a user ban, or a banned account's new address: the ban's to lift
 IP_BAN_FROM_SIGN_UP_BLOCK = 'sign_up_block'  # the sign-up blocks page or Mastodon's ip_blocks: the blocklists'
 
 
@@ -4576,17 +4572,20 @@ class IpBan(db.Model):
     created_at = db.Column(db.DateTime, default=utcnow)
     # who made it, and so who may lift it (app.shared.sign_up_blocks.remove_ip_block)
     source = db.Column(db.String(16), nullable=False, default=IP_BAN_FROM_BAN, server_default=IP_BAN_FROM_BAN)
-    ip = db.Column(db.String(50), index=True)   # `ip_address` in the one normal form, kept by `_ip_normal_form`
+    ip = db.Column(db.String(50), index=True)  # `ip_address` in the one normal form, kept by `_ip_normal_form`
 
 
 @event.listens_for(User.email, 'set')
 def _email_normal_forms(target, value, oldvalue, initiator):
+    """Keeps the columns that address blocks are checked against in step with `User.email`, whoever sets it."""
     target.email_normal_domain = email_address.stored_domain(value)
     target.email_canonical_hash = email_address.canonical_hash(value)
 
 
 @event.listens_for(IpBan.ip_address, 'set')
 def _ip_normal_form(target, value, oldvalue, initiator):
+    """Keeps `IpBan.ip` in step with `ip_address`, whoever sets it; an address that cannot be read is kept as written.
+    """
     target.ip = email_address.normalised_ip(value) or value
 
 
@@ -4606,9 +4605,8 @@ class WatchedWordList(db.Model):
 
 
 class Site(db.Model):
-    """The server: what is one thing for every domain it answers on (spec
-    2026-11-20-multitenant-domain-config-design.md). What each domain configures for itself is its `DomainConfig`;
-    reading or writing one of those names here means the default domain's (`SITE_TENANT_COLUMNS`)."""
+    """The server: what is one thing for every domain it answers on. What each domain configures for itself is its
+    `DomainConfig`; reading or writing one of those names here means the default domain's (`SITE_TENANT_COLUMNS`)."""
     id = db.Column(db.Integer, primary_key=True)
     icon_id = db.Column(db.Integer, db.ForeignKey('file.id'))
     public_key = db.Column(db.Text)
@@ -4624,9 +4622,10 @@ class Site(db.Model):
     log_activitypub_json = db.Column(db.Boolean, default=False)
     honeypot = db.Column(db.Boolean, default=True)
     allowlist_mode = db.Column(db.Integer, default=0)   # 0 = weak, 1 = strong, 2 = intense
-    require_signed_fetch = db.Column(db.Boolean, default=False, server_default='false', nullable=False)  # S6 secure mode: refuse unsigned AP GETs
-    # The default domain, whose configuration every other domain inherits (spec 2026-12-05-default-domain-design.md,
-    # DD2): NULL is the primary domain. Changed only by app.domain_config.make_default, which moves the rows with it.
+    # secure mode: refuse unsigned AP GETs
+    require_signed_fetch = db.Column(db.Boolean, default=False, server_default='false', nullable=False)
+    # The default domain, whose configuration every other domain inherits: NULL is the primary domain. Changed only by
+    # app.domain_config.make_default, which moves the rows with it.
     default_domain_id = db.Column(db.Integer, db.ForeignKey('site_domain.id', name='fk_site_default_domain_id'))
 
     @staticmethod
@@ -4634,16 +4633,15 @@ class Site(db.Model):
         if hasattr(g, 'admin_ids'):
             return db.session.query(User).filter(User.id.in_(tuple(g.admin_ids))).all()
         else:
-            # D442: an EXISTS, not a join, so user 1 needs no grant to be listed. By the built-in role, as is_admin().
+            # an EXISTS, not a join, so user 1 needs no grant to be listed
             return db.session.query(User).filter_by(deleted=False, banned=False).filter(
                                           or_(User.roles.any(Role.built_in.is_(True)), User.id == 1)).order_by(User.id).all()
 
     @staticmethod
     def listed_role_holders() -> List[User]:
         """Who /about names as the site's moderators and the API's site document lists beside the admins: each
-        instance-wide holder of an ordinary role marked `listed_on_about` (spec 2026-11-03-rbac-design.md, Public
-        display of roles). Not `listed_publicly`, which only puts a role's name on profiles, as a subscription's
-        badge."""
+        instance-wide holder of an ordinary role marked `listed_on_about`. Not `listed_publicly`, which only puts a
+        role's name on profiles, as a subscription's badge."""
         return db.session.query(User).filter_by(deleted=False, banned=False).filter(
             User.roles.any(and_(Role.built_in.is_(False), Role.listed_on_about.is_(True)))).order_by(User.id).all()
 
@@ -4653,16 +4651,16 @@ class Site(db.Model):
             {'since': utcnow() - timedelta(minutes=5)}).scalar()
 
     def active_daily(self):
-        return local_only.active_day(instance_id=storefront.current_instance_id())   # this domain's accounts
+        return local_only.active_day(instance_id=storefront.current_instance_id())  # this domain's accounts
 
     def active_weekly(self):
-        return local_only.active_week(instance_id=storefront.current_instance_id())   # this domain's accounts
+        return local_only.active_week(instance_id=storefront.current_instance_id())
 
     def active_monthly(self):
-        return local_only.active_month(instance_id=storefront.current_instance_id())   # this domain's accounts
+        return local_only.active_month(instance_id=storefront.current_instance_id())
 
     def active_6monthly(self):
-        return local_only.active_half_year(instance_id=storefront.current_instance_id())   # this domain's accounts
+        return local_only.active_half_year(instance_id=storefront.current_instance_id())
 
     def all_active_6monthly(self):
         return db.session.execute(text(
@@ -4694,7 +4692,7 @@ class Site(db.Model):
 def load_user(id):
     user = db.session.get(User, int(id))
     # A disabled login (app.shared.account_state) or a blocked address (app.shared.sign_up_blocks) ends every web
-    # session it has, however it was signed in
+    # session it has, however it was signed in.
     return None if user is not None and (user.login_disabled or user_email_refused(user)) else user
 
 
@@ -4707,33 +4705,34 @@ class SiteDomain(db.Model):
     )
     id = db.Column(db.Integer, primary_key=True)
     domain = db.Column(db.String(255), unique=True, nullable=False)  # lower-case host name, no scheme or port
-    scheme = db.Column(db.String(5), nullable=False, default='https')  # https or http
+    scheme = db.Column(db.String(5), nullable=False, default='https')
     federates = db.Column(db.Boolean, nullable=False, default=True, server_default='true')
     is_primary = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
     is_onion = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
-    # Its own instance row (spec 2026-10-19 §3.1): row 1 for the default. Set on insert, below.
+    # Its own instance row: row 1 for the default. Set on insert, below.
     instance_id = db.Column(db.Integer, db.ForeignKey('instance.id', name='fk_site_domain_instance_id'), nullable=False)
-    # Its instance actor's key pair (plan C3): set on insert for every other domain, below. NULL for the default,
-    # whose instance actor signs with Site row 1's. Read on demand by app.federation_urls, never cached.
+    # Its instance actor's key pair: set on insert for every other domain, below. NULL for the default, whose instance
+    # actor signs with Site row 1's. Read on demand by app.federation_urls, never cached.
     public_key = db.Column(db.Text)
     private_key = db.Column(db.Text)
-    # Its configuration (DomainConfig): its own row, unless it is the default domain, whose is the row with no domain
+    # its own row, unless it is the default domain, whose is the row with no domain
     own_config = db.relationship('DomainConfig', uselist=False, cascade='all, delete-orphan', passive_deletes=True)
 
     def __init__(self, **kwargs):
+        """Also takes the names of DomainConfig's columns, which are written to the domain's configuration row."""
         # Whether it is the primary decides whether it is the default, which decides which configuration row the other
-        # arguments write: set it first
+        # arguments write: set it first.
         if 'is_primary' in kwargs:
             self.is_primary = kwargs.pop('is_primary')
         if not self.is_default and 'private_instance' not in kwargs and default_config().private_instance is not False:
             # A new domain is readable without login until it says otherwise, whatever the default domain's private
-            # instance says (MT7), as a new domain always was. Where the default domain's is off, it inherits that.
+            # instance says. Where the default domain's is off, it inherits that.
             kwargs['private_instance'] = False
         super().__init__(**kwargs)
 
     def set_paid_membership(self, paid: bool) -> None:
-        """Set whether this domain's members pay. Turning it on dates it: accounts made before then stay free for
-        good (PM5, plan M2). Turning it off forgets the date."""
+        """Set whether this domain's members pay. Turning it on dates it: accounts made before then stay free for good.
+        Turning it off forgets the date."""
         if paid and not self.paid_membership:
             self.paid_since = utcnow()
         elif not paid:
@@ -4742,8 +4741,7 @@ class SiteDomain(db.Model):
 
     @property
     def is_default(self) -> bool:
-        """Whether this is the default domain (spec 2026-12-05-default-domain-design.md, DD2): the one Site names,
-        else the primary."""
+        """Whether this is the default domain: the one Site names, else the primary."""
         chosen = chosen_default_id()
         return self.id is not None and self.id == chosen if chosen is not None else bool(self.is_primary)
 
@@ -4757,18 +4755,19 @@ class SiteDomain(db.Model):
 
     @validates('domain')
     def _set_is_onion(self, key, domain):
+        """Keeps `is_onion` in step with the host name."""
         self.is_onion = domain.endswith('.onion')
         return domain
 
     @validates('federates')
     def _lock_federates(self, key, federates):
-        # Set on a new row (no id) or while loading: free. Once the domain owns accounts or communities the
-        # setting is fixed, because local-only content must never have federated and federated content must stay so.
+        """Refuses a change of `federates` once the domain owns accounts or communities, because local-only content must
+        never have federated and federated content must stay so. Free on a new row (no id) or while loading."""
         if self.id is not None and self.federates is not None and federates != self.federates \
                 and local_only.domain_has_owners(self.id):
             raise ValueError('A domain with accounts or communities cannot change whether it federates.')
         if federates and self.id is not None and self.is_onion and not self.is_primary:
-            raise ValueError(ONION_NEVER_FEDERATES)   # a new row is checked on insert, once every column is set
+            raise ValueError(ONION_NEVER_FEDERATES)  # a new row is checked on insert, once every column is set
         return federates
 
 
@@ -4776,7 +4775,7 @@ ONION_NEVER_FEDERATES = 'An onion domain never federates: its host is never publ
 
 
 def refuse_a_federating_onion(target) -> None:
-    """A sister domain on an onion host never federates (Task 5 refuses an onion's signatures by `federates`); one
+    """A sister domain on an onion host never federates (an onion's signatures are refused by `federates`); one
     added with no choice made is local-only. A site whose own primary domain is an onion is not a sister."""
     if (target.domain or '').endswith('.onion') and not target.is_primary:
         if target.federates is None:
@@ -4786,25 +4785,23 @@ def refuse_a_federating_onion(target) -> None:
 
 
 class DomainConfig(db.Model):
-    """One domain's configuration (spec 2026-11-20-multitenant-domain-config-design.md, MT1). Read through
-    `app.domain_config`.
+    """One domain's configuration. Read through `app.domain_config`.
 
-    The one row with no `site_domain_id` is the default domain's: the domain Site names (spec
-    2026-12-05-default-domain-design.md, DD2), else the primary. In every other row a NULL (or '' in a text column)
-    means the default domain's value (MT3), except in `OWN_COLUMNS`, which each domain holds for itself."""
+    The one row with no `site_domain_id` is the default domain's: the domain Site names, else the primary. In every
+    other row a NULL (or '' in a text column) means the default domain's value, except in `OWN_COLUMNS`, which each
+    domain holds for itself."""
     __tablename__ = 'domain_config'
     __table_args__ = (
-        # One row with no domain: the default domain's
+        # one row with no domain: the default domain's
         Index('ix_domain_config_default', text('(site_domain_id IS NULL)'), unique=True,
               postgresql_where=text('site_domain_id IS NULL')),
     )
     id = db.Column(db.Integer, primary_key=True)
     site_domain_id = db.Column(db.Integer, db.ForeignKey('site_domain.id', name='fk_domain_config_site_domain_id',
                                                          ondelete='CASCADE'), unique=True)
-    # Profile
     name = db.Column(db.String(256))
     description = db.Column(db.String(256))
-    taglines = db.Column(db.Text)   # the modern header's taglines, one a line: each page shows one at random
+    taglines = db.Column(db.Text)  # the modern header's, one a line: each page shows one at random
     sidebar = db.Column(db.Text)
     sidebar_html = db.Column(db.Text)
     about = db.Column(db.Text)
@@ -4812,41 +4809,38 @@ class DomainConfig(db.Model):
     legal_information = db.Column(db.Text)
     legal_information_html = db.Column(db.Text)
     tos_url = db.Column(db.String(256))
-    source_url = db.Column(db.String(256))         # where this server's source is (AGPL §13; app/project_links.py)
-    bug_report_url = db.Column(db.String(256))     # where bugs are reported: '' for upstream PieFed's
-    get_involved_url = db.Column(db.String(256))   # how to get involved: '' for upstream PieFed's
-    join_url = db.Column(db.String(256))           # where the modern interface's Join goes: '' for PieFed's sign-up
+    source_url = db.Column(db.String(256))  # where this server's source is (AGPL §13; app/project_links.py)
+    bug_report_url = db.Column(db.String(256))  # '' for upstream PieFed's
+    get_involved_url = db.Column(db.String(256))  # '' for upstream PieFed's
+    join_url = db.Column(db.String(256))  # '' for PieFed's sign-up
     contact_email = db.Column(db.String(255))
     logo = db.Column(db.String(40))
     logo_180 = db.Column(db.String(40))
     logo_152 = db.Column(db.String(40))
     logo_32 = db.Column(db.String(40))
     logo_16 = db.Column(db.String(40))
-    logo_192 = db.Column(db.String(40))   # the PWA manifest's icons
+    logo_192 = db.Column(db.String(40))  # the PWA manifest's icons
     logo_512 = db.Column(db.String(40))
-    logo_dark = db.Column(db.String(40))       # what dark mode shows instead of logo, '' for logo itself
-    logo_dark_152 = db.Column(db.String(40))   # and instead of logo_152
-    # Look
+    logo_dark = db.Column(db.String(40))  # '' for logo itself
+    logo_dark_152 = db.Column(db.String(40))  # '' for logo_152 itself
     default_theme = db.Column(db.String(20))
     default_filter = db.Column(db.String(20))
-    default_ui = db.Column(db.String(10))      # 'classic' or 'modern': what visitors and undecided members get
-    offer_modern_ui = db.Column(db.Boolean)    # members may choose the modern UI (modern UI spec §11)
-    show_scores = db.Column(db.String(12))     # 'always' or 'after_vote': scores on modern pages (MU23)
+    default_ui = db.Column(db.String(10))  # 'classic' or 'modern': what visitors and undecided members get
+    offer_modern_ui = db.Column(db.Boolean)  # members may choose the modern UI
+    show_scores = db.Column(db.String(12))  # 'always' or 'after_vote'
     # whether this domain's "this server" feeds (Local) list every hosted domain's content, not its own alone
     # (app.storefront.local_feed_domains)
     local_feed_all_domains = db.Column(db.Boolean)
     additional_css = db.Column(db.Text)
     additional_js = db.Column(db.Text)
-    home_sidebar = db.Column(db.Text)        # the home page sidebar's boxes in order (app/sidebar.py)
-    community_sidebar = db.Column(db.Text)   # and the community pages'
+    home_sidebar = db.Column(db.Text)  # box names in order (app/sidebar.py)
+    community_sidebar = db.Column(db.Text)
     language_id = db.Column(db.Integer)
     show_inoculation_block = db.Column(db.Boolean)
-    # Joining
-    registration_mode = db.Column(db.String(20))   # Open, RequireApplication, Closed, ReferralCode
+    registration_mode = db.Column(db.String(20))  # Open, RequireApplication, Closed, ReferralCode
     application_question = db.Column(db.Text)
-    auto_decline_referrers = db.Column(db.Text)   # decline registration requests from these referrers
+    auto_decline_referrers = db.Column(db.Text)
     private_instance = db.Column(db.Boolean)
-    # Content
     enable_downvotes = db.Column(db.Boolean)
     enable_gif_reply_rep_decrease = db.Column(db.Boolean)
     enable_chan_image_filter = db.Column(db.Boolean)
@@ -4856,21 +4850,21 @@ class DomainConfig(db.Model):
     enable_nsfl = db.Column(db.Boolean)
     community_creation_admin_only = db.Column(db.Boolean)
     reports_email_admins = db.Column(db.Boolean)
-    # Each domain's own, never inherited (OWN_COLUMNS): whether and how its members pay (plan S4, S24; MT6). Who may
-    # register is `registration_mode` and who may read `private_instance`, which a sister inherits.
-    paid_membership = db.Column(db.Boolean, nullable=False, default=False, server_default='false')   # members pay
-    registration_offer_id = db.Column(db.Integer, db.ForeignKey('offer.id', name='fk_domain_config_registration_offer'))   # paid: what the first fee is for
-    # Whether a valid referral code opens signup here when it is not open to the public (spec RC11, RC11a)
+    # Each domain's own, never inherited (OWN_COLUMNS): whether and how its members pay. Who may register is
+    # `registration_mode` and who may read `private_instance`, which a sister inherits.
+    paid_membership = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
+    # paid: what the first fee is for
+    registration_offer_id = db.Column(db.Integer, db.ForeignKey('offer.id', name='fk_domain_config_registration_offer'))
+    # whether a valid referral code opens signup here when it is not open to the public
     referral_codes = db.Column(db.Boolean)
-    lapse_grace_days = db.Column(db.Integer)   # paid: how long access outlasts a member's subscription
-    paid_since = db.Column(db.DateTime)   # when it began charging: accounts made before it are grandfathered (plan M2)
-    # What were keys of the settings table (`SETTING_COLUMNS`), read and written by get_setting and set_setting
+    lapse_grace_days = db.Column(db.Integer)  # paid: how long access outlasts a member's subscription
+    paid_since = db.Column(db.DateTime)  # when it began charging: accounts made before it are grandfathered
     announcement = db.Column(db.Text)
     announcement_html = db.Column(db.Text)
     registration_approved_email = db.Column(db.Text)
     email_verification = db.Column(db.Boolean)
     captcha_enabled = db.Column(db.Boolean)
-    captcha_kind = db.Column(db.String(20))   # 'image' or 'proof' (usability A11)
+    captcha_kind = db.Column(db.String(20))  # 'image' or 'proof'
     choose_topics = db.Column(db.Boolean)
     filter_selection = db.Column(db.Boolean)
     auto_decline_countries = db.Column(db.Text)
@@ -4901,7 +4895,7 @@ class DomainConfig(db.Model):
 OWN_COLUMNS = {'paid_membership': False, 'registration_offer_id': None, 'referral_codes': True, 'lapse_grace_days': 7,
                'paid_since': None}
 
-# What the default domain starts with: these were Site's defaults. A sister domain's row starts empty, inheriting all.
+# What the default domain starts with. A sister domain's row starts empty, inheriting all.
 DEFAULT_DOMAIN_VALUES = {
     'name': None, 'description': None, 'taglines': '', 'sidebar': '', 'sidebar_html': '', 'about': '', 'about_html': '',
     'legal_information': '', 'legal_information_html': '', 'tos_url': None, 'source_url': '', 'bug_report_url': '',
@@ -4916,8 +4910,8 @@ DEFAULT_DOMAIN_VALUES = {
     'community_creation_admin_only': False, 'reports_email_admins': True, **OWN_COLUMNS,
 }
 
-# Each domain's own, but read and written through get_setting and set_setting; a NULL is the caller's default.
-# logo_192 and logo_512 are the PWA icons.
+# Read and written through get_setting and set_setting; a NULL is the caller's default. logo_192 and logo_512 are the
+# PWA icons.
 SETTING_COLUMNS = (
     'logo_192', 'logo_512', 'announcement', 'announcement_html', 'registration_approved_email', 'email_verification',
     'captcha_enabled', 'captcha_kind', 'choose_topics', 'filter_selection', 'auto_decline_countries',
@@ -4927,8 +4921,8 @@ SETTING_COLUMNS = (
     'allow_default_user_add_remote_community', 'allow_video_file_uploads', 'allow_audio_file_uploads',
     'max_video_upload_bytes', 'max_audio_upload_bytes', 'max_album_images', 'redirect_policy',
     'enable_instance_chooser', 'elevator_pitch', 'number_of_admins', 'financial_stability', 'daily_backups')
-# What each reader took when the settings key was missing: the default domain's value until an admin sets one. The default
-# domain's row holds a value for each (MT3), so no reader's default is ever the one that decides.
+# The default domain's value until an admin sets one. Its row holds a value for each, so no reader's own default is ever
+# the one that decides.
 SETTING_DEFAULTS = {
     'logo_192': '', 'logo_512': '', 'announcement': '', 'announcement_html': '', 'registration_approved_email': '',
     'email_verification': True, 'captcha_enabled': True, 'captcha_kind': 'image', 'choose_topics': True, 'filter_selection': True,
@@ -4942,9 +4936,8 @@ SETTING_DEFAULTS = {
 assert set(SETTING_DEFAULTS) == set(SETTING_COLUMNS)
 DEFAULT_DOMAIN_VALUES.update(SETTING_DEFAULTS)
 
-# The columns a sister domain inherits from the default domain when it leaves them NULL (or '')
 TENANT_COLUMNS = tuple(name for name in DEFAULT_DOMAIN_VALUES if name not in OWN_COLUMNS)
-# The ones Site had, which its instances still read and write as the default domain's
+# The ones Site's instances still read and write as the default domain's.
 SITE_TENANT_COLUMNS = tuple(name for name in TENANT_COLUMNS if name not in SETTING_COLUMNS)
 
 _DEFAULT_CONFIG = 'default_domain_config'
@@ -5007,7 +5000,7 @@ def _own_value(name: str):
 
 for _name in OWN_COLUMNS:
     setattr(SiteDomain, _name, _own_value(_name))
-# Who may register and who may read: a sister's own value (None: the default domain's), the default domain's the default row's
+# A sister's own value (None: the default domain's), the default domain's the default row's.
 for _name in ('registration_mode', 'private_instance'):
     setattr(SiteDomain, _name, _forward(_name, SiteDomain.config))
 
@@ -5155,7 +5148,7 @@ class Blocklist(db.Model):
 
     def creator(self):
         owner = db.session.get(User, self.user_id)
-        return owner.link()   # a sister domain's account is `name@domain`, as everywhere else
+        return owner.link()  # a sister domain's account is `name@domain`, as everywhere else
 
     def subscribed(self, user_id: int) -> int:
         if user_id is None:
@@ -5181,7 +5174,7 @@ class Blocklist(db.Model):
         return result
 
     def is_local(self):
-        # blocklists are named on the primary domain, as feeds are; a bare prefix test took a lookalike host for it
+        # blocklists are named on the primary domain; a bare prefix test would take a lookalike host for it
         return self.ap_id is None or is_local_url(self.profile_id())
 
     def local_url(self):
@@ -5190,7 +5183,6 @@ class Blocklist(db.Model):
         else:
             return f"{current_app.config['SERVER_URL']}/b/{self.ap_id}"
 
-    # instances that have users which are subscribed to this blocklist. (excluding every hosted instance)
     def following_instances(self, include_dormant=False) -> List[Instance]:
         instances = db.session.query(Instance).join(User, User.instance_id == Instance.id).\
             join(BlocklistMember, BlocklistMember.user_id == User.id)
@@ -5230,7 +5222,7 @@ class Feed(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), index=True)
     title = db.Column(db.String(256))  # Human name
-    name = db.Column(db.String(256), index=True)  # url; unique per hosted domain (ix_feed_domain_lower_name)
+    name = db.Column(db.String(256), index=True)  # unique per hosted domain (ix_feed_domain_lower_name)
     machine_name = db.Column(db.String(50), index=True)  # url also?!
     description = db.Column(db.Text)  # markdown
     description_html = db.Column(db.Text)  # html equivalent of above markdown
@@ -5241,7 +5233,8 @@ class Feed(db.Model):
     subscriptions_count = db.Column(db.Integer, default=0)
     instance_id = db.Column(db.Integer, db.ForeignKey('instance.id'), index=True)
     instance = db.relationship('Instance', lazy='joined', foreign_keys=[instance_id])
-    site_domain_id = db.Column(db.Integer, db.ForeignKey('site_domain.id', name='fk_feed_site_domain_id'))  # the hosted domain it belongs to; NULL for remote rows
+    # NULL for remote rows
+    site_domain_id = db.Column(db.Integer, db.ForeignKey('site_domain.id', name='fk_feed_site_domain_id'))
 
     icon_id = db.Column(db.Integer, db.ForeignKey('file.id'))
     image_id = db.Column(db.Integer, db.ForeignKey('file.id'))
@@ -5359,7 +5352,7 @@ class Feed(db.Model):
         while parent_id is not None and parent_id not in seen:
             seen.add(parent_id)
             parent_feed = db.session.get(Feed, parent_id)
-            found.append(parent_feed)   # never None: parent_feed_id is a foreign key
+            found.append(parent_feed)  # never None: parent_feed_id is a foreign key
             parent_id = parent_feed.parent_feed_id
         return found
 
@@ -5368,7 +5361,7 @@ class Feed(db.Model):
         return owner.link()
 
     def parent_feed_name(self):
-        # SQLAlchemy warns when asked to load a NULL primary key (D1434)
+        # SQLAlchemy warns when asked to load a NULL primary key
         parent_feed = db.session.get(Feed, self.parent_feed_id) if self.parent_feed_id \
             else None
         return parent_feed.title if parent_feed else ""
@@ -5407,7 +5400,6 @@ class Feed(db.Model):
 
     def local_url(self):
         if self.is_local():
-            # a local feed with no stored URL is named on its home domain, as profile_id names it
             return self.ap_profile_id or f"{storefront.domain_base_url(self.home_domain())}/f/{self.name}"
         else:
             return f"{current_app.config['SERVER_URL']}/f/{self.ap_id}"
@@ -5424,7 +5416,6 @@ class Feed(db.Model):
             text('SELECT user_id FROM "notification_subscription" WHERE entity_id = :feed_id AND type = :type '),
             {'feed_id': self.id, 'type': NOTIF_FEED}).scalars())
 
-    # instances that have users which are members of this feed. (excluding the current instance)
     def following_instances(self, include_dormant=False) -> List[Instance]:
         instances = Instance.query.join(User, User.instance_id == Instance.id).join(FeedMember,
                                                                                     FeedMember.user_id == User.id)
@@ -5465,7 +5456,7 @@ class CommunityFlair(db.Model):
             return self.ap_id
 
         community = db.session.get(Community, self.community_id) if self.community_id else None
-        if community is None:  # D626: no community to build the id from
+        if community is None:  # no community to build the id from
             return None
 
         self.ap_id = community.local_url() + f"/tag/{self.id}"
@@ -5553,7 +5544,7 @@ class Reminder(db.Model):
 
 def emoji_filter_patterns(value) -> list[str]:
     """The admin's emoji filter, stored as text: one URL fragment (SQL LIKE syntax) a line, blank lines ignored."""
-    if not isinstance(value, str):   # a stored value of another JSON type filters nothing, rather than raising
+    if not isinstance(value, str):  # a stored value of another JSON type filters nothing, rather than raising
         return []
     return [pattern.strip() for pattern in value.split('\n') if pattern.strip()]
 
@@ -5571,10 +5562,10 @@ def reaction_rows(vote_model, of_target) -> list:
     """(emoji, url, count, authors) of the reactions in `vote_model` matching `of_target`, most first. A Unicode emoji
     has no url.
 
-    A custom emoji's image is the reactor's instance's, else ours (spec 2026-12-10-mastodon-custom-emoji), else,
-    for a member of a hosted domain only, any instance's the admin's emoji filter allows (spec
-    2026-12-10-favourite-emoji). Scalar subqueries, so a token several instances share never multiplies the votes."""
-    def image_of(instance_id):   # None: any instance's, the lowest id, unfiltered only
+    A custom emoji's image is the reactor's instance's, else ours, else, for a member of a hosted domain only, any
+    instance's the admin's emoji filter allows. Scalar subqueries, so a token several instances share never multiplies
+    the votes."""
+    def image_of(instance_id):  # None: any instance's, the lowest id, unfiltered only
         query = select(Emoji.url).where(Emoji.token == vote_model.emoji, Emoji.url.isnot(None))
         if instance_id is not None:
             query = query.where(Emoji.instance_id == instance_id)
@@ -5603,8 +5594,8 @@ class Emoji(db.Model):
 
 
 class UserFavouriteEmoji(db.Model):
-    """One of a member's favourite custom emoji, shown first in their reaction picker, in `position` order (spec
-    2026-12-10-favourite-emoji). At most app.emoji_favourites.FAVOURITE_EMOJI_MAX a member."""
+    """One of a member's favourite custom emoji, shown first in their reaction picker, in `position` order. At most
+    app.emoji_favourites.FAVOURITE_EMOJI_MAX a member."""
     __tablename__ = 'user_favourite_emoji'
     __table_args__ = (db.UniqueConstraint('user_id', 'emoji_id', name='uq_user_favourite_emoji'),)
     id = db.Column(db.Integer, primary_key=True)
@@ -5656,8 +5647,8 @@ class CronJobLog(db.Model):
             return timedelta(hours=1)  # runs every 15 minutes
         elif self.name == 'fix_btc_price':
             return timedelta(hours=2)  # runs hourly
-        # A task nobody declared a schedule for is still watched (D1334). `tests/test_admin_cron_overdue.py` checks
-        # that every name passed to `log_cron_task_to_db` is listed above.
+        # A task nobody declared a schedule for is still watched. `tests/test_admin_cron_overdue.py` checks that every
+        # name passed to `log_cron_task_to_db` is listed above.
         return timedelta(days=1)
 
 
@@ -5667,12 +5658,12 @@ class RevokedToken(db.Model):
     revoked_at = db.Column(db.DateTime, default=utcnow)
 
 
-# A domain's PeerTube local client (app.peertube.auth): the only app that may use the password grant (ruling P1)
+# A domain's PeerTube local client (app.peertube.auth): the only app that may use the password grant.
 PEERTUBE_LOCAL_CLIENT_PREFIX = 'peertube-local-'
 
 
 class OAuthApp(db.Model):
-    """A client app registered with POST /api/v1/apps (plan W0.2), a domain's PeerTube local client, or one named
+    """A client app registered with POST /api/v1/apps, a domain's PeerTube local client, or one named
     by a Client ID Metadata Document (app.oauth_server.cimd), whose client_id is that document's https URL and
     which has no secret. A secret is shown once and kept as a SHA-256 digest; redirect URIs are matched exactly."""
     __tablename__ = 'oauth_app'
@@ -5681,10 +5672,10 @@ class OAuthApp(db.Model):
     client_secret_hash = db.Column(db.String(64), nullable=False)
     name = db.Column(db.String(255), nullable=False)
     website = db.Column(db.String(1024))
-    redirect_uris = db.Column(db.Text, nullable=False)   # one per line
+    redirect_uris = db.Column(db.Text, nullable=False)  # one per line
     scope = db.Column(db.String(1024), nullable=False, default='read')
     created_at = db.Column(db.DateTime, default=utcnow, nullable=False)
-    metadata_until = db.Column(db.DateTime)   # a metadata-document client's: when its document is fetched again
+    metadata_until = db.Column(db.DateTime)  # a metadata-document client's: when its document is fetched again
 
     @property
     def from_metadata_document(self) -> bool:
@@ -5692,18 +5683,22 @@ class OAuthApp(db.Model):
         return self.client_id.startswith('https://')
 
     def redirect_uri_list(self) -> list[str]:
+        """The registered redirect URIs; `redirect_uris` keeps them one per line."""
         return [uri for uri in self.redirect_uris.split('\n') if uri]
 
     def check_client_secret(self, client_secret: str) -> bool:
+        """Whether `client_secret` is this app's, compared in constant time against its digest. Part of Authlib's
+        ClientMixin."""
         if not client_secret:
             return False
         return secrets.compare_digest(sha256(client_secret.encode()).hexdigest(), self.client_secret_hash)
 
-    # What Authlib's authorization server asks of a client (authlib.oauth2.rfc6749.ClientMixin)
     def get_client_id(self) -> str:
+        """Asked by Authlib's authorization server, as are the methods below (authlib.oauth2.rfc6749.ClientMixin)."""
         return self.client_id
 
     def get_default_redirect_uri(self) -> str | None:
+        """The URI for a request that names none: only an app with exactly one has a default."""
         uris = self.redirect_uri_list()
         return uris[0] if len(uris) == 1 else None
 
@@ -5713,28 +5708,32 @@ class OAuthApp(db.Model):
         return ' '.join(names) if all(covers(self.scope, name) for name in names) else None
 
     def check_redirect_uri(self, redirect_uri: str) -> bool:
+        """Whether `redirect_uri` is one the app registered; compared whole, never by prefix."""
         return redirect_uri in self.redirect_uri_list()
 
     def check_endpoint_auth_method(self, method: str, endpoint: str) -> bool:
-        if self.from_metadata_document:   # no secret to send: one that sends one is refused (CIMD draft §5)
+        """How the app may authenticate at the token endpoint."""
+        if self.from_metadata_document:  # no secret to send: one that sends one is refused (CIMD draft §5)
             return method == 'none'
         return method in ('client_secret_basic', 'client_secret_post', 'none')
 
     def check_response_type(self, response_type: str) -> bool:
+        """Only the authorization code flow is offered."""
         return response_type == 'code'
 
     def check_grant_type(self, grant_type: str) -> bool:
-        if grant_type == 'password':   # the password grant also checks it is this domain's (app.oauth_server.server)
+        """The grants this app may use at the token endpoint."""
+        if grant_type == 'password':  # the password grant also checks it is this domain's (app.oauth_server.server)
             return self.client_id.startswith(PEERTUBE_LOCAL_CLIENT_PREFIX)
-        if self.from_metadata_document:   # a public client's one grant here (spec 2026-12-18-c2s-api-design §8.6)
+        if self.from_metadata_document:  # a public client's one grant here
             return grant_type == 'authorization_code'
         return grant_type in ('authorization_code', 'refresh_token', 'client_credentials')
 
 
 class PushSubscription(db.Model):
-    """An app's Web Push subscription (owner ruling 2026-11-09; app.mastodon.push), one per token and gone with it:
-    the push service's `endpoint`, the keys to encrypt for, which notifications it wants (`alerts`, Mastodon's
-    names) and from whom (`policy`: all, followed, follower or none). Clearnet only: none is made on an onion."""
+    """An app's Web Push subscription (app.mastodon.push), one per token and gone with it: the push service's
+    `endpoint`, the keys to encrypt for, which notifications it wants (`alerts`, Mastodon's names) and from whom
+    (`policy`: all, followed, follower or none). Clearnet only: none is made on an onion."""
     __tablename__ = 'push_subscription'
     id = db.Column(db.Integer, primary_key=True)
     token_id = db.Column(db.Integer, db.ForeignKey('oauth_token.id', ondelete='CASCADE'), nullable=False, unique=True)
@@ -5748,8 +5747,8 @@ class PushSubscription(db.Model):
 
 
 class MediaCaption(db.Model):
-    """A caption track of a video or an episode (modern UI P3; app/media_captions.py): cleaned WebVTT, never the upload
-    as it came. `source` is 'uploaded'; machine-made captions would be 'generated' (Q12)."""
+    """A caption track of a video or an episode (app/media_captions.py): cleaned WebVTT, never the upload as it came.
+    `source` is 'uploaded'; machine-made captions would be 'generated'."""
     id = db.Column(db.Integer, primary_key=True)
     post_id = db.Column(db.Integer, db.ForeignKey('post.id', ondelete='CASCADE'), index=True, nullable=False)
     language = db.Column(db.String(16), nullable=False)
@@ -5761,10 +5760,9 @@ class MediaCaption(db.Model):
 
 
 class VideoUpload(db.Model):
-    """A video uploaded in parts through PeerTube's resumable upload (W2.3, spec 2026-11-10-peertube-upload-design
-    §3). `path` holds the bytes received so far, in a file named by 160 random bits, never shown. The post is made
-    once its details are known, so its visibility is right from the start. An unfinished one is kept 24 hours past
-    its last part (ruling U2)."""
+    """A video uploaded in parts through PeerTube's resumable upload. `path` holds the bytes received so far, in a file
+    named by 160 random bits, never shown. The post is made once its details are known, so its visibility is right from
+    the start. An unfinished one is kept 24 hours past its last part."""
     __tablename__ = 'video_upload'
     id = db.Column(db.Integer, primary_key=True)
     upload_id = db.Column(db.String(64), unique=True, nullable=False)
@@ -5776,7 +5774,7 @@ class VideoUpload(db.Model):
     size = db.Column(db.BigInteger, nullable=False)
     received = db.Column(db.BigInteger, nullable=False, default=0, server_default='0')
     path = db.Column(db.String(512), nullable=False)
-    details = db.Column(db.JSON)   # what the start carried beyond the file, to make the post with at its last byte
+    details = db.Column(db.JSON)  # what the start carried beyond the file, to make the post with at its last byte
     finished_at = db.Column(db.DateTime)
     post_id = db.Column(db.Integer, db.ForeignKey('post.id', ondelete='SET NULL'), index=True)
     created_at = db.Column(db.DateTime, default=utcnow, nullable=False)
@@ -5797,20 +5795,21 @@ class OAuthCode(db.Model):
     scope = db.Column(db.String(1024), nullable=False)
     code_challenge = db.Column(db.String(128))
     code_challenge_method = db.Column(db.String(10))
-    domain = db.Column(db.String(255), nullable=False)   # the storefront it was given on: exchanged only there
+    domain = db.Column(db.String(255), nullable=False)  # the storefront it was given on: exchanged only there
     created_at = db.Column(db.DateTime, default=utcnow, nullable=False)
 
     def get_redirect_uri(self) -> str:
+        """Asked by Authlib, which refuses an exchange naming another URI."""
         return self.redirect_uri
 
     def get_scope(self) -> str:
+        """Asked by Authlib: the scope the token will carry."""
         return self.scope
 
 
 class OAuthToken(db.Model):
-    """An access token, with its refresh token when it has one, kept as SHA-256 digests. It ends only when revoked
-    (ruling M6), and works only on the domain it was issued on (owner ruling 2026-11-08). An app's own token
-    (client credentials) has no user."""
+    """An access token, with its refresh token when it has one, kept as SHA-256 digests. It ends only when revoked, and
+    works only on the domain it was issued on. An app's own token (client credentials) has no user."""
     __tablename__ = 'oauth_token'
     id = db.Column(db.Integer, primary_key=True)
     app_id = db.Column(db.Integer, db.ForeignKey('oauth_app.id', ondelete='CASCADE'), nullable=False, index=True)
@@ -5818,33 +5817,40 @@ class OAuthToken(db.Model):
     access_token_hash = db.Column(db.String(64), unique=True, nullable=False)
     refresh_token_hash = db.Column(db.String(64), unique=True)
     scope = db.Column(db.String(1024), nullable=False)
-    domain = db.Column(db.String(255), nullable=False)   # the storefront it was issued on
+    domain = db.Column(db.String(255), nullable=False)  # the storefront it was issued on
     created_at = db.Column(db.DateTime, default=utcnow, nullable=False)
     last_used_at = db.Column(db.DateTime)
     revoked_at = db.Column(db.DateTime)
 
     app = db.relationship('OAuthApp', lazy='joined')
 
-    # What Authlib asks of a token (authlib.oauth2.rfc6749.TokenMixin)
     def check_client(self, client) -> bool:
+        """Whether `client` is the app the token was issued to. Asked by Authlib, as are the methods below
+        (authlib.oauth2.rfc6749.TokenMixin)."""
         return client is not None and client.id == self.app_id
 
     def get_scope(self) -> str:
+        """The scopes granted, as OAuth's space-separated string."""
         return self.scope
 
     def get_expires_in(self) -> int:
-        return 0   # never expires (ruling M6)
+        """0, as a token never expires."""
+        return 0  # never expires
 
     def is_expired(self) -> bool:
+        """Never: a token ends only when it is revoked."""
         return False
 
     def is_revoked(self) -> bool:
+        """Whether the token has been ended; a revoked row stays."""
         return self.revoked_at is not None
 
     def get_user(self):
+        """The account the token acts for, or None for an app's own token."""
         return db.session.get(User, self.user_id) if self.user_id else None
 
     def get_client(self):
+        """The app the token was issued to."""
         return self.app
 
 
@@ -5895,7 +5901,7 @@ class RssFeedItem(db.Model):
 
     def delete_dependencies(self):
         # the RSS importer records an item it made no post for with `post_id=None`, and SQLAlchemy warns when asked to
-        # load a NULL primary key (D1422)
+        # load a NULL primary key
         post = db.session.get(Post, self.post_id) if self.post_id else None
         if post:
             try:
@@ -5912,7 +5918,7 @@ class RssFeedItem(db.Model):
 
 
 class Relay(db.Model):
-    """An ActivityPub relay the instance actor subscribes to (spec 2026-10-08-activitypub-relays)."""
+    """An ActivityPub relay the instance actor subscribes to."""
     __tablename__ = 'relay'
     id = db.Column(db.Integer, primary_key=True)
     url = db.Column(db.String(2048), nullable=False, unique=True)
@@ -6011,10 +6017,11 @@ def ap_parse_datetime(dt_str: str) -> datetime:
     return datetime(dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second, dt.microsecond)
 
 
-# What the models themselves ask, or a module they import: it cannot come from app.utils, which imports this one.
 
 @cache.memoize(timeout=86400)
 def blocked_instances(user_id) -> List[int]:
+    """The instances `user_id` blocks; none for 0, a logged-out reader. Cached for a day, so whatever changes a block
+    must delete the memo. Here, not in app.utils, which imports this module."""
     if user_id == 0:
         return []
     blocks = db.session.query(InstanceBlock).filter_by(user_id=user_id)
@@ -6023,6 +6030,8 @@ def blocked_instances(user_id) -> List[int]:
 
 @cache.memoize(timeout=86400)
 def blocked_users(user_id) -> List[int]:
+    """The accounts `user_id` blocks, sorted so that in_sorted_list can be used; none for 0, a logged-out reader. Cached
+    for a day, so whatever changes a block must delete the memo."""
     if user_id == 0:
         return []
     blocks = db.session.query(UserBlock).filter_by(blocker_id=user_id)
@@ -6031,17 +6040,17 @@ def blocked_users(user_id) -> List[int]:
 
 @cache.memoize(timeout=10)
 def blocklist_membership(user: User, blocklist: Blocklist) -> int:
+    """`user`'s SUBSCRIPTION_* state in `blocklist`, cached for a few seconds."""
     if blocklist is None:
         return False
     return blocklist.subscribed(user.id)
 
 
 def rss_token_user():
-    """The local account whose RSS token this request's `?token=` carries, or None; a banned or deleted account's
-    token does not work (D1356).
+    """The local account whose RSS token this request's `?token=` carries, or None; a banned or deleted account's token
+    does not work.
 
-    It is how a member's reader, which has no session, gets in on a private instance (R219, owner ruling).
-    """
+    It is how a member's reader, which has no session, gets in on a private instance."""
     rss_token = request.args.get('token')
     if not rss_token:
         return None
@@ -6059,6 +6068,7 @@ def rss_token_user():
 
 @cache.memoize(timeout=86400)
 def get_community_theme_allowed(community_id: int, user_id: int) ->bool:
+    """Whether `user_id` lets this community's own theme show; they do until they say otherwise."""
     community_theme_allowed = CommunityThemeAllowed.query.filter_by(community_id=community_id,user_id=user_id).first()
     if community_theme_allowed is None:
         return True
@@ -6081,6 +6091,7 @@ def unapply_blocklist_from_user(blocklist_id: int, user_id: int):
 
 
 def _local_subscriber_ids(blocklist_id: int) -> List[int]:
+    """The local accounts subscribed to a blocklist."""
     return list(db.session.execute(text('''
         SELECT bm.user_id FROM "blocklist_member" bm JOIN "user" u ON u.id = bm.user_id
         WHERE bm.blocklist_id = :blocklist_id AND u.ap_id is null

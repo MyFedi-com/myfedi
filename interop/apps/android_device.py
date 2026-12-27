@@ -43,6 +43,8 @@ def install_read_retry() -> None:
 
 
 class Device:
+    """The one emulator, for the app drivers: installs and starts apps, finds and taps what the screen shows, and saves
+    what it showed. An app's own screens belong in its driver (test_android_apps.py), not here."""
     def __init__(self):
         install_read_retry()
         devices = adbutils.adb.device_list()
@@ -50,7 +52,7 @@ class Device:
             raise RuntimeError('android: the emulator has no device on its adb server')
         self.adb = devices[0]
         self.ui = uiautomator2.connect(self.adb.serial)
-        self.ui.implicitly_wait(20)   # how long an element's click, text or wait looks for it before failing
+        self.ui.implicitly_wait(20)
 
     def install(self, apk: Path, package: str) -> None:
         """A clean install: no data from an earlier run (an app remembering a login would hide a broken login)."""
@@ -77,9 +79,9 @@ class Device:
 
     def launch(self, package: str, timeout: float = 30.0) -> None:
         """Start `package` afresh and wait until it is in front. Not uiautomator2's own wait: it reads `ps -A`,
-        whose output adb can cut short, and it raised on that (PixelDroid, 2026-11-12). A failed look here is
+        whose output adb can cut short, and it raises on that. A failed look here is
         looked at again until `timeout`."""
-        self.adb.shell(['logcat', '-c'])   # a failure's log then starts at this app
+        self.adb.shell(['logcat', '-c'])
         self.ui.app_start(package, stop=True)
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
@@ -92,9 +94,11 @@ class Device:
         raise AssertionError(f'android: {package} is not in front after {timeout:.0f}s')
 
     def stop(self, package: str) -> None:
+        """Close `package`."""
         self.ui.app_stop(package)
 
     def version(self, package: str) -> str:
+        """The installed version of `package`, for the results; '?' when the package does not say."""
         return self.ui.app_info(package).get('versionName') or '?'
 
     def wait_text(self, *texts: str, timeout: float = 30.0, contains: bool = True):
@@ -194,6 +198,7 @@ class Device:
         self.wait_text(text, timeout=5, contains=not exact)
 
     def _bottom(self, text: str, exact: bool) -> int:
+        """The lower edge, in pixels, of the element showing `text`."""
         pattern = f'(?is){re.escape(text)}' if exact else f'(?is).*{re.escape(text)}.*'
         found = self.ui(textMatches=pattern)
         found = found if found.exists else self.ui(descriptionMatches=pattern)
@@ -211,9 +216,11 @@ class Device:
                 time.sleep(0.25)
 
     def _keyboard_shows(self) -> bool:
+        """Whether the on-screen keyboard is up."""
         return bool(re.search(r'package="[^"]*inputmethod[^"]*"', self.ui.dump_hierarchy()))
 
     def type_into(self, field, text: str) -> None:
+        """Replace what `field` holds with `text`."""
         field.click()
         field.clear_text()
         field.set_text(text)
@@ -235,4 +242,4 @@ class Device:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.ui.screenshot(str(path))
         path.with_suffix('.log').write_text(self.adb.shell(['logcat', '-d', '-v', 'time']))
-        path.with_suffix('.xml').write_text(self.ui.dump_hierarchy())   # every view, with its resource id
+        path.with_suffix('.xml').write_text(self.ui.dump_hierarchy())

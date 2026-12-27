@@ -1,6 +1,7 @@
 <aside id="side_pane" class="col-12 {{ 'col-lg-2' if post_layout == 'masonry_wide' else 'col-lg-4' }} side_pane mt-3 mt-lg-0" role="complementary" {{ oob }}>
 {% if community %}
-    {#- Each box by name, written in the order and with the boxes this domain shows (app/sidebar.py) #}
+    {#- Each box is rendered into a variable first: sidebar_boxes (app/sidebar.py) writes those this domain shows, in
+        its order. #}
     {% set actions_box -%}
         {% if not hide_community_actions -%}
         <div class="card" id="community_actions">

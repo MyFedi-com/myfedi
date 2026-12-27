@@ -1,6 +1,7 @@
-"""Calm reading (spec 2026-12-17-calm-reading-design.md): the modern UI as a menu of things to read, not a list of
-jobs. What the pages need: where "You're caught up" goes (§3), the notification badge (§5), what a shared link names
-(§6) and the reader's reading style (§8). Subscription levels (§4) are in app/feed_levels.py."""
+"""Calm reading: the modern UI as a menu of things to read, not a list of jobs. What the pages need: where "You're
+caught up" goes, the notification badge, what a shared link names and the reader's reading style. Subscription levels
+are in app/feed_levels.py.
+"""
 from __future__ import annotations
 
 from datetime import datetime
@@ -17,7 +18,7 @@ from app.utils import utcnow
 
 T = TypeVar('T')
 
-# The reading styles (§8): standard is as before; calm has no Live and starts the home page's side cards closed
+# calm has no Live and starts the home page's side cards closed
 READING_STYLES = ('standard', 'calm')
 
 
@@ -26,7 +27,7 @@ def calm_reading() -> bool:
     return current_user.is_authenticated and current_user.reading_style == 'calm'
 
 
-# The home views whose New list marks where new ends (§3): the member's own feeds, not the site-wide ones
+# The home views whose New list marks where new ends: the member's own feeds, not the site-wide ones
 CAUGHT_UP_VIEWS = ('subscribed', 'quiet')
 
 
@@ -40,8 +41,9 @@ def caught_up_index(items: Iterable[T], seen: datetime | None, when: Callable[[T
 
 def home_caught_up(posts: list, sort: str, view_filter: str, page: int, live: bool) -> tuple[int | None, datetime | None]:
     """For the home page: where its divider goes among `posts` and the visit it counts from, and the viewer's visit
-    recorded as now. Only for a signed-in viewer on the first page of a member's own view sorted by New (§3); (None,
-    None) and nothing recorded otherwise."""
+    recorded as now. Only for a signed-in viewer on the first page of a member's own view sorted by New; (None, None)
+    and nothing recorded otherwise.
+    """
     if not current_user.is_authenticated or sort != 'new' or live or page != 0 or view_filter not in CAUGHT_UP_VIEWS:
         return None, None
     seen = current_user.home_seen_at
@@ -51,14 +53,15 @@ def home_caught_up(posts: list, sort: str, view_filter: str, page: int, live: bo
     return index, seen if index is not None else None
 
 
-# New posts from the bells a member rang: a person's, a community's, a topic's, a feed's. Not aimed at them (§5)
+# New posts from the bells a member rang, so not aimed at them
 SUBSCRIPTION_NOTIFS = (NOTIF_USER, NOTIF_COMMUNITY, NOTIF_TOPIC, NOTIF_FEED)
 
 
 def notification_badge(user) -> tuple[int, bool]:
-    """The rail's Notifications badge (§5): (the number of unread notifications aimed at the member, whether unread
+    """The rail's Notifications badge: (the number of unread notifications aimed at the member, whether unread
     subscription notifications are waiting too). Both leave out the notifications hidden on this domain, as
-    `unread_shown` does. One count query, and only when something is unread; computed once per request."""
+    `unread_shown` does. One count query, and only when something is unread; computed once per request.
+    """
     unread = unread_shown(user)
     if not unread:
         return 0, False

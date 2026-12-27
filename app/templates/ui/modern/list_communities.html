@@ -3,12 +3,14 @@
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/layout.html' import pager with context %}
 {% from 'ui/modern/_components/people.html' import avatar with context %}
+{# A labelled select of the search form. -#}
 {% macro choose(name, label, value, options, about='') -%}
 <div class="m-field"><label class="m-label" for="{{ name }}">{{ label }}</label>
   <select class="m-input" id="{{ name }}" name="{{ name }}"{% if about %} title="{{ about }}"{% endif %}>
     {%- for key, text in options %}<option value="{{ key }}"{{ ' selected' if key|string == value|string }}>{{ text }}</option>{% endfor -%}
   </select></div>
 {%- endmacro %}
+{# A heading that sorts the table: a button of the search form, so the filters are kept. -#}
 {% macro heading(key, text, about) -%}
 {%- set down, up = sort_by == key ~ ' desc', sort_by == key ~ ' asc' -%}
 <th scope="col"{% if down or up %} aria-sort="{{ 'descending' if down else 'ascending' }}"{% endif %}><button type="submit" form="searchCommunities" class="m-link-button" name="sort_by" value="{{ key }}{{ ' asc' if down else ' desc' }}" title="{{ about }}">{{ text }}{% if down or up %} <span aria-hidden="true">{{ '↓' if down else '↑' }}</span>{% endif %}</button></th>

@@ -1,3 +1,7 @@
+"""What runs around every web request: the names templates see, the before_request hooks (storefront, onion session,
+login, bot challenge, site globals) and the after_request hook that sets the security, CORS and cache headers.
+`register_request_hooks` installs it all; the order it registers hooks in is what makes them safe.
+"""
 from datetime import datetime
 import os
 
@@ -61,16 +65,15 @@ from app.quotes import prime_quotes, quote_state
 from app.variants import shown, switch_url
 from app.visibility import can_view
 
-MEDIA_UPLOAD_SLACK = 1024 * 1024   # the form fields around the file (A13.2)
+MEDIA_UPLOAD_SLACK = 1024 * 1024   # the form fields around the file
 
 # strict-dynamic allows scripts dynamically added by nonce-validated scripts (needed for htmx)
 SCRIPT_POLICY = "script-src 'self' 'nonce-{nonce}' 'strict-dynamic'; object-src 'none'; base-uri 'none';"
-# The onion's backstop (per-domain branding spec §3.4): a page loads its images, fonts, styles, media, frames and
-# connections, and anything else default-src covers, from the onion alone. data: and blob: name bytes already in the
-# page or the browser (the captcha image, a file chosen for upload shown before it is sent), never a host. Inline style
-# is allowed: templates and htmx write style attributes, which no nonce can cover, and inline CSS can only fetch
-# through url() and @import, which img-src, font-src and style-src still hold to the onion. Remote media reaches the
-# page through the onion media proxy, a remote iframe becomes a placeholder and a link (storefront._proxy_remote).
+# The onion's backstop: a page loads its images, fonts, styles, media, frames and connections, and anything else
+# default-src covers, from the onion alone. data: and blob: name bytes already in the page or the browser, never a host.
+# Inline style is allowed: templates and htmx write style attributes, which no nonce can cover, and inline CSS can only
+# fetch through url() and @import, which img-src, font-src and style-src still hold to the onion. Remote media reaches
+# the page through the onion media proxy, a remote iframe becomes a placeholder and a link (storefront._proxy_remote).
 _ONION_LOADS = " img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline';" \
                " connect-src 'self'; media-src 'self'; frame-src 'self';"
 ONION_POLICY = "default-src 'self'; " + SCRIPT_POLICY + _ONION_LOADS
@@ -78,14 +81,14 @@ ONION_POLICY = "default-src 'self'; " + SCRIPT_POLICY + _ONION_LOADS
 # require_onion_session's answers, OPTIONS)
 ONION_POLICY_WITHOUT_NONCE = "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none';" + _ONION_LOADS
 
-# Browser features no page uses, off for the page and every frame in it. Fullscreen (the lightbox, video embeds) and
-# the clipboard (copy buttons) stay on.
+# Browser features no page uses, off for the page and every frame in it. Fullscreen (the lightbox, video embeds) and the
+# clipboard (copy buttons) stay on.
 PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), ' \
                      'bluetooth=(), browsing-topics=()'
 
 
 def viewer_can_view(obj) -> bool:
-    """can_view for the request's viewer, for templates that show one object inside another (R1)."""
+    """can_view for the request's viewer, for templates that show one object inside another."""
     return can_view(obj, current_user.get_id())
 
 
@@ -129,7 +132,7 @@ def load_site_globals() -> None:
     g.admin_ids, for the storefront this request is on: what every page's before_request loads, and what the Mastodon
     streaming server loads for each viewer's domain (app.mastodon.streaming.render)."""
     g.site = site_view(get_site_as_dict(), current_storefront())
-    g.admin_ids = get_setting('admin_ids')    # get_setting is cached in redis
+    g.admin_ids = get_setting('admin_ids')
     if g.admin_ids is None:
         g.admin_ids = list(db.session.execute(
             text("""SELECT u.id FROM "user" u WHERE u.id = 1
@@ -144,10 +147,13 @@ def load_site_globals() -> None:
 
 
 def register_request_hooks(app):
+    """Install the template names and the request hooks on `app`, once, after its extensions and before its blueprints
+    serve anything. It reads the database, so it closes the connection pool behind it: gunicorn --preload builds the app
+    in its master and forks the workers from it, and a connection left in the pool would be one socket shared by all of
+    them (app._forget_inherited_connections).
+    """
     with app.app_context():
         check_primary_domain()
-        # gunicorn --preload builds the app in its master and forks the workers from it: a connection left in the
-        # pool here would be every worker's, one socket shared by all (app._forget_inherited_connections)
         db.session.remove()
         db.engine.dispose()
 
@@ -221,17 +227,17 @@ def register_request_hooks(app):
     app.jinja_env.globals['media_of'] = media_of
     app.jinja_env.globals['show_explore'] = show_explore
     app.jinja_env.globals['in_sorted_list'] = in_sorted_list
-    app.jinja_env.globals['theme'] = template_theme          # the shipped theme whose templates render
-    install_theme_code(app)                                   # custom themes' template overrides (phase 6)
-    register_ui_globals(app)                                  # the modern UI's template names (modern UI P0)
-    app.jinja_env.globals['theme_in_effect'] = current_theme  # what the page is in: a shipped theme or custom:<id>
+    app.jinja_env.globals['theme'] = template_theme
+    install_theme_code(app)
+    register_ui_globals(app)
+    app.jinja_env.globals['theme_in_effect'] = current_theme
     app.jinja_env.globals['theme_stylesheet_url'] = theme_stylesheet_url
     app.jinja_env.globals['theme_script_url'] = theme_script_url
     app.jinja_env.globals['custom_stylesheet_url'] = custom_stylesheet_url
     app.jinja_env.globals['theme_label'] = theme_label
     app.jinja_env.globals['theme_preview_name'] = theme_preview_name
-    app.jinja_env.globals['current_branding'] = current_branding   # for macro files, which see no context values
-    app.jinja_env.globals['page_title'] = page_title               # <title>: the page's title and the site's name
+    app.jinja_env.globals['current_branding'] = current_branding
+    app.jinja_env.globals['page_title'] = page_title
     app.jinja_env.globals['file_exists'] = os.path.exists
     app.jinja_env.globals['first_paragraph'] = first_paragraph
     app.jinja_env.globals['ngettext'] = ngettext
@@ -246,52 +252,52 @@ def register_request_hooks(app):
     app.jinja_env.globals['favorite_communities'] = favorite_communities
     app.jinja_env.globals["get_event_start"] = get_event_start
     app.jinja_env.globals['reply_filter_keyword'] = reply_filter_keyword
-    app.jinja_env.globals['user_banned_from_community'] = user_banned_from_community  # D995
+    app.jinja_env.globals['user_banned_from_community'] = user_banned_from_community
     app.jinja_env.globals['viewer_can_view'] = viewer_can_view
     app.jinja_env.globals['quote_state'] = quote_state
     app.jinja_env.globals['shown'] = shown
     app.jinja_env.globals['switch_url'] = switch_url
-    before_render_template.connect(prime_quotes, app)  # C2: one lookup per table per rendered page
+    before_render_template.connect(prime_quotes, app)
     app.jinja_env.globals['post_community_link'] = post_community_link
     app.jinja_env.globals['joined_server_views'] = joined_server_views
-    app.jinja_env.globals['hosted_instance_ids'] = hosted_instance_ids   # stored on one of our domains
+    app.jinja_env.globals['hosted_instance_ids'] = hosted_instance_ids
     app.jinja_env.globals['user_local_only'] = user_local_only
-    app.jinja_env.filters['community_links'] = plain_names.community_links   # plain mentions without instance details
+    app.jinja_env.filters['community_links'] = plain_names.community_links
     plain_names.install(app)
     app.jinja_env.globals['MICROBLOGS_COMMUNITY_NAME'] = MICROBLOGS_COMMUNITY_NAME
     app.jinja_env.filters['feed_links'] = feed_link_to_href
     app.jinja_env.filters['person_links'] = person_link_to_href
     app.jinja_env.filters['shorten'] = shorten_string
-    app.jinja_env.filters['name_emoji'] = name_emoji   # a remote person's own custom emoji (custom_emoji)
+    app.jinja_env.filters['name_emoji'] = name_emoji
     app.jinja_env.filters['shown_community_count'] = shown_community_count
     app.jinja_env.filters['shorten_url'] = shorten_url
-    app.jinja_env.filters['storefront_link'] = storefront_link   # a stored URL of ours, shown on this storefront
+    app.jinja_env.filters['storefront_link'] = storefront_link
     app.jinja_env.filters['remove_images'] = remove_images
     app.jinja_env.filters["human_filesize"] = human_filesize
     app.jinja_env.filters["blockquote_text"] = blockquote_text
-    app.jinja_env.globals['usage_beacon'] = usage_beacon   # the page frames load the usage beacon only on a visit
+    app.jinja_env.globals['usage_beacon'] = usage_beacon
 
     app.before_request(resolve_storefront)   # first: an unregistered host is refused before anything else runs
-    app.before_request(require_onion_session)   # spec 3.7a C: a cookieless onion request is sent round for a cookie
-    app.before_request(resolve_onion_api_rate_key)   # spec 3.7: onion API limits per account, found before the view
-    app.before_request(refuse_hidden_route)   # follow-up F6: a route naming a row hidden here answers as for none
+    app.before_request(require_onion_session)   # a cookieless onion request is sent round for a cookie
+    app.before_request(resolve_onion_api_rate_key)   # onion API limits per account, found before the view
+    app.before_request(refuse_hidden_route)   # a route naming a row hidden here answers as for none
     # Registered before after_request below, so it runs after it (Flask runs them in reverse) and before Flask-Compress
     app.after_request(rewrite_response_for_storefront)
-    app.after_request(record_visit)   # the admin home's 24-hour usage counts (app/usage_stats.py)
+    app.after_request(record_visit)
 
     @app.before_request
     def cap_media_upload():
-        """A13.2: a media upload is refused at its kind's limit, before the body is read past it. Werkzeug answers
-        413 for a larger Content-Length and stops a chunked or lying body at the cap. Registered first, so nothing
-        has read the stream under the global MAX_CONTENT_LENGTH yet.
+        """A media upload is refused at its kind's limit, before the body is read past it. Werkzeug answers 413 for a
+        larger Content-Length and stops a chunked or lying body at the cap. Registered first, so nothing has read the
+        stream under the global MAX_CONTENT_LENGTH yet.
 
-        The cap is raised above the global limit only for a user who may upload media to the community the URL
-        names; everyone else keeps the global limit (or the kind's, if that is lower). An unknown community keeps
-        the global cap: add_post answers it with a 404.
+        The cap is raised above the global limit only for a user who may upload media to the community the URL names;
+        everyone else keeps the global limit (or the kind's, if that is lower). An unknown community keeps the global
+        cap: add_post answers it with a 404.
 
-        An upload to an owner's C2S `uploadMedia` is a picture (spec 2026-12-23-c2s-media-upload-design U3): its body
-        is capped at the picture limit and the form fields around it, rather than spooled to disk up to the global
-        limit before the picture's own size is checked."""
+        An upload to an owner's C2S `uploadMedia` is a picture: its body is capped at the picture limit and the form
+        fields around it, rather than spooled to disk up to the global limit before the picture's own size is checked.
+        """
         if request.method == 'POST' and request.endpoint == 'activitypub.post_user_media':
             request.max_content_length = MAX_IMAGE_UPLOAD_BYTES + MEDIA_UPLOAD_SLACK
             return
@@ -312,22 +318,19 @@ def register_request_hooks(app):
 
     @app.before_request
     def before_request():
-        # Handle CORS preflight requests for all routes
         if request.method == 'OPTIONS':
             response = flask.make_response('', 200)
             response.headers['Access-Control-Allow-Origin'] = current_app.config.get('CORS_ALLOW_ORIGIN', '*')
             response.headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, PATCH, DELETE, OPTIONS'
             response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, Accept, User-Agent'
-            #response.headers['Vary'] = 'Origin'
             return response
 
-        # Store nonce in g (g is per-request, unlike session)
         g.nonce = gibberish()
         g.locale = str(get_locale())
         g.low_bandwidth = request.cookies.get('low_bandwidth', '0') == '1'
-        if request.path != '/inbox' and not request.path.startswith('/static/'):        # do not load g.site on shared inbox, to increase chance of duplicate detection working properly
+        if request.path != '/inbox' and not request.path.startswith('/static/'):        # not on the shared inbox, to increase the chance of duplicate detection working
             load_site_globals()
-            refusal = signed_fetch_refusal()   # S6 secure mode: an unsigned ActivityPub fetch is refused
+            refusal = signed_fetch_refusal()   # secure mode: an unsigned ActivityPub fetch is refused
             if refusal is not None:
                 return refusal
 
@@ -343,24 +346,23 @@ def register_request_hooks(app):
                     not is_local_link(request.headers.get('Referer')):   # a Referer from off this site
                 session['Referer'] = request.headers.get('Referer')
 
-    app.before_request(refuse_logged_out)   # after the hook above, which sets g.site (spec M11)
-    app.before_request(refuse_lapsed)   # spec M12
-    app.before_request(challenge_signed_out)   # the bot challenge before every page a signed-out client asks for
+    app.before_request(refuse_logged_out)   # after the hook above, which sets g.site
+    app.before_request(refuse_lapsed)
+    app.before_request(challenge_signed_out)   # before every page a signed-out client asks for
 
     @app.after_request
     def after_request(response):
         # First, before anything reads the storefront: this hook runs before rewrite_response_for_storefront
         adopt_host_storefront()
-        # Add CORS headers to all responses
         response.headers['Access-Control-Allow-Origin'] = current_app.config.get('CORS_ALLOW_ORIGIN', '*')
         response.headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, PATCH, DELETE, OPTIONS'
         response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, Accept, User-Agent'
 
-        secure_mode_cache_headers(response)   # S6 secure mode: a signed answer must not reach a shared cache
+        secure_mode_cache_headers(response)   # secure mode: a signed answer must not reach a shared cache
 
         # Here, not in the view: the limiter answers 429 before register() runs, and those POSTs count too
         if request.method == 'POST' and request.endpoint == 'auth.register' and fetched_by_hand():
-            log_register_attempt()   # every POST counts, a signed-in one and an invalid form too
+            log_register_attempt()
         if 400 <= response.status_code < 500 and PROBE_PATH_RE.match(request.path) and fetched_by_hand():
             log_probe_refused()
 
@@ -368,30 +370,22 @@ def register_request_hooks(app):
         ap_response = response.mimetype in AP_MEDIA_TYPES
         if ap_response:
             response.vary.add('Accept')
-        # Don't set cookies for static resources or ActivityPub responses to make them cachable
+        # A cookie would keep a static file or an ActivityPub answer out of shared caches
         if request.path.startswith('/static/') or request.path.startswith('/bootstrap/static/') or ap_response:
-            # Remove session cookies that mess up caching
-            # Why the pragma below: this module already does
-            # `from flask import session` at the top (module import time), so if
-            # flask did not expose `session`, that import would fail and this
-            # module -- and the app -- would never load. The false side of this
-            # condition is therefore provably unreachable, not merely unlikely.
+            # no branch: this module imports `session` from flask at its top, so the false side is unreachable
             if 'session' in dir(flask):  # pragma: no branch
                 session.modified = False
-            # A static file, an upload under /static/media included, is what its type says, never what a browser
-            # guesses from its bytes
+            # A static file, an upload under /static/media included, is what its type says, never what a browser guesses
+            # from its bytes
             if request.path.startswith(('/static/', '/bootstrap/static/')):
                 response.headers['X-Content-Type-Options'] = 'nosniff'
-            # Cache headers for static resources
-            # Skip manifest.json as it varies by User-Agent and has its own cache headers
+            # manifest.json varies by User-Agent and has its own cache headers
             if (request.path.startswith('/static/') or request.path.startswith('/bootstrap/static/') or request.path.startswith('/service_worker.js')) and '/manifest.json' not in request.path:
-                response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'  # 1 year
-                # Set Vary to only Accept-Encoding for static files to allow upstream proxy caching
-                # Static files don't vary by cookie or language, only by Accept-Encoding for compression
+                response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
+                # A static file varies by compression alone; any other Vary would stop upstream proxies caching it
                 if 'Vary' in response.headers:
                     vary = response.headers['Vary']
                     vary_parts = [v.strip() for v in vary.split(',')]
-                    # Only keep Accept-Encoding, remove everything else (Cookie, Accept-Language, etc.)
                     vary_parts = [v for v in vary_parts if v.lower() == 'accept-encoding']
                     if vary_parts:
                         response.headers['Vary'] = ', '.join(vary_parts)
@@ -402,15 +396,15 @@ def register_request_hooks(app):
                 licence = f'<{storefront_url()}/rsl.xml>; rel="license"; type="application/rsl+xml"'
                 links = response.headers.getlist('Link')
                 if any('rel="next"' in link for link in links):
-                    # a page of an API's list: one Link header, as a client reading only one (OkHttp answers the last:
-                    # Mastodon Android) must still find the next page
+                    # A page of an API's list: one Link header, as a client reading only the last one (OkHttp, so
+                    # Mastodon for Android) must still find the next page
                     response.headers['Link'] = ', '.join([*links, licence])
                 else:
                     response.headers.add('Link', licence)
             onion = current_storefront().is_onion   # every onion page has the policy, a registration page too
             if onion or 'auth/register' not in request.path:
                 if "api/alpha/swagger" not in request.path:
-                    # Don't set CSP header for htmx fragment requests - they use parent page's CSP
+                    # htmx fragments use their parent page's policy
                     is_htmx = request.headers.get('HX-Request') == 'true'
                     if not is_htmx and response.status_code != 304:
                         nonce = g.get('nonce')
@@ -418,9 +412,8 @@ def register_request_hooks(app):
                         if onion:
                             response.headers.setdefault('Content-Security-Policy', ONION_POLICY.format(nonce=nonce)
                                                         if nonce else ONION_POLICY_WITHOUT_NONCE)
-                        # a signed-out reader's pages too (every template's scripts carry the nonce), but not
-                        # their API answers: a policy does nothing there, and its nonce would tell a refused
-                        # object's answer from a missing one's
+                        # A signed-out reader's pages too, but not their API answers: a policy does nothing there, and
+                        # its nonce would tell a refused object's answer from a missing one's
                         elif nonce and (current_user.is_authenticated or
                                         response.content_type.startswith('text/html')):
                             response.headers.setdefault('Content-Security-Policy', SCRIPT_POLICY.format(nonce=nonce))
@@ -430,20 +423,19 @@ def register_request_hooks(app):
                 response.headers.setdefault('Permissions-Policy', PERMISSIONS_POLICY)
                 if response.content_type.startswith('text/html'):
                     response.headers.setdefault('Cross-Origin-Opener-Policy', 'same-origin')
-                # a customizer's preview is framed by the customizer alone: its own frame-ancestors says so (P6)
-                # (its error pages, and every other path under it, are not: security review)
+                # A customizer's preview is framed by the customizer alone: its own frame-ancestors says so. Its error
+                # pages, and every other path under it, are not
                 previewed = request.endpoint == 'tokens.preview' and \
                     'frame-ancestors' in response.headers.get('Content-Security-Policy', '')
-                # only the embed itself is framed by other sites: its embed code page is not (a path test also
-                # matched /embed_code)
+                # Only the embed itself is framed by other sites. By endpoint, as a path test would match /embed_code
+                # too
                 if request.endpoint != 'post.post_embed' and not previewed:
                     response.headers['X-Frame-Options'] = 'DENY'
 
-        # API responses must never be cached by proxies
         if request.path.startswith('/api/'):
             response.headers.setdefault('Cache-Control', 'no-store')
 
-        # Caching headers for html pages - pages are automatically translated and should not be cached while logged in.
+        # Pages are translated by the reader's language, and must not be cached while logged in
         if response.content_type.startswith('text/html'):
             if current_user.is_authenticated or request.path.startswith('/auth/') or "api/alpha/swagger" in request.path:
                 response.headers.setdefault(
@@ -451,10 +443,10 @@ def register_request_hooks(app):
                     'no-store, no-cache, must-revalidate, private'
                 )
             else:
-                # Don't let flask set a session cookie for logged out users
+                # or flask sets a session cookie for logged out users
                 flask.session.modified = False
-            # Merge rather than setdefault: views like return_304() set their own Vary, and Flask-Compress
-            # appends Accept-Encoding after this runs. Overwriting either way would break nginx's proxy_cache.
+            # Merge rather than setdefault: views like return_304() set their own Vary, and Flask-Compress appends
+            # Accept-Encoding after this runs. Overwriting either way would break nginx's proxy_cache.
             response.vary.update(('Accept-Language', 'Cookie'))
         return response
 

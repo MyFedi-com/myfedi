@@ -1,12 +1,10 @@
-"""The rest of Pixelfed's own API (spec 2026-11-30-peertube-pixelfed-completion §4), beside app.mastodon.pixelfed: its
-`/api/pixelfed/v1/*` paths, served by the same views as `/api/v1.1/*`; what its clients call that maps onto PieFed;
-and what PieFed has no form of, in Pixelfed's error shape: an empty list where none is true, 404 for something never
-kept or switched off, 403 or 422 for a write it cannot do. Administration that app.mastodon.pixelfed_admin does not
-map is refused to everyone.
+"""The rest of Pixelfed's own API, beside app.mastodon.pixelfed: its `/api/pixelfed/v1/*` paths, served by the same
+views as `/api/v1.1/*`; what its clients call that maps onto PieFed; and what PieFed has no form of, in Pixelfed's error
+shape: an empty list where none is true, 404 for something never kept or switched off, 403 or 422 for a write it cannot
+do. Administration that app.mastodon.pixelfed_admin does not map is refused to everyone.
 
-Shapes are Pixelfed's server's (v0.15.2): ApiV1Dot1Controller, ApiV2Controller, ApiV2Dot1Controller,
-LandingController, StoryApiV1Controller.
-"""
+Shapes are Pixelfed's server's (v0.15.2): ApiV1Dot1Controller, ApiV2Controller, ApiV2Dot1Controller, LandingController,
+StoryApiV1Controller."""
 from flask import g, jsonify, request
 from sqlalchemy import desc
 from werkzeug.exceptions import BadRequest, HTTPException
@@ -29,20 +27,21 @@ from app.user.profile_images import replace_avatar
 import app.shared.account as shared_account
 
 ADMINISTERED = 'PieFed is administered on its web pages, not through this API'
-MENTION_LIMIT = 10   # Pixelfed's
-DIRECTORY_PAGE = 20   # Pixelfed's landing directory's page
-TIMELINE_DEFAULTS = {'reblogs_enabled': False, 'photo_reblogs_only': False}   # PieFed's home shows no boosts
+MENTION_LIMIT = 10
+DIRECTORY_PAGE = 20
+TIMELINE_DEFAULTS = {'reblogs_enabled': False, 'photo_reblogs_only': False}
 
 
 def _refused(reason: str, status: int = 422):
+    """An error answer in Pixelfed's shape."""
     return jsonify({'error': reason}), status
 
 
 def _not_found():
+    """The 404 answer."""
     return _refused('Record not found', 404)
 
 
-# Pixelfed's /api/pixelfed/v1 paths and its older paths, served by the views of the same operation
 ALIASES = [
     ('/api/pixelfed/v1/report', ['POST'], pixelfed.report),
     ('/api/pixelfed/v1/accounts/avatar', ['DELETE'], pixelfed.delete_avatar),
@@ -53,7 +52,7 @@ ALIASES = [
     ('/api/pixelfed/v1/discover/posts/hashtags', ['GET'], pixelfed.trending_hashtags),
     ('/api/pixelfed/v1/discover/posts/trending', ['GET'], pixelfed.trending_posts),
     ('/api/v1/discover/posts', ['GET'], pixelfed.trending_posts),
-    # StoryApiV1Controller's carousel answers its selfCarousel's shape: the older apps' (PixelDroid's) read
+    # StoryApiV1Controller's carousel answers its selfCarousel's shape, which older apps (PixelDroid) read
     ('/api/v1.1/stories/carousel', ['GET'], stories.stories_self_carousel),
     ('/api/pixelfed/v1/stories/carousel', ['GET'], stories.stories_self_carousel),
     ('/api/pixelfed/v1/stories/add', ['POST'], stories.story_add),
@@ -77,6 +76,7 @@ for _path, _methods, _view in ALIASES:
 
 @bp.route('/api/service/health-check')
 def pixelfed_health_check():
+    """Answers OK whenever the app serves requests."""
     return 'OK', 200, {'Content-Type': 'text/plain; charset=utf-8'}
 
 
@@ -114,7 +114,7 @@ def related_tags(name):
 @bp.route('/api/v2/streaming/config')
 @require_oauth('read', optional=True)
 def streaming_config():
-    """Pixelfed answers [] when it broadcasts nothing: no streaming server is run here (Mastodon spec §8.4)."""
+    """Pixelfed's own streaming server, which is not run here: [], as Pixelfed answers when it broadcasts nothing."""
     return jsonify([])
 
 
@@ -131,8 +131,6 @@ def mention_autocomplete():
     return jsonify([account(person, g.oauth_user.id) for person in people])
 
 
-# the person's own account
-
 SECURITY_READ, SECURITY_WRITE = 'security:read', 'security:write'
 
 
@@ -140,6 +138,7 @@ SECURITY_READ, SECURITY_WRITE = 'security:read', 'security:write'
 @bp.route('/api/pixelfed/v1/accounts/two-factor')
 @require_oauth(SECURITY_READ)
 def two_factor():
+    """Whether the person signs in with a second factor, and since when."""
     first = g.oauth_user.totp_secrets.order_by(UserTotpSecret.created_at, UserTotpSecret.id).first()
     return jsonify({'active': first is not None,
                     'setup_at': timestamp(first.created_at) if first is not None and first.created_at else None})
@@ -149,7 +148,7 @@ def two_factor():
 @bp.route('/api/pixelfed/v1/accounts/login-activity')
 @require_oauth('read')
 def login_activity():
-    """No record of each login is kept here (Mastodon spec §8.5)."""
+    """No record of each login is kept here."""
     return jsonify([])
 
 
@@ -162,6 +161,7 @@ def emails_sent():
 
 
 def _app_token(token: OAuthToken) -> dict:
+    """Pixelfed's entry for one of the person's tokens."""
     status = 'revoked' if token.revoked_at else 'active'
     return {'id': token.id, 'current_session': token.id == g.oauth_token.id,
             'name': (db.session.get(OAuthApp, token.app_id).name or 'Unknown app')[:100],
@@ -213,10 +213,6 @@ def revoke_authorised_app(token_id):
     return jsonify({'id': token.id, 'revoked': True})
 
 
-# R1: a person's password and the account itself, from Pixelfed's app or any other, by a request that re-authenticates
-# (app.shared.account.reauthenticate): the current password, and on an account with two-factor login a code from its
-# secret, which Pixelfed's forms do not send (`code`, the name of Pixelfed's own two-factor step; without it such an
-# account is refused, and changes these on the web). Refusals are Laravel's validation answer, as Pixelfed's are.
 PIXELFED_REAUTH = {'incorrect_login': ('current_password', 'The password you entered is incorrect'),
                    'missing_totp_token': ('code', 'A two-factor code is required'),
                    'incorrect_totp_token': ('code', 'The two-factor code is incorrect'),
@@ -226,7 +222,9 @@ PIXELFED_REAUTH = {'incorrect_login': ('current_password', 'The password you ent
 
 
 def _invalid(refused: Exception):
-    if isinstance(refused, HTTPException):   # the limiter's 429 stays a 429, not a wrong password
+    """A refusal of app.shared.account, as Laravel's validation answer. Call it from the `except` around a
+    re-authenticated change."""
+    if isinstance(refused, HTTPException):  # the limiter's 429 stays a 429, not a wrong password
         raise refused
     reason = str(refused)
     field, message = PIXELFED_REAUTH.get(reason, ('current_password', reason))
@@ -234,6 +232,7 @@ def _invalid(refused: Exception):
 
 
 def _pixelfed_fields() -> dict:
+    """The request's fields: a JSON object, else the form."""
     fields = request.get_json(silent=True)
     return fields if isinstance(fields, dict) else request.form.to_dict()
 
@@ -242,8 +241,10 @@ def _pixelfed_fields() -> dict:
 @bp.route('/api/pixelfed/v1/accounts/change-password', methods=['POST'])
 @require_oauth(SECURITY_WRITE)
 def change_password():
-    """ApiV1Dot1Controller::accountChangePassword: `current_password`, `new_password`, `confirm_password`. Every token
-    of the account ends, this one too (O15): `revoke_other_sessions` asks less, and is read as always true."""
+    """ApiV1Dot1Controller::accountChangePassword: `current_password`, `new_password`, `confirm_password`, and on an
+    account with two-factor login a `code`, which Pixelfed's own form does not send: without it such an account is
+    refused, and changes its password on the web. Every token of the account ends, this one too, so
+    `revoke_other_sessions` is always taken as true."""
     fields = _pixelfed_fields()
     user = g.oauth_user
     if not isinstance(fields.get('confirm_password'), str):
@@ -259,8 +260,9 @@ def change_password():
 @bp.route('/api/v2.1/account/remove/permanent', methods=['POST'])
 @require_oauth(SECURITY_WRITE)
 def remove_account():
-    """ApiV2Dot1Controller::accountPermanentDelete: `current_password` (and `code`, see above), with `write` and
-    `security:write`, as Pixelfed asks both; deleted as the web's settings page deletes it, never the first account."""
+    """ApiV2Dot1Controller::accountPermanentDelete: `current_password` (and `code`, as for change_password), with
+    `write` and `security:write`, as Pixelfed asks both; deleted as the web's settings page deletes it, never the first
+    account."""
     if not covers(g.oauth_token.scope, 'write'):
         return insufficient_scope('write')
     fields = _pixelfed_fields()
@@ -274,6 +276,7 @@ def remove_account():
 @bp.route('/api/v2.1/account/timeline/settings')
 @require_oauth('read')
 def timeline_settings():
+    """Pixelfed's home timeline settings, which are fixed here."""
     return jsonify(TIMELINE_DEFAULTS)
 
 
@@ -289,9 +292,8 @@ def update_timeline_settings():
     return jsonify(TIMELINE_DEFAULTS)
 
 
-# the directory
-
 def _directory_entry(person: User) -> dict:
+    """Pixelfed's landing directory entry."""
     entity = account(person, None)
     return {'id': person.id, 'name': person.title or person.user_name, 'username': person.user_name,
             'url': entity['url'], 'avatar': entity['avatar'], 'following_count': entity['following_count'],
@@ -321,8 +323,6 @@ def landing_directory():
                              'prev_cursor': None}})
 
 
-# what PieFed keeps none of
-
 @bp.route('/api/v1.1/directory/listing')
 @bp.route('/api/pixelfed/v1/directory/listing')
 def server_directory_listing():
@@ -337,7 +337,7 @@ def server_directory_listing():
 @bp.route('/api/pixelfed/v1/collections/accounts/<int:account_id>')
 @require_oauth('read')
 def none_kept(account_id=None):
-    """No places or collections are kept here (spec §14.10): an empty list."""
+    """No places or collections are kept here: an empty list."""
     return jsonify([])
 
 
@@ -345,6 +345,7 @@ def none_kept(account_id=None):
 @bp.route('/api/pixelfed/v1/collections/add', methods=['POST'])
 @require_oauth('write')
 def nothing_to_keep():
+    """Refuses to add to a collection."""
     return _refused('Collections are not kept here')
 
 
@@ -354,6 +355,7 @@ def nothing_to_keep():
 @bp.route('/api/pixelfed/v1/places/posts/<int:place_id>/<slug>')
 @require_oauth('read')
 def never_kept(**kwargs):
+    """Not found: a collection or a place."""
     return _not_found()
 
 
@@ -365,6 +367,7 @@ def never_kept(**kwargs):
 @bp.route('/api/pixelfed/v1/collections/remove', methods=['POST'])
 @require_oauth('write')
 def never_kept_write(**kwargs):
+    """Not found: a change to a collection."""
     return _not_found()
 
 
@@ -387,12 +390,13 @@ def groups(_rest=''):
 @bp.route('/api/admin/<path:_rest>')
 @require_oauth('read')
 def administration(**kwargs):
-    """What of Pixelfed's administration is not mapped (spec §11.4, §14.5): none of the app's own screens; any other
-    path Pixelfed's admin API does not have."""
+    """What of Pixelfed's administration is not mapped: none of the app's own screens; any other path Pixelfed's admin
+    API does not have."""
     return _refused(ADMINISTERED, 403)
 
 
 @bp.route('/api/admin/<path:_rest>', methods=['POST'])
 @require_oauth('write')
 def administration_write(**kwargs):
+    """The same for a write."""
     return _refused(ADMINISTERED, 403)

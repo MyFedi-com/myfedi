@@ -1,7 +1,7 @@
-"""Lemmy 1.0's multi-communities are PieFed's feeds (spec 2026-11-30-lemmy-v4-design §9 V2): a feed's name, title,
-description, owner and communities, read, made, edited, deleted, filled and followed through alpha's feed handlers,
-with their rules (a private feed is its owner's alone; only its owner edits it or its communities). A feed's child
-feeds are not shown: Lemmy has no such thing."""
+"""Lemmy 1.0's multi-communities are PieFed's feeds: a feed's name, title, description, owner and communities, read,
+made, edited, deleted, filled and followed through alpha's feed handlers, with their rules (a private feed is its
+owner's alone; only its owner edits it or its communities). A feed's child feeds are not nested, as Lemmy has no such
+thing: the list shows them beside their parents."""
 from flask import request
 
 from app.extensions import db
@@ -17,7 +17,7 @@ from app.models import Community, Feed, FeedItem
 import app.shared.feed as shared_feed
 from app.utils import authorise_api_user, feed_readable_by, subscribed_feeds
 
-LISTED = {'all', 'local', 'subscribed'}   # MultiCommunityListingType
+LISTED = {'all', 'local', 'subscribed'}
 DEFAULT_LIMIT = 20
 
 
@@ -38,6 +38,7 @@ def multi_view(alpha: dict, user_id: int | None) -> dict:
 
 
 def _flattened(tree: list) -> list:
+    """Alpha's tree of feeds as one list, each feed before its children."""
     return [node for item in tree for node in [item] + _flattened(item.get('children', []))]
 
 
@@ -63,6 +64,7 @@ def _feed(auth: str | None, given: dict) -> dict:
 
 
 def _response(alpha: dict, user_id: int | None):
+    """MultiCommunityResponse, from alpha's feed."""
     return answer({'multi_community_view': multi_view(alpha, user_id)})
 
 
@@ -117,6 +119,7 @@ def create_multi_community():
 
 
 def _owned(fields: dict, key: str = 'id') -> Feed:
+    """The feed a field of the request names; not_found for none. It does not check the owner: alpha's handlers do."""
     value = fields.get(key)
     if not isinstance(value, int) or isinstance(value, bool):
         raise Exception('invalid_request')
@@ -130,7 +133,7 @@ def edit_multi_community():
     feed = _owned(fields)
     auth, user_id = arguments.auth(), authorise_api_user(arguments.auth())
     if fields.get('deleted') is True:
-        view = multi_view(_feed(auth, {'id': feed.id}), user_id)   # the feed as it was, before it goes
+        view = multi_view(_feed(auth, {'id': feed.id}), user_id)
         post_feed_delete(auth, {'feed_id': feed.id, 'deleted': True})
         view['multi']['deleted'] = True
         return answer({'multi_community_view': view})

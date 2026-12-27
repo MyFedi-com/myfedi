@@ -1,4 +1,4 @@
-# The browser checks of the modern UI (plan P0 task 9), layered over compose.test.yaml:
+# The browser checks of the modern UI, layered over compose.test.yaml:
 #
 #   podman-compose -f compose.test.yaml -f compose.ui-test.yaml ...
 #

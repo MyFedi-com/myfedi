@@ -1,4 +1,4 @@
-"""ATProto P4, end to end (spec 2026-11-23-atproto-federation-design.md §11, steps 4 and 6): alice, with a Bluesky
+"""Interactions with Bluesky, end to end: alice, with a Bluesky
 account made on PieFed, follows bob on the harness PDS; her follow, her like of his post and her reply to it are
 records in her repo, her reply in his thread. bob replies to her microblog post's copy and likes it, and both land on
 her post in PieFed (through Jetstream: she follows him). Run by `interop/run.sh bluesky` in the bluesky-runner
@@ -14,9 +14,10 @@ from interop.clients import PieFed, wait_for
 PIEFED = 'https://piefed.test'
 
 
-def found(piefed, url):   # PieFed's copy of a Bluesky post, by its bsky.app address
+def found(piefed, url):
+    """PieFed's copy of a Bluesky post, by its bsky.app address."""
     try:
-        return (piefed.resolve(url).get('post') or {}).get('post')   # the post_view's post
+        return (piefed.resolve(url).get('post') or {}).get('post')
     except httpx.HTTPStatusError:
         return None
 
@@ -39,7 +40,6 @@ def test_alice_and_bob_answer_each_other(browser, http, bob):   # noqa: F811
     piefed = PieFed('alice', 'interop-alice-pw')
     stamp = str(int(time.time()))
 
-    # alice follows bob: a follow record in her repo
     alice.goto(f'{PIEFED}/u/{HANDLE}')
     if 'Unfollow' in alice.inner_text('body'):   # a run that stopped part way left the follow
         alice.get_by_role('link', name='Unfollow', exact=True).first.click()
@@ -50,7 +50,6 @@ def test_alice_and_bob_answer_each_other(browser, http, bob):   # noqa: F811
     wait_for(lambda: mine(http, did, 'app.bsky.graph.follow', lambda value: value['subject'] == bob['did']),
              timeout=60)
 
-    # bob posts; it reaches alice; she likes it and replies: both are records of hers, the reply in his thread
     uri = write(http, bob, f'Talk to me {stamp}')
     rkey = uri.rsplit('/', 1)[-1]
     post = wait_for(lambda: found(piefed, f'https://bsky.app/profile/{bob["did"]}/post/{rkey}'), timeout=90)
@@ -61,12 +60,10 @@ def test_alice_and_bob_answer_each_other(browser, http, bob):   # noqa: F811
                                   lambda value: value['text'] == f'Hello bob, from PieFed {stamp}'), timeout=60)
     assert reply['value']['reply']['parent']['uri'] == uri and reply['value']['reply']['root']['uri'] == uri
 
-    # alice takes her like back: the record goes
     piefed.like_post(post['id'], 0)
     wait_for(lambda: mine(http, did, 'app.bsky.feed.like', lambda value: value['subject']['uri'] == uri) is None,
              timeout=60)
 
-    # step 4: bob answers alice's microblog post's copy, and likes it: both land on her post here
     own = piefed.post(f'Answer me {stamp}', f'Answer me {stamp}', piefed.microblogs_id())['post']
     copy = wait_for(lambda: mine(http, did, 'app.bsky.feed.post', lambda value: value['text'].startswith(
         f'Answer me {stamp}')), timeout=60)
@@ -82,7 +79,7 @@ def test_alice_and_bob_answer_each_other(browser, http, bob):   # noqa: F811
              timeout=90)
     wait_for(lambda: piefed.get_post(own['id'])['counts']['upvotes'] >= 2, timeout=90)   # hers, and bob's
 
-    # step 7 (A7): a post alice writes in a Bluesky app, signed in with an app password, becomes hers here, once,
+    # a post alice writes in a Bluesky app, signed in with an app password, becomes hers here, once,
     # and is not copied back to her repo
     alice.goto(f'{PIEFED}/user/settings/connections')
     alice.get_by_role('button', name='Get an app password').click()
@@ -103,10 +100,9 @@ def test_alice_and_bob_answer_each_other(browser, http, bob):   # noqa: F811
     time.sleep(5)   # time enough for a copy, were one to be made
     assert len(brought_in()) == 1 and len(imported) == 1
     assert len([record for record in records_of(http, did, 'app.bsky.feed.post')
-                if record['value']['text'].startswith(text)]) == 1   # not copied back
+                if record['value']['text'].startswith(text)]) == 1
     piefed.delete(imported[0]['post']['id'])
 
-    # cleanup: the follow, the account (and with it her records), bob's post
     alice.goto(f'{PIEFED}/u/{HANDLE}')
     alice.get_by_role('link', name='Unfollow', exact=True).first.click()
     alice.wait_for_load_state('networkidle')

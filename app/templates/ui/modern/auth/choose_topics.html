@@ -1,5 +1,7 @@
 {#- A new member's second question: what they like (auth.choose_topics). Three levels at most, each under its parent. -#}
 {% extends 'ui/modern/_entry_page.html' %}
+{# Topics as checkboxes, each with its children in a list below it. Ticks what was sent when the form comes back, else
+    the topics marked as selected. -#}
 {% macro branch(topics) -%}
 <ul class="m-topic-tree">
   {%- for topic in topics %}

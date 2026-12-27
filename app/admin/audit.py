@@ -1,10 +1,10 @@
-"""What admins change, written to the modlog for admins only (usability D7, D12).
-
-Rows: `row_snapshot()` and `row_changes()` do the same for one row, for an instance's or a CMS page's edit.
+"""What admins change, written to the modlog for admins only.
 
 Settings: a page takes `settings_snapshot()` before it saves and passes it to `log_settings_changes()` after, which
 writes one entry naming each value that changed, old → new. A snapshot is plain values, so it holds across the commits
 `set_setting` makes on the way.
+
+Rows: `row_snapshot()` and `row_changes()` do the same for one row, for an instance's or a CMS page's edit.
 
 The federation page's lists: `sync_blocklist()` and `sync_allowlist()` change only what the text changed, so the other
 blocks keep their reason, author and date, and log each domain added or removed. A blocklist line may carry its reason
@@ -22,17 +22,19 @@ from app.models import AllowedInstances, BannedInstances, DefederationSubscripti
     SiteDomain, User
 from app.utils import add_to_modlog, inbox_domain, instance_allowed, instance_banned
 
-SHOWN_LENGTH = 60      # a longer value is logged as changed, without its text
+SHOWN_LENGTH = 60
 REASON_LENGTH = 256    # BannedInstances.reason
 NOT_SHOWN = ('key', 'secret', 'password', 'token')   # columns whose values never go into the log
 IGNORED = {('site', 'updated')}
 
 
 def _row(obj) -> dict:
+    """A row's column values by attribute name, relationships left out."""
     return {attr.key: getattr(obj, attr.key) for attr in sa_inspect(obj).mapper.column_attrs}
 
 
 def _decoded(value):
+    """A stored setting's value, decoded from JSON when it is JSON."""
     try:
         return json.loads(value)
     except (TypeError, ValueError):
@@ -61,10 +63,12 @@ def settings_snapshot() -> dict:
 
 
 def _blank(value) -> bool:
+    """Whether a value counts as unset: None and '' are the same to an admin."""
     return value is None or value == ''
 
 
 def _shown(name: str, value) -> str:
+    """`value` as the log shows it, or '' for one too long to show."""
     if _blank(value):
         return _('(blank)')
     text = value if isinstance(value, str) else json.dumps(value, default=str)
@@ -130,6 +134,7 @@ def blocklist_text() -> str:
 
 
 def allowlist_text() -> str:
+    """The allowed instances as the federation page shows them, one per line."""
     return '\n'.join(row.domain for row in AllowedInstances.query.order_by(AllowedInstances.id))
 
 
@@ -139,7 +144,7 @@ def sync_blocklist(text: str, actor: User) -> tuple[list, list, list]:
     rows = BannedInstances.query.filter(BannedInstances.subscription_id == None).order_by(BannedInstances.id).all()
     kept, added, removed, changed = set(), [], [], []
     for row in rows:
-        if row.domain not in listed or row.domain in kept:   # gone from the list, or a duplicate row
+        if row.domain not in listed or row.domain in kept:
             db.session.delete(row)
             if row.domain not in listed and row.domain not in removed:
                 removed.append(row.domain)

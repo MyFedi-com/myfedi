@@ -1,7 +1,14 @@
-"""Local-only content: the accounts and communities of a hosted domain whose `federates` setting is off.
+"""Local-only content: the accounts, communities and feeds of a hosted domain whose `federates` setting is off, such as
+an onion, and what they write.
 
-They never leave this server (spec docs/superpowers/specs/2026-10-19-per-domain-identity-design.md §3.4).
-Because that is decided per domain, a domain's `federates` setting is locked once it owns accounts or communities.
+It never leaves this server (docs/superpowers/specs/2026-10-19-per-domain-identity-design.md §3.4): `refused_outbound`
+is the guard every delivery passes. Because that is decided per domain, a domain's `federates` setting is locked once it
+owns accounts or communities.
+
+Here it is shown only on its own domain's storefront, to a signed-in reader, with no exception for admins. The rule has
+three forms that must agree: `hidden_here` for a row, `hidden_here_clause` for a query and `hidden_here_sql` for raw
+SQL. Every read that lists or opens a row a member made should pass one of them. A post a moderator hid from the whole
+site is hidden by the same functions.
 """
 import logging
 import re
@@ -26,7 +33,7 @@ logger = logging.getLogger(__name__)
 
 # A domain owns the local rows stamped with its id; the primary domain also owns those with no domain stamped (legacy
 # rows). Remote rows never count, nor does the domain's own microblogs community while nothing was posted in it: the
-# site makes it, not a member (spec 2026-12-09-per-domain-microblogs-design.md).
+# site makes it, not a member.
 _OWNERS = text(f"""
     SELECT EXISTS (
         SELECT 1 FROM "user" u
@@ -69,15 +76,17 @@ def community_local_only(community) -> bool:
 
 
 def refuses_remote_contact(sender, other) -> bool:
-    """True when `sender` is local-only and `other` is a remote account, which it cannot follow or message (spec 3.4).
-    Ask before anything is stored: the outbound guard would refuse the activity anyway."""
+    """True when `sender` is local-only and `other` is a remote account, which it cannot follow or message. Ask before
+    anything is stored: the outbound guard would refuse the activity anyway.
+    """
     return not other.is_local() and user_local_only(sender)
 
 
-REMOTE_CONTACT_REFUSAL = 'local_only_remote_contact'   # the Exception a shared action raises for it
+REMOTE_CONTACT_REFUSAL = 'local_only_remote_contact'
 
 
 def remote_contact_refusal_message() -> str:
+    """What a member is told when `refuses_remote_contact` stops them."""
     return _('Your account is not visible to other servers, so it cannot follow or message people there.')
 
 
@@ -115,7 +124,8 @@ def without_local_only(query, model, visible: bool | None = None):
 
 def without_local_only_actors(query, model, visible: bool | None = None):
     """`query` over `model` (User or Community) without the accounts or communities this storefront hides from its
-    reader (`hidden_here`; owner ruling 2026-10-21, follow-up F6). `visible` is as in `without_local_only`."""
+    reader (`hidden_here`). `visible` is as in `without_local_only`.
+    """
     return without_hidden_here(query, model, visible)
 
 
@@ -157,11 +167,8 @@ def federating_sql(alias: str) -> str:
     return f'({alias}.ap_id IS NOT NULL OR NOT {on_closed})'
 
 
-# Hidden here (follow-up F6). Owner rulings 2026-10-26: "yes, hide onion from logged-in clearnet viewers too", and for
-# admins "No exception". A local-only domain's rows are shown only on its own storefront, to a signed-in reader. The
-# three forms, `hidden_here`, `hidden_here_clause` and `hidden_here_sql`, must agree (tests/test_hidden_here.py).
-
 def _signed_in(signed_in: bool | None) -> bool:
+    """`signed_in`, or when it is None, whether the session's reader is signed in."""
     return local_only_visible() if signed_in is None else signed_in
 
 
@@ -178,10 +185,14 @@ def _hidden_domains(signed_in: bool) -> tuple[list[int], bool]:
 
 
 def _actor_hidden(actor, signed_in: bool) -> bool:
+    """Whether an account, community or feed is hidden on this request's storefront by its home domain alone."""
     return _actor_hidden_on(actor, storefront.current_storefront(), signed_in)
 
 
 def _actor_hidden_on(actor, here, signed_in: bool) -> bool:
+    """Whether `actor` is hidden on the storefront `here`: it is local, its home domain does not federate, and `here` is
+    not that domain with a signed-in reader. A missing or remote actor never is.
+    """
     if actor is None or actor.ap_id is not None:
         return False
     home = actor.home_domain()
@@ -195,23 +206,27 @@ def actor_hidden_from(viewer, actor) -> bool:
 
 
 def _feed_hidden(feed, signed_in: bool) -> bool:
-    """Whether a feed is hidden: with its home domain, or with its owner (ruling N-m8: a legacy row on the primary
-    domain would otherwise tell that an onion account owns it). A remote feed never is."""
+    """Whether a feed is hidden: with its home domain, or with its owner (a legacy row on the primary domain would
+    otherwise tell that an onion account owns it). A remote feed never is.
+    """
     if feed.ap_id is not None:
         return False
     closed, primary_closed = _hidden_domains(signed_in)
     if not closed and not primary_closed:
-        return False   # nothing is hidden here: no owner to read (review M4)
+        return False   # nothing is hidden here: no owner to read
     if _actor_hidden(feed, signed_in):
         return True
     if feed.user_id is None:
         return False
-    # through the feed's own session: a task reads its rows through one of its own (D663)
+    # Through the feed's own session: a task reads its rows through one of its own
     owner = (object_session(feed) or db.session).get(models.User, feed.user_id)
     return _actor_hidden(owner, signed_in)
 
 
 def _content_hidden(content, signed_in: bool) -> bool:
+    """Whether a post or reply is hidden for being local-only. A reply is hidden with its community, and with the author
+    of anything it answers.
+    """
     if not content.local_only:
         return False
     if not signed_in:
@@ -223,17 +238,19 @@ def _content_hidden(content, signed_in: bool) -> bool:
     if _actor_hidden(content.post.author, True):
         return True
     ancestors = _ancestors(content)
-    if ancestors is None:   # fail closed (ruling, N-m3): only an onion ancestor makes a clearnet reply local-only
+    if ancestors is None:   # fail closed: only an onion ancestor makes a clearnet reply local-only
         return hides_anything_here()
     return any(_actor_hidden(ancestor.author, True) for ancestor in ancestors)
 
 
 def _ancestors(reply) -> list | None:
     """The replies `reply` answers, from its thread's top down, by its `path`. None when the ancestry cannot be read: no
-    path, a path without the reply itself or its parent, or an ancestor that is gone."""
+    path, a path without the reply itself or its parent (one built under a parent that had none), or an ancestor that is
+    gone.
+    """
     ids = [id_ for id_ in reply.path or () if id_]
     if reply.id not in ids or (reply.parent_id is not None and reply.parent_id not in ids):
-        return None   # a path without itself or its parent: one built under a parent that had none
+        return None
     rows = [db.session.get(models.PostReply, id_) for id_ in ids]
     if any(row is None for row in rows):
         return None
@@ -246,19 +263,21 @@ def hidden_here(obj, signed_in: bool | None = None) -> bool:
     storefront is the primary domain's.
 
     - An account or community: when it is local-only and the reader is not signed in, or this storefront is not its home
-      domain. An account that requires login is also hidden from a reader who is not signed in.
-    - A local feed: as an account, and also when its owner is hidden (ruling N-m8).
+      domain. An account that requires login (ATProto's !no-unauthenticated) is also hidden from a reader who is not
+      signed in.
+    - A local feed: as an account, and also when its owner is hidden.
     - A post or reply: when a moderator hid it from the whole site (`site_hidden`); or when it is local-only and the
       reader is not signed in, or its author, its community or, for a reply, its post's author or the author of any
-      reply above it is hidden here (follow-up F5, review I6). A local-only reply whose ancestry cannot be read is
-      hidden wherever anything is: fail closed (ruling N-m3).
+      reply above it is hidden here. A local-only reply whose ancestry cannot be read is hidden wherever anything is:
+      fail closed.
 
-    A remote account, community or feed is never local-only, nor is what a remote author writes."""
+    A remote account, community or feed is never local-only, nor is what a remote author writes.
+    """
     signed_in = _signed_in(signed_in)
     if isinstance(obj, (models.Post, models.PostReply)):
         return site_hidden(obj) or _content_hidden(obj, signed_in)
-    if isinstance(obj, models.User) and not signed_in and obj.requires_login:   # ATProto !no-unauthenticated (spec
-        return True                                                           # 2026-11-23 §7): its profile too
+    if isinstance(obj, models.User) and not signed_in and obj.requires_login:
+        return True
     if isinstance(obj, models.Feed):
         return _feed_hidden(obj, signed_in)
     return _actor_hidden(obj, signed_in)
@@ -278,7 +297,7 @@ def site_hidden_clause(model):
     """`site_hidden` as a condition on `model` (Post or PostReply), never NULL."""
     if model is models.Post:
         return model.site_hidden_at.isnot(None)
-    post = aliased(models.Post)   # never correlated with the query's own
+    post = aliased(models.Post)
     return exists().where(post.id == model.post_id, post.site_hidden_at.isnot(None))
 
 
@@ -292,12 +311,12 @@ def site_hidden_sql(alias: str, model) -> str:
 
 def shown_here(rows, signed_in: bool | None = None) -> list:
     """`rows` without the ones `hidden_here` hides: for a list read from a cache shared by every storefront, which is
-    narrowed when it is shown. The owners of its local feeds are read in one query when something is hidden here."""
+    narrowed when it is shown. The owners of its local feeds are read in one query when something is hidden here, and
+    held until the rows are judged, as the session's identity map holds its rows weakly.
+    """
     rows = list(rows)
     owner_ids = {row.user_id for row in rows if isinstance(row, models.Feed) and row.ap_id is None and row.user_id is not None}
     owners = models.User.query.filter(models.User.id.in_(owner_ids)).all() if owner_ids and hides_anything_here() else []
-    # `owners` stays referenced while the rows are judged: the session's identity map holds its rows weakly, and
-    # `_feed_hidden` reads each owner through it
     hidden = [hidden_here(row, signed_in) for row in rows]
     del owners
     return [row for row, is_hidden in zip(rows, hidden) if not is_hidden]
@@ -309,6 +328,7 @@ def hides_nothing(clause) -> bool:
 
 
 def _actor_hidden_clause(model, signed_in: bool):
+    """`_actor_hidden` as a condition on `model` (User, Community or Feed, or an alias of one)."""
     closed, primary_closed = _hidden_domains(signed_in)
     if not closed and not primary_closed:
         return false()
@@ -319,9 +339,10 @@ def _actor_hidden_clause(model, signed_in: bool):
 
 
 def _feed_hidden_clause(signed_in: bool):
+    """`_feed_hidden` as a condition on Feed."""
     feed = models.Feed
     by_domain = _actor_hidden_clause(feed, signed_in)
-    if hides_nothing(by_domain):   # the owner's hidden domains are the same ones
+    if hides_nothing(by_domain):
         return by_domain
     owner = aliased(models.User)   # never correlated with the query's own
     return or_(by_domain, and_(feed.ap_id.is_(None),
@@ -341,11 +362,14 @@ def hidden_here_clause(model, signed_in: bool | None = None):
 
 
 def _local_only_content_clause(model, signed_in: bool):
+    """`_content_hidden` as a condition on `model` (Post or PostReply). It uses aliases, so nothing in it is correlated
+    with the query's own joins.
+    """
     if not signed_in:
         return model.local_only.is_(True)
-    author, community = aliased(models.User), aliased(models.Community)   # never correlated with the query's own
+    author, community = aliased(models.User), aliased(models.Community)
     by_author = _actor_hidden_clause(author, True)
-    if hides_nothing(by_author):   # the hidden domains are the same for both: no local-only domain but this one
+    if hides_nothing(by_author):
         return false()
     owners = [exists().where(author.id == model.user_id, by_author),
               exists().where(community.id == model.community_id, _actor_hidden_clause(community, True))]
@@ -356,7 +380,7 @@ def _local_only_content_clause(model, signed_in: bool):
         ancestor, ancestor_author = aliased(models.PostReply), aliased(models.User)
         owners.append(exists().where(ancestor.id == any_(model.path), ancestor_author.id == ancestor.user_id,
                                      _actor_hidden_clause(ancestor_author, True)))
-        owners.append(_unreadable_path_clause(model))   # fail closed (ruling, N-m3)
+        owners.append(_unreadable_path_clause(model))
     return and_(model.local_only.is_(True), or_(*owners))
 
 
@@ -381,8 +405,9 @@ def without_hidden_here(query, model, signed_in: bool | None = None):
 
 def hidden_conversation_clause(conversation_id):
     """True for the conversation `conversation_id` (a column) when one of its members is hidden here for a signed-in
-    reader (follow-up F6). `false()` when nothing is hidden."""
-    member, membership = aliased(models.User), models.conversation_member.alias()   # never the query's own join
+    reader. `false()` when nothing is hidden.
+    """
+    member, membership = aliased(models.User), models.conversation_member.alias()
     by_member = _actor_hidden_clause(member, True)
     if hides_nothing(by_member):
         return by_member
@@ -401,15 +426,14 @@ def without_hidden_conversations(query, conversation_id):
     return query if hides_nothing(clause) else query.filter(not_(clause))
 
 
-# The ids a report names its target by, and the model each names (a Report is hidden here when any one is)
 _REPORT_TARGETS = (('suspect_post_reply_id', 'PostReply'), ('suspect_post_id', 'Post'), ('suspect_user_id', 'User'),
                    ('suspect_community_id', 'Community'))
 
 
 def keep_for_request(rows) -> list:
     """Hold `rows` for the rest of this request and return them as a list. The session's identity map holds its rows
-    weakly, so rows read ahead for later `session.get`s are otherwise freed and read again one by one (re-review 3,
-    N2)."""
+    weakly, so rows read ahead for later `session.get`s are otherwise freed and read again one by one.
+    """
     rows = list(rows)
     if has_request_context():
         request.__dict__.setdefault('_kept_rows', []).extend(rows)
@@ -418,21 +442,22 @@ def keep_for_request(rows) -> list:
 
 def prime_reporters(reports) -> None:
     """Read the accounts that filed `reports` in one query and keep them for the request, where `reporter_hidden_here`
-    finds them (m5, N2)."""
+    finds them.
+    """
     ids = {report.reporter_id for report in reports if report.reporter_id}
     if ids:
         keep_for_request(db.session.scalars(select(models.User).where(models.User.id.in_(ids))).unique())
 
 
 def reporter_hidden_here(report) -> bool:
-    """Whether the account that filed `report` is hidden here, so no report view names it (ruling, F6 round 3)."""
+    """Whether the account that filed `report` is hidden here, so no report view names it."""
     reporter = db.session.get(models.User, report.reporter_id) if report.reporter_id else None
     return reporter is not None and hidden_here(reporter, True)
 
 
 def report_hidden_here(report) -> bool:
     """Whether the report `report` is about a row hidden here for a signed-in reader: its post, reply, account or
-    community, or a conversation one of whose members is (follow-up F6). `hidden_report_clause` is the query form."""
+    community, or a conversation one of whose members is. `hidden_report_clause` is the query form."""
     for column, name in _REPORT_TARGETS:
         id_ = getattr(report, column)
         if id_ and (row := db.session.get(getattr(models, name), id_)) is not None and hidden_here(row, True):
@@ -444,7 +469,7 @@ def report_hidden_here(report) -> bool:
 
 def hidden_report_clause():
     """`report_hidden_here` as a condition on Report, never NULL; `false()` when nothing is hidden. Each part is an
-    EXISTS correlated with the report's own row, so a list costs the test of its own targets only (re-review 2, m5)."""
+    EXISTS correlated with the report's own row, so a list costs the test of its own targets only."""
     report = models.Report
     parts = []
     for column, name in _REPORT_TARGETS:
@@ -466,8 +491,8 @@ def without_hidden_reports(query):
 
 def message_hidden_here(message) -> bool:
     """Whether the message `message` is hidden here: when a member of its conversation is. One whose conversation cannot
-    be read (legacy rows) is hidden wherever anything is: fail closed (N-m3, N4). `hidden_message_clause` is the query
-    form."""
+    be read (legacy rows) is hidden wherever anything is: fail closed. `hidden_message_clause` is the query form.
+    """
     conversation = db.session.get(models.Conversation, message.conversation_id) if message.conversation_id else None
     if conversation is None:
         return hides_anything_here()
@@ -492,13 +517,16 @@ def without_hidden_messages(query):
 
 
 def _row_hidden_here(row) -> bool:
+    """Whether `row`, of any model `found_here` takes, is hidden here: a flair with its community, everything else by
+    its own rule.
+    """
     if isinstance(row, models.Conversation):
         return conversation_hidden_here(row)
     if isinstance(row, models.ChatMessage):
         return message_hidden_here(row)
     if isinstance(row, models.Report):
         return report_hidden_here(row)
-    if isinstance(row, models.CommunityFlair):   # with its community (re-review 2, m8)
+    if isinstance(row, models.CommunityFlair):
         community = db.session.get(models.Community, row.community_id) if row.community_id else None
         return community is not None and hidden_here(community, True)
     return hidden_here(row, True)
@@ -506,7 +534,7 @@ def _row_hidden_here(row) -> bool:
 
 def found_here(model, id_):
     """The `model` row `id_` names, or None: for an id nobody holds, one that is no positive Postgres integer, and a row
-    hidden here alike, so a lookup by an id a caller sent answers them one way (follow-up F6). `model` is User,
+    hidden here alike, so a lookup by an id a caller sent answers them one way. `model` is User,
     Community, Feed, Post, PostReply, Conversation, ChatMessage, Report or CommunityFlair. Only the storefront's part of
     the rule is asked (`signed_in=True`)."""
     try:
@@ -541,6 +569,9 @@ def hides_anything_here() -> bool:
 
 
 def _actor_hidden_sql(alias: str, signed_in: bool) -> str:
+    """`_actor_hidden_clause` for raw SQL, on the row aliased `alias`. The ids are integers read from the database, so
+    they are written into the SQL.
+    """
     closed, primary_closed = _hidden_domains(signed_in)
     if not closed and not primary_closed:
         return 'false'
@@ -569,6 +600,9 @@ def hidden_here_sql(alias: str, model, signed_in: bool | None = None) -> str:
 
 
 def _local_only_content_sql(alias: str, model, signed_in: bool) -> str:
+    """`_local_only_content_clause` for raw SQL. The two must stay alike, the unreadable path of a reply (fail closed)
+    included.
+    """
     if not signed_in:
         return f'{alias}.local_only'
     author = _actor_hidden_sql('hidden_author', True)
@@ -589,7 +623,7 @@ def _local_only_content_sql(alias: str, model, signed_in: bool) -> str:
                       f'OR NOT EXISTS (SELECT 1 FROM unnest({alias}.path) AS hidden_step(id) '
                       f'WHERE hidden_step.id <> 0) OR EXISTS (SELECT 1 FROM unnest({alias}.path) AS hidden_step(id) '
                       f'WHERE hidden_step.id <> 0 AND NOT EXISTS (SELECT 1 FROM post_reply hidden_gone '
-                      f'WHERE hidden_gone.id = hidden_step.id)))')   # fail closed (ruling, N-m3)
+                      f'WHERE hidden_gone.id = hidden_step.id)))')   # fail closed: _unreadable_path_clause
     return f'({alias}.local_only AND ({" OR ".join(owners)}))'
 
 
@@ -599,12 +633,14 @@ _ACCOUNT_SHOWN_MARKER = re.compile(r'/\*\s*shown here:\s*(\w+)\s*\*/')
 
 def accounts_shown_here_sql(sql: str, signed_in: bool = True) -> str:
     """`sql` (a file of app/sql) with each `/* shown here: <alias> */` marker, which stands in a WHERE clause after a
-    condition, made a condition that the "user" row aliased <alias> is not hidden here (follow-up F6; owner ruling
-    2026-11-01). Its readers are signed in (admin pages) by default, which needs no request."""
+    condition, made a condition that the "user" row aliased <alias> is not hidden here. Its readers are signed in (admin
+    pages) by default, which needs no request.
+    """
     return _ACCOUNT_SHOWN_MARKER.sub(lambda m: _account_shown_condition(m.group(1), signed_in), sql)
 
 
 def _account_shown_condition(alias: str, signed_in: bool) -> str:
+    """What one marker becomes: '' when nothing is hidden here, so the file's SQL stays as it is."""
     hidden = hidden_here_sql(alias, models.User, signed_in)
     return '' if hidden == 'false' else f'AND NOT {hidden}'
 
@@ -615,13 +651,12 @@ def federated_mentions(users: list) -> list:
     return [user for user in users if not user_local_only(user)]
 
 
-# The fields of an activity, or of any object inside it, that name actors and objects (quotes and quote
-# authorizations included)
+# The fields of an activity, or of any object inside it, that name actors and objects. A new field that can name one
+# belongs here, or local-only content could leave through it.
 _GUARDED_KEYS = frozenset(('id', 'actor', 'object', 'target', 'inReplyTo', 'audience', 'to', 'cc', 'attributedTo',
                            'quote', 'quoteUrl', 'quoteUri', '_misskey_quote', 'interactionTarget', 'interactingObject',
                            'instrument'))
-# Our own URLs of a post or a comment: /post/<id>[/...], /post/<id>/comment/<id>[/...], /comment/<id>[/...] and the
-# nice URL /c/<community>/p/<id>/<slug>
+# Every form of our own URL of a post or a comment, the nice URL /c/<community>/p/<id>/<slug> included
 _OBJECT_PATH = re.compile(r'^/(?:post/(?P<post>\d+)(?:/comment/(?P<nested>\d+))?|comment/(?P<comment>\d+)|'
                           r'c/[^/]+/p/(?P<nice>\d+))(?:/|$)')
 _LOCAL_ONLY_POSTS = text('SELECT 1 FROM "post" WHERE id IN :ids AND local_only LIMIT 1').bindparams(
@@ -686,9 +721,9 @@ def refused_outbound(body, uri, session=None) -> bool:
     return bool(reason)
 
 
-# The notification stamp (follow-up F6): `notification.local_only` says a notification may name a local-only domain's
-# row, so a count of the shown ones reads only the stamped ones (app.hidden_routes._hidden_counts). Migration
-# c6e2a8f4b1d9 backfilled it with a frozen copy of this rule, which tests/test_notification_stamp.py holds this one to.
+# The notification stamp: `notification.local_only` says a notification may name a local-only domain's row, so a count
+# of the shown ones reads only the stamped ones (app.hidden_routes._hidden_counts). Migration c6e2a8f4b1d9 holds a
+# frozen copy of this rule, which tests/test_notification_stamp.py compares with this one.
 
 _ABSOLUTE = re.compile(r'[A-Za-z][A-Za-z0-9+.-]*://([^/?#]*)(.*)', re.DOTALL)
 _QUERY_OR_FRAGMENT = re.compile(r'[?#].*', re.DOTALL)
@@ -703,7 +738,7 @@ _STAMP_PATHS = ((re.compile(f'/post/{_STAMP_ID}(?:/comment/{_STAMP_ID})?'), ('po
 _STAMP_TARGETS = (('post_id', 'post'), ('suspect_post_id', 'post'), ('comment_id', 'reply'),
                   ('suspect_comment_id', 'reply'), ('author_id', 'user'), ('suspect_user_id', 'user'),
                   ('community_id', 'community'), ('feed_id', 'feed'))
-# An account or community (aliased u) is local-only by its home domain; one whose domain has no row is the primary's
+# An account or community (aliased u) whose domain has no row is the primary's
 _STAMP_ACTOR = ('u.ap_id IS NULL AND (u.site_domain_id = ANY(CAST(:closed AS integer[])) OR (CAST(:primary_closed AS '
                 'boolean) AND (u.site_domain_id IS NULL OR u.site_domain_id <> ALL(CAST(:hosted AS integer[])))))')
 _STAMP_ROWS = {
@@ -712,7 +747,6 @@ _STAMP_ROWS = {
     'user': f'SELECT \'user\', u.id FROM "user" u WHERE u.id = ANY(CAST(:user AS integer[])) AND {_STAMP_ACTOR}',
     'community': f"SELECT 'community', u.id FROM community u WHERE u.id = ANY(CAST(:community AS integer[])) "
                  f"AND {_STAMP_ACTOR}",
-    # a local feed is local-only by its home domain, or by its owner's (per-domain feeds Task 7, ruling N-m8)
     'feed': f"SELECT 'feed', f.id FROM feed f WHERE f.id = ANY(CAST(:feed AS integer[])) AND f.ap_id IS NULL AND "
             f"(EXISTS (SELECT 1 FROM feed u WHERE u.id = f.id AND {_STAMP_ACTOR}) OR "
             f"EXISTS (SELECT 1 FROM \"user\" u WHERE u.id = f.user_id AND {_STAMP_ACTOR}))",
@@ -729,8 +763,9 @@ def _stamp_plan(notification, closed_hosts: list, our_hosts: list):
     named = []
 
     def add(kind: str, value) -> None:
+        """Note a row to check; an id no row can have is dropped."""
         if isinstance(value, int) and not isinstance(value, bool) and 0 < value <= _PG_INT_MAX:
-            named.append((kind, value))   # a larger id names no row
+            named.append((kind, value))
 
     add('user', notification.author_id)
     targets = notification.targets
@@ -797,8 +832,9 @@ _RESTAMP = text('UPDATE notification SET local_only = true WHERE id = ANY(:ids)'
 def restamp_notifications(since_id: int | None = None, since=None, batch: int = 1000) -> int:
     """Set `notification.local_only` where `notification_stamps` says so, for the notifications from id `since_id` on,
     or created at or after `since` (naive UTC), or all of them: `batch` at a time in id order, each batch committed.
-    Returns how many stamps it set. It never clears one, so a stale domain list cannot show what is stamped (re-review
-    5, m3). `flask restamp-notifications` runs it (re-review 4, M3)."""
+    Returns how many stamps it set. It never clears one, so a stale domain list cannot show what is stamped. `flask
+    restamp-notifications` runs it.
+    """
     notification = models.Notification
     query = select(notification.id, notification.url, notification.targets, notification.author_id,
                    notification.local_only).order_by(notification.id).limit(batch)
@@ -816,35 +852,38 @@ def restamp_notifications(since_id: int | None = None, since=None, batch: int = 
     return changed
 
 
-# Counts of active local users. federated=True where another server reads them (NodeInfo, /api/v1/instance, /api/v3/site):
-# local-only accounts do not exist to other servers, so they are left out.
-
 def _federating_users(federated: bool, instance_id: int | None = None) -> str:
-    """The extra conditions on a count of local users: only federating ones, and only `instance_id`'s row (a hosted
-    domain's own; every domain's when None)."""
+    """The extra conditions on a count of local users. `federated` leaves out local-only accounts: pass it for a count
+    another server reads (NodeInfo, /api/v1/instance, /api/v3/site), as they do not exist to other servers.
+    `instance_id` counts one hosted domain's own; None counts every domain's.
+    """
     return (' AND ' + federating_sql('"user"') if federated else '') + \
         (f' AND instance_id = {int(instance_id)}' if instance_id is not None else '')
 
 
 def active_half_year(federated: bool = False, instance_id: int | None = None):
+    """Local accounts seen in the last six months; the arguments are `_federating_users`'."""
     return db.session.execute(text(
         "SELECT COUNT(*) as c FROM \"user\" WHERE last_seen >= CURRENT_DATE - INTERVAL '6 months' AND ap_id is null AND verified is true AND banned is false AND deleted is false"  # noqa: S608 - fixed SQL; instance_id is an int
         + _federating_users(federated, instance_id))).scalar()
 
 
 def active_month(federated: bool = False, instance_id: int | None = None):
+    """Local accounts seen in the last month; the arguments are `_federating_users`'."""
     return db.session.execute(text(
         "SELECT COUNT(*) as c FROM \"user\" WHERE last_seen >= CURRENT_DATE - INTERVAL '1 month' AND ap_id is null AND verified is true AND banned is false AND deleted is false"  # noqa: S608 - fixed SQL; instance_id is an int
         + _federating_users(federated, instance_id))).scalar()
 
 
 def active_week(federated: bool = False, instance_id: int | None = None):
+    """Local accounts seen in the last week; the arguments are `_federating_users`'."""
     return db.session.execute(text(
         "SELECT COUNT(*) as c FROM \"user\" WHERE last_seen >= CURRENT_DATE - INTERVAL '1 week' AND ap_id is null AND verified is true AND banned is false AND deleted is false"  # noqa: S608 - fixed SQL; instance_id is an int
         + _federating_users(federated, instance_id))).scalar()
 
 
 def active_day(federated: bool = False, instance_id: int | None = None):
+    """Local accounts seen in the last day; the arguments are `_federating_users`'."""
     return db.session.execute(text(
         "SELECT COUNT(*) as c FROM \"user\" WHERE last_seen >= CURRENT_DATE - INTERVAL '1 day' AND ap_id is null AND verified is true AND banned is false AND deleted is false"  # noqa: S608 - fixed SQL; instance_id is an int
         + _federating_users(federated, instance_id))).scalar()

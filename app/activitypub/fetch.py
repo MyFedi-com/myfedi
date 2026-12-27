@@ -13,8 +13,7 @@ from app.utils import get_request_capped
 from app.capped_fetch import FETCH_MAX_BYTES
 
 
-# The largest object document fetch_object_capped reads (both fetches, unsigned and signed). Mastodon caps the JSON
-# it fetches at 1 MB too; an AP object is a few kilobytes.
+# Mastodon caps the JSON it fetches at 1 MB too; an ActivityPub object is a few kilobytes
 OBJECT_MAX_BYTES = FETCH_MAX_BYTES
 
 
@@ -34,12 +33,12 @@ def _not_json_answer(body: bytes) -> str:
 
 
 def fetch_object_capped(uri: str, retry_delay: float = 0) -> Tuple[Union[dict, None], Union[str, None]]:
-    """GET the ActivityPub object at `uri`: unsigned, then signed if the origin answers 401. Returns (object, None)
-    for a 200 whose body is a JSON object, else (None, reason).
+    """GET the ActivityPub object at `uri`: unsigned, then signed if the origin answers 401. Returns (object, None) for
+    a 200 whose body is a JSON object, else (None, reason).
 
     Every attempt is capped (OBJECT_MAX_BYTES, a deadline, no redirects). With `retry_delay` a transport error sleeps
-    that long and is retried once; without it nothing sleeps (R-NORETRY). An object on one of our own domains is never
-    fetched (plan C4): (None, 'hosted domain').
+    that long and is retried once; without it nothing sleeps, as a request path needs. An object on one of our own
+    domains is never fetched: (None, 'hosted domain').
     """
     if is_hosted_uri(uri):
         current_app.logger.info(f'hosted domain, not fetched: {uri}')
@@ -76,7 +75,7 @@ def fetch_object_capped(uri: str, retry_delay: float = 0) -> Tuple[Union[dict, N
         return None, f'{prefix} response was over the size or time limit'
     try:
         object = json.loads(body)
-    except (ValueError, RecursionError):   # JSONDecodeError, UnicodeDecodeError; RecursionError: deep nesting
+    except (ValueError, RecursionError):   # RecursionError: deep nesting
         return None, f'{prefix} response was not JSON: {uri[:500]} answered with {_not_json_answer(body)}'
     if not isinstance(object, dict):
         return None, 'the fetched object is not a JSON object'
@@ -84,6 +83,6 @@ def fetch_object_capped(uri: str, retry_delay: float = 0) -> Tuple[Union[dict, N
 
 
 def remote_object_to_json(uri, retry_delay: float = 3):
-    """The ActivityPub object at `uri` as a dict, or None (fetch_object_capped; a transport error is retried once
-    after retry_delay seconds). A request path passes retry_delay=0: one attempt, no sleep (D738/D775)."""
+    """The ActivityPub object at `uri` as a dict, or None (fetch_object_capped; a transport error is retried once after
+    retry_delay seconds). A request path passes retry_delay=0: one attempt, no sleep."""
     return fetch_object_capped(uri, retry_delay=retry_delay)[0]

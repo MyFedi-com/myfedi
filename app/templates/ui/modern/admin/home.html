@@ -61,13 +61,13 @@
                         'likely-malicious': _('Likely malicious: sent to the tarpit'),
                         'passed': _('Solved the challenge (real browsers: people, or crawlers that drive one)'),
                     } -%}
-                    {#- signals pyfedi adds itself, for a crawler it sent to the tarpit on its own -#}
+                    {#- Signals this application adds itself, for a crawler it sent to the tarpit on its own. -#}
                     {% set signal_labels = {
                         'honeypot': _('followed the honeypot link'),
                         'trap': _("followed the challenge page's hidden link"),
                     } -%}
-                    {#- signals counted before they carried their class ("signal:<name>") come last: under a heading of
-                        their own, or they read as the last class's -#}
+                    {#- Signals counted without a class ("signal:<name>") come last: under a heading of their own, or
+                        they read as the last class's. -#}
                     {% set classless = namespace(shown=false) -%}
                     {% for field, count in anonymous.verdicts.items() -%}
                     {% set kind, _sep, name = field.partition(':') -%}
@@ -155,7 +155,7 @@
                         <td>{{ row.ran_script }}</td>
                         <td>{{ row.page_views }}</td>
                         <td>{{ '%.1f' % (row.page_views / row.addresses) if row.addresses else '-' }}</td>
-                        {#- which pages the family fetched, the most first: none for hours recorded before they were kept -#}
+                        {#- The most fetched first; empty for hours recorded without their pages. -#}
                         <td>
                             {%- if row.pages | length > 1 -%}
                             <details><summary><code>{{ row.pages[0][0] }}</code> {{ row.pages[0][1] }} {{ _('and %(count)d more', count=row.pages | length - 1) }}</summary>

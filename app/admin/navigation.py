@@ -1,4 +1,4 @@
-"""The admin navigation, from one list (usability D1).
+"""The admin navigation, from one list.
 
 Each admin page shows `SECTIONS` as one row and the current section's pages as a second, and the base layout's Admin
 dropdown lists the sections. Each page shows only to someone who may open it, by the same test the page itself makes.
@@ -20,10 +20,12 @@ from app.permissions import user_access
 
 
 def _may(permission, anywhere=False):
+    """A page's test: the user holds `permission`, or with `anywhere` holds it on some domain."""
     return lambda user_id: user_access(permission, user_id, anywhere=anywhere)
 
 
 def _either(*tests):
+    """A page's test that passes when any of `tests` does."""
     return lambda user_id: any(test(user_id) for test in tests)
 
 
@@ -35,6 +37,10 @@ USERS = _may('administer all users', anywhere=True)
 
 
 class Page(NamedTuple):
+    """One admin page: its link, the test for who sees it, and what marks it as current. A new page also needs its id in
+    LINK_IDS.
+    """
+
     label: object
     endpoint: str
     visible: Callable[[int], bool]
@@ -44,6 +50,8 @@ class Page(NamedTuple):
 
 
 class Section(NamedTuple):
+    """One group of pages in the navigation, shown to whoever may open any of them."""
+
     key: str
     label: object
     pages: tuple
@@ -108,7 +116,6 @@ SECTIONS = (
 )
 
 
-# Each page's link keeps the id its tab had, for scripts and tests that find it; the pages that had no tab get one.
 LINK_IDS = {
     'admin.admin_reports': 'moderation-tab', 'admin.admin_content': 'content-tab', 'main.modlog': 'modlog-tab',
     'admin.admin_blocked_images': 'blocked-images-tab', 'admin.admin_sign_up_blocks': 'sign-up-blocks-tab', 'admin.admin_hidden_posts': 'hidden-posts-tab', 'admin.admin_watched_words': 'watched-words-tab', 'admin.admin_votes': 'votes-tab', 'admin.admin_users': 'users-tab',
@@ -126,6 +133,8 @@ LINK_IDS = {
 
 
 class Link(NamedTuple):
+    """A page as the template draws it, with the id that scripts and tests find it by."""
+
     label: object
     url: str
     current: bool
@@ -133,14 +142,17 @@ class Link(NamedTuple):
 
 
 class Shown(NamedTuple):
+    """A section as the template draws it. Its `url` is the first page the user may open."""
+
     key: str
     label: object
-    url: str           # its first page the user may open
+    url: str
     current: bool
     pages: list
 
 
 def _owned(page: Page, url: str) -> tuple[str, ...]:
+    """The path prefixes that make `page` the current one."""
     return (url.split('?')[0],) + page.paths
 
 
@@ -178,6 +190,7 @@ def admin_sections(active_child: str | None = None, path: str | None = None) -> 
 
 @bp.app_template_global('admin_navigation')
 def admin_navigation(active_child=None) -> list[Shown]:
+    """The sections for the templates, for the current user and request."""
     return admin_sections(active_child)
 
 

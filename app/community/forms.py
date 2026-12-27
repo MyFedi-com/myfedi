@@ -35,7 +35,7 @@ PODCAST_CATEGORY_CHOICES = [('', _l('None'))] + [(category, category) for catego
 
 
 def image_upload_too_large(field, uploaded_file) -> bool:
-    # R207: the one size check every image upload form shares. Records the error on `field`.
+    """The one size check every image upload form shares: records the error on `field` and rewinds the file."""
     uploaded_file.seek(0)
     too_large = len(uploaded_file.read()) > MAX_IMAGE_UPLOAD_BYTES
     uploaded_file.seek(0)
@@ -64,7 +64,7 @@ class AddCommunityForm(PodcastCategoryMixin, FlaskForm):
     banner_file = FileField(_l('Banner image'), render_kw={'accept': 'image/*'})
     theme = SelectField(_l('Community theme'), coerce=str, render_kw={'class': 'form-select'})
     nsfw = BooleanField(_l('NSFW'))
-    nsfl = BooleanField(_l('NSFL'))  # R203
+    nsfl = BooleanField(_l('NSFL'))
     ai_generated = BooleanField(_l('Only AI-generated content'))
     local_only = BooleanField(_l('Local only'))
     private = BooleanField(_l('Private'))
@@ -87,8 +87,6 @@ class AddCommunityForm(PodcastCategoryMixin, FlaskForm):
     def validate(self, extra_validators=None):
         if not super().validate():
             return False
-        # People paste the path rather than the name. Stripped here, so every check below sees the value that is
-        # stored.
         if self.url.data.strip().lower().startswith('/c/'):
             self.url.data = self.url.data.strip()[3:]
 
@@ -101,7 +99,7 @@ class AddCommunityForm(PodcastCategoryMixin, FlaskForm):
                 return False
 
             # Allow alphanumeric characters and underscores (a-z, A-Z, 0-9, _)
-            # fullmatch: `$` would match before a trailing newline (D1402)
+            # fullmatch: `$` would match before a trailing newline
             if not re.fullmatch(r'^[a-zA-Z0-9_]+$', self.url.data):
                 self.url.errors.append(_l('Community urls can only contain letters, numbers, and underscores.'))
                 return False
@@ -116,7 +114,6 @@ class AddCommunityForm(PodcastCategoryMixin, FlaskForm):
                 self.url.errors.append(_l('This name is reserved.'))
                 return False
 
-            # a name is unique on the domain this request is on, where the community will be made
             domain = current_storefront()
             community = Community.query.filter(local_named(Community, self.url.data.strip(), domain)).first()
             if community is not None:
@@ -149,7 +146,7 @@ class EditCommunityForm(PodcastCategoryMixin, FlaskForm):
     banner_file = FileField(_l('Banner image'), render_kw={'accept': 'image/*'})
     theme = SelectField(_l('Community theme'), coerce=str, render_kw={'class': 'form-select'})
     nsfw = BooleanField(_l('NSFW community'))
-    nsfl = BooleanField(_l('NSFL community'))  # R203
+    nsfl = BooleanField(_l('NSFL community'))
     ai_generated = BooleanField('Only AI-generated content')
     local_only = BooleanField(_l('Only accept posts from current instance'))
     private = BooleanField(_l('Private'))
@@ -281,19 +278,18 @@ class CreatePostForm(FlaskForm):
                                render_kw={'class': 'form-multicheck-columns'})
     sticky = BooleanField(_l('Sticky'))
     nsfw = BooleanField(_l('NSFW'))
-    # Amendment B (S7.1): offered only in the local microblogs community (add_post passes show_visibility), and
-    # deleted from the edit form -- visibility is fixed when the post is created
+    # offered only in the local microblogs community (add_post passes show_visibility), and deleted from the edit form:
+    # visibility is fixed when the post is created
     visibility = SelectField(_l('Visibility'), choices=select_choices([('public', _l('Public')), ('followers', _l('Followers only'))]),
                              default='public', render_kw={'class': 'form-select'})
-    # Spec 2026-11-22-private-microblogs: offered with visibility, and deleted from the edit form likewise. Not sent
-    # means the author's setting (shared.post.requested_local_only), so it is a select: an unticked box sends nothing
+    # Offered and deleted as visibility is. A select, not a checkbox: an unticked box sends nothing, and nothing sent
+    # means the author's own setting (shared.post.requested_local_only).
     private_microblog = SelectField(_l('Privacy'), choices=select_choices([('public', _l('Public and federated')),
                                                                           ('private', _l('Private: this server only'))]),
                                     default='public', render_kw={'class': 'form-select'})
     nsfl = BooleanField(_l('Gore/gross'))
     ai_generated = BooleanField(_l('AI generated'))
     notify_author = BooleanField(_l('Notify about replies'))
-    # connected accounts (C3): the author's accounts this post also goes to; the template draws one checkbox each
     crosspost_to = SelectMultipleField(_l('Also post to'), coerce=int, validate_choice=False, default=[])
     language_id = SelectField(_l('Language'), validators=[DataRequired()], coerce=int,
                               render_kw={'class': 'form-select'})
@@ -352,6 +348,8 @@ class SubmittedUrlMixin:
     """
 
     def url_field_is_acceptable(self, field, banned_message) -> bool:
+        """Whether `field` may be stored, recording the error on it when not. An empty field passes. Call it from a
+        form's validate() or validate_<field>()."""
         if field.data and not url_is_parseable(field.data):
             field.errors.append(_l('This URL could not be understood. Please check it and try again.'))
             return False
@@ -363,7 +361,7 @@ class SubmittedUrlMixin:
 
 
 class EpisodeFieldsMixin:
-    """Spec §3.4, §10 A17.4: a podcast episode's number, season and explicit flag."""
+    """A podcast episode's number, season and explicit flag, for the forms that make one."""
     episode_number = IntegerField(_l('Episode number'), validators=[Optional(), NumberRange(min=1)])
     season = IntegerField(_l('Season'), validators=[Optional(), NumberRange(min=1)])
     explicit = BooleanField(_l('Explicit episode'))
@@ -383,10 +381,11 @@ class CreateLinkForm(EpisodeFieldsMixin, SubmittedUrlMixin, CreatePostForm):
 
 
 class MediaUrlOrFileMixin(SubmittedUrlMixin):
-    """A form that takes a link or, from a moderator `can_upload_media` admits, a file (spec A13.6). `add_post`
-    deletes `image_file` for everyone else, so for them only the link counts."""
+    """A form that takes a link or, from a moderator `can_upload_media` admits, a file. `add_post` deletes `image_file`
+    for everyone else, so for them only the link counts."""
 
     def url_or_file_given(self, url_field) -> bool:
+        """Whether the form has a link or a file; records the error on `url_field` when it has neither."""
         if url_field.data or ('image_file' in self and self.image_file.data):
             return True
         url_field.errors.append(_l('Give a URL or upload a file.'))
@@ -407,13 +406,14 @@ class CreateVideoForm(MediaUrlOrFileMixin, CreatePostForm):
 
 
 class CreateAudioForm(EpisodeFieldsMixin, MediaUrlOrFileMixin, CreatePostForm):
-    """An audio post (A13.5): a link, or an uploaded file that becomes a POST_TYPE_LINK post with
-    `extensions.media_type = 'audio'`."""
+    """An audio post: a link, or an uploaded file that becomes a POST_TYPE_LINK post with `extensions.media_type =
+    'audio'`."""
     audio_url = StringField(_l('URL'), validators=[Optional(), Regexp(r'^https?://', message='Submitted links need to start with "http://"" or "https://"')],
                             render_kw={'placeholder': 'https://...'})
-    image_file = FileField(_l('Audio file (mp3, m4a or ogg)'), render_kw={'accept': 'audio/mpeg,audio/mp4,audio/ogg'})    # image_file, as on the video form
+    image_file = FileField(_l('Audio file (mp3, m4a or ogg)'), render_kw={'accept': 'audio/mpeg,audio/mp4,audio/ogg'})
 
     def validate(self, extra_validators=None) -> bool:
+        """Requires a link or a file, and refuses a link to a banned domain."""
         if not super().validate(extra_validators):
             return False
         return self.url_or_file_given(self.audio_url) and self.url_field_is_acceptable(
@@ -421,11 +421,12 @@ class CreateAudioForm(EpisodeFieldsMixin, MediaUrlOrFileMixin, CreatePostForm):
 
 
 def is_chan_screenshot(uploaded_file) -> bool:
-    """Whether the chan image filter (an admin setting) reads `uploaded_file` as a 4chan screenshot: OCR finds
-    'Anonymous' and a post number. An SVG, GIF or AVIF (which may be animated, v1.9.3) is not read."""
+    """Whether the chan image filter (an admin setting of the domain the upload is made on) reads `uploaded_file` as a
+    4chan screenshot: OCR finds 'Anonymous' and a post number. An SVG, GIF or AVIF (which may be animated) is not read,
+    nor is anything once an image detection endpoint is configured."""
     if not uploaded_file or uploaded_file.filename == '' or uploaded_file.filename.endswith(('.svg', '.gif', '.avif')):
         return False
-    if not domain_config.here('enable_chan_image_filter'):   # the domain the upload is made on
+    if not domain_config.here('enable_chan_image_filter'):
         return False
     if current_app.config['CHAN_DETECTION_ENDPOINT'] != '':
         return False   # with a detection endpoint configured the upload is not OCR'd here
@@ -438,8 +439,7 @@ def is_chan_screenshot(uploaded_file) -> bool:
     except UnidentifiedImageError:
         image_text = ''
     except pytesseract.TesseractNotFoundError:
-        # pytesseract raises it when the tesseract binary is absent (D1415). '' means no markers were found, so the
-        # filter is off there.
+        # raised when the tesseract binary is absent; '' means no markers were found, so the filter is off there
         image_text = ''
     finally:
         uploaded_file.seek(0)
@@ -447,9 +447,9 @@ def is_chan_screenshot(uploaded_file) -> bool:
 
 
 def gallery_form_pictures(form, post=None) -> list:
-    """The gallery form's pictures for edit_post (spec 2026-11-01 G-6), slot by slot up to max_album_images(): a
-    new upload where one was given, else the slot's picture unless its remove box is ticked. The alt text is the
-    slot's; a kept picture with a blank one keeps its own."""
+    """The gallery form's pictures for edit_post, slot by slot up to max_album_images(): a new upload where one was
+    given, else the slot's picture unless its remove box is ticked. The alt text is the slot's; a kept picture with a
+    blank one keeps its own."""
     existing = post.gallery_pictures() if post is not None else []
     pictures = []
     for index, entry in enumerate(form.images.entries[:max_album_images()]):
@@ -470,7 +470,6 @@ class CreateImageForm(CreatePostForm):
         if not super().validate(extra_validators):
             return False
 
-        # `.get`: EditImageForm inherits this method, and an edit may keep the existing image
         uploaded_file = request.files.get('image_file')
         if is_chan_screenshot(uploaded_file):
             self.image_file.errors.append("This image is from 4chan.")
@@ -493,21 +492,19 @@ class EditImageForm(CreateImageForm):
 
 
 class GalleryImageForm(Form):
-    # A plain wtforms Form: as a FlaskForm each slot wanted a CSRF token of its own, which the page never renders,
-    # so with CSRF on (as in production) no gallery passed validation; the outer form's token covers the slots.
+    # A plain wtforms Form: as a FlaskForm each slot would want a CSRF token of its own, which the page never renders,
+    # and no gallery would pass validation. The outer form's token covers the slots.
     image_file = FileField(_l('Image'), validators=[Optional()], render_kw={'accept': 'image/*'})
     alt_text = StringField(_l('Alt text'), validators=[Optional(), Length(min=3, max=1500)])
 
 
 class CreateGalleryForm(CreatePostForm):
-    # The site's max_album_images() of these are offered (gallery_form_pictures), up to its ceiling
     images = FieldList(FormField(GalleryImageForm), min_entries=MAX_ALBUM_IMAGES_CEILING)
 
     def validate(self, extra_validators=None) -> bool:
-        if not super().validate(extra_validators):   # v1.8.10 went on to answer True whatever the fields said
+        if not super().validate(extra_validators):
             return False
 
-        # Each picture is checked as an image post's image is (spec 2026-11-01 G-6): a 4chan screenshot, the size
         for entry in self.images.entries[:max_album_images()]:
             upload = entry.image_file.data
             if upload and getattr(upload, 'filename', ''):
@@ -547,12 +544,13 @@ class CreateEventForm(SubmittedUrlMixin, CreatePostForm):
         self.event_timezone.choices = select_choices(get_timezones())
         self.join_mode.choices = select_choices([('free', _('Free')), ('donation', _('Donation')), ('paid', _('Paid'))])
 
-    # WTForms finds a `validate_<name>` hook by field name, so each URL field needs its own.
     def validate_more_info_url(self, field):
+        """Called by WTForms, by its name, for the more_info_url field: refuses a banned domain."""
         return self.url_field_is_acceptable(
             field, lambda name: _l("Links to %(domain)s are not allowed.", domain=name))
 
     def validate_online_link(self, field):
+        """Called by WTForms, by its name, for the online_link field: refuses a banned domain."""
         return self.url_field_is_acceptable(
             field, lambda name: _l("Links to %(domain)s are not allowed.", domain=name))
 
@@ -568,8 +566,8 @@ class CreateEventForm(SubmittedUrlMixin, CreatePostForm):
         utc_start = local_start.astimezone(ZoneInfo('UTC'))
         utc_end = local_end.astimezone(ZoneInfo('UTC'))
 
-        # A flag, so that a submitter with two problems is told about both. Errors appended after super().validate()
-        # do not change its answer, so the method must return False itself (D1400).
+        # A flag, so that a submitter with two problems is told about both. Errors appended after super().validate() do
+        # not change its answer, so the method must return False itself.
         times_are_wrong = False
         if utc_start < utcnow(naive=False):
             self.start_datetime.errors.append(_('This time is in the past.'))
@@ -657,7 +655,6 @@ class CreatePollForm(CreatePostForm):
             self.repeat.errors.append(_l("Polls can't be scheduled more than once"))
             return False
 
-        # every choice field the form declares and `make_post` reads (D1003); one that was not submitted is None
         choices_made = 0
         for i in range(1, 16):
             choice_data = (getattr(self, f"choice_{i}").data or '').strip()

@@ -1,6 +1,6 @@
-{#- The search form (plan P1 task 11): classic search/_search_form.html's fields, with the filters in a disclosure.
-    Plain GET, so it works with scripts off; the community field's suggestions are an htmx enhancement into a
-    <datalist>, and without scripts it is a plain text field. -#}
+{#- The search form, included by search/start.html and search/results.html: the filters are in a disclosure. Plain GET,
+    so it works with scripts off; the community field's suggestions are an htmx enhancement into a datalist, and without
+    scripts it is a plain text field. -#}
 {% set kind = search_for | default('posts') -%}
 <form action="/search" method="get" class="m-stack m-search-form" role="search">
   <fieldset class="m-fieldset m-segmented">

@@ -1,4 +1,6 @@
-"""Where uploaded media and its renditions are stored: file names, local paths and S3 keys."""
+"""Where uploaded media and its renditions are stored: file names, local paths and S3 keys. A rendition's name is always
+derived from its upload's, so a removal never trusts a name stored in a record.
+"""
 from __future__ import annotations
 
 import os
@@ -11,14 +13,15 @@ from flask import current_app
 
 def served_path(value):
     """The path `value` is served at: '/static/...' for one of our 'app/static/...' paths, or `value` unchanged when it
-    is not ours. Only a leading 'app/' is read, as a peer chooses `source_url` (D1363)."""
+    is not ours. Only a leading 'app/' is read, as a peer chooses `source_url`.
+    """
     if not isinstance(value, str):
         return value
     return f'/{value[4:]}' if value.startswith('app/') else value
 
 
-MEDIA_ROOT = 'app/static/media'   # every file of ours a URL names is under it: uploads, icons, avatars, thumbnails
-JPEG_RENDITION_ROOT = MEDIA_ROOT + '/jpeg'   # the JPEGs app/jpeg converts our WebP, AVIF and HEIC uploads to on request
+MEDIA_ROOT = 'app/static/media'   # every file of ours a URL names is under it
+JPEG_RENDITION_ROOT = MEDIA_ROOT + '/jpeg'
 
 
 def jpeg_rendition_path(file_id: int) -> str:
@@ -34,15 +37,16 @@ _STORED_NAME = re.compile(r'([A-Za-z0-9]{2})/([A-Za-z0-9]{2})/([A-Za-z0-9]{15})\
 
 
 def media_of(post) -> dict | None:
+    """What `post`'s `extensions` record about its uploaded media, or None. A column that holds anything else reads as
+    None.
+    """
     extensions = post.extensions if isinstance(post.extensions, dict) else {}
     media = extensions.get('media')
     return media if isinstance(media, dict) else None
 
 
-# W2.1b (V3): the smaller copies of a video upload, by their short side, largest first
 RENDITION_SIDES = (480, 360)
 
-# What a file's name ends in when it is a video, lower case
 VIDEO_FILE_EXTENSIONS = ('.mp4', '.webm', '.mov', '.m4v')
 
 
@@ -52,19 +56,21 @@ def rendition_name(source: str, side: int) -> str:
     return f'{os.path.splitext(source)[0]}_{side}p.mp4'
 
 
-# Owner ruling H4: an upload's HLS copies (app.shared.tasks.media's make_hls), in `<name>_hls/` beside it: a master
-# playlist, and for each variant (the upload itself when it is H.264, then each rendition) a playlist and the one
-# fragmented MP4 it plays by byte range. Derived names, as rendition_name's.
+# The upload itself when it is H.264, then each rendition: one playlist, and one fragmented MP4 it plays by byte range,
+# for each
 HLS_VARIANTS = ('source',) + tuple(f'{side}p' for side in RENDITION_SIDES)
 HLS_SETTING = 'video_hls'
 
 
 def hls_directory(source: str) -> str:
-    """The HLS copies' directory (or key prefix) of the upload at `source`: a path, a URL or an S3 key."""
+    """The HLS copies' directory (or key prefix) of the upload at `source` (a path, a URL or an S3 key), beside it: a
+    master playlist and each of HLS_VARIANTS.
+    """
     return f'{os.path.splitext(source)[0]}_hls'
 
 
 def hls_master(source: str) -> str:
+    """The master playlist of the upload at `source`, which is what a player is given."""
     return f'{hls_directory(source)}/master.m3u8'
 
 
@@ -104,11 +110,12 @@ def renditions_of(post) -> list[dict]:
 def s3_key_from_url(url):
     """The object key this URL names in our bucket, or None if it names none.
 
-    A peer chooses `File.source_url`, and the key may be deleted (D1343). So the host must equal S3_PUBLIC_URL's, not
-    just start with it, any path prefix there must match as a whole segment, and a key with an empty, `.` or `..`
-    segment (after unquoting, as `%2e%2e` is `..`) is refused.
+    A peer chooses `File.source_url`, and the key may be deleted. So the host must equal S3_PUBLIC_URL's, not just start
+    with it, any path prefix there must match as a whole segment, and a key with an empty, `.` or `..` segment (after
+    unquoting, as `%2e%2e` is `..`) is refused.
 
-    Naming an object is not owning it: `s3_object_is_referenced_elsewhere` answers that."""
+    Naming an object is not owning it: `s3_object_is_referenced_elsewhere` answers that.
+    """
     if not isinstance(url, str) or not url:
         return None
     public = current_app.config.get('S3_PUBLIC_URL') or ''
@@ -119,7 +126,6 @@ def s3_key_from_url(url):
         parsed = urlparse(url)
     except ValueError:   # a peer's URL such as 'https://[abc/x.png'
         return None
-    # Hosts are case-insensitive; keys are not, so the path keeps its case.
     if parsed.scheme not in ('http', 'https') or \
             parsed.netloc.lower() != base.netloc.lower():
         return None

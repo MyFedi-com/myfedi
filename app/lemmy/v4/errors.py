@@ -1,8 +1,6 @@
-"""Lemmy 1.0's errors (spec 2026-11-30-lemmy-v4-design §6): `{"error": "<code>"}`, with `message` where the code
-carries one; 401 for incorrect_login, 404 for not_found, 429 too_many_requests, 400 for the rest. A message that is
-none of Lemmy's codes is `unknown`, with the message. Alpha's handler decides what is logged, as for v3. An endpoint
-not served answers 404 not_found.
-"""
+"""Lemmy 1.0's errors: `{"error": "<code>"}`, with `message` where the code carries one; 401 for incorrect_login, 404
+for not_found, 429 too_many_requests, 400 for the rest. A message that is none of Lemmy's codes is `unknown`, with the
+message. Alpha's handler decides what is logged, as for v3. An endpoint not served answers 404 not_found."""
 from flask import jsonify
 from marshmallow import ValidationError
 from sqlalchemy.orm.exc import NoResultFound
@@ -42,9 +40,9 @@ CODES = frozenset({'block_keyword_too_short', 'block_keyword_too_long', 'couldnt
     'invalid_fetch_limit', 'email_notifications_disabled', 'multi_community_update_wrong_user',
     'cannot_combine_community_id_and_multi_community_id', 'multi_community_entry_limit_reached', 'too_many_requests',
     'resolve_object_failed'})
-# PieFed's own refusals, which Lemmy has no code for (v3 spec §7): kept by name
+# PieFed's own refusals, which Lemmy has no code for: kept by name
 OWN = frozenset({'not_supported', 'invalid_request', 'access_lapsed', 'api_disabled', 'captcha_incorrect'})
-# Lemmy 0.19's codes (v3's, alpha's) that Lemmy 1.0 renamed
+# Lemmy 0.19's codes that Lemmy 1.0 renamed
 RENAMED = {'rate_limit_error': 'too_many_requests', 'site_already_exists': 'already_exists',
            'couldnt_find_object': 'resolve_object_failed', 'couldnt_find_registration_application': 'not_found',
            'token_not_found': 'not_found', 'couldnt_update_post': 'couldnt_update',
@@ -73,9 +71,10 @@ def named(message: str) -> tuple[str, str | None]:
 
 
 def lemmy_v4_error(error):
+    """The blueprint's error handler: any exception a route raises, as Lemmy 1.0's error."""
     if isinstance(error, NoResultFound) or (isinstance(error, HTTPException) and error.code == 404):
         return refusal('not_found')
-    if isinstance(error, ValidationError):   # the caller's request, loaded by this API itself (app.lemmy.arguments)
+    if isinstance(error, ValidationError):  # this API loads its request bodies itself, so the fault is the caller's
         return refusal('unknown', 400, str(error.messages))
     answer, status = shared_error_handler(error)
     if status == 429:
@@ -86,7 +85,7 @@ def lemmy_v4_error(error):
     return refusal(code, STATUS.get(code, status), message)
 
 
-# as v3's: the app's own 404 (a CMS page) and 429 handlers are by code, which Flask looks for before a class
+# As v3's: Flask looks for a handler by status code before it looks by class, and the app has its own for 404 and 429
 for raised in (Exception, 400, 401, 403, 404, 405, 413, 415, 422, 429):
     bp.register_error_handler(raised, lemmy_v4_error)
 
@@ -94,4 +93,5 @@ for raised in (Exception, 400, 401, 403, 404, 405, 413, 415, 422, 429):
 @bp.route('', methods=['GET', 'POST', 'PUT', 'DELETE'])
 @bp.route('/<path:_anything>', methods=['GET', 'POST', 'PUT', 'DELETE'])
 def not_served(_anything=''):
+    """Any path of Lemmy 1.0's that has no route here: 404 not_found in Lemmy's shape."""
     return refusal('not_found')

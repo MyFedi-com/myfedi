@@ -2,14 +2,14 @@
 
 `flask init-db` creates the default roles, and the RBAC parity table (tests/rbac_parity.py) seeds the same ones.
 
-Admin is the one built-in role: it holds every permission and is found by `Role.built_in`, never by its name
-(spec 2026-11-03-rbac-design.md RB2, RB16). Staff is seeded, not built in: from then on it is an ordinary role an
-admin may edit, rename or delete. Its scopable permissions start out limited to the first (default) domain.
+Admin is the one built-in role: it holds every permission and is found by `Role.built_in`, never by its name. Staff is
+seeded, not built in: from then on it is an ordinary role an admin may edit, rename or delete. Its scopable permissions
+start out limited to the first (default) domain.
 
-A role says which domains each of its permissions reaches; a grant only says who holds the role. The rest of this
-module is what the role and grant pages (app/admin/roles_routes.py) do, so that the rules hold however a change
-arrives: only an admin changes roles or grants (RB5); an instance-only permission cannot be limited to domains (RB7);
-every change is in the modlog (RB9) and is seen on the holders' next request (RB10).
+A role says which domains each of its permissions reaches; a grant only says who holds the role. The rest of this module
+is what the role and grant pages (app/admin/roles_routes.py) do, so that the rules hold however a change arrives: only
+an admin changes roles or grants; an instance-only permission cannot be limited to domains; every change is in the
+modlog and is seen on the holders' next request.
 """
 from datetime import datetime
 
@@ -30,7 +30,7 @@ from app.tier_roles import offer_roles, role_names_changed, sync_tier_roles
 from app.utils import add_to_modlog, set_setting
 
 NAME_LENGTH = 50
-RESERVED_NAME = 'admin'   # RB16: no role but the built-in one may be called this, in any case
+RESERVED_NAME = 'admin'   # no role but the built-in one may be called this, in any case
 
 
 def seed_default_roles() -> dict[str, Role]:
@@ -60,9 +60,8 @@ class RoleError(Exception):
         self.grants = grants or []
 
 
-# --- Reading ---
-
 def holder_ids(role: Role) -> list[int]:
+    """The ids of everybody with a grant of the role, one past its expiry included."""
     return list(db.session.scalars(db.select(RoleGrant.user_id).where(RoleGrant.role_id == role.id).distinct()))
 
 
@@ -80,14 +79,18 @@ def describe_scopes(scopes: dict[str, set[int] | None]) -> str:
                      for permission, domains in sorted(scopes.items()))
 
 
-# --- Checks ---
-
 def _must_be_admin(actor: User) -> None:
+    """Refuse the change unless `actor` is an admin. Every function that changes a role or a grant for somebody calls it
+    first.
+    """
     if actor is None or not actor.is_admin():
         raise RoleError('Only an admin may change roles or grants.')
 
 
 def _clean_name(name: str, role: Role | None = None) -> str:
+    """The role name as it is stored. RoleError for an empty, long or taken one, or the built-in role's; `role` is the
+    one being renamed.
+    """
     name = (name or '').strip()
     if not name:
         raise RoleError('A role needs a name.')
@@ -106,8 +109,9 @@ def _clean_name(name: str, role: Role | None = None) -> str:
 
 
 def _clean_scopes(permissions) -> dict[str, set[int] | None]:
-    """`permissions` as {permission: domain ids, or None for every domain}; a plain list means every domain. RB7: an
-    instance-only permission cannot be limited. A limited one names at least one domain, and only domains that exist."""
+    """`permissions` as {permission: domain ids, or None for every domain}; a plain list means every domain. An
+    instance-only permission cannot be limited. A limited one names at least one domain, and only domains that exist.
+    """
     scopes = dict(permissions) if isinstance(permissions, dict) else dict.fromkeys(permissions)
     unknown = sorted(permission for permission in scopes if permission not in BY_NAME)
     if unknown:
@@ -126,6 +130,7 @@ def _clean_scopes(permissions) -> dict[str, set[int] | None]:
 
 
 def _write_permissions(role: Role, scopes: dict[str, set[int] | None]) -> None:
+    """Add the role's permission rows. Its old ones must be gone from the database first."""
     for permission, domains in sorted(scopes.items()):
         row = RolePermission(permission=permission, all_domains=domains is None)
         for domain_id in sorted(domains or ()):
@@ -134,25 +139,28 @@ def _write_permissions(role: Role, scopes: dict[str, set[int] | None]) -> None:
 
 
 def _clean_expiry(expires_at: datetime | None) -> datetime | None:
+    """The expiry, refused when it is already past. None is no expiry."""
     if expires_at is not None and expires_at <= utcnow():
         raise RoleError('An expiry must be in the future.')
     return expires_at
 
 
 def _admins_changed(role: Role) -> None:
-    """The `admin_ids` setting lists Admin's holders for every request (app/request_hooks.py); emptied, the next
-    request reads them afresh (RB10)."""
+    """The `admin_ids` setting lists Admin's holders for every request (app/request_hooks.py); emptied, the next request
+    reads them afresh.
+    """
     if role.built_in:
         set_setting('admin_ids', None)
 
 
 def _shown_changed() -> None:
-    """user_view is cached for ten minutes, with its `is_admin` in it: emptied, so the next request sees the change (RB15)."""
+    """user_view is cached for ten minutes, with its `is_admin` in it: emptied, so the next request sees the change."""
     cache.delete_memoized(user_view)
 
 
 def _log(action: str, actor: User, *, role_name: str, role: Role | None = None, target: User | None = None,
          reason: str = '') -> None:
+    """Add the modlog entry of a change, linked to the person it is about, else to the role."""
     if target is not None:
         link, link_text = f'u/{target.link()}', target.display_name()
     else:
@@ -160,10 +168,9 @@ def _log(action: str, actor: User, *, role_name: str, role: Role | None = None, 
     add_to_modlog(action, actor=actor, target_user=target, reason=reason, link=link, link_text=link_text)
 
 
-# --- Roles ---
-
 def create_role(actor: User, name: str, description: str, listed_publicly: bool, permissions, *,
                 listed_on_about: bool = False) -> Role:
+    """Make a role holding `permissions`, each on the domains given with it. Nobody holds it until it is granted."""
     _must_be_admin(actor)
     scopes = _clean_scopes(permissions)
     role = Role(name=_clean_name(name), description=(description or '').strip()[:512],
@@ -221,9 +228,11 @@ def delete_role(actor: User, role: Role, revoke: bool) -> None:
     _log('delete_role', actor, role_name=name)
 
 
-# --- Grants ---
-
 def grant_role(actor: User, user: User, role: Role, expires_at: datetime | None = None) -> RoleGrant:
+    """Grant the role to a local account, until `expires_at` if given. One held through a subscription becomes the
+    admin's own grant, which the subscription's end no longer takes away. The built-in Admin role brings complimentary
+    membership with it.
+    """
     _must_be_admin(actor)
     if user is None or not user.is_local():
         raise RoleError('Roles are granted to local accounts only.')
@@ -231,12 +240,12 @@ def grant_role(actor: User, user: User, role: Role, expires_at: datetime | None 
     grant = RoleGrant.query.filter_by(user_id=user.id, role_id=role.id).first()
     if grant is not None and not grant.via_tier:
         raise RoleError(f'{user.user_name} already holds {role.name}.')
-    if grant is not None:   # held through a subscription: from now on the admin's (plan 2026-11-16-tier-roles D2)
+    if grant is not None:
         grant.via_tier, grant.granted_by, grant.granted_at, grant.expires_at = False, actor.id, utcnow(), expires_at
     else:
         grant = RoleGrant(user_id=user.id, role_id=role.id, granted_by=actor.id, expires_at=expires_at)
         db.session.add(grant)
-    if role.built_in:   # every admin holds complimentary membership (plan 2026-11-16 X3), and its roles
+    if role.built_in:   # every admin holds complimentary membership, and its roles
         grant_complimentary(user)
         sync_tier_roles(user)
     db.session.commit()
@@ -249,13 +258,14 @@ def grant_role(actor: User, user: User, role: Role, expires_at: datetime | None 
 
 
 def _not_through_a_tier(grant: RoleGrant) -> None:
-    """A grant a subscription tier made is the tier's to end (plan 2026-11-16-tier-roles D5)."""
+    """A grant a subscription tier made is the tier's to end."""
     if grant.via_tier:
         raise RoleError('This role is held through a subscription. Take it off the subscription, or end the '
                         'subscription.')
 
 
 def change_expiry(actor: User, grant: RoleGrant, expires_at: datetime | None) -> RoleGrant:
+    """Give a grant another end, or none. Not for one held through a subscription."""
     _must_be_admin(actor)
     _not_through_a_tier(grant)
     grant.expires_at = _clean_expiry(expires_at)
@@ -270,7 +280,9 @@ def change_expiry(actor: User, grant: RoleGrant, expires_at: datetime | None) ->
 
 
 def revoke_grant(actor: User, grant: RoleGrant) -> None:
-    """RB2: an admin may not revoke their own Admin grant, against accidents; another admin, or user 1, may."""
+    """Take a grant away. An admin may not revoke their own Admin grant, against accidents; another admin, or user 1,
+    may.
+    """
     _must_be_admin(actor)
     _not_through_a_tier(grant)
     role, user = db.session.get(Role, grant.role_id), db.session.get(User, grant.user_id)
@@ -285,8 +297,9 @@ def revoke_grant(actor: User, grant: RoleGrant) -> None:
 
 
 def remove_expired_grants() -> int:
-    """RB11: delete the grants past their expiry, each with a modlog entry; `flask send-queue` runs this. The checks
-    already ignore them. No admin did it, so the entry names none. Answers how many went."""
+    """Delete the grants past their expiry, each with a modlog entry; `flask send-queue` runs this. The checks already
+    ignore them. No admin did it, so the entry names none. Answers how many went.
+    """
     expired = RoleGrant.query.filter(RoleGrant.expires_at <= utcnow()).order_by(RoleGrant.id).all()
     if not expired:
         return 0
@@ -300,7 +313,7 @@ def remove_expired_grants() -> int:
         built_in = built_in or role.built_in
         db.session.delete(grant)
     db.session.flush()
-    for user_id in holders:   # an admin's grant that ran out, of a role a tier they hold gives (D2)
+    for user_id in holders:   # an admin's grant that ran out, of a role a tier they hold gives
         sync_tier_roles(db.session.get(User, user_id))
     db.session.commit()
     permissions_changed(*holders)
@@ -310,17 +323,16 @@ def remove_expired_grants() -> int:
     return len(expired)
 
 
-# --- Roles carried by subscription tiers (plan docs/superpowers/plans/2026-11-16-tier-roles.md) ---
-
 @role_names_changed.connect
 def _tier_roles_changed(_user) -> None:
+    """Signal receiver: a subscription gave or ended a role that shows beside names."""
     _shown_changed()
 
 
 def _held_scopes(actor: User) -> dict[str, set[int] | None]:
     """Every permission `actor` holds for good, with the domains it reaches (None: every domain): through an admin's
-    grant with no end. One held until a date, or through a tier, would outlast itself once attached to a tier
-    (security review 2026-11-16)."""
+    grant with no end. One held until a date, or through a tier, would outlast itself once attached to a tier.
+    """
     held: dict[str, set[int] | None] = {}
     roles = Role.query.join(RoleGrant, RoleGrant.role_id == Role.id) \
         .filter(RoleGrant.user_id == actor.id, RoleGrant.expires_at.is_(None), RoleGrant.via_tier.is_(False)) \
@@ -335,9 +347,10 @@ def _held_scopes(actor: User) -> dict[str, set[int] | None]:
 
 
 def may_attach(actor: User, role: Role) -> bool:
-    """Whether `actor` may put `role` on a tier or take it off one (T5): never Admin; an admin any other; anybody else
-    only a role whose every permission they hold, on at least the domains it reaches. Otherwise a monetization manager
-    could give a tier a power they lack and a gift code for it to themselves."""
+    """Whether `actor` may put `role` on a tier or take it off one: never Admin; an admin any other; anybody else only a
+    role whose every permission they hold, on at least the domains it reaches. Otherwise a monetization manager could
+    give a tier a power they lack and a gift code for it to themselves.
+    """
     if role.built_in:
         return False
     if actor.is_admin():
@@ -352,9 +365,10 @@ def may_attach(actor: User, role: Role) -> bool:
 
 
 def set_offer_roles(actor: User, offer: Offer, roles) -> int:
-    """Make `roles` the ones `offer` carries (T1, D1) and give or end them for its members now (D4). Only a
-    subscription carries roles; each role added or taken away must be one `actor` may attach (T5). Answers how many
-    codes reaching it were turned off, as their makers may no longer hand it out (T6)."""
+    """Make `roles` the ones `offer` carries and give or end them for its members now. Only a subscription carries
+    roles; each role added or taken away must be one `actor` may attach. Answers how many codes reaching it were turned
+    off, as their makers may no longer hand it out.
+    """
     if offer.kind != 'subscription':
         raise RoleError('Only a subscription carries roles.')
     before = {role.id: role for role in offer_roles(offer)}
@@ -384,8 +398,9 @@ def set_offer_roles(actor: User, offer: Offer, roles) -> int:
 
 def _codes_off(offer: Offer) -> int:
     """Turn off the codes that hand `offer` out (a gift of it, or a discount for it or for any offer) whose maker may
-    not manage it now that it carries more (security review 2026-11-16): they would hand out its new role for a manager
-    who couldn't. A member's referral code is not one of these. Returns how many."""
+    not manage it now that it carries more: they would hand out its new role for a manager who couldn't. A member's
+    referral code is not one of these. Returns how many.
+    """
     codes = PromoCode.query.filter(PromoCode.active.is_(True), PromoCode.owner_id.is_(None),
                                    or_(PromoCode.offer_id == offer.id,
                                        and_(PromoCode.offer_id.is_(None), PromoCode.kind.in_(DISCOUNT_KINDS)))).all()
@@ -408,5 +423,6 @@ def _members_of(offer: Offer) -> list[User]:
 
 def may_manage_offer(actor: User, offer: Offer) -> bool:
     """Whether `actor` may reprice `offer`, hand it out (gift, discount, referral benefit, complimentary) or remove it:
-    a tier carrying a role they could not attach is Admin's alone (T6), or they could give themselves its role."""
+    a tier carrying a role they could not attach is Admin's alone, or they could give themselves its role.
+    """
     return all(may_attach(actor, role) for role in offer_roles(offer))

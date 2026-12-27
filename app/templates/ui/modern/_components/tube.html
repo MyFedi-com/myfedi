@@ -1,13 +1,11 @@
-{#- Tube mode's cards (modern UI plan P3 task 3; mockup Tube). Import `with context`; the page gives `content_filters`.
-
-    tube_card(post)
-      A video or an episode: its thumbnail with the duration, a podcast mark for audio, the title (its link), the
-      channel or show, and the age. The viewer's filters are the teaser's: a keyword filter that hides completely leaves
-      the card out (tube_item gives no list item), one that warns or a collapse setting folds it behind a disclosure
-      saying why, and a blur setting or spoiler flair blurs the picture. A video file with no picture of its own shows
-      its first frame, read by the reader's browser (tube_frame). -#}
+{#- Tube mode's cards. Import `with context`; the page gives `content_filters`. -#}
 {% from 'ui/modern/_components/people.html' import community_link with context %}
 
+{# A video or an episode: its thumbnail with the duration, a podcast mark for audio, the title (its link), the channel
+    or show, and the age. The viewer's filters are the teaser's: a keyword filter that hides completely leaves the card
+    empty, one that warns or a collapse setting folds it behind a disclosure saying why, and a blur setting or spoiler
+    flair blurs the picture. A video file with no picture of its own shows its first frame, read by the reader's browser
+    (tube_frame). -#}
 {% macro tube_card(post) -%}
 {% set blocked = post.blocked_by_content_filter(content_filters or {}, current_user.get_id())
                  or (current_user.hide_nsfw == 3 and post.nsfw)
@@ -44,6 +42,7 @@
 {%- endif %}
 {%- endmacro %}
 
+{# A card in its list item, or nothing when the viewer's filters hide it. -#}
 {% macro tube_item(post) -%}
 {% set card = tube_card(post) -%}
 {% if card | trim %}<li>{{ card }}</li>{% endif %}

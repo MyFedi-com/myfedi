@@ -1,3 +1,5 @@
+{# Tells an address's holder that somebody used it to sign up or, with `changing`, for another account
+   (send_address_taken_email). The page itself never says that the address is taken. -#}
 <p style="margin-bottom: 0;"><a href="{{ site_url }}/"><img src="{{ site_url }}{{ branding.logo if branding.logo else '/static/images/piefed_logo_icon_t_75.png' }}" style="max-width: 100%; margin-bottom: 20px;" width="50" height="50" alt="{{ branding.name or _('PieFed') }}" /></a></p>
 <p>Hi {{ user.display_name() }},</p>
 {% if changing -%}

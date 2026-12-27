@@ -1,9 +1,9 @@
-"""Admin > Connected accounts (spec 2026-11-13-connected-accounts-design.md §3, §18).
+"""Admin > Connected accounts.
 
-The instance's page switches each service on or off for every domain that follows it, and lists the callback
-addresses each domain using the instance's apps needs registered in them (C9). A domain's page, for holders of
-`manage domain connected accounts` on that domain (C8), sets the domain's own apps, which its members use instead,
-and its own switches (C12). A domain's new app, or its removal, ends the connections made with another app (C11).
+The instance's page switches each service on or off for every domain that follows it, and lists the callback addresses
+each domain using the instance's apps needs registered in them. A domain's page, for holders of `manage domain connected
+accounts` on that domain, sets the domain's own apps, which its members use instead, and its own switches. A domain's
+new app, or its removal, ends the connections made with another app.
 """
 from flask import abort, current_app, flash, redirect, request, url_for
 from flask_babel import _, lazy_gettext as _l
@@ -30,7 +30,7 @@ MAX_FIELD = 255
 
 
 def callbacks(domain, kind: str) -> list[str]:
-    """The redirect addresses `kind`'s app must have registered for this domain's members (C9)."""
+    """The redirect addresses `kind`'s app must have registered for this domain's members."""
     base = storefront.domain_base_url(domain)
     return [f'{base}/user/settings/connections/{service}/callback' for service in CALLBACK_SERVICES.get(kind, ())]
 
@@ -39,10 +39,13 @@ def callbacks(domain, kind: str) -> list[str]:
 @login_required
 @permission_required('change instance settings')
 def admin_connections():
+    """The instance's page: each service's switch, the callback addresses to register, and the Bluesky accounts hosted
+    here. A service can be switched only once its app is configured.
+    """
     if request.method == 'POST' and request.form.get('action') in HOSTING_ACTIONS:
         _hosting_action(request.form['action'])
         return redirect(url_for('admin.admin_connections'))
-    if request.method == 'POST':   # login_required has checked its CSRF token
+    if request.method == 'POST':
         service = SERVICES.get(request.form.get('service', ''))
         if service is None or not sealing_available():
             abort(400)
@@ -63,7 +66,7 @@ def admin_connections():
         services.append({'service': service, 'configured': configured, 'on': enabled(service),
                          'switched_on': bool(get_setting(setting_name(service.name), False)),
                          'connections': counts.get(service.name, 0)})
-    registrations = []   # C9: every domain using an instance app needs its addresses in that app
+    registrations = []
     for domain in storefront.domain_rows():
         for kind in CALLBACK_SERVICES:
             if instance_app(kind) is not None and (domain.is_primary or domain_app(kind, domain.id) is None):
@@ -76,8 +79,9 @@ HOSTING_ACTIONS = ('hosting', 'grant', 'pin', 'unpin')
 
 
 def _hosting_summary() -> dict | None:
-    """Bluesky accounts hosted here (ATProto spec §9, §10): the switch, the slots, the waiting list and the active
-    accounts. None when the PDS is not set."""
+    """Bluesky accounts hosted here: the switch, the slots, the waiting list and the active accounts. None when the PDS
+    is not set.
+    """
     if not hosted.configured():
         return None
     return {'on': bool(get_setting(setting_name(hosted.HOSTING), False)), 'domains': hosted.handle_domains(),
@@ -89,6 +93,9 @@ def _hosting_summary() -> dict | None:
 
 
 def _hosting_action(action: str) -> None:
+    """Carry out one of HOSTING_ACTIONS: the hosting switch, a place given to a waiting member, or a place pinned or
+    unpinned.
+    """
     if not hosted.configured() or not sealing_available():
         abort(400)
     if action == 'hosting':
@@ -118,6 +125,7 @@ def _hosting_action(action: str) -> None:
 
 
 def _domain_or_404(domain_id: int) -> SiteDomain:
+    """The domain's row, or a 403 for someone who may not manage its connected accounts."""
     row = db.session.get(SiteDomain, domain_id) or abort(404)
     if not user_access('manage domain connected accounts', current_user.get_id(), on=row):
         abort(403)
@@ -127,6 +135,9 @@ def _domain_or_404(domain_id: int) -> SiteDomain:
 @bp.route('/domains/<int:domain_id>/connections', methods=['GET', 'POST'])
 @login_required
 def admin_domain_connections(domain_id):
+    """One domain's page: its own apps, its switches and its Bluesky hosting. The primary domain has none of its own, so
+    it goes to the instance's page.
+    """
     row = _domain_or_404(domain_id)
     if row.is_primary:
         return redirect(url_for('admin.admin_connections'))
@@ -168,8 +179,9 @@ def admin_domain_connections(domain_id):
 
 
 def _domain_hosting(domain) -> dict | None:
-    """The domain's "Bluesky accounts on this domain" switch (ATProto spec §10): offered when the PDS is set and gives
-    handles under this domain, which federates and is no onion."""
+    """The domain's "Bluesky accounts on this domain" switch: offered when the PDS is set and gives handles under this
+    domain, which federates and is no onion.
+    """
     if not hosted.configured() or not domain.federates or domain.is_onion or domain.domain not in hosted.handle_domains():
         return None
     return {'own': domain_switch(hosted.HOSTING, domain.id), 'instance_on': bool(get_setting(setting_name(hosted.HOSTING),
@@ -178,19 +190,25 @@ def _domain_hosting(domain) -> dict | None:
 
 
 def _save_switch(domain_id: int) -> None:
+    """Set a service on, off or as the instance has it, for one domain. On only with an app, the domain's own or the
+    instance's.
+    """
     service = SERVICES.get(request.form.get('service', ''))
     value = request.form.get('value') or None
     if service is None or value not in (None, 'on', 'off'):
         abort(400)
     if value == 'on':
         with for_domain(domain_id):
-            if not service.configured():   # C12: on only with an app, the domain's own or the instance's
+            if not service.configured():
                 abort(400)
     set_domain_switch(service.name, domain_id, value)
     flash(_('%(service)s: saved.', service=service.label))
 
 
 def _save_app(domain_id: int, kind: str, action: str) -> None:
+    """Save, make or remove a domain's own app, and end the connections made with another. Their members are asked to
+    connect again.
+    """
     if action == 'remove':
         remove_domain_app(domain_id, kind)
         db.session.commit()
@@ -210,7 +228,7 @@ def _save_app(domain_id: int, kind: str, action: str) -> None:
         if not client_id:
             abort(400)
         own = domain_app(kind, domain_id)
-        if not secret:   # left blank: the stored secret stays, for the same app only
+        if not secret:   # Left blank, the stored secret stays, for the same app only
             if own is None or own.client_id != client_id:
                 flash(_('Give the app secret too.'), 'error')
                 return

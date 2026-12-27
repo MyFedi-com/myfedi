@@ -39,7 +39,7 @@ def get_feed_list(auth, data, user_id=None) -> dict:
     if user_id and mine_only:
         feeds = feed_tree(user_id)
     else:
-        # the domain whose feeds the list shows: the token user's home, else the request's storefront (goal 11)
+        # the domain whose feeds the list shows: the token user's home, else the request's storefront
         domain = feed_view_domain(user if user_id else None)
         feeds = feed_tree_public(domain=domain, signed_in=bool(user_id))   # the API has no session
 
@@ -86,7 +86,7 @@ def get_feed_list(auth, data, user_id=None) -> dict:
 
 def _feed_named(name: str):
     """The clause for the feed the API's `name` names, by the one resolver (`named_by_actor`): a bare name is the request
-    host's own feed, `name@host` that hosted domain's, any other `name@host` the remote feed (goal 11). Raises
+    host's own feed, `name@host` that hosted domain's, any other `name@host` the remote feed. Raises
     invalid_request for one with more than one `@`."""
     actor = name.strip().lower()
     if actor[:1] in ('@', '!'):
@@ -123,15 +123,13 @@ def get_feed(auth, data, user_id=None):
         blocked_instance_ids = []
 
     if id:
-        feed = found_here(Feed, id)   # one hidden here is as one nobody holds (task 7)
+        feed = found_here(Feed, id)
     elif name:
-        # D1174: more than one `@` names nothing. A bare name is the request host's own feed, `name@host` that hosted
-        # domain's, and any other `name@host` the remote feed (goal 11). Never one hidden here (task 7).
         feed = Feed.query.filter(_feed_named(name), feeds_shown_here_clause(True)).first()
     else:
         raise Exception('invalid_request')
-    # a feed this caller may not read answers as one nobody holds (task 7): one hidden here, and a private one that is
-    # not the caller's, which the API shows its owner alone (feed_view)
+    # a feed this caller may not read answers as one nobody holds: one hidden here, and a private one that is not the
+    # caller's, which the API shows its owner alone (feed_view)
     if not feed_readable_by(feed, user_id) or not (feed.public or feed.user_id == user_id):
         raise Exception('feed_not_found')
     return feed_view(feed, variant=2, user_id=user_id, subscribed=subscribed,
@@ -149,8 +147,8 @@ def post_feed_follow(auth, data):
     feed = a_feed(feed_id, 'could not find feed')
 
     # A feed the caller may not read answers as one nobody holds, joining or leaving: `access_denied` would tell which
-    # ids are private feeds (per-domain feeds Task 7, review I2). A member may leave one that has since been made
-    # private. Joining is gated because `show_feed` serves a private feed to its members (D1173).
+    # ids are private feeds. A member may leave one that has since been made private. Joining is gated because
+    # `show_feed` serves a private feed to its members.
     if not feed_readable_by(feed, user.id) and (follow or feed_membership(user, feed) == SUBSCRIPTION_NONMEMBER):
         raise Exception('could not find feed')
 
@@ -163,10 +161,11 @@ def post_feed_follow(auth, data):
 
 
 def _require_own_parent_feed(parent_feed_id, current_feed_id, user_id, domain):
-    # The web form offers only the feed owner's own feeds (feeds_for_form), and for an edit not the feed itself; the
-    # API holds to the same list. None/0 means no parent. A missing, non-integer, other-domain or other-owner parent
-    # all answer parent_feed_not_allowed. `user_id` is the owner: the caller creating a feed, the feed's owner when an
-    # admin edits it.
+    """Refuse a parent feed the web form would not offer: only the owner's own feeds (feeds_for_form), and for an edit
+    not the feed itself. None or 0 means no parent. A missing, non-integer, other-domain or other-owner parent all
+    answer parent_feed_not_allowed. `user_id` is the owner: the caller creating a feed, the feed's owner when an
+    admin edits it.
+    """
     if not parent_feed_id:
         return
     try:
@@ -195,7 +194,7 @@ def post_feed(auth, data):
     if 'parent_feed_id' in data:
         _require_own_parent_feed(parent_feed_id, 0, user.id, user.home_domain())
 
-    # D708: the site's NSFW/NSFL switches apply here as on the web, refused out loud rather than quietly dropped
+    # the site's NSFW/NSFL switches apply here as on the web, refused out loud rather than quietly dropped
     if nsfw and g.site.enable_nsfw is False:
         raise Exception('nsfw_not_allowed')
     if nsfl and g.site.enable_nsfl is False:
@@ -214,11 +213,11 @@ def post_feed(auth, data):
 def put_feed(auth, data):
     feed_id = data['feed_id']
     feed = a_feed(feed_id, 'not_found')
-    # edit_feed's own refusal, made before the parent is checked: checked first, the parent's answer told a stranger
-    # which feed ids are the owner's
+    # edit_feed's own refusal, made before the parent is checked: checked first, the parent's answer would tell a
+    # stranger which feed ids are the owner's
     user = authorise_api_user(auth, return_type='model')
     if not shared_feed.may_edit_feed(feed, user.id):
-        # one the caller may not read is as one nobody holds (review I2); a feed it can see is just not its to edit
+        # one the caller may not read is as one nobody holds; a feed it can see is just not its to edit
         raise Exception('incorrect_login' if feed_readable_by(feed, user.id) else 'not_found')
 
     url = data['url'] if 'url' in data else feed.name
@@ -233,7 +232,7 @@ def put_feed(auth, data):
     show_child_posts = data['show_child_posts'] if 'show_child_posts' in data else feed.show_posts_in_children
     parent_feed_id = data['parent_feed_id'] if 'parent_feed_id' in data else feed.parent_feed_id
     if 'parent_feed_id' in data:
-        _require_own_parent_feed(parent_feed_id, feed.id, feed.user_id, feed.home_domain())   # as the web edit form: the owner's feeds
+        _require_own_parent_feed(parent_feed_id, feed.id, feed.user_id, feed.home_domain())
     if 'communities' in data:
         communities = data['communities']
     else:
@@ -272,8 +271,8 @@ def put_feed_subscribe(auth, data):
     feed_id = data["feed_id"]
     subscribe = data["subscribe"]
 
-    # Auth is done in subscribe_feed and get_feed. A feed hidden here (an onion feed off the onion, per-domain feeds
-    # Task 7) is answered as one nobody holds, before anything is subscribed to.
+    # Auth is done in subscribe_feed and get_feed. A feed hidden here is answered as one nobody holds, before anything
+    # is subscribed to.
     a_feed(feed_id, 'feed_not_found')
     _ = shared_feed.subscribe_feed(feed_id, subscribe, SRC_API, auth)
 

@@ -1,4 +1,4 @@
-"""Stored IPs of onion-registered accounts (onion unlinkability spec 2026-10-26, goals 2 and 2a).
+"""Stored IPs of onion-registered accounts.
 
 An account whose home domain is the onion always stores `ONION_ACCOUNT_IP` and no country, whatever it does and over
 whichever domain, so nothing the server keeps ties its IP to onion use. Any other account keeps what it has when it acts

@@ -1,11 +1,12 @@
 """Castopod's listeners: podcast players, which read a community's Podcasting 2.0 feed and nothing else.
 
-AntennaPod is driven on the emulator: it logs in to PieFed's gpodder sync with an app password of alice's (plan W4),
-fetches the feed itself, given its URL, lists the episode, and syncs the subscription to PieFed. Pocket Casts and Podcast Addict cannot be pointed at the harness: Pocket Casts' servers fetch the feed, not the
-device (an address only the harness resolves never reaches them), and Podcast Addict is closed and Play-only. For them
+AntennaPod is driven on the emulator: it logs in to PieFed's gpodder sync with an app password of alice's,
+fetches the feed itself, given its URL, lists the episode, and syncs the subscription to PieFed.
+Pocket Casts and Podcast Addict cannot be pointed at the harness: Pocket Casts' servers fetch the feed, not the device
+(an address only the harness resolves never reaches them), and Podcast Addict is closed and Play-only. For them
 the feed is checked for what any player needs: an item with an audio enclosure, its length and duration.
 
-The harness instance is private (R219), so the feed URL carries alice's RSS token, as its community page's link does.
+The harness instance is private, so the feed URL carries alice's RSS token, as its community page's link does.
 """
 import base64
 import ssl
@@ -130,7 +131,7 @@ class AntennaPod:
             by_id('butLogin').click(timeout=30)
             if by_id('createDeviceButton').wait(timeout=20):
                 break
-        by_id('createDeviceButton').click(timeout=60)   # a new device, named as AntennaPod names it
+        by_id('createDeviceButton').click(timeout=60)
         by_id('butSyncNow').click(timeout=60)
         return 'logged in to PieFed\'s gpodder sync as alice, with an app password'
 
@@ -165,7 +166,7 @@ class AntennaPod:
         device = self.device
         self._episode()
         if device.ui(descriptionMatches='(?i)pause').exists or device.showing('Pause', exact=True):
-            return 'it plays the episode'   # still playing from an earlier step
+            return 'it plays the episode'
         device.tap('Stream', 'Play', 'Resume', exact=True, timeout=30)
         for confirm in ('Stream', 'Yes', 'Confirm', 'Always'):   # streaming on a metered network asks first
             if device.ui(text=confirm, className='android.widget.Button').exists:

@@ -1,9 +1,9 @@
-"""Session and remember-me cookies per storefront (onion storefront spec 2026-10-17, task 7).
+"""Session and remember-me cookies per storefront.
 
-The `Secure` flag is decided by the scheme of the storefront the request was addressed to: https storefronts get it,
-a plain-http onion does not (Tor carries the traffic end to end encrypted, and a Secure cookie would not be stored over
-http). `SESSION_COOKIE_SECURE=0` (which also feeds `REMEMBER_COOKIE_SECURE`) still turns it off everywhere. The scheme is the
-storefront's configured one (`g.storefront`), never a request header or port. Cookies carry no `Domain`, so each
+The `Secure` flag is decided by the scheme of the storefront the request was addressed to: https storefronts get it, a
+plain-http onion does not (Tor carries the traffic end to end encrypted, and a Secure cookie would not be stored over
+http). `SESSION_COOKIE_SECURE=0` (which also feeds `REMEMBER_COOKIE_SECURE`) still turns it off everywhere. The scheme
+is the storefront's configured one (`g.storefront`), never a request header or port. Cookies carry no `Domain`, so each
 storefront's cookie is host-only. App config is shared between threads, so nothing here writes to it.
 
 This module imports nothing from `app`, so `app/__init__.py` can build the login manager from it.
@@ -23,18 +23,23 @@ def cookie_secure(configured) -> bool:
 
 
 class StorefrontSessionInterface(SecureCookieSessionInterface):
+    """Flask's cookie session, with `Secure` set per storefront. The application factory installs it."""
     def get_cookie_secure(self, app) -> bool:
+        """Whether this response's session cookie is `Secure`: `cookie_secure` of Flask's own answer."""
         return cookie_secure(super().get_cookie_secure(app))
 
 
 class _SecureResponse:
-    """The one method Flask-Login calls on its response (`set_cookie`), always with one `secure` value, whatever the caller passed."""
+    """The one method Flask-Login calls on its response (`set_cookie`), always with one `secure` value, whatever the
+    caller passed.
+    """
 
     def __init__(self, response, secure: bool):
         self._response = response
         self._secure = secure
 
     def set_cookie(self, *args, **kwargs):
+        """Set the cookie on the wrapped response, with this wrapper's `secure`."""
         return self._response.set_cookie(*args, **{**kwargs, 'secure': self._secure})
 
 
@@ -55,9 +60,13 @@ def secure_set_cookies(response: Response) -> Response:
 
 
 class StorefrontLoginManager(LoginManager):
-    # Overrides Flask-Login's private `_set_cookie` (flask-login==0.6.3, pinned in requirements.txt). That version
-    # reads REMEMBER_COOKIE_SECURE from app.config and passes it to `response.set_cookie(secure=...)`; the only way to
-    # decide it per storefront without writing the shared config is to wrap the response. Re-check this on upgrade.
+    """Flask-Login's manager, with the remember-me cookie's `Secure` set per storefront.
+
+    It overrides Flask-Login's private `_set_cookie` (flask-login==0.6.3, pinned in requirements.txt). That version
+    reads REMEMBER_COOKIE_SECURE from app.config and passes it to `response.set_cookie(secure=...)`; the only way to
+    decide it per storefront without writing the shared config is to wrap the response. Re-check this on upgrade.
+    """
     def _set_cookie(self, response):
+        """Write the remember-me cookie through a response that forces this storefront's `secure`."""
         configured = current_app.config.get('REMEMBER_COOKIE_SECURE', COOKIE_SECURE)
         super()._set_cookie(_SecureResponse(response, cookie_secure(configured)))

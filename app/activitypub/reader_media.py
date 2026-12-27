@@ -1,7 +1,6 @@
-"""What an owner's C2S read names of pictures, people and media (spec 2026-12-21-c2s-media-design §5, M2-M5;
-2026-12-22-c2s-video-copies-design V2): only this server's copies, on the owner's domain. Loading a picture from
-another server would tell it the reader's address, and a client cannot tell a copy from an original.
-"""
+"""What an owner's C2S read names of pictures, people and media (docs/superpowers/specs/2026-12-21-c2s-media-design.md):
+only this server's copies, on the owner's domain. Loading a picture from another server would tell it the reader's
+address, and a client cannot tell a copy from an original."""
 from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
@@ -26,20 +25,21 @@ def reader_base(owner) -> str:
 
 
 def copy_url(file: File | None, base: str) -> str | None:
-    """This server's copy of the picture `file`, named under `base` when it is a path of ours, or None (M2). A copy in
-    our media storage elsewhere keeps its own address, as T7's `preview` does."""
+    """This server's copy of the picture `file`, named under `base` when it is a path of ours, or None. A copy in our
+    media storage elsewhere keeps its own address."""
     if file is None:
         return None
     url = file.poster_url(base=base)
     if not url:
         return None
-    if is_hosted_url(url) and not url.startswith(base + '/'):   # ours on a sister domain: the owner's names it too
+    if is_hosted_url(url) and not url.startswith(base + '/'):   # ours on a sister domain is named under the owner's too
         parts = urlsplit(url)
         return f'{base}{parts.path}'
     return url
 
 
 def reader_image(file: File | None, base: str) -> dict | None:
+    """This server's copy of `file` as an `Image`, or None when there is none (copy_url)."""
     url = copy_url(file, base)
     return {'type': 'Image', 'url': url} if url else None
 
@@ -56,12 +56,12 @@ def _ours_on(url, base: str) -> str | None:
 
 
 def reader_attachments(attachments, files: list, base: str, picture: dict | None = None) -> list:
-    """`attachments` as M2 lets a reader have them, failing closed. A `Link` is kept. Every other entry names a file:
-    when they pair up with `files` each becomes our copy of its file or is dropped; when they do not, only one that is
-    plainly our own media is kept. A kept entry's `icon`, `image` or `preview` becomes `picture` (our copy of the
-    post's picture) or is removed.
-    """
-    attachments = [attachment for attachment in attachments if isinstance(attachment, dict)]   # a bare address: whose?
+    """`attachments` as a reader may have them, failing closed. A `Link` is kept. Every other entry names a file: when
+    they pair up with `files` each becomes our copy of its file or is dropped; when they do not, only one that is
+    plainly our own media is kept. A kept entry's `icon`, `image` or `preview` becomes `picture` (our copy of the post's
+    picture) or is removed."""
+    # A bare address cannot be told ours or another's
+    attachments = [attachment for attachment in attachments if isinstance(attachment, dict)]
     named = [attachment for attachment in attachments if _names_a_file(attachment)]
     paired = bool(files) and len(named) == len(files)
     kept, n = [], 0
@@ -88,6 +88,7 @@ def reader_attachments(attachments, files: list, base: str, picture: dict | None
 
 
 def _nested(entry: dict, picture: dict | None) -> None:
+    """Replaces every picture nested in `entry` by our copy, or removes it when there is none."""
     for key in _NESTED_PICTURES:
         if key in entry:
             if picture is None:
@@ -97,7 +98,7 @@ def _nested(entry: dict, picture: dict | None) -> None:
 
 
 def person_inline(person, base: str):
-    """`person` as an embedded actor (M3), or its address when it is deleted."""
+    """`person` as an embedded actor, or its address when it is deleted."""
     if person is None:
         return None
     if getattr(person, 'deleted', False):
@@ -112,10 +113,12 @@ def person_inline(person, base: str):
 
 
 def _positive_int(value) -> bool:
+    """Whether `value` is an int above zero; a bool is not."""
     return type(value) is int and value > 0
 
 
 def _our_file(url) -> bool:
+    """Whether `url` is plainly a file under this server's own media path, with nothing that could lead elsewhere."""
     if not isinstance(url, str) or not is_hosted_url(url):
         return False
     parts = urlsplit(url)
@@ -123,7 +126,7 @@ def _our_file(url) -> bool:
 
 
 def media_document(post, base: str) -> dict | None:
-    """The file of a video or audio upload this server stores, ready to play (M5), or None."""
+    """The file of a video or audio upload this server stores, ready to play, or None."""
     media = media_of(post)
     if media is None or media.get('status') != 'ready':
         return None
@@ -146,12 +149,12 @@ def _attached_files(post) -> list:
         return [post.image] if post.image is not None else []
     if post.type == POST_TYPE_GALLERY:
         return [file for file in post.album_images() if file.source_url]
-    return []   # no other kind renders its pictures as attachments
+    return []
 
 
 def comment_pictures(comment, base: str) -> list[dict]:
     """The pictures in `comment`'s body that are files of our own media, in order, each once, as `Image`s named under
-    `base` with their alt text (spec 2026-12-23-c2s-media-upload-design U8). Another server's are left out.
+    `base` with their alt text. Another server's are left out.
     """
     html = getattr(comment, 'body_html', None) or ''
     if '<img' not in html:
@@ -173,14 +176,14 @@ def comment_pictures(comment, base: str) -> list[dict]:
 
 
 def for_reader(activity: dict, obj, owner) -> dict:
-    """`activity`, the Create of the post or comment `obj` as `owner` reads it, with its object's pictures, author and
-    media as M2, M3 and M5 say."""
+    """`activity`, the Create of the post or comment `obj` as `owner` reads it, with its object's pictures and media
+    replaced by this server's copies and its author embedded. Changes and returns the same dict."""
     base = reader_base(owner)
     document = activity['object']
     post = getattr(obj, 'post', None) or obj   # a comment's post is never its pictures' source
     is_post = post is obj
     picture = reader_image(post.image if is_post and post.image_id is not None else None, base)
-    if 'icon' in document:   # never another server's (T7's `preview` is ours already, and stays)
+    if 'icon' in document:   # never another server's
         if picture is None:
             del document['icon']
         else:
@@ -195,9 +198,9 @@ def for_reader(activity: dict, obj, owner) -> dict:
         kept = reader_attachments(document['attachment'], files, base, picture)
         if kept or not document['attachment']:
             document['attachment'] = kept
-        else:   # every one was a picture held elsewhere
+        else:
             del document['attachment']
-    if not is_post and (pictures := comment_pictures(obj, base)):   # U8: its body's pictures that are ours
+    if not is_post and (pictures := comment_pictures(obj, base)):
         named = {entry.get('url') for entry in document.get('attachment', []) if isinstance(entry, dict)}
         document['attachment'] = document.get('attachment', []) + [p for p in pictures if p['url'] not in named]
     if obj.author is not None and not obj.author.deleted:

@@ -1,10 +1,10 @@
-"""PeerTube's entities, built from PieFed's rows, and what a video is (spec 2026-11-09-peertube-read-api-design §3).
-Every key NewPipe reads with a throwing getter is always present (§2); a video never carries `followersCount` or
-`videosLength`, by which NewPipe would take it for a channel or a playlist.
+"""PeerTube's entities, built from PieFed's rows, and what a video is. Every key NewPipe reads with a throwing getter is
+always present; a video never carries `followersCount` or `videosLength`, by which NewPipe would take it for a channel
+or a playlist.
 
-A video (V1) is a published video post a signed-out reader may read on the domain asked, with a file to play: an
-upload whose media record is ready, or, off an onion, a post whose URL is itself a video file. A link to a video site
-is not one, as NewPipe can play nothing there.
+A video is a published video post a signed-out reader may read on the domain asked, with a file to play: an upload whose
+media record is ready, or, off an onion, a post whose URL is itself a video file. A link to a video site is not one, as
+NewPipe can play nothing there.
 """
 import re
 from datetime import datetime
@@ -22,19 +22,19 @@ from app.media_paths import HLS_SETTING, hls_master, hls_of, media_of, rendition
 from app.storefront import current_storefront, domain_base_url, storefront_link
 from app.utils import get_setting
 
-API_LEVEL = '7.2.0'   # D4: the PeerTube API level served, which PeerTube's own app requires; not PieFed's version
+API_LEVEL = '7.2.0'   # the PeerTube API level served, which its app requires; not PieFed's version
 DEFAULT_COUNT, MAX_COUNT = 15, 100   # PeerTube's
-FILES_PER_VIDEO = 8   # the source and its renditions (W2.1b): room for each to have its own file id
-DESCRIPTION_CUT = 250   # a list's description, as PeerTube cuts it; NewPipe then asks /description for the rest
-FILE_SUFFIXES = ('.mp4', '.webm')   # a remote URL NewPipe can play: its format is read from the extension
-UNKNOWN = {'id': None, 'label': 'Unknown'}   # PeerTube's answer for an unset category, licence or language
+FILES_PER_VIDEO = 8   # room for the source and its renditions to have their own file ids
+DESCRIPTION_CUT = 250   # as PeerTube cuts a list's; NewPipe then asks /description for the rest
+FILE_SUFFIXES = ('.mp4', '.webm')   # NewPipe reads the format from the extension
+UNKNOWN = {'id': None, 'label': 'Unknown'}   # PeerTube's answer for an unset field
 _UUID = re.compile(r'00000000-0000-4000-8000-([0-9a-f]{12})')
 _PG_INT_MAX = 2 ** 31 - 1
-EPOCH = datetime(1970, 1, 1)   # for a date PieFed has not got
+EPOCH = datetime(1970, 1, 1)
 
 
 class BadRequest(ValueError):
-    pass
+    """A malformed paging or date argument, answered as a 400 by app.peertube.videos' error handler."""
 
 
 ERRORS = 'https://docs.joinpeertube.org/api-rest-reference.html#section/Errors/'
@@ -56,17 +56,17 @@ def error(status: int, message: str):
 
 
 def not_found():
+    """The 404 for anything missing or not for this reader, which look the same."""
     return error(404, 'Not found')
 
 
-# what a video is
-
 def _media_status():
+    """The upload's processing status, as SQL."""
     return Post.extensions['media']['status'].as_string()
 
 
 def playable_clause():
-    """The posts, among those the read layer lists, that are videos here (V1)."""
+    """The posts, among those the read layer lists, that are videos here."""
     upload = and_(_media_status() == 'ready', Post.extensions['media']['mime'].as_string().startswith('video/'))
     if current_storefront().is_onion:
         file = upload
@@ -78,11 +78,14 @@ def playable_clause():
 
 
 def _is_upload(post: Post) -> bool:
+    """Whether the post is an uploaded video that has finished processing."""
     media = media_of(post)
     return media is not None and media.get('status') == 'ready' and str(media.get('mime', '')).startswith('video/')
 
 
 def _is_remote_file(post: Post) -> bool:
+    """Whether the post's URL is itself a video file elsewhere. Never so on an onion, whose reader must not be sent to
+    the clearnet."""
     media = media_of(post)
     return (not current_storefront().is_onion and (media is None or media.get('status') is None)
             and isinstance(post.url, str) and post.url.lower().endswith(FILE_SUFFIXES))
@@ -94,6 +97,7 @@ def viewer() -> User | None:
 
 
 def viewer_id() -> int | None:
+    """The id of who this request reads as, or None."""
     return viewer().id if viewer() is not None else None
 
 
@@ -103,12 +107,12 @@ def is_video(post: Post | None) -> bool:
             and readable(post, viewer_id()))
 
 
-# A local-only post is PeerTube's Internal: this server's signed-in users see it (W2.3 ruling U1)
+# A local-only post is PeerTube's Internal: this server's signed-in users see it
 PRIVACY_PUBLIC, PRIVACY_INTERNAL = {'id': 1, 'label': 'Public'}, {'id': 4, 'label': 'Internal'}
 
 
 def video_uuid(post: Post) -> str:
-    """A UUID holding the post id, so finding a video by it needs no column (spec §3)."""
+    """A UUID holding the post id, so finding a video by it needs no column."""
     return f'00000000-0000-4000-8000-{post.id:012x}'
 
 
@@ -130,9 +134,8 @@ def find_video(key: str) -> Post | None:
     return post if is_video(post) else None
 
 
-# paging
-
 def whole(name: str, default: int) -> int:
+    """The whole-number argument `name`, or `default` when absent; BadRequest otherwise."""
     raw = request.args.get(name, '')
     if raw == '':
         return default
@@ -157,13 +160,13 @@ def paged(query, entity):
 
 
 def empty():
+    """An empty page; a malformed window is still refused."""
     window()
     return jsonify({'total': 0, 'data': []})
 
 
-# entities
-
 def _base() -> str:
+    """The base URL of the domain asked."""
     return domain_base_url(current_storefront())
 
 
@@ -179,6 +182,7 @@ def _path(url: str | None) -> str | None:
 
 
 def _when(moment) -> str:
+    """A timestamp, the epoch when PieFed has no date."""
     return timestamp(moment or EPOCH)
 
 
@@ -195,10 +199,12 @@ def images(url: str | None, moment=None) -> list:
 
 
 def _host(handle: str) -> str:
+    """The host in a name@host handle."""
     return handle.lstrip('!').rpartition('@')[2]
 
 
 def _absolute(url: str) -> str:
+    """A path of this site as a whole URL on the domain asked; any other URL unchanged."""
     return _base() + url if url.startswith('/') else url
 
 
@@ -215,16 +221,17 @@ def image_url(url: str | None) -> str | None:
 
 
 def account(user: User) -> dict:
-    """An account, with what both NewPipe and PeerTube's own app require of one (its AccountDetails)."""
+    """An account, with what both NewPipe and PeerTube's own app require of one (its AccountDetails). `followersCount`
+    is 0 when the person discloses none of their followers."""
     return {'id': user.id, 'name': user.user_name, 'host': _host(user.lemmy_link()),
             'displayName': user.display_name(), 'url': _absolute(user.public_url()),
             'avatars': _avatars(user.avatar_image(), user.created), 'description': user.about or '',
-            # 0 when the person discloses none of their followers (spec 2026-11-26-profile-privacy)
             'followersCount': profile_privacy.follower_count_shown(user, viewer_id(), user.num_followers or 0), 'followingCount': user.num_following or 0,
             'createdAt': _when(user.created), 'updatedAt': _when(user.created)}
 
 
 def _owner(community: Community) -> User | None:
+    """Who a channel belongs to: its owner, else a moderator, else its creator."""
     member = db.session.query(CommunityMember).join(User, User.id == CommunityMember.user_id).filter(
         CommunityMember.community_id == community.id, CommunityMember.is_banned == False, User.deleted == False,
         or_(CommunityMember.is_owner == True, CommunityMember.is_moderator == True)).order_by(
@@ -236,6 +243,7 @@ def _owner(community: Community) -> User | None:
 
 
 def _channel_summary(community: Community) -> dict:
+    """A channel as a video names it, without the counts that mark one in a list."""
     return {'id': community.id, 'name': community.name, 'host': _host(community.lemmy_link()),
             'displayName': community.title, 'url': _absolute(community.public_url()),
             'avatars': _avatars(community.icon_image(), community.created_at)}
@@ -253,15 +261,18 @@ def channel(community: Community) -> dict:
 
 
 def _language(post: Post) -> dict:
+    """The post's language, or PeerTube's Unknown."""
     language = db.session.get(Language, post.language_id) if post.language_id else None
     return {'id': language.code, 'label': language.name} if language is not None else UNKNOWN
 
 
 def _cut(text: str) -> str:
+    """A list's description, cut as PeerTube cuts it."""
     return text if len(text) <= DESCRIPTION_CUT else text[:DESCRIPTION_CUT - 3] + '...'
 
 
 def _images(post: Post) -> dict:
+    """The post's thumbnail and preview, where it has them."""
     image = post.image
     if image is None:
         return {}
@@ -280,8 +291,9 @@ def _file(file_id: int, url: str, label_id: int, label: str, size: int, fps: int
 
 
 def files(post: Post) -> list:
-    """The progressive files (§3.1): an upload's stored file then its renditions (W2.1b), or a remote file's URL."""
-    base = post.id * FILES_PER_VIDEO   # a file's id: unique, and the same on every ask
+    """The progressive files: an upload's stored file then its renditions, or a remote file's URL. Each file's id is
+    unique and the same on every ask."""
+    base = post.id * FILES_PER_VIDEO
     if not _is_upload(post):
         return [_file(base, post.url, 0, 'Original', 0, 0)]
     media = media_of(post)
@@ -295,8 +307,8 @@ def files(post: Post) -> list:
 
 
 def streaming_playlists(post: Post) -> list:
-    """The upload's HLS copies (owner ruling H4), while the admin offers HLS: one playlist, the master naming each
-    variant. None otherwise, as a PeerTube server with web videos only answers."""
+    """The upload's HLS copies, while the admin offers HLS: one playlist, the master naming each variant. None
+    otherwise, as a PeerTube server with web videos only answers."""
     if not (_is_upload(post) and get_setting(HLS_SETTING, False) and hls_of(post)):
         return []
     url = storefront_link(hls_master(post.url))
@@ -328,6 +340,6 @@ def video(post: Post, whole: bool = False) -> dict:
             'support': None, 'descriptionPath': f'/api/v1/videos/{post.id}/description',
             'commentsEnabled': bool(post.comments_enabled), 'downloadEnabled': True, 'waitTranscoding': False,
             'state': {'id': 1, 'label': 'Published'}, 'blacklisted': False, 'trackerUrls': [],
-            'channel': channel(post.community),   # its own page shows the channel whole (VideoChannelDetails)
+            'channel': channel(post.community),
         })
     return found

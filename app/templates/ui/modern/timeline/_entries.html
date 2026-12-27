@@ -1,5 +1,6 @@
-{#- The entries of a timeline page, and the way to the next (plan P2 task 4): the page's list items, and the fragment
-    "Show older posts" fetches, which takes that link's place. -#}
+{#- The entries of a timeline page, and the way to the next. Included by timeline/timeline.html for the page's list
+    items, and the fragment "Show older posts" fetches, which takes that link's place. Takes `entries`, `older`, `tab`,
+    and `caught_up` with `seen_at` for the divider. -#}
 {% from 'ui/modern/_components/note.html' import entry with context -%}
 {% for e in entries -%}
   {% if caught_up is not none and loop.index0 == caught_up -%}

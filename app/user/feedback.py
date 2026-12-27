@@ -36,7 +36,9 @@ def feedback_text(kind: str, message: str) -> str:
 
 
 def _conversation_with(sender: User, admin: User) -> Conversation:
-    """The pair's conversation, both members rejoined (one thread per pair, D748), or a new one. Made as the bot challenge's are, active for both, so the admin is notified rather than sent a request."""
+    """The pair's conversation, both members rejoined, or a new one. A new one is active for both, so the admin is
+    notified rather than sent a request.
+    """
     existing = Conversation.find_existing_conversation(recipient=admin, sender=sender)
     if existing:
         db.session.execute(text("UPDATE conversation_member SET joined = true WHERE conversation_id = :conversation_id "
@@ -71,10 +73,11 @@ def send_feedback(sender: User, kind: str, message: str) -> bool:
 @login_required
 @limiter.limit('10 per hour', methods=['POST'], key_func=lambda: f'feedback:{current_user.id}')
 def user_feedback():
+    """The feedback page. A member who may not send messages may not send feedback."""
     form = FeedbackForm()
     if form.validate_on_submit():
         if current_user.banned or not current_user.verified or not current_user.can_send_pm:
-            # the chat's own gate (chat_home): an admin's "no messages" for this member holds here too
+            # The chat's own gate (chat_home): an admin's "no messages" for this member holds here too
             flash(_('Your account cannot send messages, so it cannot send feedback.'), 'error')
             return redirect(url_for('user.user_feedback'))
         if send_feedback(current_user, form.kind.data, form.message.data):

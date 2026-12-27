@@ -1,3 +1,3 @@
-{#- Notification type 1 (plan P1 task 12; classic user/notifs/1.html). -#}
+{#- A notification of type 1 (NOTIF_COMMUNITY): a new post in a community the member follows. -#}
 {% extends 'ui/modern/user/notifs/_row.html' %}
 {% block detail %}<p class="m-hint">{{ _('New Post in followed community ') }} {{ target_link(notification.targets, 'community_name') }}</p>{% endblock %}

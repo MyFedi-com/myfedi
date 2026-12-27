@@ -1,6 +1,7 @@
-{#- The public feeds (feed.feed_list's page, main.public_feeds), each under its parent. -#}
+{#- The public feeds (main.list_feeds), each under its parent. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/directory.html' import find with context %}
+{# A feed's row, then its children's. -#}
 {% macro line(entry, depth) -%}
 {%- set row = entry['feed'] -%}
 <tr>

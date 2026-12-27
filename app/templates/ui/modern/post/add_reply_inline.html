@@ -1,6 +1,6 @@
-{#- The inline reply form under a comment (post.add_reply_inline, GET; plan P1 task 8). htmx loads it into the
-    comment's reply slot; it posts back to the same route, which answers with the new comment. Without scripts the
-    Reply link opens the full-page form instead, so this is never needed then. -#}
+{#- The inline reply form under a comment (post.add_reply_inline, GET). htmx loads it into the comment's reply slot; it
+    posts back to the same route, which answers with the new comment. Without scripts the Reply link opens the full-page
+    form instead, so this is never needed then. -#}
 {% set warning = in_reply_to.community.posting_warning_override or in_reply_to.community.posting_warning -%}
 <form class="m-inline-reply m-stack" method="post" action="{{ url_for('post.add_reply_inline', post_id=post_id, comment_id=comment_id, nonce=nonce) }}"
       hx-post="{{ url_for('post.add_reply_inline', post_id=post_id, comment_id=comment_id, nonce=nonce) }}" hx-target="#reply_to_{{ comment_id }}" hx-swap="outerHTML">

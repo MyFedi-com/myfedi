@@ -1,10 +1,10 @@
 """Stripe, behind the adapter contract. Every Stripe word stops here: core sees only app/payments/events.py.
 
-Credentials come from the sealed provider row, and until an admin imports them from the environment (C5). Every call
-passes `api_key=` and never sets `stripe.api_key`, which is shared by every thread in the process. A ProviderError names
-the kind of failure and, for the operator's log, Stripe's code, the parameter it refused, its request id and its
-message, with anything shaped like a key, a webhook secret or an email address masked: the message can echo part of a
-key or a value we sent.
+Credentials come from the sealed provider row, and until an admin imports them from the environment. Every call passes
+`api_key=` and never sets `stripe.api_key`, which is shared by every thread in the process. A ProviderError names the
+kind of failure and, for the operator's log, Stripe's code, the parameter it refused, its request id and its message,
+with anything shaped like a key, a webhook secret or an email address masked: the message can echo part of a key or a
+value we sent.
 """
 import dataclasses
 import hashlib
@@ -22,15 +22,16 @@ from app.payments.holding import first_charge_after
 from app.payments.events import (CustomerKnown, Paid, Refunded, RenewalResumed, Renewed, SubscriptionEnded,
                                  SubscriptionStarted)
 
-CHECKOUT_HOURS_FOR_PENDING_ACCOUNT = 23   # Stripe allows 24 at most, counted by its own clock
+CHECKOUT_HOURS_FOR_PENDING_ACCOUNT = 23   # Stripe allows 24 at most, by its own clock
 PAID = ('paid', 'no_payment_required')
-REFUSAL_TEXT_LIMIT = 300   # Stripe's messages run to a few sentences; a log line stays one line
+REFUSAL_TEXT_LIMIT = 300
 _SECRET_SHAPED = re.compile(r'\b(?:(?:sk|rk|pk)_(?:live|test)|whsec)_\S*')
 _EMAIL_SHAPED = re.compile(r'[^\s@:]+@[^\s@]+')
 
 
 def _stripe():
-    import stripe  # lazy: stripe is slow to import (0.7s) and only billing uses it
+    """The stripe module, imported on first use: it takes most of a second, and only billing needs it."""
+    import stripe  # lazy: slow to import
     return stripe
 
 
@@ -47,15 +48,18 @@ def _refusal(error) -> ProviderError:
 
 
 def _masked(text: str) -> str:
+    """`text` with anything shaped like a Stripe key, a webhook secret or an email address replaced."""
     return _EMAIL_SHAPED.sub('[email]', _SECRET_SHAPED.sub('[key]', text))
 
 
 def _text(mapping, key: str) -> str | None:
+    """The text under `key`, or None when it is missing, empty or something else."""
     value = mapping.get(key) if isinstance(mapping, dict) else None
     return value if isinstance(value, str) and value else None
 
 
 def _mapping(mapping, key: str) -> dict:
+    """The dict under `key`, or an empty one: a payload of another shape reads as saying nothing."""
     value = mapping.get(key) if isinstance(mapping, dict) else None
     return value if isinstance(value, dict) else {}
 
@@ -77,11 +81,13 @@ def _moment(value) -> datetime | None:
 
 
 def _first_line(invoice: dict) -> dict:
+    """An invoice's first line, or an empty dict."""
     lines = _mapping(invoice, 'lines').get('data')
     return lines[0] if isinstance(lines, list) and lines and isinstance(lines[0], dict) else {}
 
 
 def _offer_id_for_price(price_id: str | None) -> int | None:
+    """The offer sold at a Stripe price, by which an invoice is matched: it does not name the offer itself."""
     if not price_id:
         return None
     offer = Offer.query.filter_by(provider_kind='stripe', provider_price_id=price_id).first()
@@ -116,17 +122,18 @@ def _session_events(session: dict) -> list:
 
 
 def _invoice_events(invoice: dict) -> list:
+    """What a paid invoice means: a payment, less what a code took off, and for a subscription's, how far it is now
+    paid. The member is found by their Stripe customer id."""
     amount, currency, reference = _number(invoice.get('subtotal')), _text(invoice, 'currency'), _text(invoice, 'id')
     discounts = invoice.get('total_discount_amounts')
-    if amount and isinstance(discounts, list):   # what was charged: a code's amount off (plan phase 3 D5)
+    if amount and isinstance(discounts, list):
         amount -= sum(_number(entry.get('amount')) or 0 for entry in discounts if isinstance(entry, dict))
     if not (amount and currency and reference):
         return []
     customer = _text(invoice, 'customer')
     user = User.query.filter_by(stripe_customer_id=customer).first() if customer else None
     events = [Paid(reference, amount, currency, user.id if user else None, _offer_id_for_price(_invoice_price_id(invoice)))]
-    # A subscription's invoice pays for the period on its line, which is what the subscription is paid through. The
-    # current API names the subscription under parent, older ones on the invoice.
+    # The current API names the subscription under parent, older ones on the invoice
     subscription = _text(_mapping(_mapping(invoice, 'parent'), 'subscription_details'), 'subscription') \
         or _text(invoice, 'subscription')
     paid_through = _moment(_mapping(_first_line(invoice), 'period').get('end'))
@@ -136,6 +143,7 @@ def _invoice_events(invoice: dict) -> list:
 
 
 def _subscription_ended_events(subscription: dict) -> list:
+    """What a deleted subscription means."""
     reference = _text(subscription, 'id')
     return [SubscriptionEnded(reference)] if reference else []
 
@@ -165,10 +173,14 @@ REQUIRED_EVENTS = (*_HANDLERS, REFUND_EVENT)
 
 
 class StripeAdapter:
+    """Stripe behind the adapter contract: subscriptions that recur, one-offs, coupons and the billing portal."""
     kind = 'stripe'
     prepaid = False
 
     def _config(self) -> dict | None:
+        """The secret key and webhook secret, or None while Stripe is off. The sealed row comes first, and a disabled
+        one turns Stripe off whatever the environment holds. A row that cannot be unsealed is off too, so the site
+        carries on."""
         row = PaymentProvider.query.filter_by(kind=self.kind).first()
         if row is not None and row.credentials:
             if not row.enabled:
@@ -176,7 +188,7 @@ class StripeAdapter:
             try:
                 return unseal(row.credentials)
             except CredentialsUnavailable:
-                return None   # C4: no valid key means Stripe is off, and the site carries on
+                return None
         if row is not None and not row.enabled:
             return None
         if current_app.config.get('STRIPE_SECRET_KEY'):
@@ -185,19 +197,24 @@ class StripeAdapter:
         return None
 
     def available(self) -> bool:
+        """Whether there is a secret key to call it with."""
         config = self._config()
         return bool(config and config.get('secret_key'))
 
     def on_onion(self) -> bool:
-        return False   # C11
+        """Never offered there: a checkout's return address would tell Stripe of the onion."""
+        return False
 
     def _key(self) -> str:
+        """The secret key, for a call that cannot do without it. Raises ProviderError when there is none."""
         config = self._config()
         if not config or not config.get('secret_key'):
             raise ProviderError('Stripe is not configured')
         return config['secret_key']
 
     def _call(self, function, *args, **kwargs):
+        """Call the function that `function` picks from the stripe module, turning its errors into a masked
+        ProviderError."""
         stripe = _stripe()
         try:
             return function(stripe)(*args, **kwargs)
@@ -205,28 +222,29 @@ class StripeAdapter:
             raise _refusal(error) from None
 
     def checkout(self, offer, user, success_url: str, cancel_url: str, discount=None) -> str:
+        """Make a checkout session for `offer` and return its page. A subscription's first charge waits until what the
+        member already holds runs out. A `discount` must have been reserved for this checkout. A pending account's
+        session expires before the unpaid account is removed."""
         key = self._key()
         customer = user.stripe_customer_id or None if user else None
         params = {'line_items': [{'price': offer.provider_price_id, 'quantity': 1}],
                   'mode': 'subscription' if offer.kind == 'subscription' else 'payment',
                   'metadata': {'offer_id': str(offer.id)}, 'success_url': success_url, 'cancel_url': cancel_url,
-                  # Stripe takes one or the other, and asks a guest for an email itself
+                  # Stripe takes one or the other, and asks a guest itself
                   'customer': customer, 'customer_email': user.email if user and not customer else None}
         if user:
             params['client_reference_id'] = str(user.id)
         if user and user.registration_pending_since is not None:
-            # Shorter than an unpaid account lasts, so nobody can pay for one already removed (plan S16)
             params['expires_at'] = int((utcnow() + timedelta(hours=CHECKOUT_HOURS_FOR_PENDING_ACCOUNT)).replace(tzinfo=timezone.utc).timestamp())
         if offer.kind == 'subscription':
             params['subscription_data'] = {'metadata': {'offer_id': str(offer.id)}}
-            # PM8: first charged when what the member holds in its group runs out, at least the 48 hours ahead Stripe
-            # asks of a trial: a little longer free, never shorter
+            # Stripe asks for a trial end at least 48 hours ahead: a little longer free, never shorter
             after = first_charge_after(user, offer)
             if after is not None:
                 params['subscription_data']['trial_end'] = int(
                     max(after, utcnow() + timedelta(hours=48)).replace(tzinfo=timezone.utc).timestamp())
         if discount is not None:
-            # The exact amount off PieFed reserved, once (plan phase 3 D6): Stripe's own percent rounding could differ
+            # The exact amount reserved, once: Stripe's own percent rounding could differ
             price = discounted(discount, offer)
             if price is None:
                 raise ProviderError('that code does not apply')
@@ -237,6 +255,8 @@ class StripeAdapter:
         return session.url
 
     def parse_webhook(self, body: bytes, headers) -> tuple[str, list]:
+        """The event's id and neutral events, once its signature checks out. Raises InvalidWebhook for one that does
+        not, and ProviderError when reading the event needs Stripe and it cannot be asked."""
         stripe = _stripe()
         config = self._config() or {}
         secret = config.get('webhook_secret')
@@ -245,11 +265,10 @@ class StripeAdapter:
         try:
             event = stripe.Webhook.construct_event(body.decode('utf-8'), headers.get('Stripe-Signature'), secret)
         except (ValueError, stripe.SignatureVerificationError):
-            # UnicodeDecodeError and json's error are ValueErrors
             raise InvalidWebhook('not from Stripe') from None
-        event = event.to_dict()   # stripe >= 13: a StripeObject is no dict (no .get)
+        event = event.to_dict()   # stripe >= 13: a StripeObject has no .get
         event_id = _text(event, 'id') or hashlib.sha256(body).hexdigest()
-        if event.get('type') == RESUME_EVENT:   # read with what changed, which is beside the object
+        if event.get('type') == RESUME_EVENT:
             return event_id, _resumed_events(_mapping(event, 'data'))
         handler = {**_HANDLERS, REFUND_EVENT: self._refund_events, **{kind: self._checkout_events for kind in CHECKOUT_EVENTS}}\
             .get(event.get('type')) \
@@ -263,6 +282,7 @@ class StripeAdapter:
                 if isinstance(event, SubscriptionStarted) else event for event in _session_events(session)]
 
     def _period_end(self, reference: str) -> datetime | None:
+        """When what a subscription is paid through ends, asked of Stripe. None if it does not say."""
         subscription = self._call(lambda stripe: stripe.Subscription.retrieve, reference, api_key=self._key()).to_dict()
         items = _mapping(subscription, 'items').get('data')
         item = items[0] if isinstance(items, list) and items and isinstance(items[0], dict) else {}
@@ -290,12 +310,12 @@ class StripeAdapter:
         return datetime.fromtimestamp(subscription.cancel_at, timezone.utc).replace(tzinfo=None)
 
     def cancel(self, reference: str) -> None:
+        """Stop charging at once. A subscription that is gone or already cancelled counts as done."""
         stripe = _stripe()
         key = self._key()
         try:
             stripe.Subscription.cancel(reference, api_key=key)
         except stripe.InvalidRequestError as error:
-            # already gone, or already cancelled, is what was asked for
             if error.code != 'resource_missing' and not self._cancelled(stripe, reference, key):
                 raise _refusal(error) from None
         except stripe.StripeError as error:
@@ -303,24 +323,27 @@ class StripeAdapter:
 
     @staticmethod
     def _cancelled(stripe, reference: str, key: str) -> bool:
-        """Whether Stripe has this subscription as cancelled already. Asked when a cancel is refused, so a second one, the
-        expiry sweep's after the provider's own end, is no failure (code review 2026-12-17)."""
+        """Whether Stripe has this subscription as cancelled already. Asked when a cancel is refused, so a second one,
+        the expiry sweep's after the provider's own end, is no failure."""
         try:
             return stripe.Subscription.retrieve(reference, api_key=key).status == 'canceled'
         except stripe.StripeError:
             return False
 
     def billing_portal_url(self, customer: str, return_url: str) -> str:
+        """A page of Stripe's, made for this visit, where the customer manages their card and subscriptions."""
         key = self._key()
         session = self._call(lambda stripe: stripe.billing_portal.Session.create, customer=customer,
                              return_url=return_url, api_key=key)
         return session.url
 
     def describe_price(self, price_id: str) -> dict:
+        """What a price id costs, asked when an admin makes an offer of it. The interval is None for a one-off."""
         price = self._call(lambda stripe: stripe.Price.retrieve, price_id, api_key=self._key())
         recurring = price.recurring
         return {'amount_minor': price.unit_amount, 'currency': price.currency.lower(),
                 'interval': recurring.interval if recurring else None}
 
     def check_credentials(self, values: dict) -> None:
+        """Prove `values` before an admin saves them, by reading one price with the key."""
         self._call(lambda stripe: stripe.Price.list, limit=1, api_key=values.get('secret_key') or '')

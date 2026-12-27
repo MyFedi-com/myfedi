@@ -1,4 +1,5 @@
-{#- Leave a community (plan P1 task 7): the Join button's twin. -#}
+{#- Leave a community: the Join button's twin, included by the same pages, and what joining answers htmx with
+    (community.subscribe). Takes `community`. -#}
 <form method="post" action="/community/{{ community.link() }}/unsubscribe" class="m-inline-form"
       hx-post="/community/{{ community.link() }}/unsubscribe" hx-trigger="submit throttle:1s" hx-swap="outerHTML">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

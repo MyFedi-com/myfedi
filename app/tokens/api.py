@@ -1,9 +1,9 @@
-"""The token set API (modern UI spec §8, plan P6 task 2), on the tokens blueprint: what the customizer reads and writes.
+"""The token set API, on the tokens blueprint: what the customizer reads and writes.
 
 Every route needs an OAuth token acting for a person, with `tokens:read` or `tokens:write` (the `tokens` scope covers
 both, `read` and `write` neither), and asks `app.tokens.sets.may_edit` for that person on every call. An owner the
-person may not edit is the same 404 as one that does not exist. Every set is validated by the server: a draft for
-types and bounds, a publish and a check for contrast too. Failures come back as 422 with `failures`.
+person may not edit is the same 404 as one that does not exist. Every set is validated by the server: a draft for types
+and bounds, a publish and a check for contrast too. Failures come back as 422 with `failures`.
 """
 from __future__ import annotations
 
@@ -38,18 +38,23 @@ _INT_MAX = 2 ** 31 - 1
 
 
 def _owner(kind: str, owner_id: int) -> tuple[str, int]:
+    """Every route's authorization: 404 unless the token's person may edit this set, so a probe learns nothing, and 403
+    for a member whose access has lapsed."""
     if kind not in KINDS or not 0 < owner_id <= _INT_MAX or not sets.may_edit(kind, owner_id, g.oauth_user):
         abort(404)
-    if g.oauth_user.access_has_lapsed():   # a lapsed member reads and writes no theme, nor mints a preview (review)
+    if g.oauth_user.access_has_lapsed():
         abort(403)
     return kind, owner_id
 
 
 def _time(value) -> str | None:
+    """A stored time as an RFC 3339 string, or None."""
     return utc_z(value) if value is not None else None
 
 
 def describe(kind: str, owner_id: int) -> dict:
+    """A set as the API answers it: the published set and its version, the draft, and the kept versions. Checks no
+    permission."""
     row = sets.row_of(kind, owner_id)
     return {'kind': kind, 'owner': owner_id,
             'published': row.published if row is not None else None,
@@ -65,7 +70,7 @@ def describe(kind: str, owner_id: int) -> dict:
 @require_oauth('tokens:read')
 def api_owners():
     """The sets this person may edit: their profile's and own, their local communities', the domain's, and the
-    counterparts of this domain's custom themes (custom theme tokens spec §3.1)."""
+    counterparts of this domain's custom themes."""
     person = g.oauth_user
     owners = [{'kind': 'profile', 'owner': person.id, 'name': person.display_name()},
               {'kind': 'user', 'owner': person.id, 'name': person.display_name()}]
@@ -86,12 +91,14 @@ def api_owners():
 @bp.route(f'{PREFIX}/sets/<kind>/<int:owner_id>', methods=['GET'])
 @require_oauth('tokens:read')
 def api_set(kind, owner_id):
+    """The set's published version, draft and history."""
     return jsonify(describe(*_owner(kind, owner_id)))
 
 
 @bp.route(f'{PREFIX}/sets/<kind>/<int:owner_id>/draft', methods=['PUT'])
 @require_oauth('tokens:write')
 def api_save_draft(kind, owner_id):
+    """Store the body as the draft, checked for types and bounds only."""
     kind, owner_id = _owner(kind, owner_id)
     data, refused = _body()
     if refused is not None:
@@ -106,6 +113,7 @@ def api_save_draft(kind, owner_id):
 @bp.route(f'{PREFIX}/sets/<kind>/<int:owner_id>/draft', methods=['DELETE'])
 @require_oauth('tokens:write')
 def api_discard_draft(kind, owner_id):
+    """Drop the draft; the published set stays."""
     kind, owner_id = _owner(kind, owner_id)
     sets.discard_draft(kind, owner_id)
     db.session.commit()
@@ -115,7 +123,7 @@ def api_discard_draft(kind, owner_id):
 @bp.route(f'{PREFIX}/sets/<kind>/<int:owner_id>/check', methods=['POST'])
 @require_oauth('tokens:read')
 def api_check(kind, owner_id):
-    """The server's check of a set as publishing would make it (§5.2), without storing anything."""
+    """The server's check of a set as publishing would make it, without storing anything."""
     kind, owner_id = _owner(kind, owner_id)
     data, refused = _body()
     if refused is not None:
@@ -143,6 +151,7 @@ def api_publish(kind, owner_id):
 @bp.route(f'{PREFIX}/sets/<kind>/<int:owner_id>/rollback', methods=['POST'])
 @require_oauth('tokens:write')
 def api_rollback(kind, owner_id):
+    """Publish a kept version again, checked as any publish is."""
     kind, owner_id = _owner(kind, owner_id)
     data, refused = _body()
     if refused is not None:
@@ -160,7 +169,7 @@ def api_rollback(kind, owner_id):
 @bp.route(f'{PREFIX}/sets/<kind>/<int:owner_id>/preview', methods=['POST'])
 @require_oauth('tokens:write')
 def api_preview(kind, owner_id):
-    """A signed link to the owner's page with its current draft applied, for the customizer to frame (P6 task 3)."""
+    """A signed link to the owner's page with its current draft applied, for the customizer to frame."""
     kind, owner_id = _owner(kind, owner_id)
     row = sets.row_of(kind, owner_id)
     if customizer_origin() is None:
@@ -173,11 +182,13 @@ def api_preview(kind, owner_id):
 @bp.route(f'{PREFIX}/sets/<kind>/<int:owner_id>/assets', methods=['GET'])
 @require_oauth('tokens:read')
 def api_assets(kind, owner_id):
+    """The uploads the owner's set may name."""
     kind, owner_id = _owner(kind, owner_id)
     return jsonify([describe_asset(row) for row in assets_of(kind, owner_id)])
 
 
 def describe_asset(row) -> dict:
+    """An upload as the API answers it; `reference` is what a set names it by."""
     return {'id': row.id, 'kind': row.kind, 'name': row.name, 'url': asset_url(row), 'size': row.size,
             'width': row.width, 'height': row.height, 'reference': f'asset:{row.id}' if row.kind == 'font' else row.id}
 
@@ -185,9 +196,9 @@ def describe_asset(row) -> dict:
 @bp.route(f'{PREFIX}/sets/<kind>/<int:owner_id>/assets', methods=['POST'])
 @require_oauth('tokens:write')
 def api_upload_asset(kind, owner_id):
-    """One file, as the multipart field `file`: a WOFF2 font or a PNG, JPEG or WebP image (P8)."""
+    """One file, as the multipart field `file`: a WOFF2 font or a PNG, JPEG or WebP image."""
     kind, owner_id = _owner(kind, owner_id)
-    request.max_content_length = IMAGE_BYTES + 64 * 1024   # refused before it is spooled (review)
+    request.max_content_length = IMAGE_BYTES + 64 * 1024   # so that a larger body is refused before it is spooled
     upload = request.files.get('file')
     if upload is None:
         return _failed(['send the file as the multipart field "file"'])
@@ -203,6 +214,7 @@ def api_upload_asset(kind, owner_id):
 @bp.route(f'{PREFIX}/sets/<kind>/<int:owner_id>/assets/<int:asset_id>', methods=['DELETE'])
 @require_oauth('tokens:write')
 def api_remove_asset(kind, owner_id, asset_id):
+    """Remove an upload. 409 while the published set uses it."""
     kind, owner_id = _owner(kind, owner_id)
     row = db.session.get(themes.TokenAsset, asset_id) if 0 < asset_id <= _INT_MAX else None
     if row is None or (row.owner_kind, row.owner_id) != (kind, owner_id):
@@ -218,6 +230,7 @@ def api_remove_asset(kind, owner_id, asset_id):
 @bp.route(f'{PREFIX}/sets/<kind>/<int:owner_id>', methods=['DELETE'])
 @require_oauth('tokens:write')
 def api_remove(kind, owner_id):
+    """Remove the owner's set with its draft and history."""
     kind, owner_id = _owner(kind, owner_id)
     sets.remove(kind, owner_id, g.oauth_user)
     db.session.commit()

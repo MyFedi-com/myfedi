@@ -1,7 +1,6 @@
-"""Comments in Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §3, §4): one comment, a thread or a list of comments,
-in full or slim, and commenting, editing, deleting, voting, saving, distinguishing and locking, each over v3's
-functions (app.lemmy.comments, app.lemmy.actions) or alpha's handlers, so what a person sees is what alpha shows them
-and every write goes through app/shared."""
+"""Comments in Lemmy 1.0's API: one comment, a thread or a list of comments, in full or slim, and commenting, editing,
+deleting, voting, saving, distinguishing and locking, each over v3's functions (app.lemmy.comments, app.lemmy.actions)
+or alpha's handlers, so what a person sees is what alpha shows them and every write goes through app/shared."""
 from flask import request
 from marshmallow import EXCLUDE
 
@@ -27,11 +26,11 @@ def _comment_response(alpha: dict):
 
 
 def _listed() -> tuple[list, bool]:
-    """Alpha's comments for GetComments, and whether a page follows. A thread asked for by depth with no cursor and
-    no limit is v3's whole thread (spec §4)."""
+    """Alpha's comments for GetComments, and whether a page follows. A thread asked for by depth with no cursor and no
+    limit is v3's whole thread. A community name is looked up first, as alpha's comment list takes an id only."""
     raw = arguments.query(LISTED)
     data = {key: raw[key] for key in ('post_id', 'parent_id', 'max_depth', 'community_id') if key in raw}
-    if 'community_name' in raw:   # alpha's comment list takes a community by id: found by name as alpha finds one
+    if 'community_name' in raw:
         data['community_id'] = community_named(raw['community_name'])
     if 'creator_id' in raw:
         data['person_id'] = raw['creator_id']
@@ -58,39 +57,46 @@ def community_named(name: str) -> int:
 
 @bp.route('/comment')
 def get_comment():
+    """One comment, which alpha refuses as not found to a person who may not see it."""
     data = GetCommentRequest().load(arguments.query(('id',)), unknown=EXCLUDE)
     return _comment_response(get_reply(arguments.auth(), data))
 
 
 @bp.route('/comment/list')
 def list_comments():
+    """A thread or a list of comments, in full."""
     comments, more = _listed()
     return answer(paging.paged([shapes.comment_view(view) for view in comments], more))
 
 
 @bp.route('/comment/list/slim')
 def list_comments_slim():
+    """The same list without each comment's post and community."""
     comments, more = _listed()
     return answer(paging.paged([shapes.comment_slim_view(view) for view in comments], more))
 
 
 @bp.route('/comment', methods=['POST'])
 def create_comment():
+    """A new comment, in alpha's rate limit bucket."""
     return _comment_response(comment_created())
 
 
 @bp.route('/comment', methods=['PUT'])
 def edit_comment():
+    """An author's edit of their comment."""
     return _comment_response(put_reply(arguments.auth(), arguments.body(EditCommentRequest, COMMENT_NAMES)))
 
 
 @bp.route('/comment', methods=['DELETE'])
 def delete_comment():
+    """An author deletes their comment, or restores it."""
     return _comment_response(post_reply_delete(arguments.auth(), arguments.body(DeleteCommentRequest)))
 
 
 @bp.route('/comment/like', methods=['POST'])
 def like_comment():
+    """Votes on a comment, or takes the vote back."""
     fields = arguments.fields()
     data = {'comment_id': integer_field(fields, 'comment_id'), 'score': vote_score(fields)}
     return _comment_response(post_reply_like(arguments.auth(), data))
@@ -98,6 +104,7 @@ def like_comment():
 
 @bp.route('/comment/save', methods=['PUT'])
 def save_comment():
+    """Saves a comment, or unsaves it."""
     return _comment_response(put_reply_save(arguments.auth(), arguments.body(SaveCommentRequest)))
 
 

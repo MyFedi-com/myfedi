@@ -32,8 +32,8 @@ def from_header(name: str, address: str) -> str:
 
 def mail_name(user=None) -> str:
     """The name mail to `user` goes by: their home domain's display name, its own or else Site's; the primary domain's
-    for mail to no account (per-domain branding, spec §3.3). Read through `branding_for`, because a Celery task or a
-    cron job has no request's site row."""
+    for mail to no account. Read through `branding_for`, because a Celery task or a cron job has no request's site row.
+    """
     return branding_for(user.home_domain() if user is not None else primary_domain()).name
 
 
@@ -45,7 +45,7 @@ def brand_name(user=None) -> str:
 
 def send_password_reset_email(user):
     token = user.get_reset_password_token()
-    with home_storefront(user):   # the link lands on the domain the account logs in on (spec §3.2)
+    with home_storefront(user):  # the link lands on the domain the account logs in on
         if current_app.debug:
             flash(_('Check the console for a link.'), 'warning')
             print(url_for('auth.reset_password', token=token, _external=True))
@@ -77,7 +77,7 @@ def send_address_taken_email(user, changing=False):
 def send_verification_email(user, new_address=None):
     """The link that checks `user`'s address or, with `new_address`, the one that gives the account that address: sent
     there, and nothing changes until it is opened."""
-    if not user.email and not new_address:   # signed up with an address another account has (create_new_user)
+    if not user.email and not new_address:  # signed up with an address another account has (create_new_user)
         return
     with home_storefront(user):
         verify_url = url_for('auth.change_email', token=user.get_change_email_token(new_address), _external=True) \
@@ -95,8 +95,8 @@ def send_verification_email(user, new_address=None):
 
 
 def send_prepaid_reminder(user, plan: str, ends, days_left: int) -> None:
-    """A period paid for in advance is about to run out, and doesn't renew by itself (spec M4): sent daily from ten
-    days before, encouraging the member to renew (spec 2026-11-24-admin-messaging MS5, D20)."""
+    """A period paid for in advance is about to run out, and doesn't renew by itself: sent daily from ten days before,
+    encouraging the member to renew."""
     with home_storefront(user):
         renew_url = plans_page_url(external=True)
         custom = overridden('subscription_expiring', {
@@ -123,9 +123,9 @@ def send_prepaid_reminder(user, plan: str, ends, days_left: int) -> None:
 
 
 def send_organizer_reward_email(user, event: str, plan: str, until, threshold: int) -> None:
-    """The organizer reward (spec 2026-12-17-organizer-referral-reward-design.md D5, OR10): `event` 'granted', a free
-    period until `until` because `threshold` of the members they referred are paying; or 'not_renewed', no longer free
-    after `until`. The caller words it in the member's language."""
+    """The organizer reward: `event` 'granted', a free period until `until` because `threshold` of the members they
+    referred are paying; or 'not_renewed', no longer free after `until`. The caller words it in the member's language.
+    """
     granted = event == 'granted'
     key = 'organizer_reward_granted' if granted else 'organizer_reward_ended'
     date = until.strftime('%Y-%m-%d')
@@ -154,13 +154,12 @@ def send_registration_approved_email(user):
     subject = _('Your application has been approved - welcome to %(name)s', name=brand_name(user))
     body = get_setting('registration_approved_email', '')
     with home_storefront(user):
-        # no token, no link: as welcome.html does
         unsubscribe = url_for('user.user_newsletter_unsubscribe', user_id=user.id, token=user.verification_token,
                               _external=True) if user.verification_token else None
         custom = overridden('welcome', {
             'name': Value(user.display_name()), 'site_name': Value(mail_name(user)),
             'site_url': Value(storefront_url())}, unsubscribe, _('Unsubscribe from the newsletter'))
-        if custom:   # the admin's override comes before the older body setting (D4)
+        if custom:  # the admin's override comes before the older body setting
             subject, body = custom.subject, custom.html_body
         elif body:
             # markdown_to_html moves our hosts onto the canonical one, for stored text; this is mail to one account
@@ -170,7 +169,7 @@ def send_registration_approved_email(user):
             url = html.escape(storefront_url())
             body = render_template('email/welcome.html', user=user,
                                    email_body=f'<p>Your account at <a href="{url}">{url}</a> has been approved. Welcome!</p>')
-    contact_email = db.session.get(Site, 1).contact_email   # read here: a Celery task has no request's site row
+    contact_email = db.session.get(Site, 1).contact_email  # read here: a Celery task has no request's site row
     mail_from = current_app.config["MAIL_FROM"] if current_app.config["MAIL_FROM"] else contact_email
     send_email(subject,
                sender=from_header(mail_name(user), mail_from),
@@ -180,8 +179,8 @@ def send_registration_approved_email(user):
 
 
 def send_topic_suggestion(communities_for_topic, user, recipients, subject, topic_name):
-    site_name = mail_name()   # mail to the admins, not to an account: the primary domain's
-    with primary_storefront():   # one message to several admins, not to the member suggesting (onion spec §3.4)
+    site_name = mail_name()  # mail to the admins, not to an account: the primary domain's
+    with primary_storefront():  # to several admins, not to the member suggesting
         text_body = render_template('email/suggested_topic.txt', site_name=site_name,
                                     current_user_name=user.user_name, topic_name=topic_name,
                                     communities_for_topic=communities_for_topic)

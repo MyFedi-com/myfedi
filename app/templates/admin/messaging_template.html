@@ -1,3 +1,5 @@
+{# Changes the text of one built-in email (admin.messaging_template): its placeholders, a preview, and a way back to
+   the default text. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

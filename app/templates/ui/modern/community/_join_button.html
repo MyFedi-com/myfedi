@@ -1,5 +1,6 @@
-{#- Join a community (plan P1 task 7): a form, which htmx swaps for the Leave button the route answers with; without
-    scripts the route sends the browser back. -#}
+{#- Join a community: a form, which htmx swaps for the Leave button the route answers with; without scripts the route
+    sends the browser back. Included by community/community.html and list_communities.html, and what leaving answers
+    htmx with (community.unsubscribe). Takes `community`. -#}
 <form method="post" action="/community/{{ community.link() }}/subscribe" class="m-inline-form"
       hx-post="/community/{{ community.link() }}/subscribe" hx-trigger="submit throttle:1s" hx-swap="outerHTML">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

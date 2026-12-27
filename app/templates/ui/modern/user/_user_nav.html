@@ -1,5 +1,6 @@
-{#- The settings pages' navigation (plan P1 task 13): classic user/_user_nav.html's pages, as a nav of links with
-    aria-current, a sub-page (a block form, an app's password, an authenticator) marking the page it belongs to. -#}
+{#- The settings pages' navigation, included by _settings_page.html, edit_settings.html and edit_profile.html: a nav of
+    links with aria-current, a sub-page (a block form, an app's password, an authenticator) marking the page it belongs
+    to. Pages the site or the member cannot use are left out. -#}
 {% from 'ui/modern/_components/layout.html' import tabs with context %}
 {%- set pages = [('/user/settings', _('Settings'), request.path == '/user/settings'),
                  ('/u/' ~ current_user.link() ~ '/profile', _('Profile'), request.path.endswith('/profile')),

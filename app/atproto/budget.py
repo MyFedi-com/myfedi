@@ -1,9 +1,9 @@
-"""The PDS-wide write budget (ATProto spec §9, A10), which keeps hosted accounts under the relay's event limits for
-one PDS (50 a second, 2,600 an hour, 21,000 a day).
+"""The PDS-wide write budget, which keeps hosted accounts under the relay's event limits for one PDS (50 a second, 2,600
+an hour, 21,000 a day).
 
 Each write takes one event from three fixed windows in Redis (ATPROTO_BUDGET_SECOND, _HOUR, _DAY). A kind of write may
-fill each window only up to its share, so the last of the budget is kept for what matters most, such as deletes. A
-write that finds no room is told how long to wait; it is never dropped.
+fill each window only up to its share, so the last of the budget is kept for what matters most, such as deletes. A write
+that finds no room is told how long to wait; it is never dropped.
 """
 import time
 

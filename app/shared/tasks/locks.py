@@ -89,7 +89,7 @@ def lock_object(session, user_id, object, is_undo=False):
     community = object.community
 
     if community.local_only or community.private or community.is_gone() or \
-            not (community.instance_id and community.instance.online()):   # is_gone: interop C1 item 10
+            not (community.instance_id and community.instance.online()):   # a deleted Group takes nothing
         return
 
     if community_never_held(object, community):

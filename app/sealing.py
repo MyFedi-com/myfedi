@@ -15,6 +15,9 @@ class SealUnavailable(Exception):
 
 
 def keyring(config_name: str) -> MultiFernet | None:
+    """The keys configured under `config_name`, or None when there is none or one is malformed: a feature that needs it
+    should then be off.
+    """
     configured = current_app.config.get(config_name) or ''
     keys = [key.strip() for key in configured.split(',') if key.strip()]
     if not keys:
@@ -26,6 +29,7 @@ def keyring(config_name: str) -> MultiFernet | None:
 
 
 def seal_with(config_name: str, values: dict) -> str:
+    """`values` as a token to store. SealUnavailable without a valid key: never store them in clear instead."""
     ring = keyring(config_name)
     if ring is None:
         raise SealUnavailable()
@@ -33,6 +37,7 @@ def seal_with(config_name: str, values: dict) -> str:
 
 
 def unseal_with(config_name: str, token: str) -> dict:
+    """The values `seal_with` sealed, under any key of the ring."""
     ring = keyring(config_name)
     if ring is None:
         raise SealUnavailable()
@@ -43,4 +48,5 @@ def unseal_with(config_name: str, token: str) -> dict:
 
 
 def generate_key() -> str:
+    """A new key, for an admin to put in the environment."""
     return Fernet.generate_key().decode()

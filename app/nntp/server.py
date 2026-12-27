@@ -75,7 +75,7 @@ _tl = threading.local()
 
 
 def _authenticated() -> bool:
-    """True once this connection's reader has authenticated. Local-only articles are for them alone (spec §3.4): an
+    """True once this connection's reader has authenticated. Local-only articles are for them alone: an
     anonymous reader is answered as for a missing article."""
     return getattr(_tl, 'user_id', None) is not None
 
@@ -156,8 +156,8 @@ def _article_headers(group_name: str, web_url: str, domain: str) -> Dict[str, st
     }
 
 
-# LIST OVERVIEW.FMT: the seven standard fields, then the headers OVER also sends, as RFC 3977 §8.4 has a field past
-# the seventh named: `Name:full`, its field then `Name: value`.
+# The seven standard fields, then the headers OVER also sends, as RFC 3977 §8.4 has a field past the seventh named:
+# `Name:full`, its field then `Name: value`
 OVERVIEW_FMT = list(_DEFAULT_OVERVIEW_FMT) + ['Newsgroups:full', 'Archived-At:full', 'X-Url:full']
 
 
@@ -227,7 +227,7 @@ class CommunityArticleIndex:
         self._seq_map: Dict[int, Tuple[str, int]] = {}   # seq_num → (kind, db_id)
         self._id_map: Dict[Tuple[str, int], int] = {}    # (kind, db_id) → seq_num
         self._info_cache: Dict[int, ArticleInfo] = {}
-        self._local_only: set = set()   # the seq_nums of local-only articles, for an authenticated reader only
+        self._local_only: set = set()   # seq_nums, for an authenticated reader only
         self._high: int = 0
         self._loaded_at: float = 0.0
 
@@ -479,8 +479,8 @@ def _authenticate(user: str, password: str) -> bytes:
         raise NNTPAuthenticationError("Account is banned")
     if not u.verified:
         raise NNTPAuthenticationError("Account is not verified")
-    # NNTP has no field for a second factor: an account with one is refused by the rule every login follows, asked
-    # with no code, so that counts as no code guess (owner ruling 2026-11-30)
+    # NNTP has no field for a second factor: an account with one is refused by the rule every login follows, asked with
+    # no code, so that it counts as no code guess
     if second_factor_refusal(u, None) is not None:
         raise NNTPAuthenticationError("Account uses two-factor authentication; NNTP cannot ask for the code")
 
@@ -492,7 +492,8 @@ def _authenticate(user: str, password: str) -> bytes:
 
 
 def _credential_check_failed() -> NoReturn:
-    log_login_failure(getattr(_tl, 'peer', ''))   # there is no HTTP request to read an address from
+    """Refuse a login, logging it with the connection's address: there is no HTTP request to read one from."""
+    log_login_failure(getattr(_tl, 'peer', ''))
     raise NNTPAuthenticationError("Invalid username or password")
 
 
@@ -801,7 +802,7 @@ class PieFedNNTPServer(NNTPServer):
         image_part = ''
         if image_url:
             try:
-                # R162: through the SSRF guard and the pinned client, not urllib
+                # Through the SSRF guard and the pinned client, not urllib
                 resp = get_request(image_url, max_bytes=MEDIA_MAX_BYTES, max_seconds=MEDIA_MAX_SECONDS)
                 try:
                     if resp.status_code != 200:
@@ -849,8 +850,9 @@ class PieFedNNTPConnectionHandler(NNTPConnectionHandler):
     """Extends NNTPConnectionHandler to keep thread-local community context."""
 
     def setup(self) -> None:
+        """Keep the client's address where a refused login can log it."""
         super().setup()
-        _tl.peer = self.client_address[0]   # each connection has its own thread: auth_user logs a refusal with it
+        _tl.peer = self.client_address[0]   # each connection has its own thread
 
     def select_group(self, group_name: str) -> bool:
         result = super().select_group(group_name)

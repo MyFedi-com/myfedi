@@ -122,8 +122,8 @@ def maintenance_step_name(step) -> str:
 
 def rebuild_schema(connection) -> None:
     """What `flask init-db` does to the schema, on `connection`: every table dropped and created again from the models.
-    Nothing a migration leaves in the database may depend on a table, or the drop is refused (follow-up F6,
-    tests/test_notification_stamp.py)."""
+    Nothing a migration leaves in the database may depend on a table, or the drop is refused
+    (tests/test_notification_stamp.py)."""
     db.metadata.drop_all(connection)
     # Drop PostgreSQL functions that are created by migrations but not dropped by drop_all()
     # These functions persist even after tables are dropped and cause errors on db.create_all(), later.
@@ -133,13 +133,13 @@ def rebuild_schema(connection) -> None:
 
 
 def register(app):
-    register_relay_commands(app)   # fork: flask relays
-    register_cms_commands(app)   # fork: flask cms export / import
-    register_theme_commands(app)   # fork: flask themes import
-    register_token_commands(app)   # fork: flask tokens (modern UI P0)
-    register_discovery_commands(app)   # fork (interop D24): flask refresh_discovery
-    register_atproto_commands(app)   # fork (ATProto spec 2026-11-23): flask atproto-jetstream
-    register_video_thumbnail_commands(app)   # fork (spec 2026-12-12): flask video-thumbnails
+    register_relay_commands(app)
+    register_cms_commands(app)
+    register_theme_commands(app)
+    register_token_commands(app)
+    register_discovery_commands(app)
+    register_atproto_commands(app)
+    register_video_thumbnail_commands(app)
 
     @app.cli.group()
     def translate():
@@ -206,7 +206,7 @@ def register(app):
     def init_db(interactive, local_address):
         with app.app_context():
             # SERVER_NAME is baked into the ActivityPub URLs of every account made here. An instance set up on a test
-            # address and renamed later keeps the old one, and every peer refuses what those accounts send
+            # address and renamed later keeps the old one, and every peer refuses what those accounts send.
             server_name = app.config['SERVER_NAME']
             if is_local_server_name(server_name) and not local_address:
                 print(f"Error: SERVER_NAME '{server_name}' is a local address (localhost or an IP address).")
@@ -248,9 +248,9 @@ def register(app):
                      private_key=private_key, language_id=2))
             db.session.add(Instance(domain=app.config['SERVER_NAME'],
                                     software='piefed'))  # Instance 1 is always the local instance
-            # The primary domain row the site_domain migration (f1c3a9d7b2e4) seeds, which every local row is stamped
-            # with. Built from the config, never from domain_rows' cache of the schema just dropped; the cache is
-            # cleared after the flush so the admin below gets the row's id.
+            # The primary domain row, which every local row is stamped with. Built from the config, never from
+            # domain_rows' cache of the schema just dropped; the cache is cleared after the flush so the admin below
+            # gets the row's id.
             protocol = app.config['HTTP_PROTOCOL']
             db.session.add(SiteDomain(domain=normalise_host(app.config['SERVER_NAME']),
                                       scheme='https' if protocol in ('https', 'mixed') else protocol,
@@ -286,7 +286,7 @@ def register(app):
             block_list = retrieve_block_list()
             if block_list:
                 for domain in block_list.split('\n'):
-                    if not domain.strip():   # the list ends in a newline: not a Domain named ''
+                    if not domain.strip():  # the list ends in a newline: not a Domain named ''
                         continue
                     name = canonical_host(domain.strip())
                     if name not in banned_domain_names:
@@ -299,9 +299,8 @@ def register(app):
             block_list = retrieve_peertube_block_list()
             if block_list:
                 for domain in block_list.split('\n'):
-                    if not domain.strip():   # a blank value: neither a Domain nor a BannedInstances named ''
+                    if not domain.strip():  # a blank value: neither a Domain nor a BannedInstances named ''
                         continue
-                    # canonical_host: the spelling instance_banned and the Domain lookups compare (an IPv6 literal)
                     name = canonical_host(domain.strip())
                     if name not in banned_domain_names:
                         banned_domain_names.add(name)
@@ -325,8 +324,7 @@ def register(app):
             db.session.add(Language(code='pl', name='Polski'))
             db.session.add(Language(code='uk', name='Українська'))
 
-            # Initial roles (ids 1-4, app/roles.py)
-            admin_role = seed_default_roles()['Admin']   # the first account's, below
+            admin_role = seed_default_roles()['Admin']  # the first account's, below
 
             # Add cron jobs to db to display warning to user if not run recently.
             # Each job has its 'frequency' set with a slight buffer from the recommended time in INSTALL.md
@@ -364,7 +362,7 @@ def register(app):
                 admin_user.roles.append(admin_role)
                 admin_user.verified = True
                 admin_user.last_seen = utcnow()
-                base = domain_base_url(primary_domain())   # the admin's home domain, as site_domain_id says
+                base = domain_base_url(primary_domain())  # the admin's home domain, as site_domain_id says
                 admin_user.ap_profile_id = f"{base}/u/{admin_user.user_name.lower()}"
                 admin_user.ap_public_url = f"{base}/u/{admin_user.user_name}"
                 admin_user.ap_inbox_url = f"{base}/u/{admin_user.user_name.lower()}/inbox"
@@ -509,7 +507,6 @@ def register(app):
                         if row.password_encrypted:
                             existing_user.email = row.email
                             existing_user.password_hash = row.password_encrypted
-                            # set_password()'s stamp: tokens issued before this credential change are refused
                             existing_user.password_updated_at = utcnow()
                             existing_user.private_key = row.private_key
                             existing_user.ap_id = None
@@ -1056,14 +1053,14 @@ def register(app):
             # during which db.session's connection would otherwise sit 'idle in transaction' and get killed by the DB
             # server / pgbouncer / network, causing the next db.session query to fail. Sometimes, on some servers, occasionally.
             db.session.remove()
-            print(f'{label} {datetime.now()}', flush=True)   # flushed: piped stdout would hold it until the job ends
+            print(f'{label} {datetime.now()}', flush=True)  # flushed: piped stdout would hold it until the job ends
 
         failed = []
 
         def run(step):
-            # Each step is on its own: one that raises is logged and the rest still run, then the command exits
-            # non-zero so the scheduler sees the failure. Start and duration are logged to show where a run's time
-            # goes.
+            """Runs one step on its own: one that raises is logged and the rest still run, then the command exits
+            non-zero so the scheduler sees the failure. Start and duration are logged to show where a run's time goes.
+            """
             name = maintenance_step_name(step)
             current_app.logger.info(f'daily-maintenance: {name} started')
             started = perf_counter()
@@ -1072,7 +1069,7 @@ def register(app):
             except Exception:
                 current_app.logger.exception(f'daily-maintenance: {name} failed')
                 failed.append(name)
-                db.session.remove()   # whatever the failed step left in db.session goes with it
+                db.session.remove()  # whatever the failed step left in db.session goes with it
             finally:
                 current_app.logger.info(f'daily-maintenance: {name} took {perf_counter() - started:.1f}s')
 
@@ -1087,7 +1084,7 @@ def register(app):
         run(cleanup_old_read_posts)
         checkpoint('4')
         run(cleanup_send_queue)
-        run(check_connections)   # connected accounts: YouTube's limit on data whose access ended (spec §20)
+        run(check_connections)
         checkpoint('5')
         run(process_expired_bans)
         checkpoint('6')
@@ -1101,7 +1098,7 @@ def register(app):
         checkpoint('9')
         run(cleanup_old_voting_data)
         run(pseudonymise_settled)
-        run(recheck_profile_links)   # modern UI P4: field links checked again weekly
+        run(recheck_profile_links)
         run(clear_old_ip_addresses)
         run(remove_unpaid_registrations)
         run(delete_due_communities)
@@ -1133,7 +1130,7 @@ def register(app):
         run(archive_old_users)
         checkpoint('22')
         run(pwn_bots)
-        run(bluesky_slots)   # Bluesky accounts made here: free and fill their slots (ATProto spec §9)
+        run(bluesky_slots)
         checkpoint('Finished')
 
         if failed:
@@ -1155,7 +1152,7 @@ def register(app):
             try:
                 try:  # avoid parallel runs of this task using Redis lock
                     with app_pkg.redis_client.lock("lock:send-queue", timeout=300, blocking_timeout=1):
-                        remove_expired_grants()   # RB11; the checks already ignore them
+                        remove_expired_grants()
                         # Check size of redis memory. Abort if > 200 MB used
                         try:
                             if app_pkg.redis_client and current_app.config['REDIS_MEMORY_LIMIT'] != -1 and \
@@ -1189,16 +1186,16 @@ def register(app):
 
                         publish_scheduled_posts()
 
-                        requeue_stuck_media()   # A13.9: uploads a killed probe_media left behind
-                        sweep_crossposts()   # connected accounts: retries and work a lost task left (spec §8)
-                        atproto_identity_sweep()   # Bluesky identity records a lost task left half made
-                        atproto_poll_due()   # Bluesky notifications, every two minutes for each account
+                        requeue_stuck_media()
+                        sweep_crossposts()
+                        atproto_identity_sweep()
+                        atproto_poll_due()
 
                         send_batched_activities()
 
                         reminders()
 
-                        dispatch_due_messages()   # admin messages now due (messaging spec D15, D17)
+                        dispatch_due_messages()
 
                         if current_app.config['RSS_FEEDS']:
                             rss_feeds()
@@ -1234,7 +1231,7 @@ def register(app):
             requeue_stuck_media does: this runs inside send-queue's minute, whose other work must still run."""
             for post in Post.query.filter(Post.status == POST_STATUS_SCHEDULED, Post.deleted == False,
                                           Post.scheduled_for != None).order_by(Post.id).all():
-                post_id = post.id   # read now: the rollback expires the post
+                post_id = post.id  # read now: the rollback expires the post
                 try:
                     publish_scheduled_post(post)
                 except Exception as error:
@@ -1242,24 +1239,25 @@ def register(app):
                     current_app.logger.error(f'publish_scheduled_posts: post {post_id}: {error!r}')
 
     def publish_scheduled_post(post):
+                """Publishes one post whose time has come, or makes the next copy of a repeating one, and federates it;
+                the publish_scheduled_posts command calls it for each due post. An author who never chose a timezone
+                schedules in UTC, and one who may no longer post in the community has this occurrence skipped."""
                 if not post.timezone:
-                    # an author who never chose a timezone schedules in UTC
                     post.timezone = post.author.timezone or 'UTC'
                 if post.scheduled_for and post.timezone:  # pragma: no branch -- the query and the line above set both
                     date_with_tz = post.scheduled_for.replace(tzinfo=ZoneInfo(post.timezone))
                     if date_with_tz.astimezone(ZoneInfo('UTC')) > utcnow(naive=False):
                         return
                     if post.repeat and post.repeat != 'none' and media_of(post) is not None:
-                        # A copy takes every column, the media record, url and image_id with them: every copy
-                        # would share one file and thumbnail, and purging any one would remove them for all
+                        # A copy takes every column, the media record, url and image_id with them: every copy would
+                        # share one file and thumbnail, and purging any one would remove them for all.
                         logger.info(f'Scheduled post {post.id} has uploaded media: published once, not repeated')
                         next_occurrence = None
                     elif post.repeat and post.repeat != 'none':
                         next_occurrence = post.scheduled_for + find_next_occurrence(post)
                     else:
                         next_occurrence = None
-                    # F7: the author may have lost the right to post here since scheduling. Skip this occurrence;
-                    # a repeating schedule moves on to its next one
+                    # the author may have lost the right to post here since scheduling
                     if not can_create_post(post.author, post.community):
                         logger.info(f'Scheduled post {post.id} not published: its author may not post in '
                                     f'community {post.community_id}')
@@ -1274,7 +1272,7 @@ def register(app):
                         post.posted_at = utcnow()
                         post.edited_at = None
                         post.title = render_from_tpl(post.title)
-                        post.community.last_active = utcnow()   # the community feed's ETag is its last_active
+                        post.community.last_active = utcnow()  # the community feed's ETag is its last_active
                         if post.type == POST_TYPE_POLL:
                             # its end was set when it was written: keep the duration its author chose from now
                             poll = db.session.get(Poll, post.id)
@@ -1284,11 +1282,11 @@ def register(app):
 
                         # Federate post
                         task_selector('make_post', post_id=post.id)
-                        feature_published_post(post)   # add_post left a scheduled post's sticky to its publish
+                        feature_published_post(post)  # add_post left a scheduled post's sticky to its publish
 
                         # create Notification()s for all the people subscribed to this post.community, post.author, post.topic_id and feed
                         notify_about_post(post)
-                        post_published(post)   # connected accounts
+                        post_published(post)
 
                     # Scheduled post with multiple occurences
                     else:
@@ -1312,7 +1310,7 @@ def register(app):
                         scheduled_post.ip = None
                         scheduled_post.status = POST_STATUS_PUBLISHED
                         scheduled_post.title = render_from_tpl(scheduled_post.title)
-                        post.community.last_active = utcnow()   # the community feed's ETag is its last_active
+                        post.community.last_active = utcnow()  # the community feed's ETag is its last_active
                         scheduled_post.flair = post.flair
                         scheduled_post.tags = post.tags
                         db.session.add(scheduled_post)
@@ -1338,7 +1336,7 @@ def register(app):
 
                         task_selector('make_post', post_id=scheduled_post.id)
                         notify_about_post(scheduled_post)
-                        post_published(scheduled_post, template=post)   # connected accounts: the template's choices
+                        post_published(scheduled_post, template=post)  # the template's connected accounts
 
 
     @app.cli.command('send-batched-activities')
@@ -1356,7 +1354,7 @@ def register(app):
             community = db.session.get(Community, instances_and_community[1])
 
             payloads = ActivityBatch.query.filter(ActivityBatch.instance_id == current_instance.id, ActivityBatch.community_id == community.id).order_by(ActivityBatch.created).all()
-            # D54 (owner ruling): at most ANNOUNCE_MAX_OBJECTS objects per Announce, the most a receiver processes
+            # at most ANNOUNCE_MAX_OBJECTS objects per Announce, the most a receiver processes
             for start in range(0, len(payloads), ANNOUNCE_MAX_OBJECTS):
                 announce_id = activity_id('announce', community)
                 actor = community.public_url()
@@ -1424,7 +1422,7 @@ def register(app):
         # Find or create the feed_bot user
         feed_bot = User.query.filter(local_named(User, 'feed_bot', primary_domain())).first()
         if not feed_bot:
-            # Create the feed_bot user, on the primary domain its RSS posts federate from
+            # on the primary domain its RSS posts federate from
             private_key, public_key = RsaKeys.generate_keypair()
             base = domain_base_url(primary_domain())
             feed_bot = User(
@@ -1599,7 +1597,7 @@ def register(app):
                         'notify_author': False,
                         'image_alt_text': '',
                         'flair_id': feed.flair_id,
-                        'crosspost_to': [],   # an imported feed item goes to no connected account
+                        'crosspost_to': [],  # an imported feed item goes to no connected account
                     }
 
                     try:
@@ -1746,7 +1744,7 @@ def register(app):
                                        ExtraArgs=extra_args)
                     except Exception as e:
                         print(f"Error uploading {local_file}: {e}")
-                        continue   # keep the only copy and the record that names it; a later run tries again
+                        continue  # keep the only copy and the record that names it; a later run tries again
                     os.unlink(local_file)
                     file.source_url = new_path
                     print(new_path)
@@ -1781,7 +1779,7 @@ def register(app):
         with app.app_context():
             expire_relayed_posts()
             evict_old_post_media()
-            video_uploads.sweep()   # uploads no post came of, a day past their last part (W2.3 ruling U2)
+            video_uploads.sweep()  # uploads no post came of
             log_cron_task_to_db("expire_old_media")
 
     @app.cli.command("fix_btc_price")
@@ -1896,17 +1894,16 @@ def register(app):
                                 posts = posts.filter(Post.community_id.not_in(community_ids))
                             posts = posts.filter(Post.posted_at > user.last_seen).order_by(desc(Post.score))
 
-                            # Send email! Its links name the domain the user logs in on, and it shows nothing that
-                            # domain hides: off the onion, none of the onion's posts or notifications (follow-up F6)
+                            # Its links name the domain the user logs in on, and it shows nothing that domain hides: off
+                            # the onion, none of the onion's posts or notifications.
                             with home_storefront(user):
                                 notifications = [n for n, hidden in zip(notifications, hidden_notifications(notifications))
                                                  if not hidden]
                                 if not notifications:
                                     # nothing to tell this run; not settled, so a visible one before the next login
-                                    # still gets its email (N3). Each run's check looks up only the stamped ones.
+                                    # still gets its email
                                     continue
                                 posts = without_local_only(posts, Post, True).limit(20).all()
-                                # no token, no link: as unread_notifications.html does
                                 unsubscribe = flask.url_for('user.user_email_notifs_unsubscribe', user_id=user.id,
                                                             token=user.verification_token, _external=True) \
                                     if user.verification_token else None
@@ -2027,9 +2024,9 @@ def register(app):
 
                             pop3.quit()
 
-                        # Keep track of how many times email to an account has bounced. Each run counts a bounce until 3 are counted;
-                        # the 4th bounce turns off email to them (newsletter and unread-notification digests)
-                        # compared case-insensitively, as sign-in looks addresses up; one bounce per address per run
+                        # Each run counts a bounce until 3 are counted; the 4th turns off email to the account
+                        # (newsletter and unread-notification digests). Compared case-insensitively, as sign-in looks
+                        # addresses up; one bounce per address per run.
                         for bounced_email in {address.strip().lower() for address in emails}:
                             bounced_accounts = session.query(User).filter(
                                 db.func.lower(User.email) == bounced_email).all()
@@ -3309,12 +3306,10 @@ def find_cross_host_actors(session=None):
 
     Such a row can predate the gate in actor_json_to_model, and the host is read with the same host_of, so the two
     cannot disagree. A row with either column NULL is skipped, as local accounts, which have no ap_domain, are (see
-    find_unhosted_local_actors). ap_domain is compared case-insensitively, since old User rows may hold it unlowered
-    (D25).
+    find_unhosted_local_actors). ap_domain is compared case-insensitively, since old User rows may hold it unlowered.
 
     Returns a list of (model_name, row_id, ap_profile_id, ap_domain) tuples, ordered by table (User, Community, Feed)
-    then primary key.
-    """
+    then primary key."""
     session = session or db.session
     mismatches = []
     for model in (User, Community, Feed):
@@ -3377,7 +3372,7 @@ def parse_communities(interests_source, segment):
 def actor_id_to_ap_id(actor_id) -> str:
     # turn a string like https://example.com/u/username into username@example.com
     url = furl(actor_id)
-    segments = [segment for segment in url.path.segments if segment]   # a Path, not a str; a trailing '/' is ''
+    segments = [segment for segment in url.path.segments if segment]  # a Path, not a str; a trailing '/' is ''
     return f'{segments[-1]}@{url.host}'
 
 
@@ -3388,8 +3383,8 @@ def strip_tracking(url):
     try:
         f = furl(url)
     except ValueError:
-        # A feed's item link furl cannot read ('https://[x') has no query furl can strip: make_post
-        # decides it. Raising here would leave the import loop and stop the whole feed.
+        # A feed's item link furl cannot read ('https://[x') has no query furl can strip: make_post decides it. Raising
+        # here would leave the import loop and stop the whole feed.
         return url
 
     tracking_prefixes = (

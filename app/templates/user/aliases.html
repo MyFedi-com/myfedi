@@ -1,3 +1,5 @@
+{# The member's account aliases (user.user_settings_aliases): the old accounts this one is also known as, which must
+   be named here before an account can be moved in. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

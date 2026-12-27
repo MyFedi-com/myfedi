@@ -1,4 +1,4 @@
-"""Compares and reads the ids in a peer's ActivityPub JSON."""
+"""Compares and reads the ids in a peer's ActivityPub JSON. Pure string work: nothing here fetches or queries."""
 from __future__ import annotations
 
 from typing import Union, List
@@ -12,7 +12,7 @@ def authority_of(url_string: str) -> str:
     IP-literal host keeps its brackets.
 
     A server on another port is a different server, and a handle names it with the port (`name@host:port`). To compare
-    who owns an id, use host_of (D21/D32).
+    who owns an id, use host_of.
     """
     try:
         parsed = urlparse(url_string)
@@ -47,8 +47,7 @@ def comparable_authority(url_string: str) -> str:
 
 def names_actor(candidate, actor) -> bool:
     """Whether `candidate`, an id taken from a peer's document, names `actor`: compared stripped and lowercased, as
-    actor ids are stored and looked up. False for a missing actor, a non-string or an actor with no `ap_profile_id`
-    (interop C1 item 2).
+    actor ids are stored and looked up. False for a missing actor, a non-string or an actor with no `ap_profile_id`.
     """
     if actor is None or not isinstance(candidate, str) or not actor.ap_profile_id:
         return False
@@ -86,10 +85,10 @@ def _same_id(one: str, other: str) -> bool:
 
 def _is_tombstone(body: Union[bytes, None], object_id: str) -> bool:
     """True when `body` is a Tombstone for `object_id` itself (_same_id). A Group is asked at the id as its origin
-    served it, not the lowercased one stored here (interop C1 item 10, final review M6)."""
+    served it, not the lowercased one stored here."""
     try:
         document = json.loads(body) if body else None
-    except (ValueError, RecursionError):   # JSONDecodeError, UnicodeDecodeError; RecursionError: deep nesting
+    except (ValueError, RecursionError):   # RecursionError: deep nesting
         return False
     return isinstance(document, dict) and document.get('type') == 'Tombstone' and \
         _same_id(_id_of(document.get('id')), object_id)
@@ -100,7 +99,7 @@ def _https_origin(url) -> tuple | None:
     try:
         parts = urlsplit(url)
         port = parts.port or 443
-    except ValueError:      # an unparseable netloc or a port out of range
+    except ValueError:
         return None
     if parts.scheme.lower() != 'https' or not parts.hostname:
         return None

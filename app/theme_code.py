@@ -1,14 +1,14 @@
-"""Theme code: a custom theme's Jinja template overrides and its script (custom themes phase 6, spec
-docs/superpowers/specs/2026-11-18-theme-code-import-export-design.md).
+"""Theme code: a custom theme's Jinja template overrides and its script, and the archives themes are exported to and
+imported from.
 
-Overrides live in the database (TC2) and reach Jinja through `CustomThemeLoader`, under names
+Overrides live in the database and reach Jinja through `CustomThemeLoader`, under names
 `custom_theme/<id>/<version>/<template name>`. The version is the theme's `theme_version`, so a changed theme has new
-names and no worker can serve a stale compiled template. Inside an override, `extends`, `include` and `import`
-resolve a plain template name to the same theme's override, else its base theme's shipped one, else the app's
-(`join_path`, installed on the app's environment by `install`).
+names and no worker can serve a stale compiled template. Inside an override, `extends`, `include` and `import` resolve a
+plain template name to the same theme's override, else its base theme's shipped one, else the app's (`join_path`,
+installed on the app's environment by `install`).
 
-Templates run with the app's full context: only holders of `manage theme code` write them (spec §3.1). Nothing here
-sandboxes them, by design (§4).
+Templates run with the app's full context: only holders of `manage theme code` may write them. Nothing here sandboxes
+them, by design.
 """
 import io
 import json
@@ -53,7 +53,7 @@ def app_template_names() -> frozenset:
 
 
 def check_template_name(name) -> str:
-    """`name` if a custom theme may override it (TC3: any template the app has), else ThemeCodeError."""
+    """`name` if a custom theme may override it (any template the app has), else ThemeCodeError."""
     if not isinstance(name, str) or name not in app_template_names():
         raise ThemeCodeError(f'{name!r} is not a template this site has.')
     return name
@@ -104,7 +104,8 @@ FAILURE_THROTTLE = 60             # at most one failure write a minute per theme
 def active_code_theme():
     """(theme id, version, override names) of the code theme in effect for this request, or None: outside a request,
     when the theme in effect is not a custom theme of this domain, when it overrides nothing, or while a page renders
-    again without theme code. Kept in the request's environ, not in `g`, which tests share."""
+    again without theme code. Kept in the request's environ, not in `g`, which can outlive the request.
+    """
     if not has_request_context() or request.environ.get(_OFF) or g.get('site') is None:
         return None   # outside a page's request (no site loaded): no theme is in effect
     if _ACTIVE not in request.environ:
@@ -168,6 +169,7 @@ class CustomThemeLoader(BaseLoader):
     """Serves `custom_theme/<id>/<version>/<name>` from the database. Every other name is not found here."""
 
     def get_source(self, environment, template):
+        """The override's source. A name for a version that is no longer the theme's is not found."""
         found = _LOADER_NAME.fullmatch(template)
         code = found and _theme_code(int(found.group(1)), found.group(2))
         if not code or found.group(3) not in code[1]:
@@ -179,14 +181,15 @@ class CustomThemeLoader(BaseLoader):
         return source, None, lambda: True   # a version never changes
 
     def list_templates(self):
-        return []   # names are made per theme and version, never listed
+        """None: names are made per theme and version, never listed."""
+        return []
 
 
 def join_path(template, parent):
     """Jinja's name resolution for `extends`, `include` and `import`: a plain name inside a code theme's override is
     the same theme's override if it has one, else its base theme's shipped one, else the app's; in any other template,
     the request's code theme's override if it has one. Names under `themes/` are never changed."""
-    if ui.rendering_modern():   # a modern page: the shell for a classic base, and never theme code (modern UI §3.2, MU11)
+    if ui.rendering_modern():   # a modern page: the shell for a classic base, and never theme code
         return ui.modern_name(template, parent)
     if template.startswith(('themes/', PREFIX)):
         return template
@@ -209,7 +212,6 @@ def install(app) -> None:
     app.jinja_env.join_path = join_path
 
 
-# --- Archives (spec §3.4, §3.5)
 ARCHIVE_FORMAT = 1
 ARCHIVE_SUFFIX = '.piefed-theme.zip'
 _ARCHIVE_TIME = (1980, 1, 1, 0, 0, 0)   # every entry's time: the same theme exports to the same bytes
@@ -223,9 +225,10 @@ def archive_name(theme_name: str) -> str:
 
 
 def write_archive(theme, tokens: dict | None = None) -> tuple[bytes, list[str]]:
-    """`theme` as one zip: manifest.json, styles.css, files/<name>, templates/<name> and scripts.js (spec §3.4), and
-    `tokens`, its published modern look, as tokens.json (custom theme tokens spec §3.1; the look's uploads are not
-    exported). Returns the zip and the names of stored files that could not be read, which it leaves out."""
+    """`theme` as one zip: manifest.json, styles.css, files/<name>, templates/<name> and scripts.js, and `tokens`, its
+    published modern look, as tokens.json (the look's uploads are not exported). Returns the zip and the names of stored
+    files that could not be read, which it leaves out.
+    """
     buffer, missing = io.BytesIO(), []
 
     with zipfile.ZipFile(buffer, 'w') as archive:
@@ -250,8 +253,8 @@ def write_archive(theme, tokens: dict | None = None) -> tuple[bytes, list[str]]:
 
 
 MANIFEST_BYTES = 64 * 1024
-# What zipfile raises for a damaged or crafted archive, beyond BadZipFile: found by the theme_archive fuzz target
-# (ValueError: a negative seek; NotImplementedError: an unknown zip version or method).
+# What zipfile raises for a damaged or crafted archive, beyond BadZipFile (ValueError: a negative seek;
+# NotImplementedError: an unknown zip version or method).
 _ZIP_ERRORS = (zipfile.BadZipFile, zipfile.LargeZipFile, zlib.error, EOFError, OSError, ValueError,
                NotImplementedError, RuntimeError, struct.error, OverflowError)
 _SYMLINK = 0o120000
@@ -261,21 +264,26 @@ TOKENS_BYTES = 64 * 1024   # app.tokens.validate.MAX_BYTES: a token set is a few
 
 @dataclass
 class ThemeArchive:
-    """What an archive holds, every part checked (spec §3.5); nothing is stored yet."""
+    """What an archive holds, every part checked but `tokens`; nothing is stored yet. `files` is {file name: bytes},
+    `templates` {template name: source}, and `tokens` the theme's modern look, checked only when it is stored
+    (app.tokens.seed).
+    """
     name: str
     base_theme: str
     css: str
-    files: dict = field(default_factory=dict)       # file name: bytes
-    templates: dict = field(default_factory=dict)   # template name: source
+    files: dict = field(default_factory=dict)
+    templates: dict = field(default_factory=dict)
     script: str | None = None
-    tokens: dict | None = None   # its modern look, checked only when it is stored (app.tokens.seed)
+    tokens: dict | None = None
 
     @property
     def has_code(self) -> bool:
+        """Whether storing it needs `manage theme code`: it holds templates or a script."""
         return bool(self.templates) or self.script is not None
 
 
 def _entry_limit(name: str, config) -> int:
+    """The most bytes the entry `name` may hold, decompressed."""
     if name == 'manifest.json':
         return MANIFEST_BYTES
     if name == 'tokens.json':
@@ -302,6 +310,7 @@ def _check_entry_name(name: str) -> None:
 
 
 def _text(name: str, data: bytes) -> str:
+    """An entry's text, or ThemeCodeError naming it."""
     try:
         return data.decode('utf-8')
     except UnicodeDecodeError:
@@ -309,8 +318,9 @@ def _text(name: str, data: bytes) -> str:
 
 
 def read_archive(data: bytes) -> ThemeArchive:
-    """The theme an uploaded archive holds, every entry checked before anything is stored (spec §3.5); ThemeCodeError
-    naming the entry and the reason otherwise. Sizes are counted while decompressing: zip headers are not trusted."""
+    """The theme an uploaded archive holds, every entry checked before anything is stored; ThemeCodeError naming the
+    entry and the reason otherwise. Sizes are counted while decompressing: zip headers are not trusted.
+    """
     config = current_app.config
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))

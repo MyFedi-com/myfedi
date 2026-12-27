@@ -1,6 +1,5 @@
-"""PeerTube's accounts and channels (spec 2026-11-09-peertube-read-api-design §3.3, ruling V2): a person is an
-account, every community a channel, each named `name` (this domain's) or `name@host`. A banned, deleted, private or
-hidden one is not found.
+"""PeerTube's accounts and channels: a person is an account, every community a channel, each named `name` (this
+domain's) or `name@host`. A banned, deleted, private or hidden one is not found.
 
 Mastodon's /api/v1/accounts/<int> routes take a number; these take a name, which is never a bare number on PieFed.
 """
@@ -22,6 +21,7 @@ MAX_HANDLE = 256
 
 
 def find_person(handle: str) -> User | None:
+    """The account a handle names, if this reader may see it: not deleted, banned or hidden here."""
     if not handle or len(handle) > MAX_HANDLE:
         return None
     person = User.query.filter(named_by_actor(User, handle.lower()), User.deleted == False,
@@ -30,6 +30,7 @@ def find_person(handle: str) -> User | None:
 
 
 def find_community(handle: str) -> Community | None:
+    """The community a handle names, if this reader may open it; a private one is not a channel."""
     if not handle or len(handle) > MAX_HANDLE:
         return None
     found = listable_communities(Community.query.filter(named_by_actor(Community, handle.lower())).limit(1))
@@ -39,6 +40,7 @@ def find_community(handle: str) -> Community | None:
 @bp.route('/api/v1/accounts/<handle>')
 @signed_in(optional=True)
 def get_account(handle):
+    """An account's page."""
     person = find_person(handle)
     return jsonify(entities.account(person)) if person is not None else not_found()
 
@@ -46,8 +48,8 @@ def get_account(handle):
 @bp.route('/api/v1/accounts/<handle>/videos')
 @signed_in(optional=True)
 def account_videos(handle):
+    """A person's videos as their profile shows them, their privacy settings applied."""
     person = find_person(handle)
-    # a person's videos as their profile shows them (spec 2026-11-26-profile-privacy)
     return videos(Listing(sort='', person_id=person.id, ignore_sticky=True, profile_privacy=True)) \
         if person is not None else not_found()
 
@@ -78,12 +80,14 @@ def account_channels(handle):
 @bp.route('/api/v1/accounts/<handle>/video-playlists')
 @signed_in(optional=True)
 def account_playlists(handle):
+    """Always empty: no playlist is kept."""
     return entities.empty() if find_person(handle) is not None else not_found()
 
 
 @bp.route('/api/v1/video-channels/<handle>')
 @signed_in(optional=True)
 def get_channel(handle):
+    """A channel's page."""
     community = find_community(handle)
     return jsonify(entities.channel(community)) if community is not None else not_found()
 
@@ -91,6 +95,7 @@ def get_channel(handle):
 @bp.route('/api/v1/video-channels/<handle>/videos')
 @signed_in(optional=True)
 def channel_videos(handle):
+    """A community's videos."""
     community = find_community(handle)
     if community is None:
         return not_found()
@@ -100,4 +105,5 @@ def channel_videos(handle):
 @bp.route('/api/v1/video-channels/<handle>/video-playlists')
 @signed_in(optional=True)
 def channel_playlists(handle):
+    """Always empty: no playlist is kept."""
     return entities.empty() if find_community(handle) is not None else not_found()

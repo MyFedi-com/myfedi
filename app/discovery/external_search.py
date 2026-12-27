@@ -1,6 +1,6 @@
-"""Search PeerTube videos across the network through SepiaSearch (interop D24). Only when the viewer ticks "Include
-results from the wider network" and the admin allows it: the search text leaves this server. Results are cached ten
-minutes per query; a failure shows nothing and is not cached."""
+"""Search PeerTube videos across the network through SepiaSearch. Only when the viewer ticks "Include results from the
+wider network" and the admin allows it: the search text leaves this server. Results are cached ten minutes per query; a
+failure shows nothing and is not cached."""
 import hashlib
 from urllib.parse import urlsplit, urlunsplit
 
@@ -55,10 +55,13 @@ def video_from(raw) -> dict | None:
 
 
 def _cache_key(q: str) -> str:
+    """The cache key of one query's results, the same whatever its case."""
     return 'discovery:videos:' + hashlib.sha1(q.lower().encode()).hexdigest()
 
 
 def _videos_for(q: str) -> list:
+    """SepiaSearch's usable videos for a query, from the cache when they are there. A failed fetch gives none and is not
+    cached."""
     key = _cache_key(q)
     cached = cache.get(key)
     if cached is not None:
@@ -76,16 +79,17 @@ def _videos_for(q: str) -> list:
 
 
 def search_videos(q: str, allow_nsfw: bool) -> list:
+    """The wider-network videos to show for a search: NSFW ones only when allowed, none from an excluded host, and none
+    already stored here. A video on one of our own domains is never fetched: it is listed once, when the viewer may open
+    the local post it names."""
     q = (q or '').strip()
     if not q:
         return []
     videos, local_post_ids = [], set()
-    for video in _videos_for(q)[:RESULT_LIMIT]:   # the cut comes first: each own-host hit below costs queries
+    for video in _videos_for(q)[:RESULT_LIMIT]:   # cut first: each own-host hit below costs queries
         if not (allow_nsfw or not video['nsfw']):
             continue
         if is_hosted_uri(video['url']):
-            # one of our own domains: listed when the viewer may open the local post it names (opened from the
-            # database, never fetched), and once however many URLs name it
             post = hosted_post_for_viewer(video['url'])
             if post is None or post.id in local_post_ids:
                 continue

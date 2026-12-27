@@ -1,5 +1,5 @@
 # Monthly: says whether a peer server released a version newer than the one its contract (tests/fixtures/ap_contracts/)
-# was read from (interop/contract_versions.py, spec 2026-12-11-federation-interop-contracts-design.md §7). The run fails
+# was read from (interop/contract_versions.py). The run fails
 # when a contract is behind; its log names the server, the version read and the newest release. Bringing a contract
 # current is a person's work: read the release diff, change the rules, rerun the contract suites.
 #

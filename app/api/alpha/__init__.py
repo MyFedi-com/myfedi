@@ -21,14 +21,16 @@ class ApiArgumentsParser(FlaskParser):
     """
 
     def _raw_load_json(self, req):
+        """The JSON body, or a 400 when it is nested too deeply to decode."""
         try:
             return super()._raw_load_json(req)
         except RecursionError as error:
             return self._handle_invalid_json_error(error, req)
 
     def load_querystring(self, req, schema):
-        # Werkzeug decodes the raw query string as strict UTF-8 when request.args is first read, which for a GET
-        # listing is here: a raw byte such as 0xD1 in the URL raises UnicodeDecodeError, the caller's mistake.
+        """The query string's arguments, or a 400 when it is not UTF-8."""
+        # Werkzeug decodes the raw query string as strict UTF-8 when request.args is first read, which for a GET listing
+        # is here: a raw byte such as 0xD1 in the URL raises UnicodeDecodeError
         try:
             return super().load_querystring(req, schema)
         except UnicodeDecodeError as error:
@@ -36,6 +38,8 @@ class ApiArgumentsParser(FlaskParser):
 
 
 class ApiBlueprint(SmorestBlueprint):
+    """The base of the API's blueprints: flask-smorest's, reading arguments with ApiArgumentsParser."""
+
     ARGUMENTS_PARSER = ApiArgumentsParser()
 
 
@@ -128,7 +132,7 @@ admin_bp = ApiBlueprint(
 )
 
 
-# Login/token failure messages clients are expected to match on: too routine even for the info log
+# Failures clients are expected to match on: too routine even for the info log
 AUTH_ERROR_MESSAGES = ('incorrect_login', 'email_not_verified', 'registration_application_is_pending',
                        'registration_denied', 'site_ban', 'deleted', 'No object found.', 'instance_is_private')
 
@@ -167,9 +171,9 @@ def shared_error_handler(e):
     else:
         # `str(e)` is the API's error contract only for deliberate refusals: a bare `Exception('incorrect_login')` and
         # the like, new_reply's PostReplyValidationError, and validation and HTTP errors. Any other error's text may
-        # hold SQL, its parameters or a path, so it is logged and the caller gets a generic 500 (D1390, D895).
+        # hold SQL, its parameters or a path, so it is logged and the caller gets a generic 500.
         if type(e) is Exception or isinstance(e, (PostReplyValidationError, ValidationError, HTTPException)):
-            # D537: a refusal is routine and caller-driven, so info, not a stack trace and a Sentry event
+            # a refusal is routine and caller-driven, so info, not a stack trace and a Sentry event
             if str(e) not in AUTH_ERROR_MESSAGES:
                 current_app.logger.info(f"API refusal: {e}")
             response = {"code": 400, "message": str(e), "status": "Bad Request"}

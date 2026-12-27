@@ -56,7 +56,7 @@ def get_site_instance_chooser_search(query_params):
         if instance.hide or instance_banned(instance.domain):
             continue
         # InstanceChooser.data is free-form JSON, so every key is read with `.get`: one bad row must not fail the
-        # listing.
+        # listing
         instance_data = dict(instance.data or {})
         if instance_data.get('registration_mode') == 'Closed':
             continue

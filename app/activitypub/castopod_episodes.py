@@ -1,4 +1,5 @@
-"""Finds the episode address and title in a Castopod podcast's note."""
+"""Finds the episode address and title in a Castopod podcast's note, for app.activitypub.util, as Castopod announces an
+episode as a plain Note."""
 from __future__ import annotations
 
 import html
@@ -12,8 +13,8 @@ from app.ap_values import _as_url
 from app.utils import shorten_string
 
 
-# C1. Castopod announces an episode as a plain Note whose content opens with a link to the episode page. The Note
-# carries no attachment: the audio is on the `PodcastEpisode` served at that url, which ingest fetches afterwards.
+# Castopod announces an episode as a plain Note whose content opens with a link to the episode page. The Note carries no
+# attachment: the audio is on the `PodcastEpisode` served at that url, which ingest fetches afterwards.
 _CASTOPOD_EPISODE_PATH = re.compile(r'/@[^/]+/episodes/[^/]+/?')
 _CASTOPOD_EPISODE_LINK = re.compile(r'^\s*(?:<p>\s*)?<a\s[^>]*?href="([^"]+)"', re.IGNORECASE)
 
@@ -35,7 +36,7 @@ def castopod_episode_url(note: dict, actor_ap_id: str):
         return None
     try:
         parsed = urlparse(href)
-    except ValueError:   # an unbalanced IPv6 bracket, a host failing NFKC: no episode
+    except ValueError:   # an unbalanced IPv6 bracket, or a host failing NFKC
         return None
     if not _CASTOPOD_EPISODE_PATH.fullmatch(parsed.path or '') or parsed.query or not actor_ap_id:
         return None
@@ -44,7 +45,7 @@ def castopod_episode_url(note: dict, actor_ap_id: str):
     return href
 
 
-POST_TITLE_LIMIT = 255   # Post.title is String(255)
+POST_TITLE_LIMIT = 255   # the width of Post.title
 
 
 def _note_urls(note: dict) -> set:
@@ -60,9 +61,9 @@ def _note_urls(note: dict) -> set:
 
 
 def podcast_episode_title(note: dict, user, community) -> str | None:
-    """D24: the title of a podcast's own episode Note going to its twin community: the text of the first link that
-    points to the episode (the Note's `url`, or a link under the podcast's `/@handle/episodes/` path), capped like
-    other titles. None for any other Note or without such a link; the caller then keeps its own title rule.
+    """The title of a podcast's own episode Note going to its twin community: the text of the first link that points to
+    the episode (the Note's `url`, or a link under the podcast's `/@handle/episodes/` path), capped like other
+    titles. None for any other Note or without such a link; the caller then keeps its own title rule.
     """
     if user is None or community is None or user.is_local() or not user.ap_profile_id or \
             community.user_id != user.id or community.ap_profile_id != user.ap_profile_id:
@@ -74,7 +75,7 @@ def podcast_episode_title(note: dict, user, community) -> str | None:
     note_urls = _note_urls(note)
     for anchor in BeautifulSoup(note['content'], 'html.parser').find_all('a', href=True):
         href = anchor['href']
-        # host_of gives '' for a url urlparse refuses, so an empty own host matches nothing (D32)
+        # host_of gives '' for a url urlparse refuses, so an empty own host matches nothing
         on_episode_path = own_host and host_of(href) == own_host and urlparse(href).path.lower().startswith(episodes)
         if href in note_urls or on_episode_path:
             text = ' '.join(anchor.get_text(' ').split())

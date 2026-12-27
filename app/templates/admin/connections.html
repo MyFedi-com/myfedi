@@ -1,3 +1,6 @@
+{# Admin page for the services members cross-post to (admin.admin_connections): which are configured and switched on,
+   the Bluesky accounts hosted here with their waiting list, and the redirect addresses to register in the instance's
+   apps. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

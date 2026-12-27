@@ -1,4 +1,4 @@
-"""Subscription levels' pages (calm reading spec §4): Settings → Your communities, and "Show less" in a post's More
+"""Subscription levels' pages: Settings → Your communities, and "Show less" in a post's More
 menu. Every change is a plain POST answered with a redirect back, or with a fragment for the menu's htmx form
 (`app.ui_actions`)."""
 from flask import abort, flash, redirect, request, url_for
@@ -25,13 +25,15 @@ def _change(community_id: int) -> tuple[int, str]:
 
 
 def _say(name: str, level: int):
+    """Queue the message that says what level a community now has, and what the level means."""
     flash(_('%(name)s: %(level)s. %(meaning)s', name=name, level=NAMES[level], meaning=MEANINGS[level]))
 
 
 @bp.route('/user/settings/communities', methods=['GET', 'POST'])
 @login_required
 def user_feed_levels():
-    if request.method == 'POST':   # login_required has checked its CSRF token
+    """Settings → Your communities: each membership and its level, one form each."""
+    if request.method == 'POST':
         community_id = request.form.get('community_id', type=int)
         if community_id is None:
             abort(400)
@@ -43,6 +45,7 @@ def user_feed_levels():
 
 
 def _to_settings(**_ignored) -> str:
+    """Where a menu's change goes back to when the page it came from is not known."""
     return url_for('user.user_feed_levels')
 
 

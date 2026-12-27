@@ -721,7 +721,6 @@ ul.form-multicheck-columns {
   }
 }
 
-/* The search box over a long checkbox list (checklist_search.js): what is ticked, as buttons that untick it */
 .checklist_chosen { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; margin: 0 0 0.5rem; padding: 0; }
 .checklist_chip {
   min-height: 1.75rem; padding: 0.25rem 0.75rem; border: 1px solid currentColor; border-radius: 999px;
@@ -760,7 +759,6 @@ ul[data-checklist-search] { list-style: none; }
   }
 }
 
-/* The icon filter navs (spec 2026-10-30 G4): Top's periods open from a details element, without JavaScript */
 .filter_menu {
   position: relative;
   margin-bottom: 0; /* every details has one (below) */
@@ -797,7 +795,7 @@ ul[data-checklist-search] { list-style: none; }
   z-index: 1000;
 }
 
-/* The current choice's name beside its icon (usability M10); on phones there is no room, so the caption says it */
+/* The current choice's name beside its icon; on phones there is no room, so the caption says it */
 .filter_label {
   margin-left: 0.25rem;
   @include breakpoint(mobileonly) {
@@ -3560,7 +3558,6 @@ blockquote.quote_card {
   cursor: pointer;
 }
 
-/* a custom emoji in text, a name or a reaction (spec 2026-12-10-mastodon-custom-emoji) */
 img.custom-emoji {
   height: 1.5em;
   width: auto;
@@ -3569,7 +3566,6 @@ img.custom-emoji {
   object-fit: contain;
 }
 
-/* the reaction picker's custom emoji, and the favourite-emoji settings page (spec 2026-12-10-favourite-emoji) */
 img.emoji-picker-img {
   width: 25px;
   height: 25px;

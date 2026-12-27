@@ -1,3 +1,5 @@
+{# Edits a member's referral code (_edit_referral_code in app/admin/payments_routes.py): its one benefit, chosen from
+   what the member's domain offers, and its limits. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}
@@ -6,7 +8,6 @@
 {% from 'bootstrap5/form.html' import render_field %}
 {% set active_child = 'admin_payments' %}
 
-{# A member's referral code: its one benefit and its limits (plan 2026-11-16-referral-benefits.md, R1-R5). -#}
 {% block app_content %}
 {% include 'admin/_tabbed_nav.html' %}
 <br>

@@ -56,7 +56,7 @@ def retrieve_archived_post(archived_url: str) -> dict:
     return None
 
 
-UNKNOWN_PARENT = object()   # a stub's children: what their parent was is not in the archive
+UNKNOWN_PARENT = object()  # a stub's children: what their parent was is not in the archive
 
 
 def convert_archived_replies_to_tree(archived_replies: list, post: Post) -> List[dict]:
@@ -117,7 +117,7 @@ def convert_archived_replies_to_tree(archived_replies: list, post: Post) -> List
         post_reply.path = reply_data.get('path', [])
         post_reply.answer = reply_data.get('answer', False)
         post_reply.visibility = reply_data.get('visibility', VISIBILITY_PUBLIC)
-        post_reply.local_only = archived_local_only(reply_data, parent)   # mark_restricted withholds it from anonymous
+        post_reply.local_only = archived_local_only(reply_data, parent)  # mark_restricted withholds it from anonymous
         post_reply.reports = 0
         
         # Post relationship
@@ -138,7 +138,7 @@ def convert_archived_replies_to_tree(archived_replies: list, post: Post) -> List
         author.ap_id = reply_data.get('author_ap_id')
         author.ap_profile_id = reply_data.get('author_ap_profile_id')
         author.user_name = reply_data.get('author_user_name')
-        author.site_domain_id = reply_data.get('author_site_domain_id')   # None, in an archive from before C1: the primary
+        author.site_domain_id = reply_data.get('author_site_domain_id')  # None in an older archive: the primary
         author.deleted = reply_data.get('author_deleted')
         author.bot = reply_data.get('author_bot', False)
         author.banned = reply_data.get('author_banned', False)
@@ -185,8 +185,7 @@ def post_replies(post: Post, sort_by: str, viewer: User, db_only=False) -> List[
             archived_replies = convert_archived_replies_to_tree(archived_data['replies'], post)
             return mark_restricted(archived_replies, viewer.id if viewer else None)
 
-    # The thread's rows are app.reads.replies' (one builder for every reader of a thread); `silenced_instances` is
-    # asked here, for an anonymous reader only, as it always was
+    # silenced_instances is asked for an anonymous reader only
     silenced = silenced_instances() if viewer is None else ()
     comments = reads_replies.thread_replies(post, viewer, Restrictions(viewer.id if viewer else None), sort_by,
                                             reads_replies.WHOLE_THREAD, silenced,
@@ -202,8 +201,8 @@ def get_comment_branch(post: Post, comment_id: int, sort_by: str, viewer: User) 
     if post.archived:
         archived_data = retrieve_archived_post(post.archived)
         if archived_data and 'replies' in archived_data:
-            # The whole thread, then the branch: a reply the archive holds no 'local_only' for is worked out from
-            # its real parent, and the branch's root would otherwise have none (and be shown when it should not)
+            # The whole thread, then the branch: a reply the archive holds no 'local_only' for is worked out from its
+            # real parent, and the branch's root would otherwise have none (and be shown when it should not).
             branch = find_comment_branch(convert_archived_replies_to_tree(archived_data['replies'], post), comment_id)
             return mark_restricted(branch, viewer.id if viewer else None)
     
@@ -232,8 +231,8 @@ def tags_to_string(post: Post, exclude=()) -> str:
 
 
 def form_tags_string(post: Post) -> str:
-    """The tags field of a form filled from `post`. A local microblogs post leaves out its body hashtags (spec
-    2026-10-14 §10 A12): saving stores them from the body again, and as explicit tags they would outlive the #word."""
+    """The tags field of a form filled from `post`. A local microblogs post leaves out its body hashtags: saving stores
+    them from the body again, and as explicit tags they would outlive the #word."""
     body_names = body_hashtags(post.body_html or '') if is_local_microblogs(post.community) else ()
     return tags_to_string(post, exclude=body_names)
 
@@ -329,7 +328,7 @@ def user_pronouns_on_post(post) -> dict:
     return result
 
 
-NEEDS_LOGIN = 'login'   # post_refusal's answer for an anonymous reader of NSFW/NSFL content: the page sends them to log in
+NEEDS_LOGIN = 'login'  # post_refusal's answer to an anonymous reader of NSFW/NSFL content
 
 
 def deleted_post_state(post: Post, viewer: User | None = None) -> str:
@@ -360,9 +359,9 @@ def post_refusal(post: Post, viewer: User | None = None, check_visibility: bool 
     who = current_user if viewer is None else viewer
     if deleted_post_state(post, viewer) == 'gone':
         return 404
-    if hidden_here(post, not who.is_anonymous):   # off its own domain a local-only post is unknown (follow-up F6)
+    if hidden_here(post, not who.is_anonymous):  # off its own domain a local-only post is unknown
         return 404
-    if check_visibility and not can_view(post, who.get_id()):   # 404, not 403, so the answer does not confirm the post exists
+    if check_visibility and not can_view(post, who.get_id()):  # 404, not 403, so the answer does not confirm the post exists
         return 404
     if who.is_anonymous:
         if current_app.config['CONTENT_WARNING']:

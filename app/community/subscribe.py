@@ -15,12 +15,15 @@ from app.utils import community_link_markup, community_membership, get_task_sess
     patch_db_session, user_banned_from_community
 
 
-# Separate from the subscribe route so the admin preload form and the feed subscription use it too.
-# The name it always had: a task queued before an update is run after it.
+# The task keeps this name so that one queued before an update still runs after it.
 @celery.task(name='app.community.routes.do_subscribe')
 def do_subscribe(actor, user_id, admin_preload=False, joined_via_feed=False):
+    """Joins `user_id` to the community `actor` names: at once for a local one, else a Follow is sent and the join stays
+    pending until its server accepts. The subscribe route, the admin preload form and feed subscriptions call it,
+    directly or as a Celery task. With `admin_preload` the outcome comes back as a dict instead of being flashed, and a
+    banned user is not answered with a 401."""
     actor = actor.strip()
-    local = split_local_name(actor)   # here: the app context below hides the request's storefront, a bare name's domain
+    local = split_local_name(actor)  # before the app context below, which hides the request's storefront
     with current_app.app_context():
         session = get_task_session()
         try:
@@ -28,12 +31,11 @@ def do_subscribe(actor, user_id, admin_preload=False, joined_via_feed=False):
                 remote = False
                 user = db.session.get(User, user_id)
                 pre_load_message = {}
-                if local is None and '@' in actor:   # a handle on a domain this site does not host
+                if local is None and '@' in actor:
                     community = Community.query.filter_by(ap_id=actor).first()
                     if community is None:
                         community = search_for_community(f'!{actor}' if '!' not in actor else actor)
-                    # search_for_community returns None for a handle it cannot resolve
-                    if community is not None and (community.banned or community.is_gone()):   # interop C1 item 10
+                    if community is not None and (community.banned or community.is_gone()):
                         community = None
                     remote = True
                 else:
@@ -42,8 +44,7 @@ def do_subscribe(actor, user_id, admin_preload=False, joined_via_feed=False):
 
                 if community is not None:
                     pre_load_message['community'] = community.ap_id
-                    # A community or instance ban, through the cached list or a fresh CommunityBan row the list has
-                    # not seen yet (D991, D995).
+                    # through the cached list, or a fresh CommunityBan row the list has not seen yet
                     if user_banned_from_community(user.id, community.id):
                         if not admin_preload:
                             if current_user and current_user.is_authenticated and current_user.id == user_id:
@@ -53,7 +54,6 @@ def do_subscribe(actor, user_id, admin_preload=False, joined_via_feed=False):
                             pre_load_message['user_banned'] = True
                             return pre_load_message
                     if community_membership(user, community) != SUBSCRIPTION_MEMBER and community_membership(user, community) != SUBSCRIPTION_PENDING:
-                        # for local communities, joining is instant
                         existing_membership = CommunityMember.query.filter_by(user_id=user.id, community_id=community.id).first()
                         if not existing_membership:
                             member = CommunityMember(user_id=user.id, community_id=community.id, joined_via_feed=joined_via_feed)
@@ -63,7 +63,6 @@ def do_subscribe(actor, user_id, admin_preload=False, joined_via_feed=False):
                             cache.delete_memoized(community_membership, user, community)
 
                         if remote:
-                            # send ActivityPub message to remote community, asking to follow. Accept message will be sent to our shared inbox
                             join_request = CommunityJoinRequest(user_id=user.id, community_id=community.id,
                                                                 joined_via_feed=joined_via_feed)
 
@@ -81,7 +80,7 @@ def do_subscribe(actor, user_id, admin_preload=False, joined_via_feed=False):
 
                         if not admin_preload:
                             if current_user and current_user.is_authenticated and current_user.id == user_id:
-                                flash(Markup(_('You joined %(community_name)s',  # noqa: S704 - community_link_markup escapes the name and link (D1376)
+                                flash(Markup(_('You joined %(community_name)s',  # noqa: S704 - community_link_markup escapes the name and link
                                                community_name=community_link_markup(community))))
                         else:
                             pre_load_message['status'] = 'joined'

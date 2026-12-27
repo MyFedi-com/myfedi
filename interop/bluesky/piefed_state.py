@@ -1,6 +1,6 @@
 # Piped into the harness PieFed by interop/run.sh bluesky, after `from pyfedi import app` and an app context.
 # STATE is 'on' or 'off'. On: Bluesky switched on, members may create accounts on the PDS, and piefed.test public for
-# the run (it is private for the rest of the harness, R219, and nothing from a private instance ever goes to a
+# the run (it is private for the rest of the harness, and nothing from a private instance ever goes to a
 # connected account). Off puts all three back and forgets every connection and copy the run made, deleting the
 # accounts PieFed made from the PDS.
 from app import cache, db
@@ -12,10 +12,10 @@ on = STATE == 'on'   # noqa: F821  (run.sh prepends it)
 site = db.session.get(Site, 1)
 site.private_instance = not on
 SocialCrosspost.query.delete()
-for hosted_row in bluesky_hosted.hosted_rows().all():   # the PDS keeps accounts between runs: those PieFed made go
+for hosted_row in bluesky_hosted.hosted_rows().all():
     bluesky_hosted.delete_account(hosted_row)
 SocialConnection.query.delete()
-atproto_users = db.session.query(User.id).filter(User.ap_domain == 'bsky.app')   # what a stopped run left followed
+atproto_users = db.session.query(User.id).filter(User.ap_domain == 'bsky.app')
 UserFollower.query.filter(UserFollower.remote_user_id.in_(atproto_users)).delete(synchronize_session=False)
 AtprotoCursor.query.delete()   # the run's Jetstream is a new one, whose numbers start again
 db.session.commit()

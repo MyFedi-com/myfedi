@@ -1,9 +1,9 @@
-"""Posts members write on Bluesky, outside PieFed (ATProto spec 2026-11-23 A7, §7; P5).
+"""Posts members write on Bluesky, outside PieFed.
 
 Such a post becomes the member's own microblog post here when the connection brings them in (`import_own`). It is made
-by app.shared.post.make_post, so it federates by ActivityPub, but it is not copied to the member's connected accounts.
-A `social_crosspost` row (progress `imported`) ties it to its record, so that a delete on either side deletes the
-other. Replies written there are not brought in.
+by app.shared.post.make_post, so it federates by ActivityPub, but it is not copied to the member's connected accounts. A
+`social_crosspost` row (progress `imported`) ties it to its record, so that a delete on either side deletes the other.
+Replies written there are not brought in.
 
 A record PieFed wrote itself is never brought back: its copy row names it (`remote_id`, or `progress.rkey` while the
 copy is being made), and an identity's other records have rows of their own.
@@ -54,7 +54,7 @@ def shape(did: str, record: dict) -> tuple[int, dict, list | None]:
         isinstance(langs[0], str) else None
     fields = {'title': '', 'body': text, 'url': None, 'nsfw': bool(actors.self_labels(record) & NSFW),
               'ai_generated': False, 'notify_author': True, 'language_id': language.id if language else None,
-              'local_only': False, 'crosspost_to': []}   # a post from Bluesky goes to no connected account
+              'local_only': False, 'crosspost_to': []}   # a copy would go straight back to Bluesky
     pictures = []
     if embed.get('$type') == 'app.bsky.embed.images':
         pds = pds_of(did_document(did))
@@ -84,7 +84,7 @@ def imported(did: str, rkey: str, record: dict) -> Post | None:
     if member is None or member.banned or member.deleted:
         return None
     community = find_microblogging_community(member.home_domain())
-    if g.get('site') is None:   # a worker has no request: make_post reads the site as a request does
+    if g.get('site') is None:   # a worker has no request, and make_post reads the site as a request does
         g.site = db.session.get(Site, 1)
     kind, fields, album = shape(did, record)
     try:
@@ -105,7 +105,7 @@ def deleted(did: str, rkey: str) -> bool:
     row = SocialCrosspost.query.filter_by(remote_id=f'at://{did}/{POST}/{rkey}', service='bluesky').first()
     if row is None or not (row.progress or {}).get('imported') or row.post is None:
         return False
-    row.state = 'deleted'   # gone there already: the delete here sends nothing back
+    row.state = 'deleted'   # gone there already: the delete here must send nothing back
     db.session.commit()
     if not row.post.deleted:
         delete_post(row.post_id, True, SRC_API, Authorised(row.post.author))

@@ -1,5 +1,5 @@
-"""ffprobe and ffmpeg in a sandbox (spec §5.2, A13.3): local files only, 60 s, 1 GiB of address space. A transcode
-(W2.1b) gets a time limit that grows with the video's length instead, within one budget per upload."""
+"""ffprobe and ffmpeg in a sandbox: local files only, 60 s, 1 GiB of address space. A transcode gets a time limit that
+grows with the video's length instead, within one budget per upload."""
 import json
 import os
 import resource
@@ -7,7 +7,7 @@ import subprocess
 import time
 
 PROBE_TIMEOUT_S = 60
-ADDRESS_SPACE_BYTES = 1024 * 1024 * 1024   # 512 MiB until 2026-10-30: too tight for ffmpeg 7 on a phone-size video
+ADDRESS_SPACE_BYTES = 1024 * 1024 * 1024   # less is too tight for ffmpeg 7 on a phone-size video
 # Protocols are not enough: ffmpeg probes content to pick a demuxer, so a playlist demuxer (hls, concat,
 # ...) could follow `file:` references to other local files. Only the demuxers of accepted media may run.
 _INPUT_LIMITS = ['-protocol_whitelist', 'file',
@@ -16,10 +16,10 @@ _INPUT_LIMITS = ['-protocol_whitelist', 'file',
 # each, whose buffers can outgrow ADDRESS_SPACE_BYTES on a many-core host. One frame needs no more.
 _DECODE_LIMITS = ['-threads', '1']
 _ENCODE_LIMITS = ['-threads', '1']
-# A rendition (W2.1b): two encoder threads at 480p or less stay well inside ADDRESS_SPACE_BYTES. One may take
-# TRANSCODE_BASE_S plus TRANSCODE_PER_SECOND per second of video, and all of one upload's together TRANSCODE_MAX_S:
-# the duration is the uploader's container's claim, so it can only ever earn the cap. At most 60 frames a second are
-# encoded, whatever rate the file claims.
+# Two encoder threads at 480p or less stay well inside ADDRESS_SPACE_BYTES. One rendition may take TRANSCODE_BASE_S plus
+# TRANSCODE_PER_SECOND per second of video, and all of one upload's together TRANSCODE_MAX_S: the duration is the
+# uploader's container's claim, so it can only ever earn the cap. At most 60 frames a second are encoded, whatever rate
+# the file claims.
 TRANSCODE_BASE_S, TRANSCODE_PER_SECOND, TRANSCODE_MAX_S = 120, 4, 60 * 60
 _TRANSCODE_ENCODE = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26', '-profile:v', 'main', '-pix_fmt', 'yuv420p',
                      '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-movflags', '+faststart', '-fpsmax', '60', '-threads', '2',
@@ -35,7 +35,7 @@ _UNSPECIFIED_COLOUR = ['-bsf:v', 'h264_metadata=colour_primaries=2:transfer_char
 
 
 class MediaToolError(Exception):
-    pass
+    """ffprobe or ffmpeg failed, timed out or is not installed. Its message names no file path."""
 
 
 class ReservedColourError(MediaToolError):
@@ -43,10 +43,13 @@ class ReservedColourError(MediaToolError):
 
 
 def _limit_address_space():
+    """Run in the child before the tool starts, so a hostile file cannot take the host's memory."""
     resource.setrlimit(resource.RLIMIT_AS, (ADDRESS_SPACE_BYTES, ADDRESS_SPACE_BYTES))
 
 
 def _run(cmd: list, private_paths: tuple = (), timeout_s: float = PROBE_TIMEOUT_S) -> bytes:
+    """Run one tool in the sandbox and return its output. Failures raise MediaToolError, with `private_paths` taken out
+    of the message, which may be shown to the uploader."""
     try:
         # PATH and no secret: the tools parse untrusted bytes, and the app's environment holds its secrets. One malloc
         # arena: glibc's default of one per thread reserves 64 MiB of ADDRESS_SPACE_BYTES for each of ffmpeg's threads
@@ -67,6 +70,7 @@ def _run(cmd: list, private_paths: tuple = (), timeout_s: float = PROBE_TIMEOUT_
 
 
 def run_ffprobe(path: str) -> dict:
+    """What ffprobe says of a local file: its `format` and `streams`."""
     out = _run(['ffprobe', '-v', 'error', '-print_format', 'json', '-show_format', '-show_streams',
                 *_INPUT_LIMITS, 'file:' + path], (path,))
     try:
@@ -76,6 +80,7 @@ def run_ffprobe(path: str) -> dict:
 
 
 def _require_image(out_path: str) -> None:
+    """Raise MediaToolError unless ffmpeg wrote a picture."""
     # ffmpeg exits 0 and writes nothing when -ss is past the end.
     if not (os.path.getsize(out_path) if os.path.exists(out_path) else 0):
         raise MediaToolError('ffmpeg wrote no image')
@@ -102,18 +107,21 @@ def _decode(before_input: list, path: str, after_input: list, private_paths: tup
 
 
 def extract_frame(path: str, at_s: float, out_path: str) -> None:
+    """Write the video frame at `at_s` seconds to `out_path`; MediaToolError when the video ends before it."""
     _decode(['-ss', f'{at_s:.3f}'], path, [*_ENCODE_LIMITS, '-frames:v', '1', '-y', 'file:' + out_path],
             (path, out_path))
     _require_image(out_path)
 
 
 def extract_cover(path: str, out_path: str) -> None:
+    """Write the picture embedded in an audio file (its first video stream) to `out_path`."""
     _decode([], path, [*_ENCODE_LIMITS, '-an', '-map', '0:v:0', '-frames:v', '1', '-y', 'file:' + out_path],
             (path, out_path))
     _require_image(out_path)
 
 
 def transcode_timeout(duration_s: int) -> int:
+    """The seconds one rendition of a video of this length may take."""
     return min(TRANSCODE_MAX_S, TRANSCODE_BASE_S + duration_s * TRANSCODE_PER_SECOND)
 
 
@@ -130,15 +138,15 @@ def transcode(path: str, out_path: str, side: int, portrait: bool, timeout_s: in
                        'file:' + out_path], (path, out_path), timeout_s)
 
 
-# HLS (owner ruling H4): a variant is an MP4 repackaged, never encoded again: its own H.264 and audio, cut into
-# HLS_SEGMENT_S fragments inside one fragmented MP4, which its playlist names by byte range. A copy needs no more time
-# than reading and writing the file, so it has the transcode's limit.
+# A copy needs no more time than reading and writing the file, so it has the transcode's limit. Each variant is one
+# fragmented MP4 whose fragments the playlist names by byte range.
 HLS_SEGMENT_S = 6
 
 
 def hls_package(path: str, playlist_path: str, media_path: str, timeout_s: int) -> None:
-    """`path`'s first video stream and, if there is one, its first audio stream, as an HLS VOD playlist at
-    `playlist_path` playing the one fragmented MP4 at `media_path` (named in the playlist by its file name)."""
+    """Repackage a finished MP4, never encoding it again: `path`'s first video stream and, if there is one, its first
+    audio stream, as an HLS VOD playlist at `playlist_path` playing the one fragmented MP4 at `media_path` (named in the
+    playlist by its file name)."""
     _run(['ffmpeg', '-nostdin', '-v', 'error', *_INPUT_LIMITS, '-i', 'file:' + path,
           '-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy', '-f', 'hls', '-hls_time', str(HLS_SEGMENT_S),
           '-hls_playlist_type', 'vod', '-hls_segment_type', 'fmp4', '-hls_flags', 'single_file',

@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
-# Interop harness (spec 2026-10-14 §8.1).
+# The interop harness's one entry point: builds, starts, seeds, tests and removes the stack of compose.interop.yaml
+# (interop/README.md).
+#
 #   interop/run.sh up                   start and seed the stack
 #   interop/run.sh test [args]          up, then pytest interop/ in the runner (args pass through)
 #   interop/run.sh conformance [args]   up, then interop/conformance/run.sh in the conformance-runner (args pass through)
 #   interop/run.sh apps [args]          PieFed alone, then the client-app harness (interop/apps/README.md)
-#   interop/run.sh bluesky [args]       PieFed + PLC + PDS, then interop/bluesky's end-to-end tests (connected accounts)
-#   interop/run.sh bluesky-spike        PLC + PDS, then the atproto OAuth spike (connected accounts P0)
-#   interop/run.sh atproto-spike        PLC + PDS (invites required) + Jetstream, then the ATProto spike (spec 2026-11-23 P0)
+#   interop/run.sh bluesky [args]       PieFed + PLC + PDS, then interop/bluesky's end-to-end tests
+#   interop/run.sh bluesky-spike        PLC + PDS, then the atproto OAuth spike
+#   interop/run.sh atproto-spike        PLC + PDS (invites required) + Jetstream, then the ATProto spike
 #   interop/run.sh down                 remove the stack and its volumes
 set -euo pipefail
 cd "$(dirname "$0")/.."
 COMPOSE="podman-compose -f compose.interop.yaml"
 
-wait_http() {  # wait_http <service> <url>: up to 120s for a 2xx/3xx from inside the network
+# wait_http <service> <url>: waits up to 120s for a 2xx or 3xx, asked from inside <service>, which must have curl.
+wait_http() {
     for _ in $(seq 1 120); do
         if $COMPOSE exec -T "$1" sh -c "curl -fsS -o /dev/null --cacert /tmp/harness-ca.crt '$2'" 2>/dev/null; then
             return 0
@@ -26,14 +29,14 @@ PIEFED_SERVICES="caddy piefed-db piefed-redis piefed-web piefed-celery piefed-ce
 WEB_SERVICES="voyager-web blorp-web photon-web phanpy-web elk-web"
 WEB_IMAGES="ghcr.io/aeharding/voyager:latest ghcr.io/blorp-labs/blorp:latest ghcr.io/xyphyn/photon:latest ghcr.io/elk-zone/elk:latest"
 
-# PieFed alone, built from this tree, initialised and seeded: what `clients` needs, and the first half of `up`
+# PieFed alone, built from this tree, initialised and seeded: what `apps` and `bluesky` need, and the first half of
+# `up`. Safe to repeat: the data stays, and the containers are recreated so they run the code just built.
 up_piefed() {
     interop/gen_env.sh
     $COMPOSE build piefed-web
     # shellcheck disable=SC2086
     $COMPOSE up -d $PIEFED_SERVICES
-    # podman-compose's `up -d` keeps a running container whose image was just rebuilt: recreate PieFed's, or a re-run
-    # of `up` (and `test`) runs the old code
+    # podman-compose's `up -d` keeps a running container whose image was just rebuilt
     $COMPOSE up -d --force-recreate --no-deps piefed-web piefed-celery piefed-celery-background
     # The media and tmp folders to the image's user python: podman-compose mounts them with --mount, which drops the
     # :U, and podman gives an EMPTY volume to whichever container mounts it next (root's apps-runner too), where
@@ -44,7 +47,7 @@ up_piefed() {
     wait_http piefed-web https://piefed.test/health
     # init-db drops every table first, so run it only before it has seeded the languages (a re-run of `up` keeps the
     # data). Not the instance table: the migrations `flask db upgrade` ran at start-up seed a row there. Not the site
-    # table either: the first request makes Site(id=1) (D911), and wait_http above is a request.
+    # table either: the first request makes Site(id=1), and wait_http above is a request.
     if [ "$($COMPOSE exec -T piefed-db psql -U piefed -tAc 'select count(*) from language' | tr -d '[:space:]')" = 0 ]; then
         $COMPOSE exec -T piefed-web sh -c 'FLASK_APP=pyfedi.py flask init-db --interactive no'
     fi
@@ -54,11 +57,11 @@ up_piefed() {
     # exports it to the container's own process alone, and the off state asks the PDS to delete accounts
 }
 
-# Loops publishes no image: build the pinned release from source the first time a host needs it (compose.interop.yaml's
-# x-loops), checking the tag still names the commit the harness was verified against.
 LOOPS_IMAGE=localhost/loops-server:v1.0.0-beta.15
 LOOPS_TAG=v1.0.0-beta.15
 LOOPS_COMMIT=0d2a881e459327ff5d551850ec55664e29717982
+# Loops publishes no image: builds the pinned release from source the first time a host needs it (compose.interop.yaml's
+# x-loops). Refuses a tag that no longer names the commit the harness was verified against.
 ensure_loops_image() {
     podman image exists "$LOOPS_IMAGE" && return 0
     src=interop/.loops-src
@@ -70,6 +73,7 @@ ensure_loops_image() {
     rm -rf "$src"
 }
 
+# The whole federating stack, initialised and seeded, with every API token in interop/.tokens.json. Safe to repeat.
 up() {
     interop/gen_env.sh
     ensure_loops_image
@@ -125,33 +129,34 @@ up() {
         "$token" "$pixelfed" "$loops" "$mia" > interop/.tokens.json
 }
 
-# The client-app harness (interop/apps/README.md): PieFed alone, the apps' seed, the emulator and the web apps, then the
-# app tests. The tests record what each app did; the verdict is interop.apps.matrix's, against interop/apps/matrix.json.
-# PieFed with nothing in it: its containers and the volumes of its database (tmpfs), Redis and folders made again. The
-# apps run starts from here every time, so nothing an earlier run, or another suite, left is in what its apps see
-# (owner ruling H1). The peers keep theirs: they meet a fresh PieFed after any reboot of the host too.
+# PieFed with nothing in it: removes its containers and the volumes of its database (tmpfs), Redis and folders. The apps
+# run starts from here every time, so nothing an earlier run, or another suite, left is in what its apps see. The
+# peers keep theirs: they meet a fresh PieFed after any reboot of the host too.
 fresh_piefed() {
     for service in piefed-web piefed-celery piefed-celery-background piefed-db piefed-redis; do
         podman rm -f "pyfedi-interop_${service}_1" > /dev/null 2>&1 || true   # podman-compose has no rm
     done
-    podman volume rm -f pyfedi-interop_piefed-media pyfedi-interop_piefed-tmp > /dev/null 2>&1 || true   # its project's
+    podman volume rm -f pyfedi-interop_piefed-media pyfedi-interop_piefed-tmp > /dev/null 2>&1 || true
 }
 
+# The client-app harness (interop/apps/README.md): a fresh PieFed, the web apps' tests, then the Android apps' on the
+# emulator. The tests record what each app did; the verdict is interop.apps.matrix's, against interop/apps/matrix.json,
+# so a failing test does not end the run. APPS_SURFACE=web or android runs that half alone, while a driver is written;
+# the gate then names the other half's apps as not run.
 apps() {
     fresh_piefed
     up_piefed
     $COMPOSE --profile apps build android-emulator apps-runner
-    # Phanpy publishes no image: build its newest release's static files into one (interop/apps/phanpy)
     phanpy_release=$(curl -fsS https://api.github.com/repos/cheeaun/phanpy/releases/latest \
         | python3 -c 'import json, sys; print(json.load(sys.stdin)["tag_name"])')
     $COMPOSE --profile apps build --build-arg "PHANPY_RELEASE=$phanpy_release" phanpy-web
     # shellcheck disable=SC2086
-    for image in $WEB_IMAGES; do podman pull -q "$image" > /dev/null; done   # the newest each project publishes
+    for image in $WEB_IMAGES; do podman pull -q "$image" > /dev/null; done
     # Caddy joins the emulator's offline network, which a stack started by `up` lacks until it is recreated (its CA
     # lives in the caddy-data volume, which stays)
     $COMPOSE --profile apps up -d --force-recreate --no-deps caddy
-    # The web apps first, with no emulator running: its boot and load slowed their pages past their waits in full runs,
-    # while the same apps passed every step run alone (2026-11-15). The last run's emulator is stopped before them.
+    # The web apps first, with no emulator running (the last run's is stopped): its boot and load slow their pages past
+    # their waits.
     $COMPOSE --profile apps stop android-emulator > /dev/null 2>&1 || true
     # recreated every run: a freshly pulled web image, and (below) an emulator wiped of the last run's apps and logins
     # shellcheck disable=SC2086
@@ -163,9 +168,6 @@ apps() {
         podman image inspect "$image" --format '{{index .RepoTags 0}} {{.Digest}} {{.Created}}'
     done > interop/apps/results/images.txt
     echo "phanpy $phanpy_release (the release's static build)" >> interop/apps/results/images.txt
-    # the tests' own failures are harness errors and show in their output; the matrix decides the run.
-    # APPS_SURFACE=web or android runs that half alone, while a driver is written (the gate then names the other
-    # half's apps as not run)
     if [ "${APPS_SURFACE:-all}" != android ]; then
         $COMPOSE --profile apps run --rm -e APPS_EXPLORE="${APPS_EXPLORE:-}" apps-runner python -m pytest -c interop/apps/pytest.ini \
             interop/apps/test_web_apps.py "$@" || true
@@ -185,28 +187,27 @@ apps() {
         || { $COMPOSE --profile apps logs --tail 50 android-emulator >&2; echo "run.sh: the emulator never got ready" >&2; return 1; }
     $COMPOSE --profile apps run --rm -e APPS_EXPLORE="${APPS_EXPLORE:-}" apps-runner python -m pytest -c interop/apps/pytest.ini \
         --ignore=interop/apps/test_web_apps.py interop/apps "$@" || true
-    # what the apps asked of PieFed that it does not serve (interop/apps/unserved.py)
     podman logs pyfedi-interop_piefed-web_1 > interop/apps/results/piefed-web.log 2>&1 || true
     python3 -m interop.apps.unserved < interop/apps/results/piefed-web.log > interop/apps/results/unserved.txt
     # on the host, not in a container: podman-compose's `run` loses the exit status, and the checker is standard library
     python3 -m interop.apps.matrix
 }
 
-# The Bluesky OAuth spike (connected accounts P0): a PLC directory, a PDS and the spike client, nothing else. The spike
+# The Bluesky OAuth spike: a PLC directory, a PDS and the spike client, nothing else. The spike
 # prints its findings and writes interop/spike_bluesky/report.json.
 bluesky_spike() {
     interop/gen_env.sh
-    $COMPOSE --profile apps build apps-runner   # the spike runs in the apps runner's image (httpx, Playwright, joserfc)
+    $COMPOSE --profile apps build apps-runner
     $COMPOSE --profile bluesky up -d --force-recreate --no-deps caddy
     start_plc
     $COMPOSE --profile bluesky run --rm --name bluesky-runner bluesky-runner python interop/spike_bluesky_oauth.py "$@"
 }
 
-# The ATProto P0 spike (spec 2026-11-23): the PLC directory, a PDS that requires invites, Jetstream over the PDS, and
+# The ATProto spike: the PLC directory, a PDS that requires invites, Jetstream over the PDS, and
 # interop/spike_atproto.py, which also serves the stand-in AppView. Writes interop/spike_atproto/report.json.
 atproto_spike() {
     interop/gen_env.sh
-    $COMPOSE --profile apps build apps-runner   # httpx and websockets
+    $COMPOSE --profile apps build apps-runner
     $COMPOSE --profile bluesky up -d --force-recreate --no-deps caddy
     export PDS_INVITE_REQUIRED=true
     start_plc
@@ -232,14 +233,14 @@ start_plc() {
     $COMPOSE --profile bluesky up -d --no-deps plc pds
 }
 
-# PieFed's Bluesky state for interop/bluesky (interop/bluesky/piefed_state.py): on for the run, off after
+# Switches PieFed's Bluesky state (interop/bluesky/piefed_state.py): `on` for interop/bluesky's run, `off` after it.
 bluesky_state() {
     { printf "from pyfedi import app\napp.app_context().push()\nSTATE = '%s'\n" "$1"; cat interop/bluesky/piefed_state.py; } \
         | $COMPOSE exec -T -e SSL_CERT_FILE=/tmp/harness-ca.crt piefed-web python -   # trust_ca.sh's bundle: it
     # exports it to the container's own process alone, and the off state asks the PDS to delete accounts
 }
 
-# Connected accounts P2, end to end: PieFed, the PLC directory and the PDS, then interop/bluesky in the Playwright
+# Bluesky end to end: PieFed, the PLC directory and the PDS, then interop/bluesky in the Playwright
 # runner. PieFed's Bluesky key is made once, in its own image (the host may have no cryptography), into .env.interop.
 bluesky() {
     interop/gen_env.sh
@@ -248,7 +249,7 @@ bluesky() {
         key=$(podman run --rm --entrypoint python localhost/piefed-interop:latest -c "$BLUESKY_KEY_PY")
         printf '# Bluesky (connected accounts)\nBLUESKY_OAUTH_KEY=%s\nBLUESKY_PLC_URL=https://plc.test\nBLUESKY_RESOLVER=https://pds.test\nBLUESKY_DEFAULT_SERVER=https://pds.test\n' "$key" >> interop/.env.interop
     fi
-    if ! grep -q '^ATPROTO_PDS_URL=' interop/.env.interop; then   # accounts PieFed makes on the PDS (ATProto P2)
+    if ! grep -q '^ATPROTO_PDS_URL=' interop/.env.interop; then
         admin=$(grep '^PDS_ADMIN_PASSWORD=' interop/.env.interop | cut -d= -f2-)
         printf '# Bluesky accounts made here: one place, so the second member waits\nATPROTO_PDS_URL=https://pds.test\nATPROTO_PDS_ADMIN_PASSWORD=%s\nATPROTO_MAX_ACCOUNTS=1\n' "$admin" >> interop/.env.interop
     fi
@@ -257,7 +258,7 @@ bluesky() {
     start_plc
     wait_http piefed-web https://plc.test/_health
     wait_http piefed-web https://pds.test/xrpc/_health
-    # Jetstream over the PDS, and PieFed's consumer of it (ATProto P3): a fresh one each run. Started before the tests,
+    # Jetstream over the PDS, and PieFed's consumer of it: a fresh one each run. Started before the tests,
     # since a container coming up changes the network under the browser (net::ERR_NETWORK_CHANGED)
     $COMPOSE --profile bluesky up -d --force-recreate --no-deps jetstream piefed-jetstream
     sleep 5

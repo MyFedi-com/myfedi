@@ -2,6 +2,7 @@
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/directory.html' import find with context %}
 {% from 'ui/modern/_components/settings.html' import section with context %}
+{# One table of blocklists. `about` is the id stem of the heading that labels it. -#}
 {% macro table(rows, about) -%}
 <div class="m-table-scroll" role="region" aria-labelledby="{{ about }}-heading" tabindex="0">
   <table class="m-table m-table-text">

@@ -1,4 +1,4 @@
-{#- post.post_check_ai and post.post_reply_check_ai: the AI detector's verdicts, checked by the route; every word
-    from the detector is escaped here. -#}
+{# post.post_check_ai and post.post_reply_check_ai: the AI detector's verdicts, checked by the route; every word from
+   the detector is escaped here. -#}
 {%- if blocked %}<div class="w-100 alert alert-success">Detection blocked</div>
 {%- else %}{% for v in verdicts %}<div class="w-100 {{ 'mb-0 mt-2 ' if reply }}alert {{ 'alert-warning' if v.ai else 'alert-success' }}">{% if v.label %}{{ v.label }}: {% endif %}{{ v.result|upper }}{% if v.offer_flag %} <a href="#" hx-post="/post/{{ post.id }}/set_ai">{{ _('Set AI flag on this post') }}</a>{% endif %}<br>{{ v.percent }}% confident</div>{% endfor %}{% endif %}

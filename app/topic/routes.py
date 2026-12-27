@@ -106,7 +106,7 @@ def show_topic(topic_path):
             filter(Community.id.not_in(blocked_communities(current_user.get_id()))).\
             filter(or_(Community.private == False, Community.id.in_(community_membership_private(current_user.get_id())))).\
             order_by(desc(Community.total_subscriptions_count))
-        topic_communities = without_local_only_actors(topic_communities, Community)   # logged out: none local-only
+        topic_communities = without_local_only_actors(topic_communities, Community)
 
         posts = None
         comments = None
@@ -231,7 +231,7 @@ def show_topic(topic_path):
 
 @bp.route('/topic/<path:topic_path>.rss', methods=['GET'])
 @refuse_if_private_instance
-@cache.cached(timeout=600, make_cache_key=storefront_query_cache_key)   # ?token= decides what is listed
+@cache.cached(timeout=600, make_cache_key=storefront_query_cache_key)  # ?token= decides what is listed
 @as_rss_reader
 def show_topic_rss(topic_path):
     topic_url_parts = topic_path.split('/')
@@ -252,7 +252,7 @@ def show_topic_rss(topic_path):
         post_ids = paginate_post_ids(post_ids, 0, page_length=50)
         posts = post_ids_to_models(post_ids, 'new').all()
 
-        server_url = storefront_url()   # the visitor's storefront
+        server_url = storefront_url()
         feed = RSSFeed(title = f'{topic.name} on {domain_site_name(current_storefront(), g.site)}',
                        link = f"{server_url}/topic/{last_topic_machine_name}",
                        description = ' ',
@@ -281,15 +281,15 @@ def topic_create_post(topic_name):
     if not topic:
         abort(404)
     communities = without_local_only_actors(Community.query.filter_by(topic_id=topic.id, banned=False),
-                                            Community).order_by(Community.title).all()   # none hidden here (F6)
+                                            Community).order_by(Community.title).all()
     child_topics = [topic.id for topic in Topic.query.filter(Topic.parent_id == topic.id).all()]
     sub_communities = without_local_only_actors(Community.query.filter_by(banned=False).filter(
         Community.topic_id.in_(child_topics)), Community).order_by(Community.title).all()
     community_id = request.form.get('community_id', type=int)
     if community_id:
-        # one hidden here is as one nobody holds, and its name never reaches the Location (follow-up F6)
+        # one hidden here is as one nobody holds, and its name never reaches the Location
         community = found_here(Community, community_id) or abort(404)
-        # 307 keeps the POST and its CSRF token: join_then_add is POST-only (D994)
+        # 307 keeps the POST and its CSRF token: join_then_add is POST-only
         return redirect(url_for('community.join_then_add', actor=community.link()), code=307)
     return render_template('topic/topic_create_post.html', communities=communities, sub_communities=sub_communities,
                            topic=topic,
@@ -298,7 +298,7 @@ def topic_create_post(topic_name):
 
 
 @bp.route('/topic/<int:topic_id>/notification', methods=['GET', 'POST'])
-@fragment_or_back(to_topic)   # modern UI: a plain form POST goes back to the page
+@fragment_or_back(to_topic)
 @login_required
 def topic_notification(topic_id: int):
     # Toggle whether the current user is subscribed to notifications about this community's posts or not
@@ -325,7 +325,7 @@ def suggest_topics():
     if not current_user.trustworthy():
         return redirect(url_for('topic.suggestion_denied'))
     if form.validate_on_submit():
-        # mail to the admins, not to an account: named by the primary domain (per-domain branding, spec §3.3)
+        # mail to the admins, not to an account, so it is named by the primary domain
         subject = _('New topic suggestion from %(site_name)s', site_name=mail_name())
         recipients = g.site.contact_email
         topic_name = form.topic_name.data

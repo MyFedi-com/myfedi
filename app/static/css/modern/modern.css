@@ -1,8 +1,8 @@
-/* The modern UI's stylesheet (modern UI spec §3.3, plan P0 task 5). No build step: the browser resolves the imports.
-   The first statement fixes the cascade layers' order for the page: whatever a later sheet puts in a layer, a later
-   layer wins, and `viewer`, the viewer's own settings, is last (MU5). `classic` is first, so Bootstrap and the
-   classic stylesheet, which load into it on compatibility-shell pages, lose to every modern rule. Every rule here is
-   in a layer (a test checks), so only the viewer's own unlayered CSS can beat them. */
+/* The modern UI's stylesheet. No build step: the browser resolves the imports. The first statement fixes the cascade
+   layers' order for the page: whatever a later sheet puts in a layer, a later layer wins, and `viewer`, the viewer's
+   own settings, is last. `classic` is first, so Bootstrap and the classic stylesheet, which load into it on
+   compatibility-shell pages, lose to every modern rule. Every rule here is in a layer (a test checks), so only the
+   viewer's own unlayered CSS can beat them. */
 @layer classic, reset, tokens.default, tokens.domain, tokens.context, tokens.user, base, components, utilities, viewer;
 
 @import url("reset.css") layer(reset);

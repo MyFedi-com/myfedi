@@ -1,4 +1,4 @@
-{#- The classic reaction picker's search results (user.emoji_search; spec 2026-12-10-favourite-emoji): buttons the
-    picker's delegated click handler sends as a reaction. -#}
+{# The classic reaction picker's search results (user.emoji_search): buttons the picker's delegated click handler
+   sends as a reaction. -#}
 {%- for emoji in results %}<button type="button" class="emoji-item" data-emoji="{{ emoji.token }}" title="{{ emoji.token }}"><img class="emoji-picker-img" src="{{ emoji.url }}" alt="{{ emoji.token }}" loading="lazy" referrerpolicy="no-referrer"></button>{% endfor -%}
 {%- if query and not results %}<p class="text-muted small emoji-search-empty">{{ _('No emoji match “%(query)s”.', query=query) }}</p>{% endif -%}

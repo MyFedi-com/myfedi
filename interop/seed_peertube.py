@@ -9,6 +9,7 @@ client = http.get('/oauth-clients/local').raise_for_status().json()
 
 
 def token(username, password):
+    """An API access token for a user, by the password grant of PeerTube's own local OAuth client."""
     form = {'client_id': client['client_id'], 'client_secret': client['client_secret'], 'grant_type': 'password',
             'username': username, 'password': password}
     return http.post('/users/token', data=form).raise_for_status().json()['access_token']

@@ -1,3 +1,4 @@
-{#- Leave a blocklist. Takes `blocklist`. -#}
+{#- Leave a blocklist: the subscribe button's twin, included by the same pages, and what subscribing answers htmx with
+    (blocklist.blocklist_subscribe). Takes `blocklist`. -#}
 {% from 'ui/modern/_components/settings.html' import send with context %}
 {{ send(url_for('blocklist.blocklist_unsubscribe', actor=blocklist.link()), _('Unsubscribe'), about=blocklist.display_name()) }}

@@ -48,10 +48,12 @@ RESULTS = HERE / 'results'
 
 
 def load_matrix(path: Path = MATRIX) -> dict[str, dict]:
+    """The apps of matrix.json, by name."""
     return json.loads(path.read_text())['apps']
 
 
 def load_features(path: Path = FEATURES) -> dict:
+    """The catalog, features.json."""
     return json.loads(path.read_text())
 
 
@@ -62,10 +64,12 @@ def family_of(app: dict) -> str:
 
 
 def steps_of(features: dict, app: dict) -> list[dict]:
+    """The steps the app is driven through, in order."""
     return features['families'].get(family_of(app), {}).get('steps', [])
 
 
 def step_ids(features: dict, app: dict) -> list[str]:
+    """Their ids."""
     return [step['id'] for step in steps_of(features, app)]
 
 
@@ -121,7 +125,7 @@ def expectations(features: dict, app: dict) -> dict[str, dict]:
         sid = step['id']
         unmet = [need for need in step.get('needs', []) if resolved[need]['outcome'] != 'passed']
         absent = [need for need in unmet if resolved[need]['outcome'] == 'inapplicable']
-        if absent:   # what the app has no such thing for, it cannot do either
+        if absent:
             resolved[sid] = {'outcome': 'inapplicable', 'reason': resolved[absent[0]]['reason']}
         elif unmet:
             resolved[sid] = {'outcome': 'blocked', 'reason': f'needs {", ".join(unmet)}'}
@@ -131,6 +135,7 @@ def expectations(features: dict, app: dict) -> dict[str, dict]:
 
 
 def expectation(features: dict, app: dict, step: str) -> dict:
+    """One step's expected outcome and reason."""
     return expectations(features, app)[step]
 
 
@@ -140,6 +145,7 @@ def untried(features: dict, app: dict) -> dict[str, dict]:
 
 
 def check_app(features: dict, name: str, app: dict) -> list[str]:
+    """What is wrong with one app's entry in matrix.json."""
     problems = []
     family = family_of(app)
     if family not in features.get('families', {}):
@@ -179,6 +185,7 @@ def record(app: str, step: str, outcome: Outcome, detail: str = '', version: str
 
 
 def collect(results_dir: Path = RESULTS) -> tuple[dict[str, dict], list[str]]:
+    """The results of a run, by app, and the files there that are no result."""
     results, problems = {}, []
     for path in sorted(results_dir.glob('*.json')) if results_dir.is_dir() else []:
         try:
@@ -190,6 +197,8 @@ def collect(results_dir: Path = RESULTS) -> tuple[dict[str, dict], list[str]]:
 
 
 def compare(matrix: dict[str, dict], results: dict[str, dict], features: dict) -> list[str]:
+    """Every difference between what the run did and what matrix.json says, plus what is malformed in either file. An
+    empty list passes the gate."""
     problems = check_catalog(features)
     for name, app in matrix.items():
         app_problems = check_app(features, name, app)
@@ -243,6 +252,8 @@ def summary(matrix: dict[str, dict], results: dict[str, dict], features: dict) -
 
 
 def main(argv: list[str]) -> int:
+    """The gate: print the problems and the retried apps, write summary.md, and return the exit code. An argument names
+    another results folder."""
     results_dir = Path(argv[0]) if argv else RESULTS
     matrix, features = load_matrix(), load_features()
     results, problems = collect(results_dir)
@@ -252,7 +263,7 @@ def main(argv: list[str]) -> int:
     for problem in problems:
         print(problem)
     for name, result in sorted(results.items()):
-        if result.get('retried'):   # passed the second time: shown, not a problem (steps.run)
+        if result.get('retried'):
             first = '; '.join(f'{step}: {detail}' for step, detail in sorted(result['retried'].items()))
             outcome = 'retried' if any(problem.startswith(f'{name}/') for problem in problems) else 'passed on retry'
             print(f'{name}: {outcome}; first try: {first}'[:400])

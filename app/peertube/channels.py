@@ -1,9 +1,8 @@
-"""A person's channels from PeerTube's app (spec 2026-11-30-peertube-pixelfed-completion §3.1, §3.2, O2). A channel is
-a community (V2), made as a video community and edited through the alpha API's code with its rules (its moderators
-edit it), and deleted through the shared delete (its owner).
+"""A person's channels from PeerTube's app. A channel is a community, made as a video community and edited through the
+alpha API's code with its rules (its moderators edit it), and deleted through the shared delete (its owner).
 
-Its collaborators are its moderators other than its owner, read-only: moderators are appointed on the web. Its
-followers are its members, listed to its moderators alone.
+Its collaborators are its moderators other than its owner, read-only: moderators are appointed on the web. Its followers
+are its members, listed to its moderators alone.
 """
 from flask import g, jsonify, request
 from sqlalchemy import desc
@@ -23,12 +22,13 @@ from app.peertube.entities import not_found, problem
 from app.shared import community as shared_community
 from app.utils import Authorised, can_moderate
 
-MAX_DISPLAY_NAME, MAX_DESCRIPTION = 120, 1000   # PeerTube's own limits on a channel's
+MAX_DISPLAY_NAME, MAX_DESCRIPTION = 120, 1000   # PeerTube's own limits
 IMAGES = {'avatar': ('icon_url', 'avatarfile', 'avatars'), 'banner': ('banner_url', 'bannerfile', 'banners')}
 ACCEPTED = {'id': 2, 'label': 'Accepted'}
 
 
 def _fields() -> dict:
+    """The request's JSON object, or its form when it sent none."""
     fields = request.get_json(silent=True)
     return fields if isinstance(fields, dict) else request.form.to_dict()
 
@@ -57,6 +57,7 @@ def list_channels():
 @bp.route('/api/v1/video-channels', methods=['POST'])
 @signed_in('write')
 def create_channel():
+    """Make a video community, under the alpha API's rules and shared rate limit."""
     fields = _fields()
     try:
         name = _text(fields, 'name', 50)
@@ -70,7 +71,7 @@ def create_channel():
         try:
             made = post_community(Authorised(g.oauth_user), {'name': name, 'title': title, 'description': description,
                                                              'kind': COMMUNITY_KIND_VIDEO_CHANNEL})
-        except Exception as error:   # the shared create's refusals: a taken name, a restricted site, a new account
+        except Exception as error:
             return failure(error)
     return jsonify({'videoChannel': {'id': made['community_view']['community']['id']}})
 
@@ -86,9 +87,10 @@ def _moderated(handle: str):
 
 
 def _edit(community: Community, data: dict):
+    """Edit the community through the alpha API's code; None, or the refusal's answer."""
     try:
         put_community(Authorised(g.oauth_user), {'community_id': community.id, **data})
-    except Exception as error:   # the shared edit's refusals: text that is the moderators' own, a bad image
+    except Exception as error:
         return failure(error)
     return None
 
@@ -115,12 +117,13 @@ def update_channel(handle):
 @bp.route('/api/v1/video-channels/<handle>', methods=['DELETE'])
 @signed_in('write')
 def delete_channel(handle):
+    """Delete the community through the shared delete, which only its owner may do."""
     community = find_community(handle)
     if community is None:
         return not_found()
     try:
         shared_community.delete_community(community.id, SRC_API, Authorised(g.oauth_user))
-    except Exception as error:   # not its owner (incorrect_login), or a community of another server
+    except Exception as error:
         if str(error) == 'incorrect_login':
             return problem(403, 'forbidden', 'Only the owner of a channel can delete it')
         return failure(error)
@@ -130,6 +133,7 @@ def delete_channel(handle):
 @bp.route('/api/v1/video-channels/<handle>/<any(avatar, banner):image>/pick', methods=['POST'])
 @signed_in('write')
 def pick_channel_image(handle, image):
+    """Set the avatar or banner from an upload, under the alpha API's upload limit."""
     column, field, answer = IMAGES[image]
     community, refusal = _moderated(handle)
     if refusal is not None:
@@ -140,7 +144,7 @@ def pick_channel_image(handle, image):
     with limiter.shared_limit(UPLOAD_LIMIT, scope=UPLOAD_SCOPE, exempt_when=is_trusted_request):
         try:
             url = post_upload_image(Authorised(g.oauth_user), upload)['url']
-        except Exception as error:   # not an image
+        except Exception as error:
             return failure(error)
     refused = _edit(community, {column: url})
     if refused is not None:
@@ -153,6 +157,7 @@ def pick_channel_image(handle, image):
 @bp.route('/api/v1/video-channels/<handle>/<any(avatar, banner):image>', methods=['DELETE'])
 @signed_in('write')
 def delete_channel_image(handle, image):
+    """Remove the avatar or banner."""
     community, refusal = _moderated(handle)
     if refusal is not None:
         return refusal
@@ -160,6 +165,7 @@ def delete_channel_image(handle, image):
 
 
 def _collaborator(member: CommunityMember) -> dict:
+    """A moderator as PeerTube's accepted collaborator."""
     person = db.session.get(User, member.user_id)
     when = entities.timestamp(member.created_at or entities.EPOCH)
     return {'id': person.id, 'account': entities.account(person), 'state': ACCEPTED, 'createdAt': when,
@@ -184,6 +190,7 @@ def channel_collaborators(handle):
 @bp.route('/api/v1/video-channels/<handle>/collaborators/invite', methods=['POST'])
 @signed_in('write')
 def invite_collaborator(handle):
+    """Always refused: moderators are appointed on the web."""
     community, refusal = _moderated(handle)
     return refusal or problem(403, 'forbidden', "A channel's moderators are appointed on the web here")
 
@@ -192,12 +199,14 @@ def invite_collaborator(handle):
           methods=['POST'])
 @signed_in('write')
 def answer_collaboration(handle, collaborator_id, answer):
-    return not_found()   # no invitation is ever pending here
+    """Always 404: no invitation is ever pending."""
+    return not_found()
 
 
 @bp.route('/api/v1/video-channels/<handle>/collaborators/<int:collaborator_id>', methods=['DELETE'])
 @signed_in('write')
 def remove_collaborator(handle, collaborator_id):
+    """Always refused: moderators are removed on the web."""
     community, refusal = _moderated(handle)
     return refusal or problem(403, 'forbidden', "A channel's moderators are removed on the web here")
 
@@ -211,6 +220,7 @@ def channel_activities(handle):
 
 
 def _follow(member: CommunityMember) -> dict:
+    """A membership as PeerTube's follow of the channel."""
     person = db.session.get(User, member.user_id)
     community = db.session.get(Community, member.community_id)
     when = entities.timestamp(member.created_at or entities.EPOCH)

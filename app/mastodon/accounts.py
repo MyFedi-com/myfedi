@@ -1,11 +1,6 @@
 """A person's own account from a Mastodon app beyond update_credentials (app.mastodon.routes): signing up, the emailed
-check sent again, the profile, private notes on others, the accounts featured on it (R7), and OpenID Connect's
-userinfo. Each runs through what the web's pages run, with their checks.
-
-Signing up follows the web form's rules (app.auth.util.register_user_from_api). A token is issued only for an account
-that may act at once; one that must confirm its address or wait for an admin is made and answered 403 with Mastodon's
-reason. Every token checks the same again when used (app.oauth_server.tokens.usable_user).
-"""
+check sent again, the profile, private notes on others, the accounts featured on it, and OpenID Connect's userinfo. Each
+runs through what the web's pages run, with their checks."""
 import time
 
 from flask import g, jsonify, request
@@ -31,28 +26,33 @@ from app.user.profile_images import remove_avatar_of, remove_cover_of
 from app.user.utils import insert_or_update_user_note
 from app.utils import user_notes
 
-REGISTER_LIMIT = '300 per day;10 per 5 minutes'   # the web form's (app.auth.routes.register), a bucket of its own
-CONFIRMATION_LIMIT = '300 per day;10 per 5 minutes'   # the web's resend page (app.auth.routes.resend_email)
+REGISTER_LIMIT = '300 per day;10 per 5 minutes'
+CONFIRMATION_LIMIT = '300 per day;10 per 5 minutes'
 MAX_NOTE = 2000
 
 
 def _not_found():
+    """Mastodon's 404 answer."""
     return jsonify({'error': 'Record not found'}), 404
 
 
 def _fields() -> dict:
+    """The request's JSON body or form; empty for anything else."""
     body = request.get_json(silent=True) if request.is_json else request.form
     return body if isinstance(body, dict) else {}
 
 
 def _truthy(value) -> bool:
+    """Whether a field's value means yes, as Mastodon's forms write it."""
     return value is True or str(value).lower() in ('1', 'true', 'on')
 
 
 @bp.route('/api/v1/accounts', methods=['POST'])
 @require_oauth('write:accounts', user_required=False, public=True)
 def register():
-    """Mastodon's sign-up, with the app's own token (as on the web, someone signed in does not sign up again)."""
+    """Mastodon's sign-up, with the app's own token; as on the web, someone signed in does not sign up again. It follows
+    the web form's rules (app.auth.util.register_user_from_api). A token is issued only for an account that may act at
+    once; one that must confirm its address or wait for an admin is made and answered 403 with Mastodon's reason."""
     if g.oauth_user is not None:
         return jsonify({'error': 'This method requires an app token'}), 403
     fields = _fields()
@@ -65,10 +65,9 @@ def register():
     with limiter.limit(REGISTER_LIMIT, scope='mastodon-register', exempt_when=is_trusted_request):
         try:
             user, _answer, usable = register_user_from_api(data)
-        except Exception as error:   # the web form's refusals, each a bare Exception carrying its reason
+        except Exception as error:  # register_user_from_api raises a bare Exception for each of the web form's refusals
             return failure(error)
     if not usable:
-        # made, but not yet able to sign in: no token, and Mastodon's own words for why its login would be refused
         if not user.verified:
             reason = 'Your login is missing a confirmed e-mail address'
         elif user.banned:
@@ -120,6 +119,7 @@ def resend_confirmation():
 
 
 def _profile(user: User) -> dict:
+    """Mastodon's Profile of the account, as its owner edits it."""
     avatar, header = absolute(user.avatar_image()), absolute(user.cover_image())
     return {'id': str(user.id), 'display_name': user.title or '', 'note': user.about or '',
             'fields': [{'name': field.label, 'value': field.text} for field in user.extra_fields],
@@ -133,10 +133,10 @@ def _profile(user: User) -> dict:
 @bp.route('/api/v1/profile')
 @require_oauth('read:accounts')
 def profile():
+    """The person's own profile."""
     return jsonify(_profile(g.oauth_user))
 
 
-# What a profile of Mastodon's has and PieFed's does not, with the one value PieFed's always has
 _FIXED = {'avatar_description': '', 'header_description': '', 'show_media': True, 'show_media_replies': True,
           'show_featured': True}
 
@@ -144,8 +144,9 @@ _FIXED = {'avatar_description': '', 'header_description': '', 'show_media': True
 @bp.route('/api/v1/profile', methods=['PATCH'])
 @require_oauth('write:accounts')
 def update_profile():
-    """update_credentials' fields (app.mastodon.routes.apply_profile). Asking for what PieFed's profile cannot be
-    (image descriptions, hidden media tabs, attribution domains) is refused before anything changes."""
+    """update_credentials' fields (app.mastodon.routes.apply_profile). Asking for what PieFed's profile cannot be (image
+    descriptions, hidden media tabs, attribution domains) is refused before anything changes: _FIXED holds the one value
+    PieFed's profile always has for each such field."""
     fields = profile_fields()
     if fields is not None:
         for name, value in _FIXED.items():
@@ -162,6 +163,7 @@ def update_profile():
 @bp.route('/api/v1/profile/avatar', methods=['DELETE'])
 @require_oauth('write:accounts')
 def delete_profile_avatar():
+    """Removes the person's avatar."""
     remove_avatar_of(g.oauth_user)
     return jsonify(_profile(g.oauth_user))
 
@@ -169,6 +171,7 @@ def delete_profile_avatar():
 @bp.route('/api/v1/profile/header', methods=['DELETE'])
 @require_oauth('write:accounts')
 def delete_profile_header():
+    """Removes the person's cover."""
     remove_cover_of(g.oauth_user)
     return jsonify(_profile(g.oauth_user))
 
@@ -198,8 +201,8 @@ ENDORSE_REFUSALS = {'not_following': 'You must be following this account to endo
 @bp.route('/api/v1/accounts/<int:account_id>/pin', methods=['POST'])
 @require_oauth('write:accounts')
 def endorse(account_id):
-    """R7: the account featured on the person's profile, while they follow it (app.shared.featured); the
-    Relationship."""
+    """Features the account on the person's profile, which they may do only while they follow it (app.shared.featured).
+    Answers the Relationship."""
     person = _person(account_id)
     if person is None:
         return _not_found()
@@ -214,6 +217,7 @@ def endorse(account_id):
 @bp.route('/api/v1/accounts/<int:account_id>/unpin', methods=['POST'])
 @require_oauth('write:accounts')
 def unendorse(account_id):
+    """Takes the account off the person's profile."""
     person = _person(account_id)
     if person is None:
         return _not_found()
@@ -224,7 +228,7 @@ def unendorse(account_id):
 @bp.route('/api/v1/accounts/<int:account_id>/lists')
 @require_oauth('read:lists')
 def account_lists(account_id):
-    """A list here is a community the viewer joined (ruling M2), which holds no accounts: no list holds this one."""
+    """Always empty: a list here is a community the viewer joined, which holds no accounts: no list holds this one."""
     return jsonify([]) if _person(account_id) is not None else _not_found()
 
 

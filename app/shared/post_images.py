@@ -20,8 +20,11 @@ from app.utils import ensure_directory_exists, get_request, get_task_session, gi
 from app.capped_fetch import MEDIA_MAX_SECONDS, REMOTE_IMAGE_MAX_BYTES
 
 
-# Save two different versions of a File, after downloading it from file.source_url. Set a width parameter to None to avoid generating one of that size
 def make_image_sizes(file_id, thumbnail_width=50, medium_width=120, directory='posts', toxic_community=False):
+    """Download a File's `source_url` and save our own medium and thumbnail copies of it. Set a width to None to make
+    none of that size. In debug mode it runs at once; otherwise a task does it after a few random seconds, so that
+    servers do not all ask the origin in the same second. `toxic_community` turns on the check for imageboard
+    screenshots."""
     if current_app.debug:
         make_image_sizes_async(file_id, thumbnail_width, medium_width, directory, toxic_community)
     else:
@@ -47,6 +50,7 @@ def make_image_sizes_async(file_id, thumbnail_width, medium_width, directory, to
 
 
 def _note_no_local_copy(file_id) -> None:
+    """Mark a remote image of which no copy was saved. One that has a copy is left alone."""
     session = get_task_session()
     try:
         session.execute(text('UPDATE "file" SET local_copy_failed = true WHERE id = :file_id AND source_url IS NOT NULL '
@@ -57,6 +61,12 @@ def _note_no_local_copy(file_id) -> None:
 
 
 def _make_image_sizes(file_id, thumbnail_width, medium_width, directory, toxic_community):
+    """The work of make_image_sizes_async: SKIPPED for an image left as it is, else None whether or not copies were made
+    (the caller asks the row).
+
+    A picture made by AI, by its C2PA record, marks its post. Copies carry no metadata, go to S3 when it is configured,
+    and keep the original's format for community and user pictures.
+    """
     with current_app.app_context():
         original_directory = directory
         session = get_task_session()
@@ -64,7 +74,7 @@ def _make_image_sizes(file_id, thumbnail_width, medium_width, directory, toxic_c
             with patch_db_session(session):
                 file: File = session.get(File, file_id)
                 if file and file.source_url:
-                    if file.source_url.endswith('.gif'):    # don't resize gifs, it breaks their animation (an avif is resized: v1.9.3's skip would keep its EXIF and skip the checks below)
+                    if file.source_url.endswith('.gif'):    # resizing breaks a gif's animation
                         return SKIPPED
                     try:
                         # a Celery task, off the request and inbox paths: a lost thumbnail is permanent, so retry
@@ -75,8 +85,8 @@ def _make_image_sizes(file_id, thumbnail_width, medium_width, directory, toxic_c
                     else:
                         if (source_image_response.status_code == 404 or source_image_response.status_code == 500) and '/api/v3/image_proxy' in file.source_url:
                             source_image_response.close()
-                            # Lemmy failed to retrieve the image but we might have better luck. Example source_url: https://slrpnk.net/api/v3/image_proxy?url=https%3A%2F%2Fi.guim.co.uk%2Fimg%2Fmedia%2F24e87cb4d730141848c339b3b862691ca536fb26%2F0_164_3385_2031%2Fmaster%2F3385.jpg%3Fwidth%3D1200%26height%3D630%26quality%3D85%26auto%3Dformat%26fit%3Dcrop%26overlay-align%3Dbottom%252Cleft%26overlay-width%3D100p%26overlay-base64%3DL2ltZy9zdGF0aWMvb3ZlcmxheXMvdGctZGVmYXVsdC5wbmc%26enable%3Dupscale%26s%3D0ec9d25a8cb5db9420471054e26cfa63
-                            # The un-proxied image url is the query parameter called 'url'
+                            # Lemmy failed to retrieve the image, but we might have better luck with the original, whose
+                            # url is the proxy's `url` parameter
                             parsed_url = urlparse(file.source_url)
                             query_params = parse_qs(parsed_url.query)
                             if 'url' in query_params:
@@ -92,7 +102,6 @@ def _make_image_sizes(file_id, thumbnail_width, medium_width, directory, toxic_c
                                     source_image = source_image_response.content
                                     source_image_response.close()
 
-                                    # detect AI image posts
                                     if directory == 'posts':
                                         if ai_image := inspect_image_c2pa(source_image, content_type):
                                             if ai_image['c2pa']['ai_generated']:
@@ -100,36 +109,29 @@ def _make_image_sizes(file_id, thumbnail_width, medium_width, directory, toxic_c
                                                     'file_id': file.id
                                                 })
 
-                                    # content type headers often are just 'image/jpeg' but sometimes 'image/jpeg;charset=utf8'
-
-                                    # Remove ;charset=whatever
                                     main_part = content_type.split(';')[0]
 
-                                    # Split the main part on the '/' character and take the second part
                                     file_ext = '.' + main_part.split('/')[1].lower()
-                                    file_ext = file_ext.strip()  # just to be sure
+                                    file_ext = file_ext.strip()
 
                                     if file_ext == '.jpeg':
                                         file_ext = '.jpg'
                                     elif file_ext == '.svg+xml':
-                                        return SKIPPED  # no need to resize SVG images
+                                        return SKIPPED
                                     elif file_ext == '.octet-stream':
                                         file_ext = '.avif'
 
                                     new_filename = gibberish(15)
 
-                                    # set up the storage directory
                                     if store_files_in_s3():
                                         directory = 'app/static/tmp'
                                     else:
                                         directory = f'app/static/media/{directory}/' + new_filename[0:2] + '/' + new_filename[2:4]
                                     ensure_directory_exists(directory)
 
-                                    # file path and names to store the resized images on disk
                                     final_place = os.path.join(directory, new_filename + file_ext)
                                     final_place_thumbnail = os.path.join(directory, new_filename + '_thumbnail.webp')
 
-                                    # Load image data into Pillow
                                     image = Image.open(BytesIO(source_image))
                                     refuse_over_remote_thumbnail_cap(image)
                                     image = ImageOps.exif_transpose(image)
@@ -138,10 +140,7 @@ def _make_image_sizes(file_id, thumbnail_width, medium_width, directory, toxic_c
                                     boto3_session = None
                                     s3 = None
 
-                                    # Use environment variables to determine medium and thumbnail format and quality.
-                                    # But for communities and users directories, preserve original file type.
                                     if original_directory in ['communities', 'users']:
-                                        # Preserve original format by using the file extension
                                         if file_ext.lower() in ['.jpg', '.jpeg']:
                                             medium_image_format = 'JPEG'
                                             thumbnail_image_format = 'JPEG'
@@ -155,7 +154,6 @@ def _make_image_sizes(file_id, thumbnail_width, medium_width, directory, toxic_c
                                             medium_image_format = 'AVIF'
                                             thumbnail_image_format = 'AVIF'
                                         else:
-                                            # Default to PNG for other formats
                                             medium_image_format = 'PNG'
                                             thumbnail_image_format = 'PNG'
                                     else:
@@ -164,10 +162,9 @@ def _make_image_sizes(file_id, thumbnail_width, medium_width, directory, toxic_c
                                     medium_image_quality = current_app.config['MEDIA_IMAGE_MEDIUM_QUALITY']
                                     thumbnail_image_quality = current_app.config['MEDIA_IMAGE_THUMBNAIL_QUALITY']
 
-                                    final_ext = file_ext.lower()  # track file extension for conversion
+                                    final_ext = file_ext.lower()
                                     thumbnail_ext = file_ext.lower()
 
-                                    # Resize the image to medium
                                     if medium_width:
                                         # Always set, as it is read below: an image narrower than `medium_width` takes
                                         # neither arm.
@@ -213,11 +210,10 @@ def _make_image_sizes(file_id, thumbnail_width, medium_width, directory, toxic_c
                                                           '/' + new_filename + final_ext
 
                                         file.file_path = final_place
-                                        file.file_written_by_us = True   # our resizer wrote it (follow-up F3)
+                                        file.file_written_by_us = True
                                         file.width = medium_image.width
                                         file.height = medium_image.height
 
-                                    # Resize the image to a thumbnail (webp)
                                     if thumbnail_width:
                                         thumbnail_image = image.copy()
                                         if thumbnail_image_format == 'JPEG':
@@ -261,8 +257,7 @@ def _make_image_sizes(file_id, thumbnail_width, medium_width, directory, toxic_c
                                             final_place_thumbnail = f"https://{current_app.config['S3_PUBLIC_URL']}/{original_directory}/{new_filename[0:2]}/{new_filename[2:4]}" + \
                                                                     '/' + new_filename + '_thumbnail' + thumbnail_ext
                                         file.thumbnail_path = final_place_thumbnail
-                                        file.thumbnail_written_by_us = True   # our thumbnailer wrote it (follow-up F3)
-                                        # The thumbnail's own size, not the source image's.
+                                        file.thumbnail_written_by_us = True
                                         file.thumbnail_width = thumbnail_image.width
                                         file.thumbnail_height = thumbnail_image.height
 
@@ -270,7 +265,6 @@ def _make_image_sizes(file_id, thumbnail_width, medium_width, directory, toxic_c
                                         s3.close()
                                     session.commit()
 
-                                    # Alert regarding fascist meme content: when any domain's admins asked for it
                                     if any_domain('enable_chan_image_filter') and toxic_community and img_width < 2000:  # images > 2000px tend to be real photos instead of 4chan screenshots.
                                         if os.environ.get('ALLOW_4CHAN', None) is None:
                                             if current_app.config['CHAN_DETECTION_ENDPOINT'] == '':

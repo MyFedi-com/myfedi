@@ -16,7 +16,7 @@ from app.storefront_links import canonicalise_text
 from app.utils import shorten_string, markdown_to_html, publish_sse_event, recipients_for
 
 
-MAX_MESSAGE_PICTURES = 4   # /api/v2.1/config's direct_messages.max_media_attachments says so too
+MAX_MESSAGE_PICTURES = 4  # also told to clients in /api/v2.1/config's direct_messages.max_media_attachments
 
 
 def attach_files(reply: ChatMessage, files: list | None) -> None:
@@ -32,8 +32,9 @@ def attach_files(reply: ChatMessage, files: list | None) -> None:
 
 
 def incoming_pictures(attachment) -> list[File]:
-    """An incoming message's image attachments (W1.4b2) as new Files naming them by address, with their alt text:
-    at most MAX_MESSAGE_PICTURES, over https only, and never an address of ours. Nothing is fetched here."""
+    """An incoming message's image attachments as new Files naming them by address, with their alt text: at most
+    MAX_MESSAGE_PICTURES, over https only, and never an address of ours, which would be shown as our own upload. Nothing
+    is fetched here."""
     items = attachment if isinstance(attachment, list) else [attachment] if isinstance(attachment, dict) else []
     pictures = []
     for item in items:
@@ -45,7 +46,7 @@ def incoming_pictures(attachment) -> list[File]:
         url = item.get('url')
         url = url.get('href') if isinstance(url, dict) else url
         if not isinstance(url, str) or not url.startswith('https://') or len(url) > 1024 or is_hosted_url(url):
-            continue   # a peer names its own pictures, never an address of ours (it would be shown as ours)
+            continue
         pictures.append(File(source_url=url, alt_text=storable_alt_text(item.get('name'))))
         if len(pictures) == MAX_MESSAGE_PICTURES:
             break
@@ -53,7 +54,8 @@ def incoming_pictures(attachment) -> list[File]:
 
 
 def message_attachments(reply: ChatMessage) -> list[dict]:
-    """A message's pictures as the object's attachment, one Document each, as a post's pictures go (W1.4b2)."""
+    """A message's pictures as the `attachment` of its ActivityPub object: one Document each, as a post's pictures go.
+    """
     return [image_document(file, owner_base(reply.sender)) for file in reply.files if file.source_url]
 
 
@@ -77,9 +79,10 @@ def pm_warnings(user: User, recipients) -> list:
 
 def send_message(message: str, conversation_id: int, user: User = current_user, src=SRC_WEB,
                  files: list | None = None) -> ChatMessage:
-    """`files`: the message's pictures, in order (W1.4b2), already the sender's uploads."""
+    """`files`: the message's pictures, in order, already the sender's uploads."""
     conversation = db.session.get(Conversation, conversation_id)
-    base = owner_base(user)   # stored and federated: a local-only host's link names the sender's federating base
+    # stored and federated, so the sender's federating base: a local-only host's link must not leave it
+    base = owner_base(user)
     message = canonicalise_text(message, base)
     reply = ChatMessage(sender_id=user.id, conversation_id=conversation.id,
                         body=message, body_html=markdown_to_html(message, link_base=base))
@@ -91,11 +94,11 @@ def send_message(message: str, conversation_id: int, user: User = current_user, 
     for recipient in conversation.members:
         if recipient.id != user.id:
             reply.recipient_id = recipient.id
-            reply.ap_id = f"{owner_base(reply)}/private_message/{reply.id}"   # the sender's domain (plan C3)
+            reply.ap_id = f"{owner_base(reply)}/private_message/{reply.id}"
             db.session.commit()
             if recipient.is_local():
                 publish_sse_event(f"messages:{recipient.id}", json.dumps({'conversation': conversation.id}))
-                if not membership.notifies(conversation.id, recipient.id):   # a request of theirs, or muted
+                if not membership.notifies(conversation.id, recipient.id):
                     continue
 
                 # Notify local recipient
@@ -154,8 +157,8 @@ def send_message(message: str, conversation_id: int, user: User = current_user, 
 
 
 def chat_message_ap_object(reply: ChatMessage, recipient: User) -> dict:
-    """The ActivityPub object a DM is federated as in an Update: update_message pushes it and /private_message/<id>
-    serves it (S3.5). send_message builds its own for the original Create."""
+    """The ActivityPub object a message is federated as in an Update: update_message pushes it and /private_message/<id>
+    serves it. send_message builds its own for the original Create."""
     ap_type = "ChatMessage" if recipient.instance.software in ("lemmy", "mbin") else "Note"
     obj = {
         "attributedTo": reply.sender.public_url(),
@@ -183,12 +186,12 @@ def chat_message_ap_object(reply: ChatMessage, recipient: User) -> dict:
 def update_message(reply: ChatMessage):
     user = reply.sender
     recipient = db.session.get(User, reply.recipient_id) if reply.recipient_id else None
-    if recipient is None:  # D761: recipient_id is nullable; nobody to tell
+    if recipient is None:
         return
     conversation_id = reply.conversation_id
 
     if recipient.is_local():
-        if not membership.notifies(conversation_id, recipient.id):   # a request of theirs, or muted: as send_message
+        if not membership.notifies(conversation_id, recipient.id):
             return
         # Notify local recipient
         targets_data = {'gen': '0', 'conversation_id': conversation_id, 'message_id': reply.id}
@@ -209,8 +212,6 @@ def update_message(reply: ChatMessage):
             "id": activity_id('update', user),
             "object": {**chat_message_ap_object(reply, recipient), "updated": utc_z(reply.edited_at)},
             "to": [recipient.public_url()],
-            # an edit is an Update, as app/shared/tasks/notes.py:187 and
-            # app/shared/tasks/pages.py:252 both have it
             "type": "Update"
         }
         send_post_request(recipient.ap_inbox_url, reply_json, user.private_key,
@@ -220,9 +221,8 @@ def update_message(reply: ChatMessage):
 def report_conversation(conversation: Conversation, reporter: User, reasons: str, description: str,
                         forward: bool) -> Report:
     """A report of `conversation` by `reporter`, one of its members, to the site's user administrators. `forward` also
-    flags the reported member's own messages to their server (D761)."""
+    flags the reported member's own messages to their server."""
     targets_data = {'gen': '0', 'suspect_conversation_id': conversation.id, 'reporter_id': reporter.id}
-    # D761: the source is the reported member's instance -- the member who is not the reporter -- None-safe
     reported = next((member for member in sorted(conversation.members, key=lambda m: m.id)
                      if member.id != reporter.id), None)
     report = Report(reasons=reasons, description=description, type=REPORT_TYPE_MESSAGE, reporter_id=reporter.id,
@@ -232,7 +232,7 @@ def report_conversation(conversation: Conversation, reporter: User, reasons: str
     db.session.commit()  # Need to commit to get an id
 
     report.targets = {**targets_data, 'report_id': report.id}
-    for admin in recipients_for('administer all users'):   # a conversation has no domain
+    for admin in recipients_for('administer all users'):
         db.session.add(Notification(title='Reported conversation with user', url='/admin/reports', user_id=admin.id,
                                     author_id=reporter.id, notif_type=NOTIF_REPORT,
                                     subtype='chat_conversation_reported', targets=report.targets))

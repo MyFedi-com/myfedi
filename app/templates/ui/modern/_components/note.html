@@ -1,29 +1,24 @@
-{#- Microblog mode's cards (modern UI P2 task 5; mockup Main). Import `with context`; the page gives `recently_upvoted`
-    and `recently_upvoted_replies` (sorted ids), and `thread_lengths` (post id: notes in its self-thread).
-
-    The viewer's filters are classic's and the teaser's, unchanged: a note a keyword filter hides is not rendered
-    (and note_item and entry leave out its list item); one their settings collapse is folded behind a disclosure
-    saying why; one they blur (or spoiler flair) is blurred until revealed. The page gives `content_filters`.
-
-    note(post, reply=none, compact=false)
-      A post or, with `reply`, a comment, as a note: avatar beside it, the name and handle, the time (its permalink),
-      a content warning as a disclosure, the body, media, a quote, "Thread · 1 of N", and the actions Reply, Boost (a
-      post), Like and More. `compact` drops media and actions, for the root above a folded conversation.
-    entry(e)
-      One timeline entry (app.reads.timeline.Entry), its list item named by kind and row (`entry-post-<id>`, which
-      Live de-duplicates by): a note; a boost, with who boosted it, a Group post shown as the
-      discussion it is; or a conversation, its root compact, "N more replies from" the viewer's people, and the
-      newest reply. -#}
+{#- Microblog mode's cards. Import `with context`; the page gives `content_filters`, `recently_upvoted` and
+    `recently_upvoted_replies` (sorted ids), and `thread_lengths` (post id: notes in its self-thread). -#}
 {% from 'ui/modern/_components/people.html' import avatar, username, community_link with context %}
 {% from 'ui/modern/_components/like.html' import like with context %}
 {% from 'ui/modern/_components/boost.html' import boost with context %}
 {% from 'ui/modern/_components/quote.html' import quote with context %}
 {% from 'ui/modern/_components/react.html' import reactions with context %}
 
+{# A person's handle, with their server when it is another. -#}
 {% macro handle(person) -%}
 @{{ person.user_name }}{% if not person.is_local() %}@{{ person.ap_domain }}{% endif %}
 {%- endmacro %}
 
+{# A post or, with `reply`, a comment, as a note: the name and handle, the time (its permalink), a content warning as a
+    disclosure, the body, media, a quote, "Thread · 1 of N", and the actions. A post that is no microblog post shows its
+    title, since a community may be shown as a timeline. `compact` drops media and actions, for the root above a folded
+    conversation.
+
+    The viewer's filters are the teaser's: a note a keyword filter hides is empty, so a caller must check before writing
+    a list item; one their settings collapse is folded behind a disclosure saying why; one they blur (or spoiler flair)
+    is blurred until revealed. -#}
 {% macro note(post, reply=none, compact=false) -%}
 {% set item = reply or post -%}
 {% set blocked = item.blocked_by_content_filter(content_filters or {}, current_user.get_id())
@@ -39,7 +34,7 @@
               or post.spoiler_flair() -%}
 {% if not (blocked and blocked == '-1') -%}
 {% set v = shown(item) -%}
-{% set original = sees_deleted(item) -%}   {#- D1085: who wrote a deleted note is staff's to see, as on a Community post #}
+{% set original = sees_deleted(item) -%}   {#- Who wrote a deleted note is for staff alone to see, as on a Community post. #}
 {% set href = url_for('post.continue_discussion', post_id=post.id, comment_id=reply.id) if reply else (post.slug or '/post/' ~ post.id) -%}
 {% set id = ('note-r' ~ reply.id) if reply else ('note-p' ~ post.id) -%}
 <article class="m-note{{ ' m-note-compact' if compact }}" id="{{ id }}" aria-labelledby="{{ id }}-by" lang="{{ v.code }}">
@@ -62,12 +57,9 @@
     {%- if blur %}<details class="m-blur"><summary>{{ _('Show sensitive content') }}</summary>{% endif %}
     <div class="m-note-body m-prose">
       {%- if not reply and not post.is_microblog() and post.title %}<p class="m-note-title"><a href="{{ href }}">{{ v.title }}</a></p>{% endif -%}
-      {#- a link post has no body: a community listed as a timeline (P5 default mode) shows those too -#}
       <div class="m-note-text">{{ ((v.body_html if not compact else first_paragraph(v.body_html)) or '') | community_links | feed_links | person_links | safe }}
       {%- if not compact and translatable(item, v, post) %}
       {%- set query = ('?lang=' ~ v.code ~ '&' if v.others else '?') ~ 'card=note' %}
-      {#- in the viewer's own language on request: the body, in place, the button with it (the title stays); scripts
-          only, so hidden without #}
       <button type="button" class="m-link-button m-note-translate m-needs-script"
               hx-post="{{ (url_for('post.post_reply_translate', post_reply_id=reply.id) if reply else url_for('post.post_translate', post_id=post.id)) ~ query }}"
               hx-target="closest .m-note-text" hx-swap="innerHTML">{{ _('Translate') }}</button>
@@ -103,14 +95,14 @@
 {%- endif %}
 {%- endmacro %}
 
+{# A post as a note in a list: its list item, or nothing when the viewer's filters hide it. -#}
 {% macro note_item(post) -%}
-{#- A post as a note in a list: its list item, or nothing when the viewer's filters hide it. -#}
 {% set card = note(post) -%}
 {% if card | trim %}<li class="m-timeline-entry" id="entry-post-{{ post.id }}">{{ card }}</li>{% endif %}
 {%- endmacro %}
 
+{# A Group post in Microblog mode: what it is and where, and the way in. -#}
 {% macro discussion(post) -%}
-{#- A Group post in Microblog mode: what it is and where, and the way in. -#}
 {% set v = shown(post) -%}
 {% set href = post.slug or '/post/' ~ post.id -%}
 <article class="m-note m-note-discussion" id="note-p{{ post.id }}" aria-labelledby="note-p{{ post.id }}-title" lang="{{ v.code }}">
@@ -122,8 +114,11 @@
 </article>
 {%- endmacro %}
 
+{# One timeline entry (app.reads.timeline.Entry), its list item named by kind and row (`entry-post-1`), which Live
+    de-duplicates by: a note; a boost, with who boosted it, a Group post shown as the discussion it is; or a
+    conversation, its root compact, "N more replies from" the viewer's people, and the newest reply. When the viewer's
+    filters hide the main note, the whole entry is left out. -#}
 {% macro entry(e) -%}
-{#- The entry's main note decides: when the viewer's filters hide it, the entry is left out. -#}
 {% set main = note(e.post, e.reply) if e.kind == 'reply' else (note(e.post) if e.kind == 'post' or e.post.is_microblog() else discussion(e.post)) -%}
 {% if main | trim -%}
 <li class="m-timeline-entry" id="entry-{{ e.kind }}-{{ e.row_id }}">

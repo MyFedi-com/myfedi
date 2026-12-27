@@ -18,14 +18,17 @@ class Restrictions:
         return cls(None)
 
     def _load(self, loader) -> list[int]:
+        """What `loader` answers for the viewer; an empty list, without a query, when there is none."""
         return loader(self.user_id) if self.user_id else []
 
     @cached_property
     def blocked_person_ids(self) -> list[int]:
+        """People the viewer blocked."""
         return self._load(blocked_users)
 
     @cached_property
     def blocked_community_ids(self) -> list[int]:
+        """Communities the viewer blocked."""
         return self._load(blocked_communities)
 
     @cached_property
@@ -35,6 +38,7 @@ class Restrictions:
 
     @cached_property
     def blocked_domain_ids(self) -> list[int]:
+        """Link domains the viewer blocked."""
         return self._load(blocked_domains)
 
     @cached_property

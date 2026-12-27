@@ -79,8 +79,7 @@
                                     {% endif -%}
                                 {% endif -%}
                                 {% if form.terms -%}
-                                    {# The documents are linked here: the label used to send people to the footer,
-                                       below the form on a phone. They open in a new tab, so the form keeps what was typed. #}
+                                    {# The documents open in a new tab, so the form keeps what was typed. #}
                                     <div class="form-check mb-3 required">
                                         {{ form.terms(class_="form-check-input" + (" is-invalid" if form.terms.errors else ""), **({'aria-invalid': 'true', 'aria-describedby': 'terms_error'} if form.terms.errors else {})) }}
                                         <label class="form-check-label" for="{{ form.terms.id }}">
@@ -95,7 +94,7 @@
                                     <div id="registration_captcha">
                                         {{ render_field(form.captcha) }}
                                     </div>
-                                    {#- the "New code" button, shown and run by the script (usability A11) #}
+                                    {#- shows and runs the "New code" button #}
                                     <script type="module" src="{{ url_for('static', filename='js/captcha_refresh.js', changed=getmtime('js/captcha_refresh.js')) }}" nonce="{{ nonce }}"></script>
                                 {% endif -%}
                                 {{ render_field(form.timezone) }}

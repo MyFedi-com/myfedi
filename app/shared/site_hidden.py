@@ -1,5 +1,4 @@
-"""A post hidden from the whole site without being deleted: PeerTube's video blacklist, in PieFed's terms (spec
-2026-11-30-peertube-pixelfed-completion §14.1).
+"""A post hidden from the whole site without being deleted: PeerTube's video blacklist, in PieFed's terms.
 
 A moderator holding 'remove and restore content' on the post (its community's home domain, RBAC), and allowed to act on
 its author (`may_act_on_user`), hides it with a reason, and can show it again. While it is hidden every read leaves it
@@ -9,7 +8,8 @@ Pixelfed APIs, the feeds and search all leave it out through the gate each alrea
 not federated as a deletion, and is listed only here, to the moderators who could show it again.
 
 The web's moderation menu, its admin list (app.admin.routes) and PeerTube's blacklist API (app.peertube.admin) all
-write through these functions."""
+write through these functions.
+"""
 from sqlalchemy import desc
 
 from app.extensions import cache, db
@@ -49,6 +49,7 @@ def _forget(post: Post) -> None:
 
 
 def update_reason(post: Post, reason: str) -> None:
+    """Replace the reason of a post already hidden (`hide` sets the first)."""
     post.site_hidden_reason = (reason or '').strip()[:REASON_LIMIT]
     db.session.commit()
 

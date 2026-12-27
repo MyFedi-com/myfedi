@@ -7,6 +7,7 @@
 {% set shown = request.args.get('filter', '') %}
 {% set filters = [] %}{% for value, text in [('online', _('Online')), ('dormant', _('Dormant')), ('gone_forever', _('Gone forever')), ('trusted', _('Trusted')), ('silenced', _('Silenced')), ('blocked', _('Defederated')), ('liability', _('Liabilities'))] %}{% set _unused = filters.append((url_for('admin.admin_instances', filter=value), text, shown == value)) %}{% endfor %}
 {{ tabs(_('Status Filter'), [(url_for('admin.admin_instances'), _('All'), not shown)] + filters) }}
+{# A heading that sorts this table: `sorted` with this page's search form filled in. -#}
 {% macro by(key, text, first='DESC', about='') %}{{ sorted('searchInstances', 'sort_by', sort_by, key, text, first, about) }}{% endmacro %}
 {% set gone = 'gone_forever DESC, dormant DESC' %}
 {% set status_heading %}<th scope="col"{% if sort_by in (gone, 'gone_forever ASC, dormant ASC') %} aria-sort="{{ 'descending' if sort_by == gone else 'ascending' }}"{% endif %}><button type="submit" form="searchInstances" class="m-link-button" name="sort_by" value="{{ 'gone_forever ASC, dormant ASC' if sort_by == gone else gone }}">{{ _('Status') }}</button></th>{% endset %}

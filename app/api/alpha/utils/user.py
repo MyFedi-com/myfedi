@@ -75,7 +75,7 @@ def get_user(auth, data):
                 raise Exception('invalid_request')
             # the remote arm, which tests/test_local_name_lookups.py allows here; a hosted domain's name is its own
             remote_named = and_(func.lower(User.user_name) == name, func.lower(User.ap_domain) == ap_domain)
-        person = reads_users.person_named(name, ap_domain, remote_named)   # hidden here or nobody's: one answer (F6)
+        person = reads_users.person_named(name, ap_domain, remote_named)   # hidden here or nobody's: one answer
         data['person_id'] = person.id
     include_content = data['include_content'] if 'include_content' in data else False
     saved_only = data['saved_only'] if 'saved_only' in data else False
@@ -137,7 +137,7 @@ def get_user_list(auth, data):
     users = reads_users.person_listing(user_id, reads_users.People(scope=type, search=query, sort=sort))
     users = users.paginate(page=page, per_page=limit, error_out=False)
 
-    counts = reads_users.listable_counts(users.items, user_id)   # the page's counts in one statement
+    counts = reads_users.listable_counts(users.items, user_id)
     user_list = []
     for user in users:
         user_list.append(user_view(user, variant=2, stub=True, user_id=user_id, counted=counts[user.id]))
@@ -150,7 +150,7 @@ def get_user_list(auth, data):
 
 
 def post_user_block(auth, data):
-    person_id = a_person(data['person_id']).id   # hidden here or nobody's: one answer (follow-up F6)
+    person_id = a_person(data['person_id']).id
     block = data['block']
 
     user_id = shared_user.block_another_user(person_id, SRC_API, auth) if block else shared_user.unblock_another_user(person_id, SRC_API, auth)
@@ -163,7 +163,7 @@ def get_user_unread_count(auth):
     unread_replies = unread_messages = unread_mentions = 0
     unread_notifications = user.unread_notifications
     if unread_notifications > 0:
-        # counted in SQL, less those about something hidden here, which count nowhere (follow-up F6, R4)
+        # counted in SQL, less those about something hidden here, which count nowhere
         counts = Counter({(notif_type, subtype): count for notif_type, subtype, count in db.session.execute(
             select(Notification.notif_type, Notification.subtype, func.count()).where(
                 Notification.user_id == user.id, Notification.read.is_(False)).group_by(
@@ -178,7 +178,7 @@ def get_user_unread_count(auth):
         unread_mentions = counted(NOTIF_MENTION, 'comment_mention') + counted(NOTIF_MENTION, 'post_mention')
         unread_notifications = max(0, unread_notifications - sum(hidden.values()))
     # the messages themselves, notified or not: a message request or a muted conversation's message makes no
-    # notification but is listed unread (spec 2026-11-10-pixelfed-app-design §6)
+    # notification but is listed unread
     unread_messages = without_hidden_messages(ChatMessage.query.filter_by(recipient_id=user.id, read=False)).count()
 
     # "other" is things like reports and activity alerts that this endpoint isn't really intended to support
@@ -230,7 +230,7 @@ def get_user_replies(auth, data, mentions=False):
         for result in results:
             # result[0] = Notification.targets
             # result[1] = Notification.read
-            # `targets` is free-form JSON, and some subtypes carry no `comment_id` (D1184).
+            # `targets` is free-form JSON, and some subtypes carry no `comment_id`
             if 'comment_id' in result[0]:
                 all_comment_ids.append(result[0]['comment_id'])
                 if result[1] == True:
@@ -238,7 +238,7 @@ def get_user_replies(auth, data, mentions=False):
 
     replies = without_hidden_here(PostReply.query.filter(PostReply.id.in_(all_comment_ids),
                                                          visible_to_clause(PostReply, user_id)),
-                                  PostReply, True)   # none hidden here (follow-up F6)
+                                  PostReply, True)
     if sort == "Hot":
         replies = replies.order_by(desc(PostReply.ranking)).order_by(desc(PostReply.posted_at))
     elif sort == "Top":
@@ -297,7 +297,7 @@ def get_user_media(auth, data):
     for file in files:
         file_json = {}
         file_json['name'] = file.file_name or str(furl(file.source_url).path).split('/')[-1]
-        file_json['url'] = storefront_link(file.source_url)   # the media library shows it on this storefront
+        file_json['url'] = storefront_link(file.source_url)
         file_list.append(file_json)
 
     result_json = {
@@ -372,15 +372,15 @@ def put_user_save_user_settings(auth, data):
     display_name = data['display_name'] if 'display_name' in data else False
 
     # The URL is fetched by make_image_sizes and shown in a bare `href`, so only http(s) is allowed (the schema's
-    # "format" is not validated); a `javascript:` one would run on the profile page (D1405). Refused, not dropped as in
-    # the federated path: this caller can fix it.
+    # "format" is not validated); a `javascript:` one would run on the profile page. Refused, not dropped as in the
+    # federated path: this caller can fix it.
     if "avatar" in data:
         if not data["avatar"]:
             # null value passed, remove avatar image
             avatar = None
             remove_avatar = True
         else:
-            avatar = _as_url(link_on(data["avatar"], owner_base(user)), 1024)   # the account's domain (C3)
+            avatar = _as_url(link_on(data["avatar"], owner_base(user)), 1024)   # the account's domain
             if avatar is None:
                 raise Exception('avatar must be an http:// or https:// url')
             remove_avatar = False
@@ -408,7 +408,6 @@ def put_user_save_user_settings(auth, data):
             matrix_user_id = None
             remove_matrix = True
         else:
-            # Set to new given value, held to the web settings form's rule (app/user/forms.py validate_matrixuserid)
             matrix_user_id = data['matrix_user_id'].strip()
             if not matrix_user_id.startswith('@'):
                 raise Exception('Matrix user ids start with @')
@@ -492,7 +491,7 @@ def put_user_save_user_settings(auth, data):
         user.hide_read_posts = True
 
     if isinstance(about, str):
-        user.about = about = canonicalise_text(about, owner_base(user))   # the account's federating base (C3)
+        user.about = about = canonicalise_text(about, owner_base(user))   # the account's federating base
         user.about_html = markdown_to_html(about, link_base=owner_base(user))
 
     if avatar:
@@ -570,7 +569,6 @@ def put_user_save_user_settings(auth, data):
                     fields_to_remove.append(user_field)
                     current_num_fields -= 1
                 else:
-                    # Edit existing field; a changed value is checked again before it shows as verified (P4)
                     if user_field.text != text:
                         user_field.verified_at = None
                         user_field.checked_at = None
@@ -671,7 +669,7 @@ def put_user_save_user_settings(auth, data):
     stamp_activity(user)
     # save the change to the db
     db.session.commit()
-    if any(key in data for key in PROFILE_KEYS):   # modern UI P4: what the actor document carries changed
+    if any(key in data for key in PROFILE_KEYS):
         federate_profile(user)
 
     cache.delete_memoized(user_view)
@@ -706,7 +704,6 @@ def get_user_notifications(auth, data):
         NOTIF_MODERATION
     ]
 
-    # every filter is in the query, so a page is full and the next one starts where it ended
     user_notifications = Notification.query.filter(Notification.user_id == user.id,
                                                    Notification.notif_type.in_(supported_notif_types),
                                                    Notification.subtype != None)
@@ -719,9 +716,8 @@ def get_user_notifications(auth, data):
     user_notifications = user_notifications.order_by(desc(Notification.created_at)).\
         paginate(page=page, per_page=limit, error_out=False)
 
-    # none about something hidden here: its row would name it (follow-up F6)
     on_page = list(user_notifications)
-    shown = [item for item, hidden in zip(on_page, hidden_notifications(on_page)) if not hidden]   # a query per model
+    shown = [item for item, hidden in zip(on_page, hidden_notifications(on_page)) if not hidden]
 
     items = []
     for item in shown:
@@ -735,7 +731,7 @@ def get_user_notifications(auth, data):
     counts = {}
     counts['total'] = Notification.query.with_entities(func.count()).where(Notification.user_id == user.id).scalar()
     counts['unread'] = Notification.query.with_entities(func.count()).where(Notification.user_id == user.id).where(Notification.read == False).scalar()
-    hidden = hidden_by_read_state(user.id)   # those the list leaves out count nowhere, read or not (F6, m1)
+    hidden = hidden_by_read_state(user.id)
     counts['total'] -= hidden[True] + hidden[False]
     counts['unread'] -= hidden[False]
     counts['read'] = counts['total'] - counts['unread']
@@ -766,8 +762,7 @@ def _process_notification_item(item):
         notification_json['status'] = 'Read' if item.read else 'Unread'
         return notification_json
     elif item.notif_type == NOTIF_MODERATION:
-        # The moderator is not named (spec 2026-11-03-rbac-design.md, follow-up 3): the required `author` is the
-        # content's, the recipient
+        # The moderator is not named: the required `author` is the content's, the recipient
         notification_json = {'notif_id': item.id, 'notif_type': NOTIF_MODERATION, 'notif_subtype': item.subtype,
                              'author': user_view(user=item.user_id, variant=1, user_id=item.user_id),
                              'notif_body': item.title, 'reason': item.targets.get('reason') or '',
@@ -893,7 +888,7 @@ def put_user_notification_state(auth, data):
 
     # get the notification from the data.notif_id
     notif = Notification.query.filter_by(id=notif_id, user_id=user_id).one()
-    if notification_hidden(notif):   # about a row hidden here: answered as one nobody holds, before any write (F6, R1)
+    if notification_hidden(notif):   # about a row hidden here: answered as one nobody holds, before any write
         raise NoResultFound('No row was found when one was required')
 
     try:
@@ -914,7 +909,7 @@ def put_user_notification_state(auth, data):
     db.session.commit()
 
     # The view is built before the write, because building it checks that this endpoint can represent the notification,
-    # so its status is set here (D1187).
+    # so its status is set here.
     res['status'] = 'Read' if read_state else 'Unread'
 
     return res
@@ -926,7 +921,7 @@ def get_user_notifications_count(auth):
     # get the user's unread notifications count
     unread_notifs_count = Notification.query.with_entities(func.count()).where(Notification.user_id == user.id).\
         where(Notification.read == False).scalar()
-    unread_notifs_count -= sum(hidden_unread(user.id).values())   # those hidden here count nowhere (F6, m1)
+    unread_notifs_count -= sum(hidden_unread(user.id).values())
     # make the dict and add that info, then return it
     res = {}
     res['count'] = unread_notifs_count
@@ -938,7 +933,6 @@ def put_user_mark_all_notifications_read(auth):
     user = authorise_api_user(auth, return_type='model')
     # set all the user's notifs as read
     db.session.execute(text('UPDATE notification SET read=true WHERE user_id = :user_id'), {'user_id': user.id})
-    # The column `get_user_unread_count` answers with.
     user.unread_notifications = 0
     # save the changes to the db
     db.session.commit()
@@ -951,13 +945,13 @@ def post_user_verify_credentials(data):
     username = data['username'].lower()
     password = data['password']
 
-    # The web login's finder: a bare name on the storefront's domain, a handle on the hosted domain it names, an
-    # email anywhere. A handle on a domain this site does not host finds nobody, and fails as a wrong password does
+    # The web login's finder: a bare name on the storefront's domain, a handle on the hosted domain it names, an email
+    # anywhere. A handle on a domain this site does not host finds nobody, and fails as a wrong password does.
     user = auth_util.find_user(username)
 
     # A banned account is refused as the API's own login (`api_log_user_in`) refuses it, so the answer never tells one
-    # from a wrong password (D1179). `is_ban_exempt()` is the login's own exception for whoever set the instance up.
-    # Onion only (spec 3.7): a password check like /user/login, counted on the same counters (OnionLoginGate)
+    # from a wrong password. `is_ban_exempt()` is the login's own exception for whoever set the instance up. A password
+    # check like /user/login, so it is counted on the same counters (OnionLoginGate).
     gate = onion_login_gate(username, user)
     if gate.wait:
         api_abort(429, message=str(onion_wait_message(gate.wait)))
@@ -971,8 +965,8 @@ def post_user_verify_credentials(data):
         raise BlockingIOError
     if not user.is_ban_exempt() and user.banned:
         raise BlockingIOError
-    # The login's rule on the second factor, its bucket of codes included: without it this check told anyone whether
-    # a two-factor account's password was right (owner ruling 2026-11-30)
+    # The login's rule on the second factor, its bucket of codes included: without it this check would tell anyone
+    # whether a two-factor account's password was right
     second_factor = shared_auth.second_factor_refusal(user, data.get('totp_2fa_token'))
     if second_factor is not None:
         raise Exception(second_factor)
@@ -990,7 +984,7 @@ def post_user_set_flair(auth, data):
     user = authorise_api_user(auth, return_type='model')
     community_id = data['community_id']
 
-    a_community(community_id)   # hidden here or nobody's: one answer (follow-up F6)
+    a_community(community_id)
 
     try:
         if flair_text is not None:
@@ -1031,7 +1025,7 @@ def post_user_set_note(auth, data):
     target_user_id = data["person_id"]
     note_text = data["note"] if "note" in data else None
 
-    a_person(target_user_id)   # hidden here or nobody's: one answer (follow-up F6)
+    a_person(target_user_id)
 
     if note_text:
         note_text = note_text.strip()
@@ -1068,9 +1062,9 @@ def post_user_ban(auth, data):
                             f"Current time: {utc_z(utcnow(), 'microseconds')} - "
                             f"Time provided: {utc_z(expires_at, 'microseconds')}")
 
-    target = a_person(target_user_id)   # hidden here or nobody's: one answer (follow-up F6)
-    # the profile's ban page's rule (D1178: only an admin bans an admin, nobody user 1; RB6: a holder scoped to a
-    # domain bans nobody holding a role)
+    target = a_person(target_user_id)
+    # the rule the profile's ban page follows: only an admin bans an admin, nobody bans user 1, and a holder scoped to a
+    # domain bans nobody holding a role
     refusal = ban_refusal(user, target)
     if refusal != 'forbidden':
         if refusal is not None:
@@ -1091,7 +1085,7 @@ def post_user_unban(auth, data):
     user = authorise_api_user(auth, return_type='model')
     target_user_id = data["person_id"]
 
-    target = a_person(target_user_id)  # D1177's twin; hidden here or nobody's: one answer (follow-up F6)
+    target = a_person(target_user_id)
     refusal = unban_refusal(user, target)   # the profile's unban's rule: 'ban users', not 'manage users' alone
     if refusal != 'forbidden':
         if refusal is not None:
@@ -1120,8 +1114,7 @@ def post_user_logout(auth):
     
     jti = decoded.get('jti')
     if not jti:
-        # D1182: a token with no jti cannot be revoked, so logout must not claim it was. encode_jwt_token always
-        # mints one; nothing this instance issues for login lacks it.
+        # A token with no jti cannot be revoked, so logout must not claim it was. encode_jwt_token always mints one.
         raise Exception('incorrect_login')
     # Check if already revoked
     if not RevokedToken.query.filter_by(jti=jti).first():
@@ -1140,7 +1133,7 @@ def get_user_captcha():
     """Lemmy's get_captcha: `ok` is null when the instance asks for no captcha, else the base64 image and audio (no
     data: prefix) and the uuid that register's captcha_uuid names. The image is a JPEG, in Lemmy's `png` key."""
     if is_onion_request():
-        raise Exception('registration_closed')   # the onion takes no app signups (AR3), so it hands out no captchas
+        raise Exception('registration_closed')   # the onion takes no app signups, so it hands out no captchas
     if not captcha_enabled():
         return {'ok': None}
     captcha = create_captcha()
@@ -1180,7 +1173,6 @@ def get_user_activity_alerts(auth, data):
             entities = Post.query.filter_by(deleted=False). \
                 join(NotificationSubscription, NotificationSubscription.entity_id == Post.id). \
                 filter_by(type=NOTIF_POST, user_id=user_id)
-        # never a post the caller may no longer see, nor one hidden on this storefront (follow-up F6)
         entities = without_hidden_here(entities.filter(visible_to_clause(Post, user_id)), Post, True)
 
     elif type_ == "Users":
@@ -1328,7 +1320,7 @@ def post_user_activity_alert(auth, data, subscribe = True):
     v1 = dict()
 
     # Each id is looked up as its own subscribe endpoint looks it up before anything is subscribed to: one the caller
-    # may not see, or one hidden on this storefront, is answered as one nobody holds (follow-up F6, D19).
+    # may not see, or one hidden on this storefront, is answered as one nobody holds
     if post_id:
         post_id = a_visible_post(post_id, auth).id
         try:
@@ -1443,11 +1435,14 @@ def post_user_activity_alert_delete(auth, data):
 
 
 def get_user_block_list_all(auth, data):
+    """Everything the caller blocks, a page of each kind: people, communities, domains, instances and flair, leaving out
+    those hidden on this storefront, as the web Filters page lists them. `next_page` is given while any kind has
+    more.
+    """
     page, limit = _page_and_limit(data)
 
     user_id = authorise_api_user(auth)
 
-    # Blocked people and communities, without the ones hidden on this storefront, as the web Filters page lists them
     blocked_users = User.query.filter_by(deleted=False).join(UserBlock, UserBlock.blocked_id == User.id). \
         filter(UserBlock.blocker_id == user_id)
     blocked_users = without_local_only_actors(blocked_users, User, True).order_by(User.user_name)
@@ -1529,6 +1524,7 @@ def _own_filter(filter_id, user_id) -> Filter:
 
 
 def post_user_filter(auth, data):
+    """Create a keyword filter for the caller."""
     title = data["title"]
     filter_home = data["filter_home"]
     filter_posts = data["filter_posts"]
@@ -1561,6 +1557,7 @@ def post_user_filter(auth, data):
 
 
 def put_user_filter(auth, data):
+    """Change the caller's keyword filter `filter_id`; a field left out stays as it is."""
     user = authorise_api_user(auth, return_type='model')
     filter = _own_filter(data["filter_id"], user.id)
 
@@ -1594,6 +1591,7 @@ def put_user_filter(auth, data):
 
 
 def post_user_filter_delete(auth, data):
+    """Delete the caller's keyword filter `filter_id`."""
     user = authorise_api_user(auth, return_type='model')
     filter = _own_filter(data["filter_id"], user.id)
 
@@ -1605,11 +1603,13 @@ def post_user_filter_delete(auth, data):
 
 
 def get_user_filter(auth, data):
+    """The caller's keyword filter `filter_id`."""
     user_id = authorise_api_user(auth)
     return filter_view(_own_filter(data["filter_id"], user_id), variant=1)
 
 
 def get_user_filter_list(auth, data):
+    """A page of the caller's keyword filters, by title."""
     page, limit = _page_and_limit(data)
 
     user_id = authorise_api_user(auth)

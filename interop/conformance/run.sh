@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Conformance runner entry point: the suites' checks of PieFed's actors, then the baseline gate over the results.
+# Conformance runner entry point (interop/README.md): the suites' checks of PieFed, then the baseline gate over the
+# results, whose exit code is the verdict. --version-check only shows that the tools run.
 set -euo pipefail
 
-actors() {  # one "name url" per line
+# The actors activitypub-testing checks, one "name url" per line.
+actors() {
     echo "alice https://piefed.test/u/alice"
     echo "microblogs https://piefed.test/c/microblogs"
     echo "conf-feed https://piefed.test/f/conf-feed"
@@ -12,7 +14,7 @@ actors() {  # one "name url" per line
 case "${1:-}" in
     --version-check) feditest version; activitypub-testing help | head -1 ;;
     "")
-        cd "$(dirname "$0")"   # every path below is relative to interop/conformance, wherever the caller stands
+        cd "$(dirname "$0")"
         rm -rf results && mkdir -p results/plans
         while read -r name url; do
             activitypub-testing test actor "$url" > "results/aptest-$name.ndjson"

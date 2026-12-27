@@ -1,4 +1,4 @@
-{#- post.post_teaser_translate on a modern page: the card's title link, translated, and its preview out of band.
-    `preview` is escaped or sanitised by the route. -#}
+{#- The card's title link, translated, and its preview out of band (post.post_teaser_translate). `preview` is escaped or
+    sanitised by the route. -#}
 <a href="{{ post_url }}" id="post_title_{{ post.id }}" lang="{{ language }}"{% if not post.indexable %} rel="noindex"{% endif %}>{{ title or _('Post by %(name)s', name=post.author.display_name()) }}</a>
 {%- if preview %}<div class="m-post-preview" id="post_preview_{{ post.id }}" hx-swap-oob="true" lang="{{ language }}">{{ preview }}</div>{% endif %}

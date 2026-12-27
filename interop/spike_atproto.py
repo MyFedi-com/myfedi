@@ -1,4 +1,4 @@
-"""ATProto P0 spike (spec 2026-11-23 §12): what PieFed's hosted Bluesky accounts and its Jetstream consumer rely on,
+"""ATProto spike: what PieFed's hosted Bluesky accounts and its Jetstream consumer rely on,
 run against the harness PLC directory, PDS and Jetstream.
 
 Plays PieFed's part with the PDS admin password, as the hosted variant will:
@@ -11,7 +11,7 @@ Plays PieFed's part with the PDS admin password, as the hosted variant will:
   a service-auth JWT;
 - Jetstream v2 streams the account's records filtered by DID, a reconnect with a cursor replays, and a data frame from
   the client is refused (no live filter change);
-- deactivate, activate, updateHandle and deleteAccount behave as §8 says.
+- deactivate, activate, updateHandle and deleteAccount behave as the hosted accounts need.
 
 Each step is recorded, pass or fail, in interop/spike_atproto/report.json and printed at the end. Run by
 `interop/run.sh atproto-spike`, never by hand.
@@ -42,11 +42,14 @@ http = httpx.Client(timeout=30)
 
 
 def step(name, ok, **detail):
+    """Record one finding in the report and print it. A failed step does not stop the spike."""
     report['steps'].append({'step': name, 'ok': bool(ok), **detail})
     print(('PASS ' if ok else 'FAIL ') + name, json.dumps(detail, default=str)[:700], flush=True)
 
 
 def xrpc(method, nsid, token=None, auth=None, **kwargs):
+    """One XRPC call to the PDS, as a session (`token`) or as its admin (`auth`). The answer is returned whatever its
+    status, since a refusal is often the finding."""
     headers = kwargs.pop('headers', {})
     if token:
         headers['Authorization'] = f'Bearer {token}'
@@ -55,6 +58,7 @@ def xrpc(method, nsid, token=None, auth=None, **kwargs):
 
 
 def jwt_claims(token):
+    """A token's claims, its signature not checked: the spike only looks at them."""
     body = token.split('.')[1]
     return json.loads(base64.urlsafe_b64decode(body + '=' * (-len(body) % 4)))
 
@@ -86,11 +90,14 @@ class AppView(BaseHTTPRequestHandler):
 
 
 def serve_appview():
+    """Serve the stand-in AppView on port 8701, which Caddy publishes as appview.test, for the life of the process."""
     server = ThreadingHTTPServer(('0.0.0.0', 8701), AppView)
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
 def wait_for(url, seconds=180):
+    """Poll `url` until it answers with something other than a server error; the last answer or exception is returned
+    either way."""
     deadline = time.time() + seconds
     last = None
     while time.time() < deadline:
@@ -105,7 +112,8 @@ def wait_for(url, seconds=180):
 
 
 async def jetstream_collect(query, seconds, send_frame=False):
-    """Frames from Jetstream for `seconds`, or the close reason."""
+    """Frames from Jetstream for `seconds`, and why it closed the connection, None if it did not. `send_frame` sends a
+    filter change first, which v2 refuses."""
     frames, closed = [], None
     try:
         async with websockets.connect(f'{JETSTREAM}?{query}', subprotocols=['xrpc.v1.json'],
@@ -126,10 +134,12 @@ async def jetstream_collect(query, seconds, send_frame=False):
 
 
 def payloads(frames):
+    """The event payloads among Jetstream's frames."""
     return [f.get('payload', {}) for f in frames if f.get('$type') == 'message' or 'payload' in f]
 
 
 def main():
+    """Every step, in order: each builds on the accounts and records of those before it."""
     serve_appview()
 
     described = wait_for(f'{PDS}/xrpc/com.atproto.server.describeServer')
@@ -137,7 +147,6 @@ def main():
     step('describeServer lists PieFed domains', {'.piefed.test', '.tube.test'} <= set(desc.get('availableUserDomains', [])),
          domains=desc.get('availableUserDomains'), invite_required=desc.get('inviteCodeRequired'))
 
-    # Accounts: invites, email
     password = secrets.token_urlsafe(32)
     refused = xrpc('POST', 'com.atproto.server.createAccount',
                    json={'handle': 'alice.piefed.test', 'email': 'atproto+1@piefed.test', 'password': password})
@@ -166,7 +175,6 @@ def main():
     if not did:
         return
 
-    # Handles resolve through the reverse proxy, and the DID document names them
     for handle, expect in (('alice.piefed.test', did), ('carol.tube.test', carol.get('did'))):
         wk = http.get(f'https://{handle}/.well-known/atproto-did')
         step(f'well-known on {handle}', wk.status_code == 200 and wk.text.strip() == expect, status=wk.status_code,
@@ -176,7 +184,6 @@ def main():
          any(s.get('serviceEndpoint') == PDS for s in doc.get('service', [])), alsoKnownAs=doc.get('alsoKnownAs'),
          service=doc.get('service'))
 
-    # Sessions
     access, refresh = alice['accessJwt'], alice['refreshJwt']
     step('access token lifetime', True, access_exp_s=jwt_claims(access)['exp'] - jwt_claims(access)['iat'],
          refresh_exp_s=jwt_claims(refresh)['exp'] - jwt_claims(refresh)['iat'])
@@ -192,7 +199,7 @@ def main():
          status=rotated.status_code)
     replay = xrpc('POST', 'com.atproto.server.refreshSession', token=refresh)
     # finding, not a pass/fail: a legacy (password) session's refresh token stays usable for a grace period after it
-    # rotates, unlike OAuth's (connected accounts §2), so a lost answer to a refresh does not lose the session
+    # rotates, unlike OAuth's, so a lost answer to a refresh does not lose the session
     step('a replayed refresh token (recorded)', True, status=replay.status_code, body=replay.text[:120])
     if rotated.status_code == 200:
         after = xrpc('GET', 'com.atproto.server.getSession', token=rotated.json()['accessJwt'])
@@ -214,7 +221,6 @@ def main():
                    'description': 'On PieFed: https://piefed.test/u/alice'}})
     step('putRecord profile', profile.status_code == 200, status=profile.status_code)
 
-    # AppView proxy
     notes = xrpc('GET', 'app.bsky.notification.listNotifications', token=access, params={'limit': 10})
     seen = [r for r in appview_requests if 'listNotifications' in r['path']]
     step('listNotifications proxied to the AppView', notes.status_code == 200 and bool(seen),
@@ -224,7 +230,6 @@ def main():
     step('listNotifications with an explicit atproto-proxy', proxied.status_code == 200,
          status=proxied.status_code, body=proxied.text[:200])
 
-    # Jetstream
     ready, waited = None, time.time()
     while time.time() - waited < 300:   # bootstrap answers 503 until it reaches steady state
         _, ready = asyncio.run(jetstream_collect('kinds=commit', 1))
@@ -261,12 +266,11 @@ def main():
     step('v2 refuses a client frame (no live filter change)', refused_frame is not None, closed=refused_frame)
     _, too_many = asyncio.run(jetstream_collect('&'.join(f'dids=did:plc:{i:024d}' for i in range(10001)), 2))
     step('more than 10,000 DIDs refused before upgrade', too_many is not None, closed=too_many)
-    for n in (2000, 5000, 9000):   # how long a filter URL survives the proxy and Jetstream
+    for n in (2000, 5000, 9000):
         dids = '&'.join(f'dids=did:plc:{i:024d}' for i in range(n - 1))
         frames, closed_n = asyncio.run(jetstream_collect(f'{dids}&dids={did}&collections=app.bsky.feed.post', 2))
         step(f'{n} DIDs in one filter', closed_n is None, url_bytes=len(dids), closed=closed_n)
 
-    # Lifecycle
     deact = xrpc('POST', 'com.atproto.server.deactivateAccount', token=access, json={})
     record = http.get(f'{PDS}/xrpc/com.atproto.repo.getRecord',
                       params={'repo': did, 'collection': 'app.bsky.feed.post', 'rkey': first_uri.rsplit('/', 1)[1]})

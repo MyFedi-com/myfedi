@@ -47,13 +47,11 @@ def vote_for_reply(reply_id: int, vote_direction, federate: bool, emoji: str | N
     if user.banned or user_ip_banned():
         abort(403)
 
-    # The gate `vote_for_post` has on its web path (D1306), but below the ban refusal: a banned user gets a 403 rather
-    # than the buttons back unchanged.
+    # Asked below the ban refusal: a banned user gets a 403 rather than the buttons back unchanged.
     if src == SRC_WEB:
         refused = (vote_direction == 'upvote' and not can_upvote(user, reply.community)) or (
                 vote_direction == 'downvote' and not can_downvote(user, reply.community))
         if vote_direction == 'reversal':
-            # The API arm's reversal gate above, for the URL's direction segment (D408).
             existing_vote = db.session.query(PostReplyVote).filter_by(
                 user_id=user.id, post_reply_id=reply_id).first()
             refused = not may_take_back_vote(user, existing_vote, reply)
@@ -90,7 +88,6 @@ def vote_for_reply(reply_id: int, vote_direction, federate: bool, emoji: str | N
 def bookmark_reply(reply_id: int, src, auth=None):
     user_id = authorise_api_user(auth) if src == SRC_API else current_user.id
 
-    # The web routes answer NoResultFound with a 404 (D1125).
     if db.session.get(PostReply, reply_id) is None:
         raise NoResultFound
 
@@ -112,7 +109,7 @@ def bookmark_reply(reply_id: int, src, auth=None):
 def remove_bookmark_reply(reply_id: int, src, auth=None):
     user_id = authorise_api_user(auth) if src == SRC_API else current_user.id
 
-    if db.session.get(PostReply, reply_id) is None:  # D1125
+    if db.session.get(PostReply, reply_id) is None:
         raise NoResultFound
 
     existing_bookmark = PostReplyBookmark.query.filter_by(post_reply_id=reply_id, user_id=user_id).first()
@@ -200,7 +197,6 @@ def make_reply(input, post, parent_id, src, auth=None):
     if user.banned or user_ip_banned():
         raise Exception('You are not permitted to comment in this community')
 
-    # D551: the same predicate edit_reply asks before applying distinguished
     if not can_moderate(post.community, user):
         distinguished = False
 
@@ -220,11 +216,11 @@ def make_reply(input, post, parent_id, src, auth=None):
         raise Exception('You are not permitted to comment in this community')
 
     # WEBFORM would call 'make_reply' in a try block, so any exception from 'new' would bubble-up for it to handle
-    base = owner_base(user)   # the author's domain names the comment (plan C3)
+    base = owner_base(user)   # the author's domain names the comment
     reply = new_reply(user, post, in_reply_to=parent_reply, body=piefed_markdown_to_lemmy_markdown(content, base),
                           body_html=markdown_to_html(content, link_base=base), notify_author=notify_author,
                           language_id=language_id, distinguished=distinguished, answer=answer)
-    if src == SRC_API and input.get('content_warning'):   # before it federates (Mastodon's spoiler_text, plan W1.3)
+    if src == SRC_API and input.get('content_warning'):   # before it federates (Mastodon's spoiler_text)
         reply.content_warning = input['content_warning'].strip()[:CONTENT_WARNING_MAX] or None   # the APIs refuse longer
 
     user.language_id = language_id
@@ -258,7 +254,7 @@ def edit_reply(input, reply, post, src, auth=None, in_line=False):
         language_id = input.language_id.data
         distinguished = input.distinguished.data
 
-    if reply.community.is_gone():   # interop C1 item 10: a Group deleted on its home server is read-only
+    if reply.community.is_gone():   # a Group deleted on its home server is read-only
         msg = 'This community was deleted on its home server'
         if src == SRC_API:
             raise Exception(msg)
@@ -268,12 +264,12 @@ def edit_reply(input, reply, post, src, auth=None, in_line=False):
     reply.body = piefed_markdown_to_lemmy_markdown(content, object_base(reply))
     reply.body_html = markdown_to_html(content, link_base=object_base(reply))
     reply.notify_author = notify_author
-    if src == SRC_API and 'content_warning' in input:   # an API that has one (Mastodon's spoiler_text, plan W1.3)
+    if src == SRC_API and 'content_warning' in input:
         reply.content_warning = (input['content_warning'] or '').strip()[:CONTENT_WARNING_MAX] or None
     reply.community.last_active = utcnow()
     reply.edited_at = utcnow()
     reply.language_id = language_id
-    # D551: on both arms a non-moderator's distinguished value is ignored and the existing one kept
+    # a non-moderator's distinguished value is ignored and the existing one kept
     if can_moderate(reply.community, user):
         reply.distinguished = distinguished
     db.session.commit()
@@ -337,7 +333,7 @@ def restore_reply(reply_id, src, auth):
     if not reply.deleted:  # not deleted: nothing to restore or federate
         return (user_id, reply) if src == SRC_API else None
 
-    if reply.deleted_by != reply.user_id:  # D421: an author may not undo a moderator's removal
+    if reply.deleted_by != reply.user_id:  # an author may not undo a moderator's removal
         if src == SRC_API:
             raise Exception('Does not have permission')
         abort(403)
@@ -627,7 +623,7 @@ def set_collapse_post_reply(post_reply_id, collapsible, src, auth=None):
 
 
 def _refuse_unless_answer_chooser(post_reply, user, src):
-    # The question's author or a moderator chooses its answer, not the reply's author (owner ruling)
+    """The question's author or a moderator chooses its answer, not the reply's author."""
     if post_reply.post.user_id == user.id or can_moderate(post_reply.community, user):
         return
     if src == SRC_API:

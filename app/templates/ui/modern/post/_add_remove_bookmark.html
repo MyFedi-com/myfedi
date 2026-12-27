@@ -1,5 +1,6 @@
-{#- The bookmark toggle after it was used (post and comment bookmark routes; plan P1 task 8): the opposite action,
-    as a form that htmx swaps again, and that works with scripts off. -#}
+{#- The bookmark toggle after it was used, rendered by the post and comment bookmark routes: the opposite action, as a
+    form that htmx swaps again, and that works with scripts off. Takes `item_type`, `action_type`, and `post_id` or
+    `reply_id`. -#}
 {% set base = '/post/' ~ post_id ~ ('/comment/' ~ reply_id if item_type == 'reply' else '') -%}
 {% set url = base ~ ('/remove_bookmark' if action_type == 'add' else '/bookmark') -%}
 <form method="post" action="{{ url }}" hx-post="{{ url }}" hx-target="this" hx-swap="outerHTML">

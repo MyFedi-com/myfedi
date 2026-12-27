@@ -1,18 +1,19 @@
-// Onion login and registration: solve the form's proof-of-work before it is sent.
-// Spec: docs/superpowers/specs/2026-10-17-onion-storefront-design.md section 3.7a A.
-//
-// The form's hidden pow_nonce input carries the challenge's salt and difficulty (data-salt, data-bits). The nonce
-// sought is the first of 0, 1, 2 ... written in base 36 for which sha256("<salt>:<nonce>") starts with at least
-// `bits` zero bits: app/onion_guard.py's verify_pow makes the same check (tests/js/onion_pow.test.mjs and
-// tests/test_onion_pow.py share a vector). No library: crypto.subtle only. Where crypto.subtle is missing (it is
-// only offered to secure contexts) or a hash fails, the page's hidden link to the no-JavaScript wait step is shown
-// instead, and the form is not held.
-//
-// Every browser dependency is passed in, so the tests drive it all under node. Only the bootstrap at the bottom
-// touches real globals.
+/**
+ * Onion login and registration: solves the form's proof-of-work before it is sent. The bot challenge (anoobis.js)
+ * uses the same solver.
+ *
+ * The form's hidden pow_nonce input carries the challenge's salt and difficulty (data-salt, data-bits). The nonce
+ * sought is the first of 0, 1, 2 ... written in base 36 for which sha256("<salt>:<nonce>") starts with at least
+ * `bits` zero bits: app/onion_guard.py's verify_pow makes the same check (tests/js/onion_pow.test.mjs and
+ * tests/test_onion_pow.py share a vector). No library: crypto.subtle only.
+ *
+ * Every browser dependency is passed in, so the tests drive it all under node. Only the bootstrap at the bottom
+ * touches real globals.
+ */
 
 export const BATCH = 64;    // hashes in flight at once: one await per hash would cost more than the hash
 
+/** How many zero bits `bytes` starts with. */
 export function leadingZeroBits(bytes) {
     let bits = 0;
     for (const byte of bytes) {
@@ -25,12 +26,15 @@ export function leadingZeroBits(bytes) {
     return bits;
 }
 
+/** The nonce at `index` in counting order. */
 export function nonceAt(index) {
     return index.toString(36);
 }
 
-// The first nonce that meets `bits`, in counting order whatever `batch` is, so it is the one the Python reference
-// finds. `digest(bytes)` resolves to an ArrayBuffer.
+/**
+ * The first nonce that meets `bits`, in counting order whatever `batch` is, so it is the one the Python reference
+ * finds. `digest(bytes)` resolves to an ArrayBuffer.
+ */
 export async function solve(salt, bits, digest, batch = BATCH) {
     const encoder = new TextEncoder();
     for (let start = 0; ; start += batch) {
@@ -41,6 +45,11 @@ export async function solve(salt, bits, digest, batch = BATCH) {
     }
 }
 
+/**
+ * Holds the form's submit until the proof is solved, then sends it. Where crypto.subtle is missing (it is only
+ * offered to secure contexts) or a hash fails, the page's hidden link to the no-JavaScript wait step is shown
+ * instead; without crypto.subtle the form is not held at all.
+ */
 export function setupOnionPow({ document, subtle }) {
     const nonce = document.querySelector('input[name="pow_nonce"]');
     if (!nonce) return false;

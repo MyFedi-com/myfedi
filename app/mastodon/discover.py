@@ -4,7 +4,7 @@ featured, and oEmbed for a post's link.
 - directory: the web's people page's list (app.reads.users.directory_people), `order=new` newest first, else the most
   active first; with `local`, this server's people only.
 - suggestions: PieFed suggests nobody, so dismissing one changes nothing.
-- hashtags (R7, app.shared.featured): followed (their posts join the home timeline) and featured on the profile, each
+- hashtags (app.shared.featured): followed (their posts join the home timeline) and featured on the profile, each
   answered as the Tag. Only a hashtag PieFed knows.
 - oembed: app.post.routes.oembed_document, for a URL naming a post on this domain, with the web's checks and rate.
 """
@@ -30,6 +30,7 @@ OEMBED_CACHE_AGE = 86400
 
 
 def _number(name: str, default: int) -> int:
+    """A number of the query, or `default` for one missing or no number."""
     value = request.args.get(name, '')
     return int(value) if value.isdigit() and len(value) < 10 else default
 
@@ -37,6 +38,7 @@ def _number(name: str, default: int) -> int:
 @bp.route('/api/v1/directory')
 @require_oauth('read:accounts', optional=True)
 def directory():
+    """The profile directory, a page by `offset` and `limit`."""
     local = request.args.get('local', '').lower() in ('1', 'true')
     people = directory_people(g.oauth_user.id if g.oauth_user else None, current_instance_id() if local else None)
     if request.args.get('order') == 'new':
@@ -52,27 +54,31 @@ def directory():
 @bp.route('/api/v1/suggestions')
 @require_oauth('read', optional=True)
 def suggestions():
+    """Always empty: PieFed suggests nobody."""
     return jsonify([])
 
 
 @bp.route('/api/v1/suggestions/<int:account_id>', methods=['DELETE'])
 @require_oauth('read')
 def dismiss_suggestion(account_id):
+    """Nothing to dismiss, so it always succeeds."""
     return jsonify({})
 
 
 def _tag_or_404(name: str):
+    """(the hashtag, None), or (None, the 404 answer)."""
     tag = find_tag(name)
     return (tag, None) if tag is not None else (None, (jsonify({'error': 'Record not found'}), 404))
 
 
 def _act_on_tag(name: str, action):
+    """Runs one of app.shared.featured's functions on the hashtag for the person: the Tag after it, or the refusal."""
     tag, missing = _tag_or_404(name)
     if missing:
         return missing
     try:
         action(g.oauth_user.id, tag)
-    except Exception as refused:   # too_many
+    except Exception as refused:
         return jsonify({'error': f'Validation failed: {TAG_REFUSALS.get(str(refused), str(refused))}'}), 422
     return jsonify(tag_entity(tag))
 
@@ -83,33 +89,36 @@ TAG_REFUSALS = {'too_many': 'you follow or feature as many hashtags as can be'}
 @bp.route('/api/v1/tags/<name>/follow', methods=['POST'])
 @require_oauth('write:follows')
 def follow_tag(name):
-    """R7: the hashtag followed; its posts join the home timeline."""
+    """Follows a hashtag, whose posts then join the home timeline."""
     return _act_on_tag(name, featured.follow_tag)
 
 
 @bp.route('/api/v1/tags/<name>/unfollow', methods=['POST'])
 @require_oauth('write:follows')
 def unfollow_tag(name):
+    """Stops following a hashtag."""
     return _act_on_tag(name, featured.unfollow_tag)
 
 
 @bp.route('/api/v1/tags/<name>/feature', methods=['POST'])
 @require_oauth('write:accounts')
 def feature_tag_by_name(name):
-    """R7: the hashtag featured on the person's profile (Mastodon 4.4's tag feature)."""
+    """Features a hashtag on the person's profile, by its name (Mastodon 4.4's way)."""
     return _act_on_tag(name, featured.feature_tag)
 
 
 @bp.route('/api/v1/tags/<name>/unfeature', methods=['POST'])
 @require_oauth('write:accounts')
 def unfeature_tag_by_name(name):
+    """Takes a hashtag off the person's profile, by its name."""
     return _act_on_tag(name, featured.unfeature_tag)
 
 
 @bp.route('/api/v1/featured_tags', methods=['POST'])
 @require_oauth('write:accounts')
 def feature_tag():
-    """R7: `name` featured; a FeaturedTag. Only a hashtag PieFed knows and has not banned (422 otherwise)."""
+    """Features the hashtag `name` on the person's profile: a FeaturedTag. Only a hashtag PieFed knows and has not
+    banned (422 otherwise)."""
     body = request.get_json(silent=True)
     fields = body if isinstance(body, dict) else request.form
     name = fields.get('name')
@@ -126,6 +135,7 @@ def feature_tag():
 @bp.route('/api/v1/featured_tags/<featured_id>', methods=['DELETE'])
 @require_oauth('write:accounts')
 def unfeature_tag(featured_id):
+    """Takes a hashtag off the person's profile, by the FeaturedTag's id."""
     row = FeaturedTag.query.filter_by(id=int(featured_id), user_id=g.oauth_user.id).first() \
         if featured_id.isdigit() and len(featured_id) < 10 else None
     if row is None:
@@ -153,7 +163,7 @@ def _post_of(url: str) -> Post | None:
         return None
     try:
         _endpoint, args = current_app.url_map.bind(request.host).match(parts.path or '/', method='GET')
-    except HTTPException:   # no page, or a redirect to one: names no post
+    except HTTPException:
         return None
     post_id = args.get('post_id')
     return db.session.get(Post, post_id) if isinstance(post_id, int) and 0 < post_id < 2 ** 31 else None
@@ -162,12 +172,14 @@ def _post_of(url: str) -> Post | None:
 @bp.route('/api/oembed')
 @require_oauth('read', optional=True)
 def oembed():
+    """oEmbed's description of a post, by its URL. A post the web would not show the reader answers as one that is not
+    there."""
     with limiter.limit('10/minute'):
         post = _post_of(request.args.get('url', ''))
         if post is None:
             return jsonify({'error': 'Record not found'}), 404
         try:
             document = oembed_document(post)
-        except HTTPException:   # the web's checks: a post the reader may not see is not described, nor said to be there
+        except HTTPException:
             return jsonify({'error': 'Record not found'}), 404
         return jsonify({**document, 'author_url': post.author.public_url(), 'cache_age': OEMBED_CACHE_AGE})

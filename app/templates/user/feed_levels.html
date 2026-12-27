@@ -1,12 +1,12 @@
+{# Settings → Your communities (user.user_feed_levels): every community the member joined, with what their home feed
+   draws from it. Each community is its own form of three submit buttons, the level in use pressed, so a choice is one
+   POST and the page works with scripts off. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}
     {% extends "base.html" -%}
 {% endif -%}
 {% set active_child = 'settings' %}
-{#- Settings → Your communities (calm reading spec §4): every community the member joined, with what their home feed
-    draws from it. Each community is its own form of three submit buttons, the level in use pressed, so a choice is one
-    POST and the page works with scripts off. -#}
 
 {% block app_content %}
 <div class="row">

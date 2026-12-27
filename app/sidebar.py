@@ -29,7 +29,6 @@ HOME = 'home'
 COMMUNITY = 'community'
 HIDDEN = '-'
 
-# Each sidebar's boxes in their default order, with the names admins see
 BOXES = {
     HOME: {
         'new_communities': _l('New communities'),
@@ -50,7 +49,7 @@ BOXES = {
         'live_feed': _l('Live feed'),
     },
 }
-# Boxes hidden until shown, and offered to users even where the domain hides them
+# Hidden until shown, and offered to users even where the domain hides them
 OPTIONAL = frozenset({'live_feed'})
 # The Site and DomainConfig column (and Branding field) each sidebar is stored in
 FIELDS = {HOME: 'home_sidebar', COMMUNITY: 'community_sidebar'}

@@ -1,3 +1,5 @@
+{# Asks before a role is deleted (admin.admin_role_delete): who holds it and which subscriptions give it. While it has
+   grants, a box must be ticked to revoke them all. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

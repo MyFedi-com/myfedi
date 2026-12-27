@@ -69,11 +69,11 @@ def post_view(post: Post | int, variant, stub=False, user_id=None, my_vote=0, co
         if post is None:
             raise NoResultFound
 
-    # Interop D7: the single-post views answer for a followers-only post exactly as for one that does not exist.
+    # a followers-only post answers exactly as one that does not exist
     if variant in (3, 4) and not can_view(post, user_id):
         raise Exception('post not found')
-    # R1: embedded in something the viewer may see (a reply's parent, a cross-post, a modlog entry), a post they may
-    # not see is a stub. The report queue is the one exemption (D19), for the reported post itself.
+    # Embedded in something the viewer may see (a reply's parent, a cross-post, a modlog entry), a post they may not see
+    # is a stub. The report queue is the one exemption, for the reported post itself.
     if variant in (1, 2) and not report_queue and not can_view(post, user_id):
         return _neutral_post(post) if variant == 1 else _neutral_post_view(post)
 
@@ -136,10 +136,9 @@ def post_view(post: Post | int, variant, stub=False, user_id=None, my_vote=0, co
                     v1['thumbnail_url'] = valid_url
                 if valid_url := post.image.thumbnail_url():
                     v1['small_thumbnail_url'] = valid_url
-            v1['url'] = post.url if post.url else federation_base(post) + post.slug   # a gallery: the post itself
+            v1['url'] = post.url if post.url else federation_base(post) + post.slug
         if post.cross_posts:
             v1['cross_posts'] = []
-            # for a token user only (spec §3.4), and on its own domain only (follow-up F6)
             local_only_filter = f' AND NOT {hidden_here_sql("p", Post, user_id is not None)}'
             cross_post_data = db.session.execute(text('SELECT p.id, reply_count, c.title FROM "post" as p INNER JOIN "community" as c ON p.community_id = c.id WHERE p.id IN :cross_posts AND '
                                                       + visible_to_sql('p') + local_only_filter),
@@ -155,19 +154,14 @@ def post_view(post: Post | int, variant, stub=False, user_id=None, my_vote=0, co
             }
 
         if post.type in (POST_TYPE_GALLERY, POST_TYPE_LINK) and post.gallery_count:
-            # Fork extension (spec D17): a gallery's pictures (every one, spec 2026-11-01 G-5), or the images beside a
-            # link, kept out of the bare Lemmy fields. A listing passes `galleries` (galleries_for_posts), so the page
-            # costs one query
             images = galleries.get(post.id, []) if galleries is not None else post.gallery
             gallery = [{'url': storefront_link(image.view_url()), 'alt_text': image.alt_text, 'width': image.width, 'height': image.height}
                        for image in images]
             if gallery:
                 v1.setdefault('extensions', {})['gallery'] = gallery
         if post.content_warning and not post.deleted:
-            # Fork extension: the warning a peer sent as `summary`, for a client that collapses the body under it
             v1.setdefault('extensions', {})['content_warning'] = post.content_warning
         if not post.deleted and (credits := discovery_credits.podcast_api_credits(post)):
-            # Fork extension (D24): a Castopod episode's hosts and guests; the creator stays the podcast account
             v1.setdefault('extensions', {})['podcast'] = {'credits': credits}
 
         v1['tags'] = tags_to_string(post) or ''
@@ -312,7 +306,6 @@ def post_view(post: Post | int, variant, stub=False, user_id=None, my_vote=0, co
                         'anonymous_participation': event.anonymous_participation,
                         'online': event.online
                     }
-                    # a federated event may lack either time
                     if event.start:
                         event_data['start'] = utc_z(event.start, 'microseconds')
                     if event.end:
@@ -366,7 +359,7 @@ def post_view(post: Post | int, variant, stub=False, user_id=None, my_vote=0, co
                     v2['post']['poll'] = poll_data
 
             # Gallery data
-            if post.type == POST_TYPE_GALLERY:   # every picture (G-5); a listing's `galleries` saves a query per post
+            if post.type == POST_TYPE_GALLERY:
                 pictures = galleries.get(post.id, []) if galleries is not None else post.gallery_pictures()
                 v2['post']['gallery'] = [picture.source_url for picture in pictures]
 
@@ -383,7 +376,7 @@ def post_view(post: Post | int, variant, stub=False, user_id=None, my_vote=0, co
             for xp_id in post.cross_posts:
                 xp = db.session.get(Post, xp_id)
                 if xp is None or not can_view(xp, user_id):
-                    continue  # a cross-post the viewer may not see is not offered at all
+                    continue
                 xplist.append(post_view(post=xp, variant=2, stub=True, user_id=user_id,
                                         communities_moderating=communities_moderating))
 
@@ -463,13 +456,13 @@ def user_view(user: User | int, variant, stub=False, user_id=None, flair_communi
     if isinstance(user, int):
         user = db.session.get(User, user)
         if user is None:
-            # `shared_error_handler` turns this into the 400 'Not found', as for `post_view`.
+            # `shared_error_handler` turns this into the 400 'Not found', as for `post_view`
             raise NoResultFound
     if variant == 3 and hidden_here(user, user_id is not None):
         raise NoResultFound   # a logged-out caller is never shown a local-only account (owner ruling 2026-10-21), nor
         # anyone off its own domain (follow-up F6)
     if variant in (2, 4, 5) and hidden_here(user, True):
-        raise NoResultFound   # the profile an action answers with: none off its own domain (follow-up F6, review N2)
+        raise NoResultFound   # the profile an action answers with: none off its own domain
 
     # Variant 1 - models/person/person.dart
     if variant == 1:
@@ -500,8 +493,8 @@ def user_view(user: User | int, variant, stub=False, user_id=None, flair_communi
             flair = user.community_flair(flair_community_id)
             if flair:
                 v1['flair'] = flair
-        # D1437: archived threads build temporary User objects (convert_archived_replies_to_tree), and a dynamic
-        # relationship read off an object outside the session is empty, so read the fields off the attached author
+        # archived threads build temporary User objects (convert_archived_replies_to_tree), and a dynamic relationship
+        # read off an object outside the session is empty, so read the fields off the attached author
         if inspect(user).persistent:
             author = user
         else:
@@ -545,7 +538,7 @@ def user_view(user: User | int, variant, stub=False, user_id=None, flair_communi
         else:
             counts["following_count"] = 0
 
-        # 0 when the person discloses none of their followers (spec 2026-11-26-profile-privacy)
+        # 0 when the person discloses none of their followers
         counts["follower_count"] = profile_privacy.follower_count_shown(user, user_id, user.num_followers or 0)
         
         user_sub = False
@@ -693,8 +686,7 @@ def community_view(community: Community | int | str, variant, stub=False, user_i
             community = Community.query.filter(func.lower(Community.name) == name.lower(),
                                                func.lower(Community.ap_domain) == ap_domain.lower()).one()
     if variant in (3, 4) and hidden_here(community, user_id is not None):
-        raise NoResultFound   # a logged-out caller is never shown a local-only community (owner ruling 2026-10-21), nor
-        # anyone off its own domain (follow-up F6)
+        raise NoResultFound   # a logged-out caller is never shown a local-only community, nor anyone off its own domain
 
     # Variant 1 - models/community/community.dart
     if variant == 1:
@@ -876,10 +868,10 @@ def reply_view(reply: PostReply | int, variant: int, user_id=None,
                         read_comment_ids=None) -> dict:
     if isinstance(reply, int):
         reply = db.session.get(PostReply, reply)
-        if reply is None:  # D1367, as in post_view
+        if reply is None:
             raise NoResultFound
 
-    # Interop D7, as in post_view. Variant 3 stays open: the reply lists use it and Task 5 turns hidden replies into stubs there.
+    # Variant 3 stays open: the reply lists use it, and turn hidden replies into stubs themselves.
     if variant == 4 and not can_view(reply, user_id):
         raise Exception('comment not found')
 
@@ -908,7 +900,7 @@ def reply_view(reply: PostReply | int, variant: int, user_id=None,
         if reply.edited_at:
             v1['updated'] = utc_z(reply.edited_at, 'microseconds')
         if reply.content_warning and not reply.deleted:
-            v1['extensions'] = {'content_warning': reply.content_warning}  # fork extension, as on a post
+            v1['extensions'] = {'content_warning': reply.content_warning}
         if reply.deleted == True:
             v1['body'] = ''
             v1['quote_ap_id'] = None
@@ -1010,7 +1002,6 @@ def reply_view(reply: PostReply | int, variant: int, user_id=None,
             'creator_is_moderator': creator_is_moderator,
             'creator_is_admin': creator_is_admin,
             'can_auth_user_moderate': can_auth_user_moderate,
-            # R168: as post_view's flag, True when a 'hide completely' reply filter matched
             'filtered': reply.blocked_by_content_filter(user_filters_replies(user_id) if user_id else {},
                                                         user_id) == '-1'
         }
@@ -1057,7 +1048,7 @@ NEUTRAL_TIME = '1970-01-01T00:00:00.000000Z'
 
 
 def shown_reporter_id(report) -> int:
-    """The id a report view names its reporter by: 0 for an account hidden here (ruling, F6 round 3)."""
+    """The id a report view names its reporter by: 0 for an account hidden here."""
     return 0 if reporter_hidden_here(report) else report.reporter_id
 
 
@@ -1070,6 +1061,7 @@ def reporter_person(report) -> dict:
 
 
 def neutral_person() -> dict:
+    """A Person that names nobody: every field the schema requires, empty."""
     return {'actor_id': '', 'banned': False, 'bot': False, 'deleted': False, 'id': 0, 'instance_id': 0, 'local': False,
             'user_name': ''}
 
@@ -1084,7 +1076,7 @@ def _neutral_post(post) -> dict:
 
 
 def post_removal_ack_view(post) -> dict:
-    """D19: what a moderator who may not see a followers-only post is told after removing it. Every field the response
+    """What a moderator who may not see a followers-only post is told after removing it. Every field the response
     schema requires is present and neutral; nothing identifies the author or carries the post's content."""
     return {'post': _neutral_post(post), 'creator': neutral_person(),
             'community': community_view(community=post.community, variant=1, stub=True),
@@ -1096,7 +1088,7 @@ def post_removal_ack_view(post) -> dict:
 
 
 def _neutral_post_view(post) -> dict:
-    """R1: a PostView of a post the viewer may not see, as post_removal_ack_view with the PostView extras."""
+    """A PostView of a post the viewer may not see, as post_removal_ack_view with the PostView extras."""
     return {**post_removal_ack_view(post), 'my_vote': 0, 'filtered': False, 'blurred': False, 'activity_alert': False,
             'can_auth_user_moderate': False, 'flair_list': []}
 
@@ -1119,9 +1111,9 @@ def reply_removal_ack_view(reply) -> dict:
 
 
 def reply_stub_view(reply, neutral_by_post: Optional[dict] = None) -> dict:
-    """D18: what the API shows of a reply the viewer may not see: a CommentView with the same nesting (clients read
+    """What the API shows of a reply the viewer may not see: a CommentView with the same nesting (clients read
     comment.id and comment.path) but nothing of the reply. `reply` needs id, post_id and path only: a RestrictedReply,
-    or a PostReply in the flat lists. Creator, counts, community and post are neutral objects, never null (R2), as in
+    or a PostReply in the flat lists. Creator, counts, community and post are neutral objects, never null, as in
     the removal acknowledgements.
 
     `neutral_by_post` is a dict the caller keeps for one listing: it holds each post's neutral community and post, so a
@@ -1165,7 +1157,7 @@ def reply_report_view(report, reply_id, user_id, variant=1) -> dict:
                              is_creator_moderator=is_creator_moderator,
                              is_creator_admin=is_creator_admin)
     report_json['comment_creator'] = user_view(user=report.suspect_user_id, variant=1, stub=True, user_id=user_id)
-    report_json['creator'] = reporter_person(report)   # the reporter, as post_report_view names them, not the viewer
+    report_json['creator'] = reporter_person(report)
 
     report_json['comment_report'] = {
         'id': report.id,
@@ -1216,7 +1208,7 @@ def post_report_view(report, post_id, user_id, variant=1) -> dict:
     # Rename and add some report-specific fields
     report_json["post_creator"] = report_json.pop("creator")
     report_json["creator"] = reporter_person(report) if reporter_hidden_here(report) \
-        else user_view(user=report.reporter_id, variant=1, stub=True, user_id=user_id)   # follow-up F6
+        else user_view(user=report.reporter_id, variant=1, stub=True, user_id=user_id)
     report_json["post_report"] = post_report_dict
 
     # Not sure why this is hardcoded, but I didn't want to change it
@@ -1263,7 +1255,7 @@ def feed_view(feed: Feed | int, variant: int, user_id, subscribed, include_commu
               banned_from, communities_joined, blocked_community_ids, blocked_instance_ids, ) -> dict:
     if isinstance(feed, int):
         feed = db.session.get(Feed, feed)
-        if feed is None:  # D1367
+        if feed is None:
             raise NoResultFound
 
     if variant == 1:
@@ -1275,7 +1267,7 @@ def feed_view(feed: Feed | int, variant: int, user_id, subscribed, include_commu
         
         # Rename some fields for consistency with other endpoints
         v1.pop("num_communities")
-        v1["communities_count"] = shown_community_count(feed, user_id is not None)   # never one that is hidden here
+        v1["communities_count"] = shown_community_count(feed, user_id is not None)
         v1["show_posts_from_children"] = v1.pop("show_posts_in_children")
 
         if not v1["public"]:        # a private feed is its owner's alone
@@ -1285,7 +1277,7 @@ def feed_view(feed: Feed | int, variant: int, user_id, subscribed, include_commu
                 if not user_access('manage instance feeds', user_id):
                     raise Exception("insufficient permissions")
 
-        # `public_url()` is a private feed's address too.
+        # `public_url()` is a private feed's address too
         v1["actor_id"] = feed.public_url()
 
         if feed.icon_id:
@@ -1445,7 +1437,7 @@ def private_message_view(cm: ChatMessage, variant, report=None) -> dict:
 def conversation_information_view(conversation: int | Conversation, variant=1) -> dict:
     if isinstance(conversation, int):
         conversation = db.session.get(Conversation, conversation)
-        if conversation is None:  # D1367
+        if conversation is None:
             raise NoResultFound
     
     conversation_id = conversation.id
@@ -1514,7 +1506,7 @@ def topic_view(topic: Topic | int, variant: int, communities_moderating, banned_
                include_communities, user_id: int | None = None) -> dict:
     if isinstance(topic, int):
         topic = db.session.get(Topic, topic)
-        if topic is None:  # D1367
+        if topic is None:
             raise NoResultFound
 
     if variant == 1:
@@ -1558,15 +1550,13 @@ def advertised_registration_mode() -> str:
 
 
 def described_domain() -> DomainInfo:
-    """The domain the site documents describe: a federating storefront itself (plan C3), so nothing a sister domain
-    publishes names the primary domain; a local-only one (the onion) the primary domain's site, as before."""
+    """The domain the site documents describe: a federating storefront itself, so nothing a sister domain
+    publishes names the primary domain; a local-only one (the onion) the primary domain's site."""
     return current_storefront() if current_storefront().federates else primary_domain()
 
 
 def site_view(user) -> dict:
     storefront = described_domain()
-    # A sister domain's own logo, sidebar and description where it set them (per-domain branding, spec §3.3), else
-    # the site's, as before
     logo = own_value(storefront, 'logo') or (g.site.logo if g.site.logo else '/static/images/piefed_logo_icon_t_75.png')
     sidebar = own_value(storefront, 'sidebar') or g.site.sidebar
     sidebar_html = own_value(storefront, 'sidebar_html') or g.site.sidebar_html
@@ -1623,8 +1613,8 @@ def site_view(user) -> dict:
         "admins": [],
         "site": site_response
     }
-    for admin in admins_shown_on(storefront):   # a sister domain's own, and the holders of `shown as admin` there (RB12)
-        if not hidden_here(admin, user is not None):   # no local-only account to a logged-out caller, nor off its domain
+    for admin in admins_shown_on(storefront):   # a sister domain's own, and the holders of `shown as admin` there
+        if not hidden_here(admin, user is not None):
             v1['admins'].append(user_view(user=admin, variant=2))
     if user:
         # never the memo: it names what the reader follows and blocks, which an app reads again right after a change
@@ -1635,9 +1625,8 @@ def site_view(user) -> dict:
 
 def site_instance_chooser_view():
     storefront = described_domain()
-    # A sister domain's own branding where it set it (per-domain branding, spec §3.3), else the site's, as before
     logo = own_value(storefront, 'logo') or (g.site.logo if g.site.logo else '/static/images/piefed_logo_icon_t_75.png')
-    # Site.language_id is None on an instance that has never chosen one, such as a new one.
+    # Site.language_id is None on an instance that has never chosen one, such as a new one
     language = db.session.get(Language, g.site.language_id) if g.site.language_id else None
     defed_list = BannedInstances.query.filter(or_(BannedInstances.domain == 'hexbear.net',
                                                   BannedInstances.domain == 'lemmygrad.ml',
@@ -1663,7 +1652,6 @@ def site_instance_chooser_view():
         maturity = 'Embryonic'
 
     result = {
-        # None, not a dict of Nones: the schema says allow_none.
         'language': {
             "id": language.id,
             "code": language.code,
@@ -1678,7 +1666,7 @@ def site_instance_chooser_view():
         'sidebar': own_value(storefront, 'sidebar_html') or g.site.sidebar_html or '',
         'logo_url': f"{storefront_url()}{logo}",
         'maturity': maturity,
-        'mau': active_month(instance_id=storefront.instance_id),   # the described domain's own accounts
+        'mau': active_month(instance_id=storefront.instance_id),
         'can_make_communities': not g.site.community_creation_admin_only,
         'defederation': list(set([instance.domain for instance in defed_list])),
         'trusts': list(set([instance.domain for instance in trusted_list])),
@@ -1746,8 +1734,8 @@ def cached_modlist_for_community(community_id):
 
 def shown_modlist(modlist: list, user_id) -> list:
     """`modlist` (a cached_modlist_for_* answer) as `user_id` may see it: without the entries naming a moderator or
-    community hidden here (`hidden_here`: from a logged-out caller by the owner ruling of 2026-10-21, and off its own
-    domain from everyone by follow-up F6). Narrowed here because every caller shares the cached list."""
+    community hidden here (`hidden_here`: a local-only one, from a logged-out caller, and off its own
+    domain from everyone). Narrowed here because every caller shares the cached list."""
     hidden_user, hidden_community = (hidden_here_clause(User, user_id is not None),
                                      hidden_here_clause(Community, user_id is not None))
     if not modlist or (hides_nothing(hidden_user) and hides_nothing(hidden_community)):
@@ -1805,7 +1793,7 @@ def users_total(instance_id: int | None = None):
 def moderating_communities_view(user):
     moderates = []
     inner_user_view = user_view(user, variant=1, stub=True)
-    for community in shown_here(moderating_communities(user.id), True):   # none hidden here (follow-up F6)
+    for community in shown_here(moderating_communities(user.id), True):
         moderates.append({'community': community_view(community, variant=1, stub=True), 'moderator': inner_user_view})
     return moderates
 
@@ -1856,7 +1844,7 @@ def registration_view(registration) -> dict:
     v1["user_id"] = registration.user.id
     v1["user_name"] = registration.user.display_name()
     
-    # Always present, null when there is none: the schema requires it, and one missing key fails the whole listing.
+    # Always present, null when there is none: the schema requires it, and one missing key fails the whole listing
     v1["ip_address"] = registration.user.ip_address if registration.user.ip_address else None
 
     if registration.user.ip_address_country:
@@ -1891,6 +1879,7 @@ def captcha_view(captcha) -> dict:
 
 
 def domain_view(domain: Domain | int, variant: int, user_id: int | None = None) -> dict:
+    """A link domain as the API shows it. `blocked` is whether `user_id` blocks it, false with no user."""
     if isinstance(domain, int):
         domain = db.session.get(Domain, domain)
         if domain is None:
@@ -1917,6 +1906,7 @@ def domain_view(domain: Domain | int, variant: int, user_id: int | None = None) 
 
 
 def filter_view(filter: Filter | int, variant: int) -> dict:
+    """A keyword filter as the API shows it to its owner. The caller has checked whose it is."""
     if isinstance(filter, int):
         filter = db.session.get(Filter, filter)
         if filter is None:

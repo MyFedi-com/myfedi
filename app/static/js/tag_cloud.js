@@ -199,8 +199,10 @@ async function loadTagPosts(tagId, tagText) {
     }
 }
 
-// A tag's name is federated text, stored as it came: these panels build it with textContent and the DOM, never
-// innerHTML or an inline handler, so a name holding markup is shown as text.
+/**
+ * An element of type `name` holding `text`. A tag's name is federated text, stored as it came: these panels build it
+ * with textContent and the DOM, never innerHTML or an inline handler, so a name holding markup is shown as text.
+ */
 function textElement(name, className, text) {
     const element = document.createElement(name);
     element.className = className;
@@ -210,6 +212,7 @@ function textElement(name, className, text) {
     return element;
 }
 
+/** The posts panel while a tag's posts are on their way. */
 function showLoading(tagText) {
     const box = textElement('div', 'text-center p-4');
     const spinner = textElement('div', 'spinner-border');
@@ -220,6 +223,7 @@ function showLoading(tagText) {
     tagPostsDiv.replaceChildren(box);
 }
 
+/** The posts panel when they could not be loaded, with a button that tries again. */
 function showFailure(tagId, tagText, error) {
     const alert = textElement('div', 'alert alert-warning');
     alert.setAttribute('role', 'alert');

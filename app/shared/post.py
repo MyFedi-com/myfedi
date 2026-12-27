@@ -78,7 +78,7 @@ def vote_for_post(post_id: int, vote_direction, federate: bool, emoji: str, src,
         refused = (vote_direction == 'upvote' and not can_upvote(user, post.community)) or (
                 vote_direction == 'downvote' and not can_downvote(user, post.community))
         if vote_direction == 'reversal':
-            # The API arm's reversal gate above, for the URL's direction segment (D408).
+            # The API arm's reversal gate above, for the URL's direction segment.
             existing_vote = db.session.query(PostVote).filter_by(
                 user_id=user.id, post_id=post_id).first()
             refused = not may_take_back_vote(user, existing_vote, post)
@@ -119,7 +119,7 @@ def vote_for_post(post_id: int, vote_direction, federate: bool, emoji: str, src,
 def bookmark_post(post_id: int, src, auth=None):
     user_id = authorise_api_user(auth) if src == SRC_API else current_user.id
 
-    # `read_posts.read_post_id` is a foreign key; the callers answer NoResultFound as not found (D1125).
+    # `read_posts.read_post_id` is a foreign key; the callers answer NoResultFound as not found.
     if db.session.get(Post, post_id) is None:
         raise NoResultFound
 
@@ -148,8 +148,8 @@ def may_boost(user, post: Post) -> bool:
 
 
 def boost_post(post_id: int, src, auth=None):
-    """`auth`'s person boosts the post: recorded (idempotently) and federated as an Announce from them (owner ruling
-    2026-11-08). A post that may not reach other servers is refused; a second boost changes nothing."""
+    """`auth`'s person boosts the post: recorded (idempotently) and federated as an Announce from them. A post that may
+    not reach other servers is refused; a second boost changes nothing."""
     user = authorise_api_user(auth, return_type='model') if src == SRC_API else current_user
     post = db.session.get(Post, post_id) or abort(404)
     if not may_boost(user, post):
@@ -176,7 +176,7 @@ def unboost_post(post_id: int, src, auth=None):
 def remove_bookmark_post(post_id: int, src, auth=None):
     user_id = authorise_api_user(auth) if src == SRC_API else current_user.id
 
-    # The web route answers NoResultFound with a 404 (D1125).
+    # The web route answers NoResultFound with a 404.
     if db.session.get(Post, post_id) is None:
         raise NoResultFound
 
@@ -196,7 +196,7 @@ def remove_bookmark_post(post_id: int, src, auth=None):
 
 
 def mute_thread(user_id: int, post: Post, muted: bool) -> None:
-    """R4: `user_id` mutes the thread of `post` (every reply in it and every mention in one stops notifying them), or
+    """`user_id` mutes the thread of `post` (every reply in it and every mention in one stops notifying them), or
     unmutes it. Doing either twice changes nothing. The caller has checked the person may read `post`."""
     existing = db.session.get(ThreadMute, (user_id, post.id))
     if muted and existing is None:
@@ -255,10 +255,11 @@ def extra_rate_limit_check(user):
 
 
 def requested_visibility(input, src, community) -> str:
-    """The visibility a new local post asks for (Amendment B, S7.1).
+    """The visibility a new local post asks for.
 
     Only the local microblogs community takes 'followers'. A value that is absent or empty means public. Anything
-    else, or 'followers' anywhere else, is refused, before any row is written."""
+    else, or 'followers' anywhere else, is refused, before any row is written.
+    """
     if src == SRC_API:
         visibility = input.get('visibility') or VISIBILITY_PUBLIC
     else:
@@ -273,12 +274,11 @@ def requested_visibility(input, src, community) -> str:
 
 def requested_local_only(input, src, user, community) -> bool:
     """Whether a new local post stays on this server: stamped local_only, so it is never federated and only signed-in
-    readers here see it (spec 2026-11-22-private-microblogs).
+    readers here see it.
 
     A local-only author or community always decides it. In the local microblogs community the author chooses per post
     (the web form's `private_microblog`, the API's `local_only`), and saying nothing there means their
-    `microblogs_private` setting. Elsewhere only an API caller asking for it counts (PeerTube's Internal, W2.3 ruling
-    U1).
+    `microblogs_private` setting. Elsewhere only an API caller asking for it counts (PeerTube's Internal).
     """
     if content_local_only(user, community):
         return True
@@ -298,23 +298,23 @@ TAG_NAME_MAX = 256
 
 
 def with_body_hashtags(tags: list, body_html) -> list:
-    """`tags` and then each `#word` of `body_html` that is not among them, as stored Tags (spec 2026-10-14 §10 A12).
-    The words are the ones the Note links in its content (link_hashtags), so what is linked is what is tagged.
-    A new Tag keeps the first spelling used; matching is case-blind."""
+    """`tags` and then each `#word` of `body_html` that is not among them, as stored Tags. The words are the ones the
+    Note links in its content (link_hashtags), so what is linked is what is tagged. A new Tag keeps the first spelling
+    used; matching is case-blind."""
     names = {tag.name for tag in tags}
     for name, spelling in body_hashtags(body_html or '').items():
         if name not in names and len(name) <= TAG_NAME_MAX:
             names.add(name)
-            tags.append(find_hashtag_or_create(spelling))   # a new Tag shows the spelling first used
+            tags.append(find_hashtag_or_create(spelling))
     return tags
 
 
-_MEDIA_POST_TYPE = {MEDIA_KIND_VIDEO: POST_TYPE_VIDEO, MEDIA_KIND_AUDIO: POST_TYPE_LINK}   # A13.5
+_MEDIA_POST_TYPE = {MEDIA_KIND_VIDEO: POST_TYPE_VIDEO, MEDIA_KIND_AUDIO: POST_TYPE_LINK}
 
 
 def media_upload_kind(user, community, type, uploaded_file) -> str | None:
-    """The media kind `uploaded_file` is stored as, or None when it is not a media upload (A13.6): the post type must
-    be the one `community`'s kind takes, and `user` a moderator the upload switch admits."""
+    """The media kind `uploaded_file` is stored as, or None when it is not a media upload: the post type must be the one
+    `community`'s kind takes, and `user` a moderator the upload switch admits."""
     kind = media_kind_for(community)
     if kind is None or not uploaded_file or _MEDIA_POST_TYPE[kind] != type:
         return None
@@ -341,7 +341,7 @@ def make_post(input, community, type, src, auth=None, uploaded_file=None, album=
         url = input['url']
         language_id = input['language_id']
         # Only http(s), as the web forms require: marshmallow does not validate the schema's "format": "url", and
-        # post.url is rendered as a bare href (D1407). Refused, not dropped: the caller can fix the value.
+        # post.url is rendered as a bare href. Refused, not dropped: the caller can fix the value.
         if url and _as_url(url) is None:
             raise Exception('url must be an http:// or https:// url')
 
@@ -370,7 +370,7 @@ def make_post(input, community, type, src, auth=None, uploaded_file=None, album=
 
     media_upload = media_upload_kind(user, community, type, uploaded_file) is not None
     if uploaded_file and uploaded_file.filename != '' and not media_upload:
-        # check if this is an allowed type of file. A media upload is checked by its bytes instead (A13.6).
+        # A media upload is checked by its bytes instead.
         allowed_extensions = ['.gif', '.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.mpo', '.avif', '.svg']
         file_ext = os.path.splitext(uploaded_file.filename)[1]
         if file_ext.lower() not in allowed_extensions:
@@ -382,7 +382,7 @@ def make_post(input, community, type, src, auth=None, uploaded_file=None, album=
                 local_only=requested_local_only(input, src, user, community))
     if user.ban_posts:
         post.status = POST_STATUS_REVIEWING
-    if media_upload:   # A13.1: committed below, before the file is copied: never listed, not even for that while
+    if media_upload:   # committed below, before the file is copied: never listed, not even for that while
         post.status = POST_STATUS_PROCESSING
     db.session.add(post)
     db.session.commit()
@@ -413,8 +413,8 @@ def make_post(input, community, type, src, auth=None, uploaded_file=None, album=
                          album=album)
         published = post.status == POST_STATUS_PUBLISHED
         if post.status == POST_STATUS_PROCESSING:
-            # Stored and committed: probe_media publishes it when the media is ready. Queued only once this create
-            # has federated nothing and decided to notify nobody: an eager probe_media has published it by its return
+            # probe_media publishes it when the media is ready. Queued only once this create has federated nothing and
+            # decided to notify nobody: an eager probe_media has published it by its return
             queue_probe(post.id)
     except Exception as e:
         # Only the file store_uploaded_media wrote during this call, never a path derived from post.url
@@ -424,7 +424,7 @@ def make_post(input, community, type, src, auth=None, uploaded_file=None, album=
                 os.unlink(stored_media)
         db.session.delete(vote)
         db.session.delete(post)
-        community.post_count -= 1   # undo the increments above, or a post that never existed is counted (D463)
+        community.post_count -= 1   # undo the increments above, or a post that never existed is counted
         user.post_count -= 1
         db.session.commit()
         raise e
@@ -508,9 +508,9 @@ def store_post_image(post: Post, uploaded_file) -> tuple[str, str, str | None]:
 
         save_image_without_metadata(img, final_place, optimize=True, **kwargs)
         if final_place != original_place:
-            os.unlink(original_place)   # the upload was re-encoded under a new extension (D465)
+            os.unlink(original_place)
 
-    # D1363; on the post's domain, which federates it: a moderator's upload into someone else's post too (C3)
+    # on the post's domain, which federates it: a moderator's upload into someone else's post too
     url = f"{object_base(post)}{served_path(final_place)}"
     uploaded_name = os.path.basename(final_place)
 
@@ -561,10 +561,10 @@ def _thumbnail_source(file: File) -> str:
 
 
 def set_local_album(post: Post, images: list) -> None:
-    """Make `post.gallery` a gallery post's pictures (spec 2026-11-01 G-2), replacing what it held: each `{url,
-    alt_text}` and, for one of our uploads, the `file_name` and `hash` it was stored with, at weight 0.. in order, the
-    layout of an inbound gallery (set_post_gallery). A picture already in the album keeps its File; one that leaves the
-    album is deleted with its file; a new one is sized. The caller commits."""
+    """Make `post.gallery` a gallery post's pictures, replacing what it held: each `{url, alt_text}` and, for one of our
+    uploads, the `file_name` and `hash` it was stored with, at weight 0.. in order, the layout of an inbound gallery
+    (set_post_gallery). A picture already in the album keeps its File; one that leaves the album is deleted with its
+    file; a new one is sized. The caller commits."""
     rows = db.session.execute(post_file.select().where(post_file.c.post_id == post.id)).all()
     old = {file.source_url: file for file in File.query.filter(File.id.in_([row.file_id for row in rows])).all()}
     db.session.execute(post_file.delete().where(post_file.c.post_id == post.id))
@@ -588,20 +588,20 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
               album=None):
     if src == SRC_API and not user:   # authenticated first: the gone check must not answer an unauthorised caller
         user = authorise_api_user(auth, return_type='model', id_match=post.user_id)
-    if not from_scratch and post.community.is_gone():   # interop C1 item 10: a Group deleted on its home server is read-only
+    if not from_scratch and post.community.is_gone():   # a Group deleted on its home server is read-only
         raise Exception('This community was deleted on its home server')
-    if album is not None and len(album) > max_album_images():   # a gallery's pictures (R7, spec 2026-11-01 G-5)
+    if album is not None and len(album) > max_album_images():
         raise Exception(f'At most {max_album_images()} images in one post')
-    if album and any('url' in image and _as_url(image['url']) is None for image in album):   # D1407, as `url`: hrefs
+    if album and any('url' in image and _as_url(image['url']) is None for image in album):   # rendered as hrefs
         raise Exception('Each album url must be an http:// or https:// url')
     if src == SRC_API:
         title = input['title'].strip()
         body = input['body']
         url = input['url']
-        # Only http(s), as in make_post (D1407).
+        # Only http(s), as in make_post.
         if url and _as_url(url) is None:
             raise Exception('url must be an http:// or https:// url')
-        if type == POST_TYPE_GALLERY:   # its own page, as the web form gives it (spec 2026-11-01 G-3)
+        if type == POST_TYPE_GALLERY:   # its own page, as the web form gives it
             url = f"{object_base(post)}{post.slug}"
         nsfw = input['nsfw']
         ai_generated = input['ai_generated']
@@ -651,8 +651,8 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
         # Parse event data from API
         event_data = input.get('event', None)
         if event_data:
-            # Parse datetime strings to datetime objects. Events are wall-clock times in the event's own timezone, so
-            # any offset is dropped; polls, below, are UTC instants (D297).
+            # Events are wall-clock times in the event's own timezone, so any offset is dropped; polls, below, are UTC
+            # instants.
             if 'start' in event_data:
                 if isinstance(event_data['start'], str):
                     event_data['start'] = datetime.fromisoformat(event_data['start'].replace('Z', '+00:00')).replace(tzinfo=None)
@@ -674,7 +674,7 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
                 'choices': poll_data.get('choices', [])
             }
             if 'end_poll' in poll_data and poll_data['end_poll']:
-                # A UTC instant: the offset is honoured, unlike an event's wall-clock times above (D297)
+                # A UTC instant: the offset is honoured, unlike an event's wall-clock times above
                 if isinstance(poll_data['end_poll'], str):
                     parsed_poll['end_poll'] = datetime.fromisoformat(poll_data['end_poll'].replace('Z', '+00:00'))
                 else:
@@ -707,9 +707,8 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
         timezone = input.timezone.data
         image_alt_text = input.image_alt_text.data if hasattr(input, 'image_alt_text') and input.image_alt_text else ''
         if getattr(input, 'episode_number', None) is not None and episode_form_wanted(post.community):
-            # A17.4: the web form of a podcast episode; the API never has them. Not a guard on its own: any post in a
-            # local podcast community passes it, so the routes prune the fields from forms of posts that are not
-            # episodes.
+            # The web form of a podcast episode; the API never has these. Not a guard on its own: any post in a local
+            # podcast community passes it, so the routes prune the fields from forms of posts that are not episodes.
             with_episode(post, input.episode_number.data, input.season.data, input.explicit.data)
 
         # Extract poll data from form
@@ -744,7 +743,7 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
                 'max_attendees': input.max_attendees.data,
                 'online': input.online.data,
                 'online_link': input.online_link.data,
-                'more_info_url': input.more_info_url.data,  # R223
+                'more_info_url': input.more_info_url.data,
                 'join_mode': input.join_mode.data,
                 'location': {
                     'address': input.irl_address.data,
@@ -755,15 +754,15 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
         else:
             event_data = None
 
-    # a file of ours an API client was shown on any storefront is the post's to federate, and the onion's host is
-    # never stored; a link to a federating domain of ours keeps the host typed (plan C3, `stored_link`)
+    # a file of ours an API client was shown on any storefront is the post's to federate, and the onion's host is never
+    # stored; a link to a federating domain of ours keeps the host typed
     url = stored_link(url, object_base(post))
     if is_upload_link(post.url) and link_on(post.url, object_base(post)) == url:
         url = post.url   # the stored file of ours, however it was spelt when stored: a stored URL is never rewritten
 
     # WARNING: beyond this point do not use the input variable as it can be either a dict or a form object!
 
-    if media_of(post) is not None:   # A13.7: an edit cannot replace a media post's file, by a new file or a new url
+    if media_of(post) is not None:   # an edit cannot replace a media post's file, by a new file or a new url
         url = post.url
         uploaded_file = None
     media_kind = media_upload_kind(user, post.community, type, uploaded_file) if from_scratch else None
@@ -775,21 +774,21 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
         post.sticky = False if src == SRC_API else input.sticky.data
     post.nsfw = nsfw or post.community.nsfw or user.sensitized   # an admin's mark (app.shared.account_state)
     post.nsfl = False if src == SRC_API else input.nsfl.data
-    if src == SRC_API and 'content_warning' in input:   # an API that has one (Mastodon's spoiler_text, plan W1.3)
+    if src == SRC_API and 'content_warning' in input:
         post.content_warning = (input['content_warning'] or '').strip()[:CONTENT_WARNING_MAX] or None   # the APIs refuse longer
-    elif src != SRC_API and getattr(input, 'content_warning', None) is not None:   # the modern composer's (P2 task 6)
+    elif src != SRC_API and getattr(input, 'content_warning', None) is not None:
         post.content_warning = (input.content_warning.data or '').strip()[:CONTENT_WARNING_MAX] or None
     post.ai_generated = ai_generated
     post.notify_author = notify_author
     post.language_id = language_id
     user.language_id = language_id
     post.title = title
-    post.body = piefed_markdown_to_lemmy_markdown(body, object_base(post))   # the post's domain names it (C3)
+    post.body = piefed_markdown_to_lemmy_markdown(body, object_base(post))   # the post's domain names it
     post.body_html = markdown_to_html(post.body, link_base=object_base(post))
     if is_local_microblogs(post.community) and type not in (POST_TYPE_POLL, POST_TYPE_EVENT) and \
             (post.microblog or not title):
-        # A post given no title here is a microblog post, as a Mastodon one is: stored and shown like one, its title
-        # taken from its text (and re-taken on each edit), and federated as a Note of its text alone
+        # A post given no title here is a microblog post, as a Mastodon one is: its title is taken from its text (and
+        # re-taken on each edit), and it is federated as a Note of its text alone
         post.microblog = True
         post.title = microblog_title(post.body_html)
     post.type = type
@@ -797,9 +796,9 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
     post.repeat = repeat
     post.timezone = timezone
 
-    # A gallery's url is its own page (G-3): nothing to sniff a type from, before or after this edit
+    # A gallery's url is its own page: nothing to sniff a type from, before or after this edit
     if post.url and type != POST_TYPE_GALLERY and post.url != f"{object_base(post)}{post.slug}":
-        if host_of(post.url) in {'pixelfed.social', 'pixelfed.uno'}:  # one pixelfed test, as below (D478)
+        if host_of(post.url) in {'pixelfed.social', 'pixelfed.uno'}:
             post.type = POST_TYPE_IMAGE
         elif post.url.startswith('https://loops.video/'):
             post.type = POST_TYPE_VIDEO
@@ -808,7 +807,7 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
         elif is_image_url(post.url):
             post.type = POST_TYPE_IMAGE
 
-    if scheduled_for and post.status != POST_STATUS_PROCESSING:   # A13.7: processing media is published by probe_media
+    if scheduled_for and post.status != POST_STATUS_PROCESSING:   # processing media is published by probe_media
         # an author who never chose a timezone schedules in UTC
         date_with_tz = post.scheduled_for.replace(tzinfo=ZoneInfo(post.timezone or 'UTC'))
         if date_with_tz.astimezone(ZoneInfo('UTC')) > utcnow(naive=False):
@@ -852,7 +851,6 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
         # remove any old tags
         post.tags.clear()
         post.flair.clear()
-
 
 
         post.edited_at = utcnow()
@@ -924,9 +922,9 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
 
             save_image_without_metadata(img, final_place, optimize=True, **kwargs)
             if final_place != original_place:
-                os.unlink(original_place)   # the upload was re-encoded under a new extension (D465)
+                os.unlink(original_place)
 
-        # D1363; on the post's domain, which federates it: a moderator's upload into someone else's post too (C3)
+        # on the post's domain, which federates it: a moderator's upload into someone else's post too
         url = f"{object_base(post)}{served_path(final_place)}"
         uploaded_name = os.path.basename(final_place)
 
@@ -973,7 +971,7 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
                                 'orig_post_body': post.body,
                                 'orig_post_domain': post.domain.name,
                                 # The key app/templates/user/notifs/20.html reads for this subtype; others read
-                                # `author_user_name` (D1391).
+                                # `author_user_name`.
                                 'suspect_user_id': user.id,
                                 'suspect_user_user_name': user.stored_link(),
                                 }
@@ -1016,7 +1014,7 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
                     make_image_sizes(post.image_id, 512, 1200, 'posts', post.community.low_quality)
                     post.type = POST_TYPE_IMAGE
                     post.url = url
-            elif host_of(url) in {'pixelfed.social', 'pixelfed.uno'}:  # one pixelfed test, as above (D478)
+            elif host_of(url) in {'pixelfed.social', 'pixelfed.uno'}:
                 post.type = POST_TYPE_IMAGE
                 opengraph = opengraph_parse(thumbnail_url)
                 if opengraph and (opengraph.get('og:image', '') != '' or opengraph.get('og:image:url', '') != ''):
@@ -1066,26 +1064,26 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
         post.type = POST_TYPE_VIDEO
     
     if url and post.image:
-        # D856: through the relationship. post.image_id is only synced at FLUSH, so a lookup by it found nothing
-        # unless something upstream happened to emit SQL, and the caller's alt text was dropped for some urls.
+        # Through the relationship: post.image_id is only synced at flush, so a lookup by it can find nothing and the
+        # caller's alt text would be dropped.
         post.image.alt_text = image_alt_text
 
-    # A gallery's pictures (spec 2026-11-01 G-5, G-6): the API's `gallery`, or the web form's (gallery_form_pictures).
-    # None keeps them; a post that is not a gallery has none. Done whether or not the url changed.
+    # The API's `gallery`, or the web form's (gallery_form_pictures). None keeps the pictures; a post that is not a
+    # gallery has none. Done whether or not the url changed.
     if type == POST_TYPE_GALLERY:
         if album is not None:
             if not 2 <= len(album) <= max_album_images():
                 raise Exception(f'A gallery has 2 to {max_album_images()} pictures')
             set_local_album(post, [_stored(post, image) for image in album])
-            thumbnail = db.session.get(File, post.image_id) if post.image_id else None   # by id: see D856
+            thumbnail = db.session.get(File, post.image_id) if post.image_id else None
             post.image_id = build_gallery_thumbnail([_thumbnail_source(file) for file in post.gallery_pictures()], post)
-            if thumbnail is not None and thumbnail.id != post.image_id:   # the composite is never a gallery row (G-2)
+            if thumbnail is not None and thumbnail.id != post.image_id:   # the composite is never a gallery row
                 thumbnail.delete_from_disk()
                 db.session.delete(thumbnail)
         elif from_scratch:
             raise Exception('A gallery needs its pictures')
         post.type = POST_TYPE_GALLERY
-        post.url = url   # its own page (G-3); the url block above leaves a gallery's alone, and v1.8.10 never set it
+        post.url = url   # its own page; the url block above leaves a gallery's alone
     else:
         if album:
             raise Exception('Only a gallery post has a gallery')
@@ -1139,10 +1137,10 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
         event.participant_count = event_data.get('participant_count', 0)
         event.full = event_data.get('full', False)
         event.online = event_data.get('online', False)
-        # Only http(s), as the federated path has it (D1403, D1407): the API does not validate these, and they are
-        # rendered as bare hrefs. Dropped, not refused: None is what the columns hold for an event that named no link.
+        # Only http(s), as the federated path has it: the API does not validate these, and they are rendered as bare
+        # hrefs. Dropped, not refused: None is what the columns hold for an event that named no link.
         event.online_link = _as_url(event_data.get('online_link'), 1024)
-        event.more_info_url = _as_url(event_data.get('more_info_url'), 1024)  # R223
+        event.more_info_url = _as_url(event_data.get('more_info_url'), 1024)
         event.join_mode = event_data.get('join_mode', 'free')
         event.external_participation_url = _as_url(
             event_data.get('external_participation_url'), 1024)
@@ -1167,9 +1165,9 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
         db.session.add(new_notification)
 
     db.session.commit()
-    queue_video_thumbnail(post)   # a video link with no picture (spec 2026-12-12)
+    queue_video_thumbnail(post)
 
-    # Scheduled and processing posts alike (A13.1): nothing federates before the post is published
+    # Scheduled and processing posts alike: nothing federates before the post is published
     if post.status < POST_STATUS_PUBLISHED or post.community.local_only or post.community.private:
         federate = False
 
@@ -1179,7 +1177,7 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
     else:
         if federate:
             task_selector('edit_post', post_id=post.id)
-        post_edited(post)   # connected accounts (C4)
+        post_edited(post)
 
     if src == SRC_API:
         if from_scratch:
@@ -1213,7 +1211,7 @@ def delete_post(post_id: int, federate_deletion, src, auth):
         post.author.post_count -= 1
         stamp_activity(post.author)
         post.community.post_count -= 1
-        adjust_domain_post_count(post, -1)  # D1362
+        adjust_domain_post_count(post, -1)
         db.session.commit()
 
     if federate_deletion and post.status == POST_STATUS_PUBLISHED:
@@ -1226,7 +1224,7 @@ def delete_post(post_id: int, federate_deletion, src, auth):
             continue
         db.session.delete(notif)
     db.session.commit()
-    post_gone(post)   # connected accounts (C4)
+    post_gone(post)
 
     if src == SRC_API:
         return user_id, post
@@ -1271,7 +1269,7 @@ def restore_post(post_id: int, src, auth):
         post = db.session.get(Post, post_id) or abort(404)
         if not post.deleted:  # not deleted: nothing to restore or federate
             return (user_id, post) if src == SRC_API else None
-        if post.deleted_by != post.user_id:  # D421: an author may not undo a moderator's removal
+        if post.deleted_by != post.user_id:  # an author may not undo a moderator's removal
             if src == SRC_API:
                 raise Exception('Does not have permission')
             abort(403)
@@ -1283,12 +1281,12 @@ def restore_post(post_id: int, src, auth):
         post.author.post_count += 1
         stamp_activity(post.author)
         post.community.post_count += 1
-        adjust_domain_post_count(post, 1)  # D1362
+        adjust_domain_post_count(post, 1)
         db.session.commit()
 
     if post.status == POST_STATUS_PUBLISHED:
         task_selector('restore_post', user_id=user_id, post_id=post.id)
-    post_restored(post)   # connected accounts: deleted copies are sent again (spec §7)
+    post_restored(post)   # connected accounts: deleted copies are sent again
 
     if src == SRC_API:
         return user_id, post
@@ -1453,8 +1451,8 @@ def move_post(post_id: int, target_id: int, src, auth=None):
     post = db.session.get(Post, post_id) or abort(404)
 
     if not is_open(post):
-        # Amendment B (S7.4): a followers-only post lives only in the local microblogs community and was never
-        # sent to any community's followers -- moving it would publish it to a new audience
+        # A followers-only post was never sent to any community's followers: moving it would publish it to a new
+        # audience
         msg = 'A followers-only post cannot be moved.'
         if src == SRC_API:
             raise Exception(msg)
@@ -1465,8 +1463,8 @@ def move_post(post_id: int, target_id: int, src, auth=None):
         old_community_id = post.community_id
         target_community = db.session.get(Community, target_id)
 
-        # A moderator may move a post only where they may read: never into a private community they do not belong to
-        # (D1102). Not `can_create_post`, whose conditions are about authoring a new post.
+        # A moderator may move a post only where they may read: never into a private community they do not belong to.
+        # Not `can_create_post`, whose conditions are about authoring a new post.
         if target_community is None or target_community.banned or target_community.is_gone() or \
                 (target_community.private and
                  target_community.id not in community_membership_private(user.id)) or \
@@ -1513,6 +1511,8 @@ def sticky_post(post_id: int, featured: bool, src: int, auth=None):
 
 
 def _set_featured(post, user, featured: bool) -> None:
+    """Mark `post` as featured in its community, or no longer, as `user`: recorded in the modlog and federated. The
+    caller has checked that they may."""
     community = post.community
     post.sticky = featured
     if featured:
@@ -1587,7 +1587,8 @@ def unlist_post(post: Post, actor) -> None:
 
 
 def can_mod_post(post, user, permission: str = 'moderate all communities') -> bool:
-    # D421: the one gate for moderating someone else's post, asked by the post routes and below
+    """Whether `user` may moderate `post`: the one gate for acting on someone else's post, asked by the post routes and
+    here. `permission` is the site-wide grant that also admits them."""
     return can_moderate(post.community, user, permission)
 
 
@@ -1611,7 +1612,7 @@ def mod_remove_post(post_id: int, reason, src, auth):
         post.deleted_by = user.id
         post.author.post_count -= 1
         post.community.post_count -= 1
-        adjust_domain_post_count(post, -1)  # D1362
+        adjust_domain_post_count(post, -1)
         db.session.commit()
 
     add_to_modlog('delete_post', actor=user, target_user=post.author, reason=reason,
@@ -1628,7 +1629,7 @@ def mod_remove_post(post_id: int, reason, src, auth):
             continue
         db.session.delete(notif)
     db.session.commit()
-    post_gone(post)   # connected accounts (C4)
+    post_gone(post)
 
     if src == SRC_API:
         return user.id, post
@@ -1654,7 +1655,7 @@ def mod_restore_post(post_id: int, reason, src, auth):
         post.deleted_by = None
         post.author.post_count += 1
         post.community.post_count += 1
-        adjust_domain_post_count(post, 1)  # D1362
+        adjust_domain_post_count(post, 1)
         db.session.commit()
 
     add_to_modlog('restore_post', actor=user, target_user=post.author, reason=reason,
@@ -1662,7 +1663,7 @@ def mod_restore_post(post_id: int, reason, src, auth):
                   link_text=shorten_string(post.title), link=f'post/{post.id}')
 
     task_selector('restore_post', user_id=user.id, post_id=post.id, reason=reason)
-    post_restored(post)   # connected accounts: deleted copies are sent again (spec §7)
+    post_restored(post)   # connected accounts: deleted copies are sent again
 
     if src == SRC_API:
         return user.id, post
@@ -1702,7 +1703,7 @@ def get_post_flair_list(post: Post | int) -> list:
 
 
 def _poll_choice_id(choice_id):
-    """A submitted poll choice id as an int, or None when it is not one (D415)."""
+    """A submitted poll choice id as an int, or None when it is not one."""
     try:
         return int(choice_id)
     except (TypeError, ValueError):
@@ -1722,14 +1723,13 @@ def vote_for_poll(post_id, votes, src, auth=None):
         votes = [votes]
 
     poll = db.session.get(Poll, post_id) or abort(404)
-    # C2S stage 28 Q3 (spec 2026-12-26-c2s-polls-design): a poll that has ended takes no vote, from any caller. Only
-    # the Mastodon API's route checked; the website hides its form, but its route and the alpha API took a late vote.
+    # A poll that has ended takes no vote from any caller, whatever its own route or form checked.
     if poll.end_poll is not None and poll.end_poll <= utcnow():
         if src == SRC_API:
             raise Exception('The poll has ended')
         flash(_('This poll has ended.'), 'error')
         return False
-    # PERM-2: voting in a poll is allowed exactly when replying to its post is
+    # voting in a poll is allowed exactly when replying to its post is
     if not can_create_post_reply(user, db.session.get(Post, post_id).community):
         msg = 'You are not allowed to vote in this poll.'
         if src == SRC_API:
@@ -1743,8 +1743,8 @@ def vote_for_poll(post_id, votes, src, auth=None):
         msg = 'Choice does not belong to this poll.'
         if src == SRC_API:
             raise Exception(msg)
-        # D415: a single-mode vote has exactly one choice, so a foreign or non-integer one is refused, and False tells
-        # the route not to report the vote as cast.
+        # A single-mode vote has exactly one choice, so a foreign or non-integer one is refused, and False tells the
+        # route not to report the vote as cast.
         if poll.mode == 'single':
             flash(_(msg), 'error')
             return False

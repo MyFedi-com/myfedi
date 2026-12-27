@@ -32,8 +32,7 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app):
-    """Open the shared HTTP client and start the Redis listener with the app; close the client
-    with it. (FastAPI deprecated @app.on_event for this.)"""
+    """Open the shared HTTP client and start the Redis listener with the app; close the client with it."""
     global http_client
     # Initialize HTTP client with connection limits
     limits = httpx.Limits(max_keepalive_connections=200, max_connections=200)
@@ -65,8 +64,7 @@ app.add_middleware(
 connected_clients = {}
 
 # Live feeds: one broadcast SSE stream per feed, for every viewer of it. Kept apart from
-# connected_clients so a user's notification stream never receives a broadcast. The payload
-# is only a wake-up; each browser then fetches its own filtered posts from Flask.
+# connected_clients so a user's notification stream never receives a broadcast.
 # Must equal app.community.live.LIVE_KEY_PATTERN (a test pins it); this server does not import the app.
 LIVE_FEED_PATTERN = re.compile(r'^(any|local|popular|media|microblog|community:\d+|instance:\d+)$')
 LIVE_HEARTBEAT_SECONDS = 60.0
@@ -126,8 +124,10 @@ async def notifications_stream(user_id: str):
 
 
 async def live_event_stream(feed: str):
-    # Registered here, not in the route: a client that goes away before the body starts must
-    # leave nothing behind. maxsize=1: a pending wake-up already says "fetch now".
+    """The server-sent events of one viewer of `feed`: a wake-up for each broadcast, and a heartbeat that keeps proxies
+    from closing a quiet stream. The viewer is registered here, not in the route, so a client that goes away before the
+    body starts leaves nothing behind. Its queue holds one message, since a pending wake-up already says "fetch now".
+    """
     q = asyncio.Queue(maxsize=1)
     live_clients.setdefault(feed, set()).add(q)
     try:
@@ -145,6 +145,8 @@ async def live_event_stream(feed: str):
             live_clients.pop(feed, None)
 
 
+# The Live view's wake-up stream for one feed; 404 for a name no feed can have. It needs no sign-in because it carries
+# no content: each browser then fetches its own filtered posts from Flask. Not a docstring, which FastAPI would publish.
 @app.get("/live/stream")
 async def live_stream(feed: str):
     if not LIVE_FEED_PATTERN.fullmatch(feed):
@@ -157,12 +159,14 @@ async def live_stream(feed: str):
 
 
 async def fan_out_live(channel: str, data: str):
+    """Wake every viewer of the feed named by a `live:<feed>` Redis channel. A viewer with a wake-up already pending is
+    skipped."""
     _, feed = channel.split(":", 1)
     for q in list(live_clients.get(feed, ())):
         try:
             q.put_nowait(data)
         except asyncio.QueueFull:
-            pass        # a wake-up is already pending for this client
+            pass
 
 
 # The outbound delivery alert's hourly counters, in app/delivery_health.py's format (COUNTS_PREFIX and the rest; this
@@ -210,7 +214,7 @@ async def send_http_posts(all_urls: List, all_headers: List, data_json: str):
             else:
                 logger.debug(f"HTTP POST to {url} succeeded")
             return url, response.status_code
-        except httpx.TimeoutException:   # httpx has no TimeoutError: naming it raised AttributeError on every failure
+        except httpx.TimeoutException:
             logger.warning(f"HTTP POST to {url} timed out")
             await record_delivery(url, 'timeout', 'timed out')
             return url, "timeout"

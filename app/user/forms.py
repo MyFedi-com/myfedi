@@ -35,7 +35,7 @@ class ProfileForm(FlaskForm):
                                render_kw={'autocomplete': 'off'})
     profile_file = FileField(_l('Avatar image'), render_kw={'accept': 'image/*'})
     banner_file = FileField(_l('Top banner image'), render_kw={'accept': 'image/*'})
-    # modern UI P4: the profile's look; the modern edit page sends these, and the route applies them only then
+    # sent only by the modern edit page, and the route applies them only then
     profile_layout = RadioField(_l('Show my posts as'), default='feed', choices=select_choices(
         [('feed', _l('A feed')), ('grid', _l('A grid, pictures first')), ('media', _l('A wall of pictures and videos'))]))
     avatar_shape = RadioField(_l('Profile picture shape'), default='circle', choices=select_choices(
@@ -55,15 +55,15 @@ class ProfileForm(FlaskForm):
         self.timezone.choices = select_choices(get_timezones())
 
     def validate_email(self, field):
-        # an address another account has is refused only where addresses are not checked by email: elsewhere the page
+        # An address another account has is refused only where addresses are not checked by email: elsewhere the page
         # answers as for any other, and that account's holder is told (app.auth.util.request_new_address)
         taken = not get_setting('email_verification', True) and current_user.another_account_using_email(field.data)
-        if taken or (field.data != current_user.email and email_blocked(field.data)):   # an admin's block (sign_up_blocks)
+        if taken or (field.data != current_user.email and email_blocked(field.data)):
             raise ValidationError(ADDRESS_REFUSED)
 
     def validate_matrixuserid(self, matrix_user_id):
-        # The name must be the field's, `matrixuserid`, or WTForms never calls it. The field is optional, so an empty
-        # value passes.
+        """Refuse a Matrix user id that does not start with `@`. The field is optional, so an empty one passes."""
+        # WTForms calls this only because its name is the field's, `matrixuserid`
         if not matrix_user_id.data or not matrix_user_id.data.strip():
             return
         if not matrix_user_id.data.strip().startswith('@'):
@@ -77,7 +77,6 @@ class ProfileForm(FlaskForm):
 class SettingsForm(FlaskForm):
     interface_language = SelectField(_l('Interface language'), coerce=str, validators=[Optional()],
                                      render_kw={'class': 'form-select'})
-    # checklist_search.js turns the long list into a search box; these are the words it shows
     read_languages = MultiCheckboxField(_l('Content language'), coerce=int, validators=[Optional()],
                                         render_kw={'class': 'form-multicheck-columns',
                                                    'data-checklist-search': '',
@@ -108,7 +107,7 @@ class SettingsForm(FlaskForm):
     hide_read_posts = BooleanField(_l('Do not display posts with which I have already interacted (opened/upvoted/downvoted)'))
     home_followed_tags = BooleanField(_l('Show posts with the hashtags I follow in my home feed and Following timeline'))
     show_subscribed_communities = BooleanField(_l("Show communities I've joined on my profile"))
-    # spec 2026-11-26-profile-privacy: microblog posts are always shown, the rest only when opted in
+    # microblog posts are always shown, the rest only when opted in
     profile_community_posts = BooleanField(_l('Show my posts in communities on my profile'))
     profile_comments = BooleanField(_l('Show my comments on my profile'))
     profile_followers_choices = [('list', _l('Show who follows me')),
@@ -157,7 +156,7 @@ class SettingsForm(FlaskForm):
     default_filter = SelectField(_l('Default home filter'), choices=select_choices(filters), validators=[DataRequired()], coerce=str,
                                  render_kw={'class': 'form-select'})
     theme = SelectField(_l('Theme'), coerce=str, render_kw={'class': 'form-select'})
-    # Shown only where the modern UI is offered; the route checks the value (app.ui.set_choice's rule)
+    # The route checks the value (app.ui.set_choice's rule)
     ui = SelectField(_l('Interface'), choices=[], validate_choice=False, coerce=str, render_kw={'class': 'form-select'})
     compact_levels = [
         ('', _l('Not compact - expand images')),
@@ -174,11 +173,11 @@ class SettingsForm(FlaskForm):
     font = SelectField(_l('Font'), choices=select_choices(fonts), validators=[Optional()], coerce=str,
                        render_kw={'class': 'form-select'})
     keyboard_shortcuts = BooleanField(_l('Single-key keyboard shortcuts'))
-    # modern UI P4: everyone's profile in one layout, whatever each owner chose; sent by the modern settings page only
+    # sent by the modern settings page only
     profiles_layout = SelectField(_l("Show people's profiles as"), validators=[Optional()], choices=select_choices(
         [('', _l('Each person\'s choice')), ('feed', _l('A feed')), ('grid', _l('A grid, pictures first')),
          ('media', _l('A wall of pictures and videos'))]), default='')
-    # calm reading §8: sent by the modern settings page only, as profiles_layout is
+    # sent by the modern settings page only, as profiles_layout is
     reading_style = SelectField(_l('Reading style'), validators=[Optional()], choices=select_choices(
         [('standard', _l('Standard')), ('calm', _l('Calm: no Live, and the home page side cards start closed'))]),
         default='standard')
@@ -237,6 +236,8 @@ class FeedbackForm(FlaskForm):
 
 
 class RemoveAccountAliasForm(FlaskForm):
+    """Account migration: the button that takes one alias off the account."""
+
     alias = HiddenField(validators=[DataRequired(), Length(max=512)])
     submit = SubmitField(_l('Remove'))
 
@@ -250,7 +251,6 @@ class UnsubAllForm(FlaskForm):
 
 
 class BanUserForm(FlaskForm):
-    # Focus starts on the reason rather than on the Ban button, so a ban is not one keypress away from a page load
     reason = StringField(_l('Reason'), render_kw={'list': 'reasons', 'autofocus': True})
     ip_address = BooleanField(_l('Ban IP address'))
     purge = BooleanField(_l('Delete all content by this account'),
@@ -330,7 +330,7 @@ class KeywordFilterEditForm(FlaskForm):
 
 
 class RemoteFollowForm(FlaskForm):
-    # a bare hostname only: it becomes the redirect's host (D1064)
+    # a bare hostname only: it becomes the redirect's host
     instance_url = StringField(_l('Your remote instance:'),
                                validators=[DataRequired(), Length(min=3, max=50),
                                            Regexp(r'^[A-Za-z0-9.-]+(:[0-9]+)?$',
@@ -401,7 +401,7 @@ class BlockInstanceForm(FlaskForm):
 
 
 class TotpRemoveForm(FlaskForm):
-    """R2: removing a second factor asks the current password and a current code."""
+    """Removing a second factor asks the current password and a current code."""
     password = PasswordField(_l('Current password'), validators=[DataRequired(), Length(max=129)],
                              render_kw={'autocomplete': 'current-password'})
     code = StringField(_l('Authentication code'), validators=[DataRequired(), Length(min=6, max=6)],

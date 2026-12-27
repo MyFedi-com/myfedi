@@ -1,6 +1,6 @@
 """Mbin's inbox rules, read by hand from its source, as a contract in the shape interop/rust_models.py writes
 (tests/fixtures/ap_contracts/mbin.json), so tests/ap_peer_contract.py checks our documents against Mbin as it does
-against Lemmy (spec 2026-12-11-federation-interop-contracts-design.md §3.4).
+against Lemmy.
 
     python3 -m interop.mbin_rules > tests/fixtures/ap_contracts/mbin.json
 
@@ -26,25 +26,31 @@ VERSION = 'mbin 1.11.2'
 
 
 def field(key: str, kind: str, required: bool = False, with_: str | None = None, source: str = '') -> dict:
+    """One field rule: its JSON name and shape, whether the peer needs it, the helper that changes the shapes accepted,
+    and the source line it was read from."""
     return {'key': key, 'aliases': [], 'type': kind, 'required': required, 'with': with_, 'flatten': False,
             'source': source}
 
 
 def struct(source: str, *fields: dict) -> dict:
+    """An object with these fields. Unknown fields are allowed: the peer ignores them."""
     return {'source': f'{VERSION} {source}', 'kind': 'struct', 'fields': list(fields), 'deny_unknown': False}
 
 
 def values(source: str, *accepted: str) -> dict:
+    """A string that must be one of these exact values."""
     return {'source': f'{VERSION} {source}', 'kind': 'enum', 'untagged': False,
             'variants': [{'name': value, 'value': value} for value in accepted]}
 
 
 def union(source: str, *kinds: str) -> dict:
+    """One of several types, tried in order."""
     return {'source': f'{VERSION} {source}', 'kind': 'enum', 'untagged': True,
             'variants': [{'name': kind, 'type': kind} for kind in kinds]}
 
 
 def newtype(source: str, kind: str) -> dict:
+    """Another name for a type."""
     return {'source': f'{VERSION} {source}', 'kind': 'newtype', 'type': kind}
 
 
@@ -55,11 +61,14 @@ USER = 'ObjectId<User>'
 
 
 def activity(kind: str, source: str, *fields: dict, actor: str = USER, actor_source: str = '') -> dict:
+    """An activity the inbox takes: its exact type, the id and actor rules every activity shares, and its own fields.
+    """
     return struct(source, field('type', kind, True, source='AH:197-248'), ID,
                   field('actor', actor, True, source=actor_source or 'AH:133-157'), *fields)
 
 
 def undo(kind: str, source: str, inner: str) -> dict:
+    """The Undo of an activity whose embedded object is of type `inner`."""
     return activity(kind, source, field('object', inner, True, source='AH:251-279 (routed by object.type)'))
 
 
@@ -262,6 +271,7 @@ for name, accepted in {'LikeType': ['Like'], 'DislikeType': ['Dislike'], 'UndoTy
 
 
 def contract() -> dict:
+    """The whole contract, as tests/fixtures/ap_contracts/ stores it."""
     return {'server': 'mbin', 'sources': ['mbin 1.11.2 (be5e1710), read by hand: interop/mbin_rules.py'],
             'objects': {'User': 'User', 'Magazine': 'Group'}, 'types': TYPES}
 

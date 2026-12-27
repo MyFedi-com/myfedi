@@ -1,8 +1,9 @@
-{#- Connected accounts (user.user_connections): classic user/connections.html's accounts with what each can do, a hosted
-    Bluesky account, and the services on offer. -#}
+{#- Connected accounts (user.user_connections), with what each can do, a hosted Bluesky account, and the services on
+    offer. -#}
 {% extends 'ui/modern/user/_settings_page.html' %}
 {% from 'ui/modern/_components/settings.html' import section, send, ask, token with context %}
 
+{# What state a connected account is in, in words, the first that applies. -#}
 {% macro state(connection, on, is_hosted) -%}
 {% if is_hosted and connection.slot_state == hosted.WAITING %}<span class="m-mark">{{ _('On the waiting list: number %(place)s', place=place) }}</span>
 {%- elif is_hosted and connection.slot_state == hosted.DELETING %}<span class="m-mark m-mark-warn">{{ _('Being deleted') }}</span>

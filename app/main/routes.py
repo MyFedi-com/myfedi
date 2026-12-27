@@ -147,8 +147,8 @@ def home_live_posts(view_filter):
     204 when nothing is new; the client advances its cursor from X-Live-Cursor."""
     if view_filter not in HOME_LIVE_FILTERS:
         abort(404)
-    if view_filter == 'subscribed' and timeline_live.asked('following'):   # Microblog mode's Following: its own posts
-        return timeline_live.following_fragment()                          # and replies, and its own cursor
+    if view_filter == 'subscribed' and timeline_live.asked('following'):
+        return timeline_live.following_fragment()
     after = request.args.get('after', type=int)
     if after is None:
         abort(400)
@@ -179,15 +179,14 @@ def home_live_posts(view_filter):
 @login_required
 @limiter.limit('12/minute', key_func=lambda: f'live:{current_user.id}:sidebar')
 def sidebar_live_posts():
-    """New posts for the sidebar's live feed box, as a list of titles (spec 2026-11-22-sidebar-live-feed): the home
-    page's All tab with every microblog added, or its Subscribed tab when the viewer chose that. 204 when nothing
-    is new; the client advances its cursor from X-Live-Cursor."""
+    """New posts for the sidebar's live feed box, as a list of titles: the home page's All tab with every microblog
+    added, or its Subscribed tab when the viewer chose that. 204 when nothing is new; the client advances its cursor
+    from X-Live-Cursor."""
     after = request.args.get('after', type=int)
     if after is None:
         abort(400)
     view_filter = sidebar_live_filter(current_user)
     community_ids, community_sql = home_feed_source(view_filter)
-    # All posts takes in every microblog too, which the All tab leaves out (spec amendment A)
     post_ids = get_deduped_post_ids('', community_ids, 'new', include_following=view_filter == 'subscribed',
                                     community_sql=community_sql, include_microblogs=view_filter == 'all',
                                     newer_than=(after, utcnow() - LIVE_WINDOW))[:SIDEBAR_LIVE_LIMIT]
@@ -197,7 +196,7 @@ def sidebar_live_posts():
     posts = [post for post in post_ids_to_models(post_ids, 'new')
              if not sidebar_live_hidden(post, current_user, content_filters)]
     response = make_response(render_template('_sidebar_live_posts.html', posts=posts))
-    response.headers['X-Live-Cursor'] = str(max(post_ids))   # past the ones left out too
+    response.headers['X-Live-Cursor'] = str(max(post_ids))  # past the ones left out too
     return response
 
 
@@ -222,16 +221,15 @@ def home_feed_source(view_filter: str):
 
     community_sql = None
     if view_filter in ('subscribed', 'quiet') and current_user.is_authenticated:
-        # Joined draws from the member's Front page communities, Quiet from their Quiet ones (calm reading §4)
         community_ids = db.session.execute(text(
             'SELECT id FROM community as c INNER JOIN community_member as cm ON cm.community_id = c.id WHERE cm.is_banned is false AND cm.user_id = :user_id AND cm.feed_level = :level'),
                                            {'user_id': current_user.id,
                                             'level': FRONT_PAGE if view_filter == 'subscribed' else QUIET}).scalars()
     elif view_filter == 'local':
-        # The local feed domains' own communities. Both the local test (their instance rows) and the domain test must
-        # hold, as a legacy community on the primary row may be stamped with another domain's site_domain_id.
+        # Both the local test (their instance rows) and the domain test must hold, as a legacy community on the primary
+        # row may be stamped with another domain's site_domain_id.
         on_these_domains = f'{local_feed_instances_sql()} AND {local_feed_sql()}'
-        # every domain's microblogs community, not only the primary's (spec 2026-12-09-per-domain-microblogs-design.md)
+        # every domain's microblogs community, not only the primary's
         not_microblogs = f"c.kind != '{COMMUNITY_KIND_MICROBLOGS}'"
         if current_user.is_anonymous:
             community_sql = f'c.private is false and {on_these_domains} and {not_microblogs} {low_quality_filter}'
@@ -244,7 +242,7 @@ def home_feed_source(view_filter: str):
         else:
             community_sql = f'(c.private is false OR c.id IN {private_communities}) AND c.show_popular is true {low_quality_filter}'
         community_ids = [0]
-    elif view_filter == 'media':   # D24: PeerTube and Castopod only, a subset of All
+    elif view_filter == 'media':
         if current_user.is_anonymous:
             community_sql = f'{MEDIA_COMMUNITY_SQL} AND c.show_all is true AND c.private is false AND c.low_quality is false'
         else:
@@ -310,11 +308,11 @@ def home_page(sort, view_filter, page, result_id, low_bandwidth, tag, live=False
     enable_mod_filter = len(modded_communities) > 0
     community_ids, community_sql = home_feed_source(view_filter)
 
-    query_sort = 'new' if live else sort  # Live is the New order, kept current by live_feed.js
+    query_sort = 'new' if live else sort
     post_ids = get_deduped_post_ids('' if live else result_id, community_ids, query_sort, tag,
                                     include_following=view_filter == 'subscribed' and current_user.is_authenticated,
                                     community_sql=community_sql, include_galleries=view_filter == 'media')
-    has_next_page = len(post_ids) > (page + 1) * page_length  # page is 0-based; `page + 1 * page_length` was page + page_length (D781)
+    has_next_page = len(post_ids) > (page + 1) * page_length
     post_ids = paginate_post_ids(post_ids, page, page_length=page_length)
     posts = post_ids_to_models(post_ids, query_sort)
     live_cursor = max(post_ids, default=0) if live else 0
@@ -331,7 +329,7 @@ def home_page(sort, view_filter, page, result_id, low_bandwidth, tag, live=False
         content_filters = user_filters_home(current_user.id)
 
     # Pagination
-    if live:  # older posts continue in the plain New list
+    if live:
         next_url = url_for('main.index', page=page + 1, sort='new', view_filter=view_filter) if has_next_page else None
     else:
         next_url = url_for('main.index', page=page + 1, sort=sort, view_filter=view_filter,
@@ -340,7 +338,7 @@ def home_page(sort, view_filter, page, result_id, low_bandwidth, tag, live=False
                        result_id=result_id) if page > 0 else None
 
     # Sidebar
-    active_communities = shown_here(sidebar_active_communities(current_user.get_id()))   # cached for every domain
+    active_communities = shown_here(sidebar_active_communities(current_user.get_id()))  # cached for every domain
     new_communities = shown_here(sidebar_new_communities(current_user.get_id()))
     instances = sidebar_new_instances()
     upcoming_events = sidebar_upcoming_events(hidden_here_sql('p', Post))
@@ -372,7 +370,7 @@ def home_page(sort, view_filter, page, result_id, low_bandwidth, tag, live=False
         ]
 
     if request.args.get('fragment'):
-        caught_up = seen_at = None   # the page marks where new ends; a refresh of its list moves nothing
+        caught_up = seen_at = None  # the page marks where new ends; a refresh of its list moves nothing
     else:
         caught_up, seen_at = home_caught_up(posts, sort, view_filter, page, live)
 
@@ -453,11 +451,10 @@ def add_post():
     """The "Create post" button outside a community: the user picks where to post from the main menu's list of
     communities, finds another, or creates one.
 
-    No community is preselected (owner ruling 2026-10-17), as a compose form's post types depend on its community.
-    `?community=<id>` goes on to that community's form, keeping `&type=`; the compose form's community select comes
-    back through here when it changes.
-    """
-    poss_communities = possible_communities(plain=False)   # every one: the picker's list is grouped differently
+    No community is preselected, as a compose form's post types depend on its community. `?community=<id>` goes on to
+    that community's form, keeping `&type=`; the compose form's community select comes back through here when it
+    changes."""
+    poss_communities = possible_communities(plain=False)
     chosen = request.args.get('community', '')
     if chosen.isascii() and chosen.isdigit():
         allowed = {community_id for section in poss_communities.values() for community_id, _name in section}
@@ -507,8 +504,8 @@ def add_quick_post():
     if not quick_form.validate_on_submit():
         return choose_community_page(quick_form)
     body = quick_form.body.data.strip()
-    # connected accounts (C3): the box has no ticks of its own, so the post goes where the full compose form would
-    # have ticked for it (a microblog post always to Bluesky, ATProto spec A5)
+    # The box has no ticks of its own, so the post goes to the connected accounts the full compose form would have
+    # ticked.
     ticked = [connection.id for connection, service in offered_connections(current_user, POST_TYPE_ARTICLE)
               if service.ticked(connection, microblogs)]
     form = CreateDiscussionForm(formdata=None, meta={'csrf': False},
@@ -518,8 +515,8 @@ def add_quick_post():
                                       'crosspost_to': ticked})
     del form.flair
     try:
-        # as community.add_post and the API: plugins may rewrite the title and content (a content filter, say), but
-        # not who is posting, where, or what type of post
+        # plugins may rewrite the title and content (a content filter, say), but not who is posting, where, or what type
+        # of post
         post_data = plugins.fire_hook('before_post_create', {
             'title': form.title.data, 'content': form.body.data, 'community': microblogs.name,
             'community_id': microblogs.id, 'post_type': POST_TYPE_ARTICLE, 'user_id': current_user.id})
@@ -527,7 +524,7 @@ def add_quick_post():
         form.body.data = post_data.get('content', form.body.data)
         post = shared_post.make_post(form, microblogs, POST_TYPE_ARTICLE, SRC_WEB)
     except Exception:
-        # as community.add_post: logged, not flashed, since the text can name internals
+        # logged, not flashed, since the text can name internals
         current_app.logger.exception('quick post failed for user %s', current_user.id)
         flash(_('Your post was not accepted. Please check the server log for details.'), 'error')
         return choose_community_page(quick_form)
@@ -553,7 +550,7 @@ def list_communities():
     page = request.args.get('page', 1, type=int)
     instance = request.args.get('instance', '')
     platform = request.args.get('platform', '')
-    if platform not in MEDIA_SOFTWARE:   # D24: anything else filters nothing
+    if platform not in MEDIA_SOFTWARE:
         platform = ''
     faves = request.args.get('faves', '')   # favourite communities. Using a cute name to avoid name conflict with the favourite_communities function.
     low_bandwidth = request.cookies.get('low_bandwidth', '0') == '1'
@@ -589,13 +586,13 @@ def list_communities():
     else:
         # For anonymous users, only show non-private communities
         communities = communities.filter_by(private=False)
-    # no local-only one to an anonymous user (owner ruling 2026-10-21), nor one off its own domain (follow-up F6)
+    # no local-only one to an anonymous user, nor one off its own domain
     communities = without_local_only_actors(communities, Community)
 
     if search_param == '':
         pass
     else:
-        pattern = server_view_list.like_pattern(search_param)   # %, _ and \ match literally
+        pattern = server_view_list.like_pattern(search_param)  # %, _ and \ match literally
         communities = communities.filter(or_(Community.title.ilike(pattern, escape='\\'),
                                              Community.ap_id.ilike(pattern, escape='\\')))
 
@@ -645,7 +642,6 @@ def list_communities():
     # then filter the communites to ones whose ids match the feed
     if feed_id != 0:
         # a feed the caller may not read lists nothing, like an id that names no feed, so the two cannot be told apart
-        # (D1394)
         feed_community_ids = []
         if feed_readable_by(db.session.get(Feed, feed_id), current_user.id if current_user.is_authenticated else None):
             for item in FeedItem.query.filter_by(feed_id=feed_id).all():
@@ -694,7 +690,7 @@ def list_communities():
         elif nsfw == 'yes':
             communities = communities.filter(and_(Community.nsfw == True))
 
-    # Without instance details each name is listed once (spec 2026-11-19, plain community names), in the database
+    # Without instance details each name is listed once, in the database so that pages stay full.
     if (plain := plain_list_clause(communities)) is not None:
         communities = communities.filter(plain)
 
@@ -710,11 +706,10 @@ def list_communities():
     args_dict["instance"] = instance
     args_dict["platform"] = platform
 
-    # Server views (/c/microblogs@<host>) join the list as rows (spec 2026-10-08, server views in the list)
     microblogs = None
     view_rows = None
-    # Every server view reads "microblogs" without instance details, so they are listed only with them (plain
-    # community names): the microblogs community stands for them. Instance details are a signed-in viewer's setting.
+    # Every server view reads "microblogs" without instance details, so they are listed only with them: the microblogs
+    # community stands for them. Instance details are a signed-in viewer's setting.
     if instance_details_shown() and server_view_list.view_side_allowed(
             home_select=home_select, subscribe_select=subscribe_select, topic_id=topic_id, language_id=language_id,
             feed_id=feed_id, platform=platform, nsfw=nsfw):
@@ -732,7 +727,6 @@ def list_communities():
     communities = server_view_list.paginate_union(
         communities, view_rows, sort_by, page,
         100 if current_user.is_authenticated and not low_bandwidth else 50, microblogs)
-    # Interop D24: below the local results, offer what the discovery directory knows and this server does not
     discovered = discovery_fallback(KIND_COMMUNITY, search_param, allow_nsfw=nsfw != 'no',
                                     viewer_id=current_user.id if current_user.is_authenticated else None) \
         if search_param and page == 1 else []
@@ -801,8 +795,8 @@ def modlog():
     user_name = request.args.get('user_name', '')
     can_see_names = False
     is_admin = False
-    # Who sees which entries in full (RB9): an instance-wide holder of `view modlog` every one; a holder on some
-    # domains those about their domains, beside the public ones everyone sees. `?domain=` narrows to one domain.
+    # An instance-wide holder of `view modlog` sees every entry in full; a holder on some domains those about their
+    # domains, beside the public ones everyone sees.
     view_domains = domains_for('view modlog', current_user.get_id()) if current_user.is_authenticated else frozenset()
     domain_choices = picker_domains(view_domains)
     picked_domain = request.args.get('domain', 0, type=int)
@@ -826,8 +820,8 @@ def modlog():
         if user:
             modlog_entries = modlog_entries.filter(ModLog.target_user_id == user.id)
             if view_domains is not None:
-                # R3: an entry about content that is not open names no target user to this reader, unless it is about
-                # a domain they may see the whole log of
+                # an entry about content that is not open names no target user to this reader, unless it is about a
+                # domain they may see the whole log of
                 modlog_entries = modlog_entries.filter(or_(modlog_open_clause(), modlog_domain_clause(view_domains)))
     if user_name:
         # the moderator who acted, not the suspect
@@ -854,7 +848,7 @@ def modlog():
     next_url = url_for('main.modlog', page=modlog_entries.next_num, **arg_dict) if modlog_entries.has_next else None
     prev_url = url_for('main.modlog', page=modlog_entries.prev_num, **arg_dict) if modlog_entries.has_prev and page != 1 else None
 
-    # The entries on this page whose moderator's name, and whose reason, this reader may see
+    # The entries on this page whose moderator's name, and whose reason, this reader may see.
     page_ids = [entry.id for entry in modlog_entries.items]
     named_ids = set(page_ids) if view_domains is None else set(db.session.execute(
         select(ModLog.id).where(ModLog.id.in_(page_ids), modlog_domain_clause(view_domains))).scalars())
@@ -882,7 +876,7 @@ def modlog():
 
 
 @bp.route("/modlog/search_suggestions", methods=['POST'])
-# gated as the modlog page it feeds, since it names users (D1375)
+# gated as the modlog page it feeds, since it names users
 @login_required_if_private_instance
 def modlog_search_suggestions():
     q = request.form.get("suspect_user_name", "").lower()
@@ -891,7 +885,7 @@ def modlog_search_suggestions():
     results = without_local_only_actors(User.query.filter(or_(User.ap_id.ilike(f"%{q}%"),
                                                               User.user_name.ilike(f"%{q}%"),
                                                               User.ap_profile_id.ilike(f"%{q}%"))), User).limit(5).all()
-    # A remote actor's name is not filtered, and this string never goes through Jinja, so it is escaped here (D1375).
+    # A remote actor's name is not filtered, and this string never goes through Jinja, so it is escaped here.
     return "".join(f"<option value='{escape(m.ap_id or m.user_name)}'>"
                    for m in results)
 
@@ -906,8 +900,7 @@ def about_page():
     MAU = active_month(instance_id=current_instance_id())
     posts_amount = local_posts(instance_id=current_instance_id())
 
-    # a logged-out visitor is shown no local-only account (owner ruling 2026-10-21)
-    admins = [user for user in admins_shown_on(current_storefront()) if not hidden_here(user)]   # RB12, O1
+    admins = [user for user in admins_shown_on(current_storefront()) if not hidden_here(user)]
     staff = [user for user in Site.listed_role_holders() if not hidden_here(user)]
     domains_amount = db.session.execute(text('SELECT COUNT(*) as c FROM "domain" WHERE "banned" IS false')).scalar()
     community_amount = local_communities(instance_id=current_instance_id())
@@ -947,12 +940,11 @@ def robots():
     resp = make_response(anoobis_challenge.robots_text())
     resp.mimetype = 'text/plain'
     if current_user.is_anonymous:
-        anoobis_challenge.note_robots()   # a classifier lists clients that read it and then ignore it
+        anoobis_challenge.note_robots()  # a classifier lists clients that read it and then ignore it
     return resp
 
 
-# security.txt (RFC 9116) names this domain's own contact, its Site page `contact_email`. Expires is required, and the
-# file is made on each request, so it runs a fixed period ahead, under the RFC's one-year limit.
+# RFC 9116 requires Expires, at most a year ahead. The file is made on each request, so it runs a fixed period ahead.
 SECURITY_TXT_VALID_DAYS = 180
 
 
@@ -977,7 +969,7 @@ def security():
     # the domain's own address: a sister that set none publishes none, never the default domain's (as /api/v2/instance)
     contact = security_contact(own_value(current_storefront(), 'contact_email'))
     if contact is None:
-        abort(404)   # no contact to name: better no file than one that sends reports nowhere, or elsewhere
+        abort(404)  # no contact to name: better no file than one that sends reports nowhere, or elsewhere
     expires = (utcnow() + timedelta(days=SECURITY_TXT_VALID_DAYS)).strftime('%Y-%m-%dT00:00:00Z')
     resp = make_response(render_template('security.txt', contact=contact, expires=expires,
                                          canonical=url_for('main.security', _external=True, _scheme='https')))
@@ -995,8 +987,8 @@ def sitemap_cache_key() -> str:
 @cache.cached(timeout=6000, key_prefix=sitemap_cache_key)
 def sitemap():
     if login_required_here():
-        # Only what a logged-out reader may open (owner, 2026-12-14): the profiles members list in search
-        # (app.profile_search) and the About page, unless an admin made it members-only.
+        # Only what a logged-out reader may open: the profiles members list in search (app.profile_search) and the About
+        # page, unless an admin made it members-only.
         about = CmsPage.query.filter(CmsPage.url == '/about').first()
         pages = [] if about is not None and about.members_only or not serves_site_pages() else [('/about', None)]
         resp = make_response(render_template('sitemap.xml', posts=[], communities=[], pages=pages,
@@ -1008,19 +1000,17 @@ def sitemap():
         Post.from_bot == False, Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
         Post.instance_id == current_instance_id(), Post.indexable == True, Community.private == False, Community.local_only == False,
         listable_clause(Post))
-    posts = without_local_only(posts, Post, visible=False)   # even for a logged-in crawler: one cached copy for all
+    posts = without_local_only(posts, Post, visible=False)
     posts = posts.order_by(desc(Post.posted_at)).limit(500)
 
-    # This domain's own public communities, under the same rules as its posts: a crawler is never signed in.
+    # Under the same rules as the posts: a crawler is never signed in.
     communities = Community.query.filter(
         Community.instance_id == current_instance_id(), Community.ap_id == None, Community.banned == False,
         Community.private == False, Community.local_only == False)
     communities = without_local_only_actors(communities, Community, visible=False)
     communities = communities.order_by(Community.name).limit(500)
 
-    # The pages every visitor starts from and the site's own help pages, each with when its text last changed where
-    # known. Only on the default domain: a sitemap lists canonical URLs, and every other domain's are there
-    # (site_page_base).
+    # Only on the default domain: a sitemap lists canonical URLs, and every other domain's are there (site_page_base).
     pages = [('/', None), ('/about', None), ('/communities', None), *public_help_pages()] \
         if serves_site_pages() else []
 
@@ -1074,8 +1064,8 @@ def honey_pot(whatever=None):
         if request.headers.get('Sec-Fetch-Dest', '') in do_not_track or request.headers.get('Accept', '').startswith('image/'):
             return ''
     if is_onion_request():
-        # Every onion visitor shares the tor container's address, so banning it would ban them all. The session is
-        # what identifies this visitor: end it, and record nothing against the address.
+        # Every onion visitor shares the tor container's address, so banning it would ban them all. The session is what
+        # identifies this visitor: end it, and record nothing against the address.
         session.clear()
         return gibberish(100)
     ip = ip_address()
@@ -1241,7 +1231,6 @@ def communities_menu():
         favorites = shown_here(Community.query.filter(Community.id.in_(favorite_communities(current_user.id))).all())
     else:
         favorites = None
-    # one entry per community name for a reader without instance details (plain community names spec)
     favorites, moderating, joined = plain_communities(favorites, shown_here(moderating_communities(current_user.get_id())),
                                                       shown_here(joined_communities(current_user.get_id())))
     return render_template('communities_menu.html',
@@ -1255,7 +1244,7 @@ def communities_menu():
 
 def feed_menus() -> dict:
     """The feed menus a page shows its reader: the view domain's instance feeds, and the reader's own and subscribed
-    feeds, each narrowed to what this storefront shows (follow-up F6), after the cache."""
+    feeds, each narrowed to what this storefront shows, after the cache."""
     signed_in = current_user.is_authenticated
     return {'menu_instance_feeds': shown_here(menu_instance_feeds(feed_view_domain().id)),
             'menu_my_feeds': shown_here(menu_my_feeds(current_user.id)) if signed_in else None,
@@ -1303,14 +1292,14 @@ def share():
         response.delete_cookie('post_community')
         return response
 
-    # The last community is a convenience, so an unusable cookie leaves the field empty (D1386).
+    # The last community is a convenience, so an unusable cookie leaves the field empty.
     remembered = request.cookies.get('cross_post_community_id')
     if remembered and remembered.strip().isdigit():
         last_community = db.session.get(Community, int(remembered))
         if last_community is not None:
             form.which_community.data = last_community.id
 
-    # The same filters as the post query below: share.html looks up every community listed here in its result (D1387).
+    # The same filters as the post query below: share.html looks up every community listed here in its result.
     communities = Community.query.filter_by(banned=False).join(Post).filter(Post.url == url, Post.deleted == False,
                                                                             Post.status > POST_STATUS_REVIEWING,
                                                                             Post.microblog == False,
@@ -1330,7 +1319,7 @@ def share():
 
     return render_template('share.html', form=form, title=request.args.get('title'), communities=communities,
                            posts_keyed_by_community=posts_keyed_by_community, url=url,
-                           shared=shared_actor(url))   # a community, feed or person: offered first (calm reading §6)
+                           shared=shared_actor(url))
 
 
 @bp.route('/protocol_handler')
@@ -1342,8 +1331,6 @@ def protocol_handler():
         try:
             resp = get_resolve_object(None, {'q': q.replace('web+ap://', 'https://')}, user_id=current_user.id)
         except Exception:
-            # `url=q`: the placeholder had no value to substitute, so the
-            # visitor was shown the literal '%(url)s'.
             flash(_('Failed to look up %(url)s', url=q))
             return redirect(url_for('main.index'))
 
@@ -1357,7 +1344,6 @@ def protocol_handler():
         if 'person' in resp:
             return redirect(url_for('activitypub.user_profile', actor=resp['person']['person']['id']))
 
-        # anything else the resolver answers, such as a feed, or nothing
         flash(_('Failed to look up %(url)s', url=q))
         return redirect(url_for('main.index'))
     else:
@@ -1368,7 +1354,7 @@ def protocol_handler():
 @debug_mode_only
 def test_email():
     if current_user.is_anonymous:
-        email, account = request.args.get('email'), None   # an address with no account: the primary domain's mail
+        email, account = request.args.get('email'), None
     else:
         email, account = current_user.email, current_user
     send_email(subject='This is a test email',
@@ -1498,7 +1484,7 @@ def verification_warning():
 
 def ap_application_cache_key() -> str:
     """activitypub_application's content type follows the Accept header (ap_media_type), so its cache entry does, and
-    its URLs and key follow the domain asked (plan C3), so the entry is per domain too."""
+    its URLs and key follow the domain asked, so the entry is per domain too."""
     return f'view/activitypub_application/{current_storefront().domain}/{ap_media_type()}'
 
 
@@ -1509,6 +1495,8 @@ def activitypub_application():
 
 @cache.cached(timeout=6, key_prefix=ap_application_cache_key)
 def _activitypub_application(domain):
+    """The Application actor of one federating domain, as the site root serves it to other servers. A sister domain's
+    own tagline and logo stand in it where it set them, else the site's."""
     base = domain_base_url(domain)
     site_name = domain_site_name(domain, g.site)
     application_data = {
@@ -1516,8 +1504,6 @@ def _activitypub_application(domain):
         'type': 'Application',
         'id': f"{base}/",
         'name': 'PieFed',
-        # A sister domain's own tagline and logo where it set them (per-domain branding, spec §3.3), else the site's.
-        # Name and tagline are both nullable.
         'summary': ' - '.join(part for part in (site_name, own_value(domain, 'description') or g.site.description)
                               if part),
         'updated': ap_datetime(g.site.updated) if g.site.updated else None,
@@ -1543,14 +1529,14 @@ def _activitypub_application(domain):
 
 
 def _site_published() -> dict:
-    """The instance actors' `published`: when the site was created. Lemmy 0.19 cannot read an instance actor
-    without one (tests/test_ap_contract_lemmy_served.py). Empty when a `Site()` that was never saved has no date."""
+    """The instance actors' `published`: when the site was created. Lemmy 0.19 cannot read an instance actor without one
+    (tests/test_ap_contract_lemmy_served.py). Empty when a `Site()` that was never saved has no date."""
     return {'published': ap_datetime(g.site.created_at)} if g.site.created_at else {}
 
 
 # instance actor (literally uses the word 'actor' without the /u/)
 # required for interacting with instances using 'secure mode' (aka authorized fetch)
-# Each federating domain has its own (plan C3): its id, name and key are the domain's the request came in on.
+# Each federating domain has its own: its id, name and key are the domain's the request came in on.
 @bp.route('/actor', methods=['GET'])
 def instance_actor():
     domain = federating_storefront()
@@ -1560,8 +1546,8 @@ def instance_actor():
         'type': 'Application',
         'id': actor,
         'preferredUsername': domain_authority(domain),
-        # Castopod stores a follower from `name` without checking it exists, and refuses the
-        # Follow when it is absent (interop D24: the instance actor follows synced podcasts)
+        # Castopod stores a follower from `name` without checking it exists, and refuses the Follow when it is absent
+        # (the instance actor follows synced podcasts).
         'name': domain_authority(domain),
         'url': f"{base}/about",
         'manuallyApprovesFollowers': True,
@@ -1584,8 +1570,8 @@ def instance_actor():
 
 @bp.route('/actor/outbox', methods=['GET'])
 def instance_actor_outbox():
-    """The outbox /actor advertises (S3.1). The instance actor publishes nothing, so it is empty, but it exists:
-    peers that dereference an advertised outbox got 404 before."""
+    """The outbox /actor advertises. The instance actor publishes nothing, so it is always empty, but peers dereference
+    an advertised outbox and must not get a 404."""
     outbox = paged_outbox(f"{instance_actor_url(federating_storefront())}/outbox", 0, lambda offset, limit: [])
     resp = jsonify(outbox)
     resp.content_type = ap_media_type()
@@ -1614,7 +1600,7 @@ def service_worker():
 @bp.route('/favicon.ico', methods=['GET'])
 def favicon():
     # Some browsers and a lot of bots request /favicon.ico at the root regardless of the <link rel="icon"> tags in base.html.
-    logo = current_branding().logo_16   # the storefront's own, when it is a file here; else the default favicon.ico
+    logo = current_branding().logo_16
     if logo and logo.startswith('/static/'):
         return send_from_directory(current_app.static_folder, logo[len('/static/'):])
     return send_from_directory(os.path.join(current_app.static_folder, 'images'), 'favicon.ico')
@@ -1644,7 +1630,6 @@ def static_manifest():
 
     # Modify manifest
     manifest['id'] = f'{storefront_url()}'
-    # The request host's branding, with the pages' fallback to Site's (per-domain branding, spec §3.3)
     branding = current_branding()
     manifest['name'] = branding.name if branding.name else 'PieFed'
     manifest['description'] = branding.description
@@ -1656,7 +1641,7 @@ def static_manifest():
         logo_512, logo_192 = own_value(domain, 'logo_512'), own_value(domain, 'logo_192')
     else:
         logo_512, logo_192 = get_setting('logo_512', ''), get_setting('logo_192', '')
-    logo_512 = onion_url(domain, logo_512)   # the onion's never off the onion
+    logo_512 = onion_url(domain, logo_512)  # the onion's never off the onion
     logo_192 = onion_url(domain, logo_192)
     
     # Update the icons array
@@ -1687,9 +1672,9 @@ def list_feeds():
 
     if is_activitypub_request():
         # the domain asked tells other servers its own feeds, whoever's session came with the request
-        served = federating_storefront()   # the onion lists none to another server
-        # never a feed that does not exist to other servers (ruling a2): an onion one, or one an onion account owns
-        public_feeds = feed_tree_public(search_param or None, served, signed_in=False)   # = federating_feed_clause
+        served = federating_storefront()  # the onion lists none to another server
+        # never a feed that does not exist to other servers: an onion one, or one an onion account owns
+        public_feeds = feed_tree_public(search_param or None, served, signed_in=False)
         site_data = lemmy_site_data(served)
         feeds_list = [f"{domain_base_url(served)}/f/{f['feed'].machine_name}" for f in public_feeds
                       if f['feed'].is_local()]
@@ -1730,11 +1715,11 @@ def explore():
 @as_rss_reader
 def index_rss(feed_type=None):
     if feed_type not in (None, 'local', 'popular', 'all', 'subscribed'):
-        abort(404)   # not a feed this site has; it also keeps the segment out of the ETag header
+        abort(404)
 
-    # Before the 304 below: a conditional request must not walk past an access check.
-    # R219: on a private instance a member's RSS token opens the feed; anyone else gets 404. as_rss_reader has made
-    # the token's account the current user, or the anonymous one: never the session's.
+    # Before the 304 below: a conditional request must not walk past an access check. On a private instance a member's
+    # RSS token opens the feed; anyone else gets 404. as_rss_reader has made the token's account the current user, or
+    # the anonymous one: never the session's.
     user = current_user if current_user.is_authenticated else None
     if login_required_here() and user is None:
         abort(404)
@@ -1746,8 +1731,8 @@ def index_rss(feed_type=None):
     if request_etag_matches(current_etag):
         return return_304(current_etag, 'application/rss+xml')
 
-    # `rss_token_user` refuses a banned or deleted account's token (D1356), but not an unverified one's, as an
-    # instance with email verification off has legitimate unverified accounts.
+    # `rss_token_user` refuses a banned or deleted account's token, but not an unverified one's, as an instance with
+    # email verification off has legitimate unverified accounts.
     current_user_is_authenticated = user is not None
 
     community_ids = [-1]
@@ -1757,7 +1742,7 @@ def index_rss(feed_type=None):
         feed_type = 'local'
 
     # `subscribed` needs a token and falls through to `local` without one; every other type is the feed the reader
-    # named (D1419).
+    # named.
     if feed_type == 'subscribed' and current_user_is_authenticated:
         community_ids = db.session.execute(text(
             'SELECT id FROM community as c INNER JOIN community_member as cm ON cm.community_id = c.id WHERE cm.is_banned is false AND cm.user_id = :user_id'),
@@ -1777,14 +1762,14 @@ def index_rss(feed_type=None):
 
     community_ids = list(community_ids)
 
-    post_ids = get_deduped_post_ids('', community_ids, 'new',   # '': a feed is never paged, so no result to keep
+    post_ids = get_deduped_post_ids('', community_ids, 'new',  # '': a feed is never paged, so no result to keep
                                     include_following=feed_type == 'subscribed' and current_user_is_authenticated,
-                                    show_local_only=current_user_is_authenticated,   # the token's answer
-                                    public_only=True)   # a token is a bearer secret: see get_deduped_post_ids
+                                    show_local_only=current_user_is_authenticated,
+                                    public_only=True)  # a token is a bearer secret: see get_deduped_post_ids
     post_ids = paginate_post_ids(post_ids, 0, page_length=50)
     posts = post_ids_to_models(post_ids, 'new').all()
 
-    server_url = storefront_url()   # the visitor's storefront
+    server_url = storefront_url()
     branding = current_branding()
     description = shorten_string(branding.description, 150) if branding.description else ' '
     image = f"{server_url}{branding.logo}" if branding.logo\
@@ -1806,7 +1791,7 @@ def index_rss(feed_type=None):
     return response
 
 
-STATISTICS_PAGE_LENGTH = 100   # instances on one page of /statistics; half that for low bandwidth
+STATISTICS_PAGE_LENGTH = 100
 
 
 @bp.route('/statistics')
@@ -1828,7 +1813,7 @@ def statistics(software=''):
         local_instance.version = VERSION
         db.session.commit()
 
-    # a local-only domain's row is listed on its own storefront only (plan C2 task 6, hidden_instance_ids)
+    # a local-only domain's row is listed on its own storefront only
     instances = Instance.query.filter(Instance.gone_forever == False, Instance.active_1mo != None, Instance.active_1mo > 0,
                                       Instance.id.not_in(hidden_instance_ids()))
     if software:
@@ -1837,13 +1822,10 @@ def statistics(software=''):
 
     instances = instances.order_by(desc(Instance.active_1mo))
 
-    # Pagination. The software only when there is one: an empty one built /statistics/?page=2, which is no page;
-    # low bandwidth is the reader's cookie, not a parameter
     arg_dict = {"software": software} if software else {}
 
     per_page = STATISTICS_PAGE_LENGTH if not low_bandwidth else max(1, STATISTICS_PAGE_LENGTH // 2)
     instances = instances.paginate(page=page, per_page=per_page, error_out=False)
-    # v1.8.10 linked these to main.modlog
     next_url = url_for('main.statistics', page=instances.next_num, **arg_dict) if instances.has_next else None
     prev_url = url_for('main.statistics', page=instances.prev_num, **arg_dict) if instances.has_prev and page != 1 else None
 
@@ -1851,7 +1833,7 @@ def statistics(software=''):
                                              next_url=next_url, prev_url=prev_url, software=software))
     if not current_app.debug:
         # a signed-in reader's page carries their account's menu, so only an anonymous one may sit in a shared cache;
-        # theirs keeps the private no-store the after-request hook gives (v1.8.10 added a second, public header)
+        # theirs keeps the private no-store the after-request hook gives
         if current_user.is_anonymous:
             response.headers.set('Cache-Control', 'public, max-age=3600')
     return response
@@ -1932,7 +1914,7 @@ def anoobis():
     if next is None:
         return ''
     # The template puts this in `location.href`, so it goes through the one origin check. furl reads no host in
-    # \\evil.test/x or https:/\evil.test, but a browser does (D1359).
+    # \\evil.test/x or https:/\evil.test, but a browser does.
     if next and is_safe_redirect_target(next):
         if current_user.is_anonymous:
             anoobis_challenge.note_challenged()
@@ -2011,7 +1993,7 @@ def my_year_in_review(year):
 @bp.route('/webhook', methods=['POST'])
 @limiter.limit("60 per 1 minutes", methods=['POST'])
 def receive_webhook():
-    # The plugins act on whatever arrives here, so only a caller holding WEBHOOK_SECRET may reach them
+    # The plugins act on whatever arrives here, so only a caller holding WEBHOOK_SECRET may reach them.
     secret = current_app.config['WEBHOOK_SECRET']
     if not secret:
         abort(404)
@@ -2054,7 +2036,7 @@ def health2():
     if request.args.get('prompt'):
         flash(_('You did not choose any topics. Would you like to choose individual communities instead?'))
 
-    _topics = Topic.query.order_by(Topic.name).all()   # busy-work: the queries run, their rows are not used
+    _topics = Topic.query.order_by(Topic.name).all()  # busy-work: the queries run, their rows are not used
     _languages = Language.query.order_by(Language.name).all()
     communities = Community.query.filter_by(banned=False)
     if search_param == '':
@@ -2077,7 +2059,6 @@ def health2():
     # get all the ids of the communities
     # then filter the communites to ones whose ids match the feed
     if feed_id != 0:
-        # as in list_communities (D1394)
         feed_community_ids = []
         if feed_readable_by(db.session.get(Feed, feed_id), current_user.id if current_user.is_authenticated else None):
             for item in FeedItem.query.filter_by(feed_id=feed_id).all():

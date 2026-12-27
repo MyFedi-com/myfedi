@@ -1,8 +1,7 @@
-"""Mastodon's search (v2; plan W1.2): accounts, statuses and hashtags matching `q`, narrowed by `type`, sized by
-`limit` and paged by `offset`. Accounts come from the people listing (app.reads.users), statuses from the post and
-comment listings' full-text search (indexable ones only, with the viewer's blocks and memberships), hashtags by
-prefix. `resolve` is not acted on: nothing is fetched from another server.
-"""
+"""Mastodon's search (v2): accounts, statuses and hashtags matching `q`, narrowed by `type`, sized by `limit` and paged
+by `offset`. Accounts come from the people listing (app.reads.users), statuses from the post and comment listings'
+full-text search (indexable ones only, with the viewer's blocks and memberships), hashtags by prefix. `resolve` is not
+acted on: nothing is fetched from another server."""
 from flask import g, jsonify, request
 
 from app.mastodon import bp
@@ -21,16 +20,19 @@ _MAX_OFFSET = 10_000
 
 
 def _number(name: str, default: int, highest: int) -> int:
+    """A number of the query, at most `highest`, or `default` for one missing or no number."""
     value = request.args.get(name, '')
     return min(int(value), highest) if value.isdigit() else default
 
 
 def _accounts(q: str, viewer_id, limit: int, offset: int, page: Page) -> list[dict]:
+    """The accounts matching `q`, also for the account search (app.mastodon.people)."""
     people = reads_users.person_listing(viewer_id, reads_users.People(search=q.lstrip('@')))
     return [page.account(person) for person in people.offset(offset).limit(limit)]
 
 
 def _statuses(q: str, viewer_id, limit: int, offset: int) -> list:
+    """The posts and comments matching `q`, newest first. Each source is read as far as the page's end, then merged."""
     restrictions = Restrictions(viewer_id)
     posts = post_listing(g.oauth_user, restrictions, Listing(sort='New', query=q, ignore_sticky=True), KEYSET_PAGES)
     comments = comment_listing(viewer_id, restrictions, CommentListing(query=q, sort='New')).replies
@@ -41,6 +43,7 @@ def _statuses(q: str, viewer_id, limit: int, offset: int) -> list:
 
 
 def _hashtags(q: str, limit: int, offset: int) -> list[dict]:
+    """The hashtags starting with `q`, most used first."""
     base = domain_base_url(current_storefront())
     tags = Tag.query.filter(Tag.name.ilike(f"{q.lstrip('#').lower()}%"), Tag.banned == False). \
         order_by(Tag.post_count.desc(), Tag.name).offset(offset).limit(limit)
@@ -50,6 +53,7 @@ def _hashtags(q: str, limit: int, offset: int) -> list[dict]:
 @bp.route('/api/v2/search')
 @require_oauth('read:search', optional=True)
 def search():
+    """One page of each kind of result."""
     q = request.args.get('q', '').strip()
     kind = request.args.get('type', '')
     limit = max(_number('limit', DEFAULT_LIMIT, MAX_LIMIT), 1)

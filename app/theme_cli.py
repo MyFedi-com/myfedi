@@ -32,6 +32,7 @@ class ThemeImportError(ValueError):
 
 
 def file_limits() -> dict:
+    """The configured limits on a custom theme's files, as `add_theme_file` takes them."""
     config = current_app.config
     return {'file_bytes': config['CUSTOM_THEME_MAX_FILE_BYTES'], 'theme_bytes': config['CUSTOM_THEME_MAX_BYTES'],
             'files': config['CUSTOM_THEME_MAX_FILES']}
@@ -73,6 +74,7 @@ def target_domains(names: tuple[str, ...]) -> list[SiteDomain]:
 
 
 def existing_theme(found: ThemeArchive, domain: SiteDomain) -> CustomTheme | None:
+    """The domain's theme of the archive's name, ignoring case, or None. A retired one counts."""
     return db.session.query(CustomTheme).filter(CustomTheme.site_domain_id == domain.id,
                                                 db.func.lower(CustomTheme.name) == found.name.lower()).first()
 
@@ -133,7 +135,7 @@ def apply(found: ThemeArchive, domain: SiteDomain) -> CustomTheme:
         theme = CustomTheme(site_domain_id=domain.id, name=found.name, created_at=now)
         db.session.add(theme)
     theme.base_theme, theme.css, theme.script = found.base_theme, found.css, found.script
-    theme.updated_at, theme.updated_by = now, None   # a new version: no worker keeps serving the old one
+    theme.updated_at, theme.updated_by = now, None
     theme.code_failed_template = theme.code_failure = theme.code_failed_at = None
     db.session.flush()
     stored = {template.name: template for template in theme.templates}
@@ -156,7 +158,7 @@ def apply(found: ThemeArchive, domain: SiteDomain) -> CustomTheme:
     for filename, content in found.files.items():
         if current.get(filename) != content:
             add_theme_file(theme, filename, content, True, file_limits())
-    seed_theme(theme, data=found.tokens)   # a new theme's modern look; an existing one's is kept (app.tokens.seed)
+    seed_theme(theme, data=found.tokens)   # a new theme's modern look; an existing one's is kept
     return theme
 
 
@@ -192,6 +194,7 @@ def import_theme(found: ThemeArchive, domains: list[SiteDomain], check: bool, ma
 
 
 def register_theme_commands(app) -> None:
+    """Add the `flask themes` commands to `app`."""
     @app.cli.group('themes')
     def themes():
         """Custom themes from exported archives, for keeping them in files."""

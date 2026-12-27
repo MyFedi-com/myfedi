@@ -1,6 +1,5 @@
-"""What a checkout costs, shown before paying (plan 2026-11-16-referral-gifts-admins-checkout.md, X4-X6): the offer,
-what it covers, the price, any discount and the total, the bitcoin amount at the day's rate, and why a held code that
-lapsed no longer takes anything off, with its dates."""
+"""What a checkout costs, shown before paying: the offer, what it covers, the price, any discount and the total, the
+bitcoin amount at the day's rate, and why a held code that lapsed no longer takes anything off, with its dates."""
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -22,20 +21,23 @@ BTCPAY = 'btcpay'
 
 @dataclass(frozen=True)
 class Lapsed:
-    """A held code that no longer takes anything off (X5)."""
+    """A held code that no longer takes anything off. `reason` is expired, used_up, inactive, used_by_you or
+    not_for_this; `when` is its last day, its last use or this account's use of it, and None for the others."""
     code: str
-    reason: str            # expired, used_up, inactive, used_by_you, not_for_this
-    when: datetime | None  # the last day, the last use, or this account's use
+    reason: str
+    when: datetime | None
 
 
 @dataclass(frozen=True)
 class Summary:
+    """What payments/summary.html shows. A prepaid period has `starts` and `ends`; a renewing one has only `starts`, its
+    first charge. The bitcoin fields are set for BTCPay alone."""
     offer: Offer
     price_minor: int | None
     discount: PromoCode | None
     total_minor: int | None
-    starts: datetime | None      # a prepaid period's start, or a renewing one's first charge
-    ends: datetime | None        # a prepaid period's end
+    starts: datetime | None
+    ends: datetime | None
     btc: str | None = None
     rate: Decimal | None = None
     rate_day: object = None
@@ -43,6 +45,7 @@ class Summary:
 
     @property
     def off_minor(self) -> int | None:
+        """What the discount takes off, in the minor unit; None without one."""
         return None if self.discount is None or self.price_minor is None else self.price_minor - self.total_minor
 
 
@@ -80,7 +83,7 @@ def lapse_of(code: PromoCode | None, user: User, offer: Offer) -> Lapsed | None:
 
 def summarise(offer: Offer, user: User | None, discount: PromoCode | None, pay_url: str,
               lapsed: Lapsed | None = None) -> Summary:
-    """The summary of a checkout just made at `pay_url` (X4)."""
+    """The summary of a checkout just made at `pay_url`."""
     price = offer.amount_minor
     total = discounted(discount, offer) if discount is not None and price is not None else price
     starts = ends = None

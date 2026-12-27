@@ -1,8 +1,8 @@
-"""Which domain's feeds a reader's lists show (per-domain feeds, spec 2026-10-26-per-domain-feeds goal 2).
+"""Which domain's feeds a reader's lists show.
 
 A list shows the feeds of one domain, the viewer's, and every remote feed. The rules are the community lists' own: a
 domain's rows are `on_domain`, and a local-only domain's rows are shown only where `hidden_here` allows, so an onion
-feed is never listed off the onion, whoever is looking (anti-goal 2).
+feed is never listed off the onion, whoever is looking.
 """
 from flask import has_request_context, request
 from flask_login import current_user
@@ -54,8 +54,9 @@ def listed_feeds_clause(domain: DomainInfo, signed_in: bool | None = None):
 
 def feed_shown_here(feed: Feed, signed_in: bool | None = None) -> bool:
     """Whether this storefront shows `feed` to its reader: `hidden_here`, the shared local-only rule, which hides a
-    local feed with its home domain and with its owner (ruling a3: no feed-only copy of the rule). An onion feed is
-    shown on the onion only, to a signed-in reader. `signed_in` as in `hidden_here`."""
+    local feed with its home domain and with its owner. An onion feed is shown on the onion only, to a signed-in reader.
+    `signed_in` as in `hidden_here`.
+    """
     return not hidden_here(feed, signed_in)
 
 
@@ -65,10 +66,11 @@ def feeds_shown_here_clause(signed_in: bool | None = None):
 
 
 def feed_local_only(feed: Feed) -> bool:
-    """True for a local feed that does not exist to other servers: its home domain does not federate (an onion feed),
-    or its owner is a local-only account (a legacy row filed under the primary domain, ruling N-m8). It is the shared
-    rule's answer for a reader who is not signed in, which every storefront gives alike: the C2 rule for accounts and
-    communities, so the federation rule and the display rule share their domain test."""
+    """True for a local feed that does not exist to other servers: its home domain does not federate (an onion feed), or
+    its owner is a local-only account (a legacy row filed under the primary domain). It is the shared rule's answer for
+    a reader who is not signed in, which every storefront gives alike, so the federation rule and the display rule share
+    their domain test.
+    """
     return hidden_here(feed, signed_in=False)
 
 
@@ -81,8 +83,9 @@ def federating_feed_clause():
 
 def shown_feed_communities(query, signed_in: bool | None = None):
     """`query` over Community (or over rows joined to it) without the communities this storefront hides from its reader,
-    `hidden_here` as a filter (ruling a3: no feed-only copy of the rule). A clearnet feed that holds an onion community
-    never shows it off the onion. `signed_in` as in `hidden_here`."""
+    `hidden_here` as a filter. A clearnet feed that holds an onion community never shows it off the onion. `signed_in`
+    as in `hidden_here`.
+    """
     return without_hidden_here(query, Community, signed_in)
 
 

@@ -18,7 +18,7 @@ from app.utils import blocked_communities, communities_banned_from, blocked_or_b
 from app.permissions import here, user_access
 @cache.memoize(timeout=10, make_name=shaped_memo_name)
 def sidebar_active_communities(user_id: int) -> List:
-    if not user_id:   # a logged-out visitor (get_id() is None): no local-only community (owner ruling 2026-10-21)
+    if not user_id:
         return Community.query.filter_by(banned=False, nsfw=False, nsfl=False, private=False, show_all=True).filter(federating_clause(Community)).order_by(desc(Community.last_active)).limit(5).all()
     q = Community.query.filter_by(banned=False, nsfw=False, nsfl=False, private=False, show_all=True)
     banned = communities_banned_from(user_id)
@@ -36,7 +36,7 @@ def sidebar_active_communities(user_id: int) -> List:
 @cache.memoize(timeout=60, make_name=shaped_memo_name)
 def sidebar_new_communities(user_id: int) -> List:
     cutoff = utcnow() - timedelta(days=30)
-    if not user_id:   # a logged-out visitor (get_id() is None): no local-only community (owner ruling 2026-10-21)
+    if not user_id:
         return Community.query.filter_by(banned=False, nsfw=False, nsfl=False, private=False, show_all=True).filter(Community.created_at > cutoff, federating_clause(Community)).order_by(desc(Community.first_federated_at)).order_by(desc(Community.created_at)).limit(5).all()
     q = Community.query.filter_by(banned=False, nsfw=False, nsfl=False, private=False, show_all=True).filter(Community.created_at > cutoff)
     banned = communities_banned_from(user_id)
@@ -63,8 +63,8 @@ def sidebar_new_instances() -> List:
 
 @cache.memoize(timeout=60)
 def sidebar_upcoming_events(hidden: str) -> List:
-    """`hidden` is this request's `hidden_here_sql('p', Post)`: the posts its reader is not shown (spec §3.4, follow-up
-    F6). It is an argument so that the memo keeps one entry per answer."""
+    """`hidden` is this request's `hidden_here_sql('p', Post)`: the posts its reader is not shown. It is an argument so
+    that the memo keeps one entry per answer."""
     return db.session.execute(text(f"""SELECT e.start, p.title, p.id FROM "event" e
                                      INNER JOIN post p on e.post_id = p.id
                                      WHERE e.start > now() AND p.deleted is false

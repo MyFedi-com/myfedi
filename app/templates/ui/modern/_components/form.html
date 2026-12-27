@@ -1,15 +1,10 @@
-{#- Form fields (plan P1 task 4): the same WTForms objects classic renders with Bootstrap's render_field, written
-    without Bootstrap. Import `with context`.
-
-    field(f, hint='', wrap='', label='', **attrs)   one field: its label, the control, its hint and its errors, tied
-                                 together with aria-describedby, and aria-invalid when it has errors. A checkbox puts
-                                 its label after the box; a hidden field is the control alone; a submit is a button.
-                                 `label` replaces a text field's own label text where the page says it already (a box
-                                 headed with the same words). `attrs` go on the control (rows, placeholder, autocomplete
-                                 and so on).
-    errors_summary(form)         the form's errors at its top, each a link to its field (WCAG 3.3.1), in an alert
-                                 region; nothing when there are none.
--#}
+{#- Form fields: the same WTForms objects classic renders with Bootstrap's render_field, written without Bootstrap.
+    Import `with context`. -#}
+{# One field: its label, the control, its hint and its errors, tied together with aria-describedby, and aria-invalid
+    when it has errors. A checkbox puts its label after the box; a hidden field is the control alone; a submit is a
+    button. `label` replaces the field's own label text where the page says it already (a box headed with the same
+    words). Further keyword arguments go on the control (rows, placeholder, autocomplete); `id` is needed where two
+    forms on a page share a field name. -#}
 {% macro field(f, hint='', wrap='', label='') -%}
 {% set own = kwargs.get('id', f.id) -%}
 {% set described = [] -%}
@@ -39,6 +34,8 @@
 {%- endif %}
 {%- endmacro %}
 
+{# The form's errors, each a link to its field (WCAG 3.3.1), in an alert region; nothing when there are none. Goes above
+    the form. -#}
 {% macro errors_summary(form) -%}
 {% set failing = [] -%}
 {% for f in form if f.errors %}{% set appended = failing.append(f) %}{% endfor -%}

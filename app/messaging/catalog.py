@@ -1,38 +1,49 @@
-"""Every email the software sends, as code (spec 2026-11-24-admin-messaging D1, D2): when each is sent, to whom, and,
-for the ones an admin may reword (MS1), the placeholders their text may use."""
+"""Every email the software sends, as code: when each is sent, to whom, and, for the ones an admin may reword, the
+placeholders their text may use."""
 from typing import NamedTuple
 
 from flask_babel import lazy_gettext as _l
 
 
 class Placeholder(NamedTuple):
+    """A word in braces that an email's text may use, and the sample a preview shows for it.
+
+    `kind` decides how its value is put in: 'text'; 'url' (becomes a link where it stands alone); 'secret' (a url
+    carrying a sign-in token, allowed only as a link of its own); 'list' (rendered by code, never in a subject).
+    """
     name: str
     description: str
     sample: str
-    kind: str = 'text'   # text; url (a link where it stands alone); secret (a url carrying a sign-in token, D23);
-    #                      list (rendered by code, D8)
+    kind: str = 'text'
     required: bool = False
 
 
 class BuiltIn(NamedTuple):
+    """One email the software sends, as the admin's list of emails shows it.
+
+    `templates` are its bundled templates under app/templates/email/, without extension. `unsubscribe` is the footer its
+    default text carries: 'newsletter', 'notifications' or None.
+    """
     key: str
     name: str
-    when: str           # when it is sent, in the admin's words
-    recipients: str     # who gets it
-    templates: tuple    # its bundled templates under app/templates/email/, without extension
-    placeholders: tuple = ()   # empty: not editable
-    unsubscribe: str | None = None   # the footer its default carries: 'newsletter', 'notifications' or None (D9)
+    when: str
+    recipients: str
+    templates: tuple
+    placeholders: tuple = ()
+    unsubscribe: str | None = None
 
     @property
     def editable(self) -> bool:
+        """Whether an admin may reword it: only an email that declares placeholders."""
         return bool(self.placeholders)
 
     @property
     def admin_only(self) -> bool:
-        """Its text carries a sign-in token, so only the built-in Admin may change it (D23)."""
+        """Its text carries a sign-in token, so only the built-in Admin may change it."""
         return any(p.kind == 'secret' for p in self.placeholders)
 
     def placeholder(self, name: str) -> Placeholder | None:
+        """The placeholder called `name`, or None when this email has none by that name."""
         return next((p for p in self.placeholders if p.name == name), None)
 
 
@@ -40,7 +51,6 @@ _NAME = Placeholder('name', _l("The member's display name"), 'Alex')
 _SITE_NAME = Placeholder('site_name', _l("The name of the member's domain"), 'Example')
 _SITE_URL = Placeholder('site_url', _l("The address of the member's domain"), 'https://piefed.example', 'url')
 
-# The organizer reward's two emails (spec 2026-12-17-organizer-referral-reward-design.md D5, OR10)
 _ORGANIZER_PLACEHOLDERS = (
     _NAME, _SITE_NAME,
     Placeholder('plan', _l('The name of the plan'), 'Supporter'),
@@ -137,5 +147,4 @@ CATALOGUE = (
 
 BY_KEY = {entry.key: entry for entry in CATALOGUE}
 
-# The placeholders an admin message may use (D10).
 MESSAGE_PLACEHOLDERS = (_NAME, _SITE_NAME, _SITE_URL)

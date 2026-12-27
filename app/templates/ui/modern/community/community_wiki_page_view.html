@@ -1,4 +1,4 @@
-{#- community.community_wiki_view -#}
+{#- One wiki page (community.community_wiki_view), with Edit for whoever may. -#}
 {% extends 'ui/modern/community/_wiki.html' %}
 {% block heading %}{{ page.title }}{% endblock %}
 {% block body %}{{ page.body_html | community_links | feed_links | person_links | safe }}{% endblock %}

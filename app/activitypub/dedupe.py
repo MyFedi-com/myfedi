@@ -1,4 +1,5 @@
-"""Remembers in Redis which activities were seen, accepted, undone, or parked to be run again."""
+"""Remembers in Redis which activities were seen, accepted, undone, or parked to be run again, for the inbox
+(app.activitypub.routes). The keys are scoped to the actor's host, so no server can claim or undo another's."""
 from __future__ import annotations
 
 import base64
@@ -11,7 +12,6 @@ from app.activitypub.ids import _id_of
 from app.activitypub.objects import host_of
 
 
-# How long an inbound activity id is remembered so a redelivery is not processed twice (S2.4)
 ACTIVITY_DEDUPE_SECONDS = 86400
 
 
@@ -30,8 +30,8 @@ def claim_activity(activity_id, actor_url) -> bool:
 
 
 def release_activity(activity_id, actor_url) -> None:
-    """Forget a claim whose activity was never handed on for processing (R-DEDUPEUNDO): the request failed, the
-    sender will retry the same id, and that retry must be processed rather than dropped as already seen."""
+    """Forget a claim whose activity was never handed on for processing: the request failed, the sender will retry the
+    same id, and that retry must be processed rather than dropped as already seen."""
     app_pkg.redis_client.delete(activity_dedupe_key(activity_id, actor_url))
 
 
@@ -40,7 +40,7 @@ def activity_accepted_key(activity_id, actor_url) -> str:
     return 'ap-accepted:' + activity_dedupe_key(activity_id, actor_url).removeprefix('ap-dedupe:')
 
 
-# R-UNDORELEASE: the types an Undo arm undoes, so only an activity of that type has its claim released
+# The types an Undo arm undoes, so only an activity of that type has its claim released
 FOLLOW_TYPES = ('Follow',)
 VOTE_TYPES = ('Like', 'Dislike', 'EmojiReact')
 
@@ -51,18 +51,18 @@ DEFERRED_MAX_BYTES = 8 * 1024   # a Follow or vote is a few hundred bytes: anyth
 # What the inbox's signature checks read, kept with a parked body so the re-run verifies it as it was sent
 DEFERRED_HEADERS = ('Host', 'Date', 'Digest', 'Content-Digest', 'Signature', 'Signature-Input', 'Content-Type')
 
-# How long a verified duplicate Follow or vote is parked for the Undo it may have overtaken (R-UNDORELEASE): PeerTube
-# sends the two at once
+# How long a verified duplicate Follow or vote is parked for the Undo it may have overtaken: PeerTube sends the two at
+# once
 DEFERRED_SECONDS = 60
 
-# At most this many parked requests per sending host within DEFERRED_SECONDS (security review, 2026-10-16)
+# At most this many parked requests per sending host within DEFERRED_SECONDS, so a peer cannot fill Redis
 DEFERRED_PER_HOST = 50
 
 # When, in epoch seconds, the delivery process_inbox_request is handling was signed (signature.signed_at), if its
-# actor's own key HTTP-signed it; None otherwise. parked_request compares an Undo's (review ruling 2026-10-16).
+# actor's own key HTTP-signed it; None otherwise. parked_request compares an Undo's.
 current_signed_at: ContextVar = ContextVar('current_signed_at', default=None)
 
-# Set in the environ of a parked request's re-run (rerun_parked_request): it has no sender address of its own (M6)
+# Set in the environ of a parked request's re-run (rerun_parked_request): it has no sender address of its own
 PARKED_RERUN_ENVIRON = 'piefed.parked_rerun'
 
 
@@ -89,10 +89,9 @@ def activity_undoable_key(activity_id, actor_url) -> str:
 
 
 def remember_undoable(activity: dict) -> None:
-    """Remember a top-level Follow, vote or boost for ACTIVITY_DEDUPE_SECONDS, so that an Undo naming it only by its
-    id can be resolved (resolve_undone, audit F3; AP §6.10/§7.12 allow that form). Votes carry no activity id in the
-    database, so the record is in Redis. Only an id on its own actor's host is kept, as the key is scoped to that
-    host.
+    """Remember a top-level Follow, vote or boost for ACTIVITY_DEDUPE_SECONDS, so that an Undo naming it only by its id
+    can be resolved (resolve_undone; ActivityPub §6.10 and §7.12 allow that form). Votes carry no activity id in the
+    database, so the record is in Redis. Only an id on its own actor's host is kept, as the key is scoped to that host.
     """
     actor = _id_of(activity.get('actor'))
     activity_id = activity.get('id')
@@ -128,20 +127,19 @@ def resolve_undone(object_id, actor) -> dict | None:
 
 
 def mark_accepted(activity: dict, announced: bool) -> None:
-    """Remember, for ACTIVITY_DEDUPE_SECONDS, that the top-level `activity` (a Follow or a vote) took effect here:
-    only such an id can later have its claim released by an Undo (R-UNDORELEASE). The AP log cannot be the record, as
-    LOG_ACTIVITYPUB_TO_DB may be off. Does nothing for one inside an Announce.
-    """
+    """Remember, for ACTIVITY_DEDUPE_SECONDS, that the top-level `activity` (a Follow or a vote) took effect here: only
+    such an id can later have its claim released by an Undo. The AP log cannot be the record, as LOG_ACTIVITYPUB_TO_DB
+    may be off. Does nothing for one inside an Announce."""
     actor = activity.get('actor')
     if announced or not isinstance(actor, str):
         return
     app_pkg.redis_client.set(activity_accepted_key(activity['id'], actor), f"{activity['type']}|{actor}",
                              ex=ACTIVITY_DEDUPE_SECONDS)
-    remember_undoable(activity)   # audit F3: an Undo may name it by its id alone
-    # PeerTube reuses the Undo's id as well (`<id>/undo`), so an activity that takes effect again also releases the
-    # Undo that undid it (R-UNDORELEASE)
+    remember_undoable(activity)
+    # PeerTube reuses the Undo's id as well (`<id>/undo`), so an activity that takes effect again also releases the Undo
+    # that undid it
     recorded = app_pkg.redis_client.get(undo_of_key(activity['id'], actor))
-    # the delete decides (review M1): of two acceptances that both read the record, only one acts on it
+    # the delete decides: of two acceptances that both read the record, only one acts on it
     if recorded is None or app_pkg.redis_client.delete(undo_of_key(activity['id'], actor)) != 1:
         return
     undo_id, _, undo_actor = recorded.rpartition('|')
@@ -151,13 +149,13 @@ def mark_accepted(activity: dict, announced: bool) -> None:
 
 def release_undone_activity(undo: dict, announced: bool, types: tuple) -> dict | None:
     """Forget the claim of the activity an accepted Undo took back, so a later activity reusing its id is processed:
-    PeerTube does that with a Follow and a Like (R-UNDORELEASE, spec §6.4, amendment A14). Call it only once the Undo
-    really undid something. Returns the request parked for that activity (parked_request), to run again, or None.
+    PeerTube does that with a Follow and a Like. Call it only once the Undo really undid something. Returns the request
+    parked for that activity (parked_request), to run again, or None.
 
     Nothing is released for an `announced` Undo (it was verified as the announcer's), or unless the undone activity is
-    embedded with an id of its own on the actor's host, from the Undo's actor, of one of `types`, and was accepted
-    here (mark_accepted). Otherwise an Undo could reopen any earlier activity of its actor to replay. One acceptance
-    allows one release.
+    embedded with an id of its own on the actor's host, from the Undo's actor, of one of `types`, and was accepted here
+    (mark_accepted). Otherwise an Undo could reopen any earlier activity of its actor to replay. One acceptance allows
+    one release.
     """
     actor = undo['actor']
     undone = undo['object']
@@ -168,7 +166,7 @@ def release_undone_activity(undo: dict, announced: bool, types: tuple) -> dict |
             host_of(undone_id) != host_of(actor) or undone.get('type') not in types:
         return
     marker = activity_accepted_key(undone_id, actor)
-    # the delete decides (review M1): of two Undos that both read the marker, only one releases
+    # the delete decides: of two Undos that both read the marker, only one releases
     if app_pkg.redis_client.get(marker) != f"{undone['type']}|{actor}" or app_pkg.redis_client.delete(marker) != 1:
         return
     release_activity(undone_id, actor)
@@ -181,12 +179,12 @@ def parked_request(activity_id, actor, types: tuple, undo_signed_at: int | None)
     The caller runs it through the inbox again, signature check included.
 
     It is discarded, and None returned, unless it is that activity, of one of `types`, from `actor`, signed no earlier
-    than the Undo (`undo_signed_at`): in PeerTube's race the new activity is signed after its Undo, while a retry of
-    the old one was signed before it (review ruling 2026-10-16).
+    than the Undo (`undo_signed_at`): in PeerTube's race the new activity is signed after its Undo, while a retry of the
+    old one was signed before it.
     """
     key = deferred_key(activity_id, actor)
     raw = app_pkg.redis_client.get(key)
-    if raw is None or app_pkg.redis_client.delete(key) != 1:   # the delete decides who runs it (review M1)
+    if raw is None or app_pkg.redis_client.delete(key) != 1:   # the delete decides who runs it
         return None
     parked = json.loads(raw)
     body = json.loads(base64.b64decode(parked['body']))

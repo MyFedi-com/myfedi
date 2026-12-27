@@ -1,4 +1,4 @@
-"""Instagram (spec 2026-11-13-connected-accounts-design.md §2, §6; ruling C6: both APIs).
+"""Instagram as a connected service, through both of its APIs.
 
 Two ways in, each a variant of one service:
 
@@ -8,10 +8,10 @@ Two ways in, each a variant of one service:
 * `instagram_login`: Instagram's own sign-in (INSTAGRAM_APP_ID), no Page needed. Its long-lived token lasts 60 days
   and is refreshed before then. No API deletes its posts: the author is told to delete by hand.
 
-No API edits a caption either (§2), so copies are never edited. A post with pictures becomes one photo, or a carousel
-of up to ten. Instagram does not take the pictures: it fetches each from a public address, so PieFed serves each as
-a JPEG at a signed address on its main domain that works for an hour (`/connections/media/<token>.jpg`), padded into
-the aspect ratios Instagram allows.
+No API edits a caption either, so copies are never edited. A post with pictures becomes one photo, or a carousel of up
+to ten. Instagram does not take the pictures: it fetches each from a public address, so PieFed serves each as a JPEG at
+a signed address on its main domain that works for an hour (`/connections/media/<token>.jpg`), padded into the aspect
+ratios Instagram allows.
 """
 import io
 import time
@@ -41,19 +41,20 @@ MAX_HASHTAGS = 30
 MAX_ITEMS = 10
 MAX_PHOTO_BYTES = 8_000_000
 MAX_PHOTO_SIDE = 1440
-NARROWEST, WIDEST = 4 / 5, 1.91      # Instagram's aspect ratios, width over height
+NARROWEST, WIDEST = 4 / 5, 1.91   # width over height
 MEDIA_SALT = 'connections-instagram-media'
 MEDIA_SECONDS = 3600
-REFRESH_BEFORE = 7 * 24 * 3600       # a direct token is refreshed when it has a week left
+REFRESH_BEFORE = 7 * 24 * 3600
 
 
-# --- the pictures Instagram fetches ---
 
 def _signer() -> URLSafeTimedSerializer:
+    """Signs and dates the picture addresses, under a salt of their own."""
     return URLSafeTimedSerializer(current_app.config['SECRET_KEY'], salt=MEDIA_SALT)
 
 
 def media_url(file_id: int) -> str:
+    """The public address Instagram fetches a picture from, good for MEDIA_SECONDS."""
     return f"{main_base_url()}/connections/media/{_signer().dumps({'f': file_id})}.jpg"
 
 
@@ -88,7 +89,6 @@ def fitted(data: bytes) -> bytes | None:
     return out.getvalue()
 
 
-# --- Instagram Login's own Graph host ---
 
 def ig_app():
     """The Instagram Login app this call runs under: the context domain's own, or the instance's."""
@@ -99,6 +99,7 @@ def ig_app():
 
 
 def ig_url(path: str) -> str:
+    """An Instagram Login API address in the configured version."""
     version = current_app.config.get('FACEBOOK_GRAPH_VERSION') or 'v27.0'
     return f'https://graph.instagram.com/{version}/{path.lstrip("/")}'
 
@@ -125,46 +126,56 @@ def caption_of(post) -> str:
     return f'{cut(plain_text(post), MAX_CAPTION - len(tail) - 2)}\n\n{tail}'.strip()
 
 
-# --- the service ---
 
 class InstagramService(Service):
+    """Instagram as a connected service, with a variant for each way in. The `facebook_login` calls go through
+    app.connections.facebook, and share its app and its pauses."""
     name = 'instagram'
     label = 'Instagram'
 
     @property
     def variants(self) -> tuple:
+        """The ways in whose app is set for the context's domain or the instance."""
         return tuple(variant for variant, on in ((VIA_FACEBOOK, self._via_facebook()), (DIRECT, self._direct()))
                      if on)
 
     def _via_facebook(self) -> bool:
+        """A Meta app is set."""
         return current('facebook') is not None
 
     def _direct(self) -> bool:
+        """An Instagram Login app is set."""
         return current('instagram') is not None
 
     def configured(self) -> bool:
+        """At least one way in is set up."""
         return bool(self.variants)
 
     def variant_label(self, variant):
+        """Says which way in, where it is the one through Facebook."""
         if variant == VIA_FACEBOOK:
             return str(_l('Instagram, through Facebook'))
         return self.label
 
     def fits(self, post) -> bool:
+        """Only a post with pictures: Instagram takes no text alone, and videos are not sent."""
         return not uploaded_video(post) and bool(image_files(post))
 
     def fits_type(self, post_type: int) -> bool:
+        """Image and gallery posts alone."""
         return post_type in (POST_TYPE_IMAGE, POST_TYPE_GALLERY)
 
     def kind_of(self, variant) -> str:
+        """The Meta app for the way in through Facebook, else the Instagram Login app."""
         return 'facebook' if variant == VIA_FACEBOOK else 'instagram'
 
     def can_delete(self, variant) -> bool:
+        """Instagram Login's API has no delete."""
         return variant == VIA_FACEBOOK
 
-    # connecting --------------------------------------------------------------
 
     def authorize_url(self, variant, state, redirect_uri, pending, hint=''):
+        """Facebook's dialog or Instagram's own, by the variant."""
         if variant == VIA_FACEBOOK:
             version = current_app.config.get('FACEBOOK_GRAPH_VERSION') or 'v27.0'
             return f'https://www.facebook.com/{version}/dialog/oauth?' + urlencode({
@@ -175,10 +186,13 @@ class InstagramService(Service):
             'scope': DIRECT_SCOPES, 'response_type': 'code'})
 
     def finish(self, variant, args, redirect_uri, pending):
+        """The accounts a sign-in gave, by the variant."""
         return self._finish_facebook(args, redirect_uri) if variant == VIA_FACEBOOK else \
             self._finish_direct(args, redirect_uri)
 
     def _finish_facebook(self, args, redirect_uri) -> list:
+        """The professional accounts linked to the Pages the member shared, each with its Page's token. Raises
+        Permanent, saying what to choose, when there is no Page or none has an account."""
         app_id, secret = meta_app().client_id, meta_app().get('client_secret')
         short = graph('GET', 'oauth/access_token', None, {'client_id': app_id, 'client_secret': secret,
                                                           'redirect_uri': redirect_uri, 'code': args.get('code', '')})
@@ -209,6 +223,7 @@ class InstagramService(Service):
         return accounts
 
     def _finish_direct(self, args, redirect_uri) -> list:
+        """The one account signed in to, its short token exchanged for a long-lived one."""
         answer = answer_of(fetch('POST', 'https://api.instagram.com/oauth/access_token', data={
             'client_id': ig_app().client_id,
             'client_secret': ig_app().get('client_secret'), 'grant_type': 'authorization_code',
@@ -228,13 +243,15 @@ class InstagramService(Service):
         return [Account(remote_id=account_id, remote_name=f"@{me.get('username') or account_id}", variant=DIRECT,
                         tokens={'token': token, 'expires_at': time.time() + int(long.get('expires_in') or 0)})]
 
-    # tokens ------------------------------------------------------------------
 
     def expired(self, tokens) -> bool:
+        """A direct token counts as expired a week early, since one that has run out cannot be refreshed. A Page's token
+        never does."""
         expires_at = tokens.get('expires_at')
         return expires_at is not None and time.time() >= expires_at - REFRESH_BEFORE
 
     def refresh(self, tokens):
+        """A new long-lived token for a direct connection."""
         answer = answer_of(fetch('GET', 'https://graph.instagram.com/refresh_access_token', params={
             'grant_type': 'ig_refresh_token', 'access_token': tokens['token']}), 'Instagram')
         if not answer.get('access_token'):
@@ -242,16 +259,16 @@ class InstagramService(Service):
         return {**tokens, 'token': answer['access_token'],
                 'expires_at': time.time() + int(answer.get('expires_in') or 0)}
 
-    # posting -----------------------------------------------------------------
 
     def _call(self, variant, method, path, token, params=None) -> dict:
+        """One call to whichever Graph host the variant uses."""
         if variant == VIA_FACEBOOK:
             return graph(method, path, token, params)
         return ig(method, path, token, params)
 
     def send(self, post, tokens, connection, progress=None):
-        """The containers, then publishing once Instagram has them ready (spec 19.4). Containers may be made twice
-        harmlessly; media_publish may not, so no answer to it makes the copy unconfirmed (spec 19.2)."""
+        """The containers, then publishing once Instagram has them ready. Containers may be made twice harmlessly;
+        media_publish may not, so no answer to it makes the copy unconfirmed."""
         variant, account, token = connection.variant, connection.remote_id, tokens['token']
         files = [file for file in image_files(post)[:MAX_ITEMS] if fitted_ok(file)]
         if not files:
@@ -269,15 +286,17 @@ class InstagramService(Service):
         return self._advance(variant, account, token, container['id'])
 
     def resume(self, post, tokens, connection, progress):
+        """Ask again about the container `send` made."""
         return self._advance(connection.variant, connection.remote_id, tokens['token'], progress.data['container'])
 
     def _advance(self, variant, account, token, container: str):
-        """Publish the container once Instagram has it ready (FINISHED, as Meta asks), else ask again later (spec
-        19.4)."""
+        """Publish the container once Instagram has it ready (FINISHED, as Meta asks), else ask again later. One already
+        published by an attempt whose answer never came is unconfirmed. Once published, a failure to read its address
+        never loses its id."""
         status = self._call(variant, 'GET', container, token, {'fields': 'status_code'}).get('status_code')
         if status in ('ERROR', 'EXPIRED'):
             raise Permanent(_('Instagram could not take the pictures (%(status)s).', status=status))
-        if status == 'PUBLISHED':   # an earlier attempt published it, and its answer never came
+        if status == 'PUBLISHED':
             raise Unconfirmed(_('Instagram has posted it, but did not say where. Check before trying again.'))
         if status != 'FINISHED':
             return Pending({'container': container})
@@ -286,17 +305,21 @@ class InstagramService(Service):
                                   {'creation_id': container})['id']
         try:
             permalink = self._call(variant, 'GET', str(media_id), token, {'fields': 'permalink'}).get('permalink')
-        except ServiceError:   # spec 19.3: once published, no failure may lose its id
-            permalink = None   # published: a link to it is a nicety, never a reason to publish again
+        except ServiceError:   # published already: a missing link is no reason to publish again
+            permalink = None
         return Sent(remote_id=str(media_id), remote_url=permalink)
 
     def paused_until(self, connection):
+        """When Meta's pause for the app or the account ends. Instagram Login has none here."""
         return paused_until(connection.remote_id) if connection.variant == VIA_FACEBOOK else None
 
     def delete(self, tokens, remote_id):
+        """Delete the post. Only reached for the way in through Facebook (can_delete)."""
         graph('DELETE', remote_id, tokens['token'])
 
     def revoke(self, tokens):
+        """Take back the member's grant, for the way in through Facebook. A direct token holds nothing to revoke it
+        with."""
         if tokens.get('user_token') and tokens.get('user_id'):
             graph('DELETE', f"{tokens['user_id']}/permissions", tokens['user_token'])
 

@@ -1,4 +1,4 @@
-"""The newest release of each Android app under test, fetched when the harness runs (owner policy: track the latest).
+"""The newest release of each Android app under test, fetched when the harness runs.
 
 An app's matrix.json entry names where its APK comes from:
 - {"fdroid": "<package>"}: f-droid.org's suggested version, from its package API.
@@ -10,8 +10,8 @@ Downloads are cached by file name under interop/apps/.apks (gitignored), so a re
 
 With "extract_native_libs": true, the APK is rewritten to have its native libraries extracted at install
 (android:extractNativeLibs="true") and signed again with the harness's own key. An arm-only React Native app (the
-official Pixelfed app, plan W1.4a) keeps its libraries stored in the APK, and React Native's SoLoader cannot load them
-from there through the emulator's arm translation: the app died at launch. Extracted, it runs.
+official Pixelfed app) keeps its libraries stored in the APK, and React Native's SoLoader cannot load them
+from there through the emulator's arm translation, so the app dies at launch. Extracted, it runs.
 """
 import re
 import struct
@@ -31,12 +31,14 @@ GITHUB = 'https://api.github.com'
 
 @dataclass(frozen=True)
 class Apk:
+    """A release to fetch: where from, its version, and its name in the cache."""
     url: str
     version: str
     filename: str
 
 
 def _abi_rank(name: str) -> int:
+    """How well an asset suits the x86_64 emulator, by its name: lowest is best."""
     lowered = name.lower()
     if 'x86_64' in lowered or 'x86-64' in lowered:
         return 0
@@ -48,6 +50,8 @@ def _abi_rank(name: str) -> int:
 
 
 def resolve(source: dict, http: httpx.Client) -> Apk:
+    """The newest release a matrix.json source names (the module docstring lists the kinds). LookupError when it has no
+    usable APK."""
     if 'fdroid' in source:
         package = source['fdroid']
         info = http.get(f'{FDROID}/api/v1/packages/{package}').raise_for_status().json()
@@ -73,8 +77,7 @@ def resolve(source: dict, http: httpx.Client) -> Apk:
     raise ValueError(f'unknown APK source {source!r}')
 
 
-# The cache is not copied to remote-gpu, so every run downloads every APK: one stalled download (a 300 s read timeout
-# on F-Droid's mirror, 2026-11-12) must not fail its app, so it is tried again, a bounded number of times
+# A run on a remote host starts with an empty cache and downloads every APK: one stalled download must not fail its app
 DOWNLOAD_ATTEMPTS = 3
 
 
@@ -93,7 +96,7 @@ def fetch(source: dict, http: httpx.Client, cache: Path = CACHE) -> tuple[Path, 
                         for chunk in response.iter_bytes():
                             out.write(chunk)
                 break
-            except httpx.TransportError:   # a stalled or dropped download: the mirror, not the app
+            except httpx.TransportError:
                 partial.unlink(missing_ok=True)
                 if attempt == DOWNLOAD_ATTEMPTS:
                     raise

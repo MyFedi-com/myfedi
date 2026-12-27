@@ -11,7 +11,7 @@ import warnings
 import weakref
 from PIL import Image
 from flask import json as flask_json, Flask, Request, current_app, g, has_app_context
-from app.form_input import refuse_json_that_is_not_an_object   # imports nothing of this package
+from app.form_input import refuse_json_that_is_not_an_object  # imports nothing of this package
 from flask_smorest import Api
 from werkzeug.exceptions import BadRequest
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -29,13 +29,14 @@ from app.cookies import StorefrontSessionInterface, secure_set_cookies
 from app.error_counts import ErrorCountHandler, flush_engine
 from app.mail_transport import ErrorMailHandler
 from app.log_scrub import drop_onion_event, log_onion_safe_exception, scrub as onion_scrub
-from app.onion_store import OnionRoutedStorage, RefusedOnionStore, check_onion_store  # noqa: F401 -- OnionRoutedStorage registers the onion-routed scheme RATELIMIT_STORAGE_URI names
+from app.onion_store import OnionRoutedStorage, RefusedOnionStore, check_onion_store  # noqa: F401 -- registers the onion-routed scheme RATELIMIT_STORAGE_URI names
 import sentry_sdk
 from app.plugins import load_plugins
 from app.preview_cookies import DropPreviewCookies
 
 
 def _written_through(name: str) -> property:
+    """A property of _AppPackage that reads, sets and deletes `name` on app.extensions."""
     return property(lambda package: getattr(extensions, name), lambda package, value: setattr(extensions, name, value),
                     lambda package: delattr(extensions, name))
 
@@ -84,26 +85,27 @@ extensions.memo_shape = memo_shape
 
 @worker_init.connect
 def _close_the_connections_before_the_pool_forks(**kwargs):
-    # Building the app in the worker's main process (celery_worker_docker.py) leaves a connection in the pool, whose
-    # socket the prefork children would share ("lost synchronization with server"). Each child connects for itself.
+    """Building the app in the worker's main process (celery_worker_docker.py) leaves a connection in the pool, whose
+    socket the prefork children would share ("lost synchronization with server"). Each child connects for itself."""
     db.session.remove()
     db.engine.dispose()
 
 
 @worker_process_init.connect
 def _forget_the_connections_the_child_inherited(**kwargs):
-    # A child re-forked later (--max-tasks-per-child) comes from a main process that may have reconnected since.
-    # close=False leaves the parent's sockets alone: they are the parent's to close.
+    """A child re-forked later (--max-tasks-per-child) comes from a main process that may have reconnected since.
+    close=False leaves the parent's sockets alone: they are the parent's to close."""
     db.engine.dispose(close=False)
 
 
-# Every app's engines, held weakly so this list never keeps an app alive
+# Held weakly so this list never keeps an app alive.
 _engines_to_forget_in_a_child = weakref.WeakSet()
 
 
 def _forget_inherited_connections():
-    # Any forked child (gunicorn's workers under --preload, Celery's prefork pool) gets a copy of its parent's pool, and
-    # two processes using one connection read each other's answers. close=False leaves the parent's sockets alone.
+    """Runs in any forked child (gunicorn's workers under --preload, Celery's prefork pool), which gets a copy of its
+    parent's pool: two processes using one connection read each other's answers. close=False leaves the parent's sockets
+    alone."""
     for engine in list(_engines_to_forget_in_a_child):
         engine.dispose(close=False)
 
@@ -113,8 +115,9 @@ os.register_at_fork(after_in_child=_forget_inherited_connections)
 
 @task_prerun.connect
 def _forget_the_previous_tasks_site(**kwargs):
-    # A worker pushes one app context for its whole life (celery_worker_docker.py), so g outlives each task, and a Site
-    # left in it is detached from its closed session. An eager task runs in its caller's context, whose g.site is live.
+    """A worker pushes one app context for its whole life (celery_worker_docker.py), so g outlives each task, and a Site
+    left in it is detached from its closed session. An eager task runs in its caller's context, whose g.site is live, so
+    it is left alone."""
     task = kwargs.get('task')
     if task is not None and task.request.is_eager:
         return
@@ -126,8 +129,10 @@ class StorefrontApi(Api):
     """The API whose OpenAPI document names the storefront it is read on as "This instance"."""
 
     def _openapi_json(self):
+        """flask-smorest's view for the document, with the request's own storefront as the first server, "This
+        instance"."""
         document = self.spec.to_dict()
-        # the first server is "This instance". A new list and dict: the spec's own servers are shared by every request
+        # a new list and dict: the spec's own servers are shared by every request
         document['servers'] = [{**document['servers'][0], 'url': storefront_url()}, *document['servers'][1:]]
         return current_app.response_class(flask_json.dumps(document, indent=2, sort_keys=False),
                                           mimetype='application/json')
@@ -152,6 +157,7 @@ class PieFedRequest(Request):
 
     @cached_property
     def args(self):
+        """The query string's arguments; one that is not UTF-8 answers 400 instead of a 500."""
         try:
             return super().args
         except UnicodeDecodeError as error:
@@ -231,7 +237,7 @@ def create_app(config_class=Config):
             },
             "servers": [
                 {
-                    "url": "/",   # a placeholder: StorefrontApi serves the request's own storefront here
+                    "url": "/",  # a placeholder: StorefrontApi serves the request's own storefront here
                     "description": "This instance",
                 },
                 {
@@ -269,7 +275,8 @@ def create_app(config_class=Config):
     cache.init_app(app)
     compress.init_app(app)
     onion_store_ok = check_onion_store(app)
-    if not onion_store_ok:   # the onion's buckets in memory, as when its store is down; a copy: the class's is shared
+    # the onion's buckets in memory, as when its store is down; a copy: the class's is shared
+    if not onion_store_ok:
         app.config['RATELIMIT_STORAGE_OPTIONS'] = {**app.config['RATELIMIT_STORAGE_OPTIONS'], 'onion': 'memory://'}
     limiter.init_app(app)
     app_bcrypt.init_app(app)
@@ -288,10 +295,10 @@ def create_app(config_class=Config):
         'app.shared.tasks.maintenance.*': {'queue': 'background'},
         'app.admin.routes.*': {'queue': 'background'},
         'app.admin.util.*': {'queue': 'background'},
-        'app.shared.tasks.media.*': {'queue': 'background'},   # A13.9: probe_media and transcodes
-        'app.onion_media_fill.fill_task': {'queue': 'onion_media'},   # onion media proxy fills, never behind backfills
-        'app.video_copy_fill.copy_task': {'queue': 'video_copies'},   # C2S video copies: their own worker, never background's slots
-        'app.video_copy.forget_task': {'queue': 'video_copies'},     # where the copies are mounted
+        'app.shared.tasks.media.*': {'queue': 'background'},
+        'app.onion_media_fill.fill_task': {'queue': 'onion_media'},  # never behind backfills
+        'app.video_copy_fill.copy_task': {'queue': 'video_copies'},  # their own worker, never background's slots
+        'app.video_copy.forget_task': {'queue': 'video_copies'},  # where the copies are mounted
     })
 
     # Initialize redis_client
@@ -408,13 +415,13 @@ def create_app(config_class=Config):
     from app.dev import bp as dev_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(dev_bp)
 
-    app.register_blueprint(onion_media_bp)   # imported at the end of this module, below
-    app.register_blueprint(c2s_video_bp)   # the same, for copies of other servers' videos
+    app.register_blueprint(onion_media_bp)  # imported at the end of this module
+    app.register_blueprint(c2s_video_bp)  # imported at the end of this module
 
     from app.custom_themes_routes import bp as custom_themes_bp  # cycle: the blueprints need app.models, imported at the foot of this module
     app.register_blueprint(custom_themes_bp)
 
-    app.register_blueprint(tokens_bp)   # imported at the end of this module, below
+    app.register_blueprint(tokens_bp)  # imported at the end of this module
     app.register_blueprint(ui_bp)
 
     from app.api.alpha import bp as app_api_bp  # cycle: the blueprints need app.models, imported at the foot of this module
@@ -446,7 +453,7 @@ def create_app(config_class=Config):
         mail_handler = ErrorMailHandler(
             mailhost=(app.config['MAIL_SERVER'], app.config['MAIL_PORT']),
             fromaddr=(app.config['MAIL_FROM']),
-            # D873: a comma-separated list, split, or SMTPHandler sends to one malformed address
+            # a comma-separated list, split, or SMTPHandler sends to one malformed address
             toaddrs=[addr.strip() for addr in app.config['ERRORS_TO'].split(',') if addr.strip()],
             subject='PieFed error',
             credentials=auth, use_tls=app.config['MAIL_USE_TLS'], timeout=5.0,
@@ -463,7 +470,6 @@ def create_app(config_class=Config):
     log_onion_safe_exception(app)
     app.logger.setLevel(logging.INFO)
 
-    # Counts per day of what was logged at WARNING and above, in web and Celery worker alike (the unit is PIEFED_UNIT).
     # One handler only: create_app can run more than once.
     for old in [h for h in app.logger.handlers if isinstance(h, ErrorCountHandler)]:
         app.logger.removeHandler(old)
@@ -472,7 +478,7 @@ def create_app(config_class=Config):
     if app.config['ERROR_COUNTS']:
         error_counts = ErrorCountHandler(flush_engine(app.config['SQLALCHEMY_DATABASE_URI']))
         app.logger.addHandler(error_counts)
-        task_failure.connect(error_counts.task_failed, weak=False, dispatch_uid='error_counts')   # Celery logs elsewhere
+        task_failure.connect(error_counts.task_failed, weak=False, dispatch_uid='error_counts')  # Celery logs elsewhere
 
     # Load plugins
     load_plugins()
@@ -488,11 +494,11 @@ def create_app(config_class=Config):
 
 from app import models
 from app.storefront import storefront_url
-from app import branding, storefront   # down here, as above: memo_shape reads their classes' fields
-from app.onion_media_routes import bp as onion_media_bp   # down here: it imports db and celery from this package
-from app.video_copy_routes import bp as c2s_video_bp   # down here, as onion_media_bp
-from app.tokens.routes import bp as tokens_bp   # down here, as above: it imports db from this package
-from app.ui_routes import bp as ui_bp   # down here, as above
+from app import branding, storefront  # down here, as above: memo_shape reads their classes' fields
+from app.onion_media_routes import bp as onion_media_bp  # down here: it imports db and celery from this package
+from app.video_copy_routes import bp as c2s_video_bp  # down here, as onion_media_bp
+from app.tokens.routes import bp as tokens_bp  # down here: it imports db from this package
+from app.ui_routes import bp as ui_bp  # down here, as above
 from app.shared.tasks import adds, blocks, deletes, flags, follows, groups, likes, locks, media, notes, pages, \
-    people, removes, users   # noqa: F401 -- registers their tasks: task_selector finds them by name
-from app.atproto import ingest   # noqa: F401 -- likewise: app.atproto.actors queues its backfill_task by name
+    people, removes, users  # noqa: F401 -- registers their tasks: task_selector finds them by name
+from app.atproto import ingest  # noqa: F401 -- likewise: app.atproto.actors queues its backfill_task by name

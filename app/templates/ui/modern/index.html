@@ -1,6 +1,5 @@
-{#- The home page in Community mode (plan P1 task 6; mockup Community). The route is main.index's, unchanged: its
-    context (posts, sort, view_filter, the side column's lists, live and the rest) is read as classic's index.html
-    reads it. Theme overrides, dillo's included, never reach this page (MU11). -#}
+{#- The home page in Community mode (main.index), read from the same context as classic's index.html. Theme overrides
+    never reach this page. For a member with calm reading on, the side cards start closed, but About. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/layout.html' import side_card, pager, tabs, sorts with context %}
 {% from 'ui/modern/_components/people.html' import community_link with context %}
@@ -57,7 +56,7 @@
   </div>
 
   <aside class="m-side" aria-label="{{ _('About this site and its communities') }}">
-    {% set calm = calm_reading() -%}   {#- calm reading §8: the cards start closed, but About -#}
+    {% set calm = calm_reading() -%}
     {% set new_communities_box -%}
     {% if new_communities -%}
     {% call side_card(_('New communities'), 'new_communities_card', collapsible=true, start_closed=calm) %}

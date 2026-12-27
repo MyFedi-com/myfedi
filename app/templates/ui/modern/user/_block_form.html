@@ -1,6 +1,9 @@
-{#- The four "block by name" pages' one form: what to enter, its box and its button. Import `with context`. -#}
+{#- The one form of the four "block by name" pages (user/block_community.html, block_domain.html, block_instance.html,
+    block_user.html). Import `with context`. -#}
 {% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
 {% from 'ui/modern/_components/settings.html' import section, token with context %}
+{# What to enter, its box and its button. `box` is the form's one field; `title`, `intro` and `hint` are the page's
+    words. -#}
 {% macro block_form(form, box, title, intro, hint) -%}
 {{ errors_summary(form) }}
 <form method="post" class="m-settings-sections">

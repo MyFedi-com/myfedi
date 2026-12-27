@@ -1,6 +1,6 @@
-{#- The modern UI's base (modern UI spec §3.2, plan P0 task 4). Ported pages extend this; a classic page renders in
-    compat_base.html, which extends it. Block names match classic base.html's, so a classic page's blocks land here.
-    MU11: no classic theme stylesheet, theme script or domain additional_css here. -#}
+{#- The modern UI's base. Modern pages extend this; a classic page renders in compat_base.html, which extends it. Block
+    names match classic base.html's, so a classic page's blocks land here. No classic theme stylesheet, theme script or
+    domain additional_css is loaded here. -#}
 {% set cs = csrf_token() -%}
 {% set mode = ui_mode() -%}
 <!doctype html>
@@ -21,7 +21,7 @@
         {% endblock -%}
         {% for href in token_stylesheets(context_tokens) -%}
         {%- if href.endswith('#m-token-preview') %}
-        <link href="{{ href[:-16] }}" rel="stylesheet" id="m-token-preview">{#- a customizer's preview: the draft (P6) #}
+        <link href="{{ href[:-16] }}" rel="stylesheet" id="m-token-preview">
         {%- else %}
         <link href="{{ href }}" rel="stylesheet">
         {%- endif %}
@@ -56,7 +56,7 @@
             <link rel="alternate" type="application/json+oembed" href="{{ url_for('post.post_oembed', post_id=post.id, _external=True) }}" title="{{ post.title }}">
         {% endif -%}
         {% include 'ui/modern/_viewer_styles.html' %}
-        {#- the stored colour scheme and menu width, before the first paint #}
+        {#- A blocking script, so the stored colour scheme and menu width apply before the first paint. #}
         <script src="{{ url_for('static', filename='js/modern_prefs.js', changed=getmtime('js/modern_prefs.js')) }}" nonce="{{ nonce }}"></script>
     {% endblock -%}
     {% block schema_org %}{% endblock %}
@@ -86,14 +86,13 @@
     <script type="module" src="{{ url_for('static', filename='js/menu_fit.js', changed=getmtime('js/menu_fit.js')) }}" nonce="{{ nonce }}"></script>
     <script type="module" src="{{ url_for('static', filename='js/prose.js', changed=getmtime('js/prose.js')) }}" nonce="{{ nonce }}" id="m-prose-js" data-table-label="{{ _('Table, scrolls sideways') }}" data-footnote-label="{{ _('Footnote') }}"></script>
     {% if usage_beacon() -%}
-    {#- the admin home's "ran the page's script" count (app/usage_stats.py): at most one POST an hour per browser,
-        only on a page that counts as a visit (usage_stats.usage_beacon) -#}
+    {#- At most one POST an hour per browser, only on a page that counts as a visit (app/usage_stats.py). -#}
     <script type="module" src="{{ url_for('static', filename='js/usage_beacon.js', changed=getmtime('js/usage_beacon.js')) }}" nonce="{{ nonce }}" id="usage-beacon" data-url="{{ url_for('main.usage_script') }}"></script>
     {% endif -%}
     {% block compat_scripts %}{% endblock %}
     {% set preview_bridge = token_preview_bridge() -%}
     {% if preview_bridge -%}
-    {#- the customizer's bridge (P6): only on a valid preview, talking to the customizer's origin alone -#}
+    {#- Only on a valid preview, and it talks to the customizer's origin alone. -#}
     <script type="module" src="{{ url_for('static', filename='js/token_preview.js', changed=getmtime('js/token_preview.js')) }}" nonce="{{ nonce }}" id="m-token-bridge" data-origin="{{ preview_bridge.origin }}" data-axe="{{ url_for('static', filename='js/vendor/axe-core/axe.min.js') }}"></script>
     {% endif -%}
     {% block end_scripts -%}

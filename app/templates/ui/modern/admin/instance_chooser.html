@@ -1,4 +1,4 @@
-{#- admin.admin_instance_chooser -#}
+{#- A domain's entry in the list of servers new people choose from (admin.admin_instance_chooser). -#}
 {% extends 'ui/modern/admin/_page.html' %}
 {% set active_child = 'admin_instance_chooser' %}
 {% block heading %}{{ _('Instance chooser settings') if tenant.is_default else _('Instance chooser settings: %(domain)s', domain=tenant.domain.domain) }}{% endblock %}

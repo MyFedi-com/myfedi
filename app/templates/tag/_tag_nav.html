@@ -1,5 +1,6 @@
 {# The tag page's sorts: the front page's (_home_nav.html), as ?sort= on /tag/<name>, keeping any category filter.
-   Live is offered to a logged-in reader only, and not while a category filter is on. #}
+   `sort_url` is this tag in another sort. Live is offered to a logged-in reader only, and not while a category
+   filter is on. #}
 {%- macro sort_url(s) -%}
     {{ url_for('tag.show_tag', tag=tag.name, sort=s, category=category or None, category_id=category_id or None) }}
 {%- endmacro -%}

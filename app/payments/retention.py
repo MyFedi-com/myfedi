@@ -1,8 +1,9 @@
-"""M6: past the admin's retention period, a settled payment keeps its amounts and loses its account.
+"""Payment retention, and the daily end of what was paid for in advance. Past the admin's retention period, a settled
+payment keeps its amounts and loses its account.
 
 A row still doing something for its member keeps the link until it stops: one paying for an active subscription, or one
 holding up a Donor label, including a label granted for good. An admin who wants those rows to lapse gives the offer a
-length. No retention set means nothing happens (plan, P4).
+length. No retention set means nothing happens.
 """
 from datetime import timedelta
 
@@ -19,6 +20,8 @@ from app.utils import get_setting, get_task_session, patch_db_session
 
 @celery.task
 def pseudonymise_settled() -> int:
+    """Daily. Take the account off the payments past the retention period; returns how many. The exceptions are in the
+    header."""
     session = get_task_session()
     try:
         with patch_db_session(session):
@@ -49,12 +52,13 @@ def pseudonymise_settled() -> int:
 
 @celery.task
 def end_expired_subscriptions() -> int:
-    """Daily. Organizer reward periods are decided first (D4, OR13), so a period another follows is not reminded of; then
-    a period paid for in advance runs out with nobody to say so (M4), so members are told first."""
+    """Daily. Organizer reward periods are decided first, so a period another follows is not reminded of; then a period
+    paid for in advance runs out with nobody to say so, so members are told first. A reward step that fails is logged,
+    and never holds up the reminders and the sweep."""
     session = get_task_session()
     try:
         with patch_db_session(session):
-            try:   # the reward step never holds up the reminders and the sweep (code review 2026-12-17)
+            try:
                 decide_rewards()
             except Exception as error:
                 session.rollback()

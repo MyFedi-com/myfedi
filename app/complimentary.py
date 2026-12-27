@@ -1,9 +1,9 @@
-"""Complimentary membership (plan 2026-11-15-complimentary-membership.md, K1-K8): a hidden tier that admins give as a
-permanent 100% discount, and that every local account holding no subscription has. It is a subscription like the others,
-of its own provider kind and group, with no end date. Nobody can buy it, and somebody holding it is not asked to pay.
+"""Complimentary membership: a hidden tier that admins give as a permanent 100% discount, and that every local account
+holding no subscription has. It is a subscription like the others, of its own provider kind and group, with no end date.
+Nobody can buy it, and somebody holding it is not asked to pay.
 
-Only the models are needed here, so that app.utils can grant it to a new account: anything under app.payments imports its
-routes, which import app.utils (K8).
+Only the models are needed here, so that app.utils can grant it to a new account: anything under app.payments imports
+its routes, which import app.utils.
 """
 import secrets
 
@@ -51,8 +51,8 @@ def grant_complimentary(user: User) -> MemberSubscription:
 
 
 def grant_to_new_account(user: User) -> None:
-    """A local account being set up that has held no subscription gets it (K2). One that has, paid or gift, ended or
-    not, is left to the membership rules (K3). The caller commits."""
+    """A local account being set up that has held no subscription gets it. One that has, paid or gift, ended or
+    not, is left to the membership rules. The caller commits."""
     if not user.is_local():
         return
     if db.session.query(exists().where(MemberSubscription.user_id == user.id)).scalar():
@@ -62,7 +62,7 @@ def grant_to_new_account(user: User) -> None:
 
 
 def end_complimentary(user: User) -> bool:
-    """An admin taking it away (K6). False if it wasn't held. The caller refreshes access and commits."""
+    """An admin taking it away. False if it wasn't held. The caller refreshes access and commits."""
     held = complimentary_of(user)
     if held is None:
         return False

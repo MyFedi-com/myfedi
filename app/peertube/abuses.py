@@ -1,8 +1,6 @@
-"""Reports from PeerTube's app (spec 2026-11-30-peertube-pixelfed-completion §3.1, §3.2): POST /abuses reports a
-video, a comment or an account through PieFed's shared report functions, and the person's own reports are listed back
-to them. What the reporter may not read is refused as not there. The rest of /abuses is moderators'
-(app.peertube.admin, app.peertube.absent).
-"""
+"""Reports from PeerTube's app: POST /abuses reports a video, a comment or an account through PieFed's shared report
+functions, and the person's own reports are listed back to them. What the reporter may not read is refused as not there.
+The rest of /abuses is moderators' (app.peertube.admin, app.peertube.absent)."""
 from flask import g, jsonify, request
 from sqlalchemy import desc
 
@@ -18,11 +16,11 @@ from app.peertube.entities import find_video, not_found, problem
 from app.shared import post as shared_post, reply as shared_reply, user as shared_user
 from app.utils import Authorised
 
-MAX_REASON = 3000   # PeerTube's own limit on a report's reason
+MAX_REASON = 3000   # PeerTube's own limit
 PREDEFINED = {'violentOrAbusive': 'Violent or abusive', 'hatefulOrAbusive': 'Hateful or abusive',
               'spamOrMisleading': 'Spam or misleading', 'privacy': 'Privacy', 'rights': 'Rights',
               'serverRules': 'Breaks the rules', 'thumbnails': 'Thumbnails', 'captions': 'Captions'}
-# PieFed's report status (new, escalated, appealed, resolved, discarded: app.constants) as PeerTube's state
+# PieFed's report status as PeerTube's state
 STATES = {REPORT_STATE_RESOLVED: {'id': 3, 'label': 'Accepted'}, REPORT_STATE_DISCARDED: {'id': 2, 'label': 'Rejected'}}
 PENDING = {'id': 1, 'label': 'Pending'}
 STATE_FILTER = {'1': [REPORT_STATE_NEW, REPORT_STATE_ESCALATED, REPORT_STATE_APPEALED], '2': [REPORT_STATE_DISCARDED],
@@ -30,6 +28,7 @@ STATE_FILTER = {'1': [REPORT_STATE_NEW, REPORT_STATE_ESCALATED, REPORT_STATE_APP
 
 
 def _fields() -> dict:
+    """The request's JSON object, empty when it is not one."""
     fields = request.get_json(silent=True)
     return fields if isinstance(fields, dict) else {}
 
@@ -54,6 +53,7 @@ def _comment(key: str) -> PostReply | None:
 
 
 def _account(key: str) -> User | None:
+    """An account shown here, by its id."""
     if not key.isdigit() or int(key) > 2 ** 31 - 1:
         return None
     person = found_here(User, int(key))
@@ -63,6 +63,8 @@ def _account(key: str) -> User | None:
 @bp.route('/api/v1/abuses', methods=['POST'])
 @signed_in('write')
 def report():
+    """Report exactly one video, comment or account, through the shared report the web uses. 404 for what the reporter
+    may not read."""
     fields = _fields()
     reason = fields.get('reason')
     if not isinstance(reason, str) or len(reason.strip()) < 2 or len(reason) > MAX_REASON:
@@ -92,12 +94,13 @@ def report():
             if person is None:
                 return not_found()
             made = shared_user.report_user(person, reasons, reason.strip(), SRC_API, auth)
-    except Exception as error:   # oneself, a duplicate, someone already assessed, another refusal of the shared report
+    except Exception as error:
         return failure(error)
     return jsonify({'abuse': {'id': made.id}})
 
 
 def _video_of(post_id) -> dict | None:
+    """PeerTube's short form of a reported video, or None when the reader may not play it."""
     post = db.session.get(Post, post_id) if post_id else None
     if post is None or not entities.is_video(post):
         return None
@@ -125,6 +128,7 @@ def _abuse(row: Report) -> dict:
 @bp.route('/api/v1/users/me/abuses')
 @signed_in()
 def my_abuses():
+    """The person's own reports, newest first, by PeerTube's `id`, `state` and `sort`."""
     query = Report.query.filter(Report.reporter_id == g.oauth_user.id)
     if (wanted := request.args.get('id', '')).isdigit() and len(wanted) <= 10:
         query = query.filter(Report.id == int(wanted))
@@ -135,6 +139,7 @@ def my_abuses():
 
 
 def _own(abuse_id: int) -> Report | None:
+    """The report, if this person made it."""
     row = db.session.get(Report, abuse_id)
     return row if row is not None and row.reporter_id == g.oauth_user.id else None
 
@@ -149,6 +154,7 @@ def abuse_messages(abuse_id):
 @bp.route('/api/v1/abuses/<int:abuse_id>/messages', methods=['POST'])
 @signed_in('write')
 def add_abuse_message(abuse_id):
+    """Refused with the reason, for a report of one's own; 404 for any other."""
     if _own(abuse_id) is None:
         return not_found()
     return problem(403, 'forbidden', 'Reports here carry no messages: the moderators answer on the web')
@@ -157,4 +163,5 @@ def add_abuse_message(abuse_id):
 @bp.route('/api/v1/abuses/<int:abuse_id>/messages/<int:abuse_message_id>', methods=['DELETE'])
 @signed_in('write')
 def delete_abuse_message(abuse_id, abuse_message_id):
-    return not_found()   # no message is kept, the person's own report's or any other
+    """Always 404: no message is kept."""
+    return not_found()

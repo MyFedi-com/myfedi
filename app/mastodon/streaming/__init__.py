@@ -1,4 +1,4 @@
-"""Mastodon's streaming API (spec 2026-11-07-mastodon-client-api-design §9).
+"""Mastodon's streaming API (design: docs/superpowers/specs/2026-11-07-mastodon-client-api-design.md, section 9).
 
 - `publish`: what happened, told to Redis by id once it is committed (the web app and Celery).
 - `channels`: the streams, their names and parameters, and the WebSocket's messages (no app needed).

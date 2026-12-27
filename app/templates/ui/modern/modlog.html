@@ -2,6 +2,7 @@
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/layout.html' import pager with context %}
 {% from 'ui/modern/_components/people.html' import username with context %}
+{# A filter by name, whose suggestions htmx puts in the datalist `hints`. -#}
 {% macro person(name, text, value, hints) -%}
 <div class="m-field"><label class="m-label" for="modlog-{{ hints }}">{{ text }}</label>
   <input class="m-input" id="modlog-{{ hints }}" type="search" name="{{ name }}" value="{{ value }}" placeholder="{{ _('user@instance') }}" list="{{ hints }}" hx-post="/modlog/search_suggestions" hx-trigger="keyup changed delay:300ms" hx-target="#{{ hints }}" hx-swap="innerHTML settle:0ms" autocomplete="off">

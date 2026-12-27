@@ -1,10 +1,10 @@
-"""Requests that arrived over the onion (onion storefront spec 2026-10-17, section 3.7).
+"""Requests that arrived over the onion: how to recognise one, and what must not be stored or shared because of it.
 
-Tor traffic reaches the app as tor container -> Caddy's internal listener -> app, so every onion visitor shares the
-tor container's address. Caddy's internal listener sets `X-PieFed-Via: onion` and the public listeners strip any
-copy a client sent. The header alone is client-writable on any other path, so a request is onion only when the TCP
-peer is Caddy as well: the address ProxyFix saw before it rewrote `REMOTE_ADDR` from `X-Forwarded-For`, compared
-with `ONION_PROXY_IP`. X-Forwarded-For and TRUSTED_CLIENT_IP_HEADER are never consulted here.
+Tor traffic reaches the app as tor container -> Caddy's internal listener -> app, so every onion visitor shares the tor
+container's address. Caddy's internal listener sets `X-PieFed-Via: onion` and the public listeners strip any copy a
+client sent. The header alone is client-writable on any other path, so a request is onion only when the TCP peer is
+Caddy as well: the address ProxyFix saw before it rewrote `REMOTE_ADDR` from `X-Forwarded-For`, compared with
+`ONION_PROXY_IP`. X-Forwarded-For and TRUSTED_CLIENT_IP_HEADER are never consulted here.
 
 This module imports nothing from `app` but the leaf `app.clock`, so `app/__init__.py` can import it without a cycle.
 """
@@ -25,12 +25,12 @@ ONION_MARKER_HEADER = 'X-PieFed-Via'
 ONION_MARKER_VALUE = 'onion'
 PROXY_FIX_ORIG = 'werkzeug.proxy_fix.orig'
 
-# Rate-limit keys for onion requests (section 3.7). Every cookieless or unauthenticated onion client shares
-# ONION_ANON_KEY, so each endpoint's own limit applies to all of them together.
+# Every cookieless or unauthenticated onion client shares ONION_ANON_KEY, so each endpoint's own limit applies to all of
+# them together.
 ONION_ANON_KEY = 'onion-anon'
 ONION_API_PREFIX = '/api/alpha/'
-# Kept on the request's WSGI environ rather than in g: an app context, and so g, can outlive one request (the test
-# suite pushes one for the whole session), while the environ is the request's own.
+# Kept on the request's WSGI environ rather than in g: an app context, and so g, can outlive one request, while the
+# environ is the request's own.
 ARRIVED_SID = 'piefed.onion_sid_arrived'
 API_RATE_KEY = 'piefed.onion_api_rate_key'
 
@@ -99,8 +99,7 @@ def clearnet_only(fallback_endpoint: str):
     return decorate
 
 
-# What a stored-IP audit returns for a request it must not write: the caller leaves the column as it is (and, for a
-# row being created, at its default, NULL).
+# What a stored-IP audit returns for a request it must not write: the caller leaves the column as it is.
 KEEP = object()
 # Every onion-registered account stores this instead of an address (link-local, so never a real client's).
 ONION_ACCOUNT_IP = '169.254.88.88'
@@ -122,8 +121,8 @@ def has_real_ip(user) -> bool:
 def apply_audit(obj, field: str, result) -> None:
     """Set `obj.field` to an audit result, unless the result is `KEEP`, and stamp `obj.<field>_at` where it has one: an
     account's IP address is cleared a year after it was recorded (app/shared/tasks/maintenance.py). The onion accounts'
-    sentinel is no address and gets no date: a stored time would tie the account to its activity (onion unlinkability,
-    spec 2026-10-26; security review 2026-11-16)."""
+    sentinel is no address and gets no date: a stored time would tie the account to its activity.
+    """
     if result is not KEEP:
         setattr(obj, field, result)
         if hasattr(obj, f'{field}_at'):
@@ -131,10 +130,10 @@ def apply_audit(obj, field: str, result) -> None:
 
 
 def stamp_activity(user, clear_unread: bool = False) -> None:
-    """Record that `user` was active just now: `last_seen` is now. With `clear_unread` (the per-request hook, the one
-    place that ever did) the unread-notifications email may be sent again as well. An onion request records nothing, so
-    no stored time links an account to onion use (spec 2026-10-26, goal 3). Work outside a request (a scheduled task,
-    federation) is not an onion request and stamps as before."""
+    """Record that `user` was active just now: `last_seen` is now. With `clear_unread` (for the per-request hook alone)
+    the unread-notifications email may be sent again as well. An onion request records nothing, so no stored time links
+    an account to onion use. Work outside a request (a scheduled task, federation) is not an onion request and stamps.
+    """
     if is_onion_request():
         return
     user.last_seen = utcnow()

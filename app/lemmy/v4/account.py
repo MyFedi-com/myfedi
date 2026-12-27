@@ -1,7 +1,6 @@
-"""A person's account in Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §3, §6): logging in and out, signing up, the
-password, the emailed check, two-factor login, settings, blocks, uploads, avatar and banner, and the unread counts.
-Each is v3's function, alpha's handler or the web page's code, with its checks and buckets.
-"""
+"""A person's account in Lemmy 1.0's API: logging in and out, signing up, the password, the emailed check, two-factor
+login, settings, blocks, uploads, avatar and banner, and the unread counts. Each is v3's function, alpha's handler or
+the web page's code, with its checks and rate limit buckets."""
 from flask import request
 
 from app.extensions import limiter
@@ -26,26 +25,28 @@ from app.lemmy.v4.multi import followed_feeds
 from app.shared.upload import process_file_delete
 from app.utils import authorise_api_user
 
-RESEND_LIMIT = '300 per day;10 per 5 minutes'   # the web's resend page's
-# SaveUserSettings' fields v3 takes by the same name (app.lemmy.settings.SAME and the bot and blur settings)
+RESEND_LIMIT = '300 per day;10 per 5 minutes'
 SETTINGS = ('show_nsfw', 'show_read_posts', 'display_name', 'bio', 'matrix_user_id', 'bot_account',
             'send_notifications_to_email', 'show_bot_accounts', 'blur_nsfw')
-# CommentSortType as the default comment sorts alpha keeps: controversial is no default PieFed has, so its nearest
+# Controversial is no default PieFed has, so it takes the nearest
 DEFAULT_COMMENT_SORTS = {'hot': 'Hot', 'top': 'Top', 'new': 'New', 'old': 'Old', 'controversial': 'Hot'}
 
 
 def _login_response(user=None, registration_created: bool = False, verify_email_sent: bool = False):
+    """LoginResponse: a new token for the account given, none without one."""
     return answer({'jwt': user.encode_jwt_token() if user is not None else None,
                    'registration_created': registration_created, 'verify_email_sent': verify_email_sent})
 
 
 @bp.route('/account/auth/login', methods=['POST'])
 def login():
+    """Lemmy 1.0's password login (v3's)."""
     return _login_response(logged_in())
 
 
 @bp.route('/account/auth/logout', methods=['POST'])
 def logout():
+    """Revokes the request's token."""
     return answer({'success': v3_account.logged_out()})
 
 
@@ -57,23 +58,27 @@ def register():
 
 @bp.route('/account/auth/get_captcha')
 def get_captcha():
+    """The sign-up form's captcha."""
     return answer(v3_account.captcha())
 
 
 @bp.route('/account/auth/password_reset', methods=['POST'])
 def password_reset():
+    """Asks for a reset link by email; the answer never says whether the address has an account."""
     v3_account.reset_requested()
     return success()
 
 
 @bp.route('/account/auth/password_change', methods=['POST'])
 def password_change():
+    """Sets a password by the emailed reset link's token."""
     v3_account.password_set_by_token()
     return success()
 
 
 @bp.route('/account/auth/verify_email', methods=['POST'])
 def verify_email():
+    """Confirms an email address by the emailed link's token."""
     v3_account.email_checked()
     return success()
 
@@ -93,16 +98,19 @@ def resend_verification_email():
 
 @bp.route('/account/auth/change_password', methods=['PUT'])
 def change_password():
+    """Changes the password, answered with the token that replaces the ended ones."""
     return _login_response(v3_account.password_changed())
 
 
 @bp.route('/account/auth/totp/generate', methods=['POST'])
 def generate_totp():
+    """Always refused, as v3's (totp_generated)."""
     return answer({'totp_secret_url': v3_account.totp_generated()})
 
 
 @bp.route('/account/auth/totp/edit', methods=['POST'])
 def edit_totp():
+    """Always refused, as v3's (totp_updated)."""
     return answer({'enabled': v3_account.totp_updated()})
 
 
@@ -115,38 +123,39 @@ def my_user():
 
 @bp.route('/account', methods=['DELETE'])
 def delete_account():
+    """Deletes the person's own account, after the password."""
     v3_account.account_deleted()
     return success()
 
 
 @bp.route('/account/validate_auth')
 def validate_auth():
+    """Whether the request's token is still good."""
     authorise_api_user(arguments.auth())
     return success()
 
 
 @bp.route('/account/login/list')
 def list_logins():
-    """PieFed keeps no list of the tokens it issues (v3 §7)."""
+    """Always empty: PieFed keeps no list of the tokens it issues."""
     authorise_api_user(arguments.auth())
     return answer({'logins': []})
 
 
 @bp.route('/account/donation_dialog_shown', methods=['POST'])
 def donation_dialog_shown():
-    """PieFed shows no Lemmy donation dialog (v3 §7)."""
+    """Nothing to mark: PieFed shows no Lemmy donation dialog."""
     authorise_api_user(arguments.auth())
     return success()
 
 
-# UserSettingsBackup's lists the web's settings file has by the same name
 BACKUP_LISTS = ('followed_communities', 'saved_posts', 'saved_comments', 'blocked_communities', 'blocked_users')
 
 
 @bp.route('/account/settings/export')
 def export_settings():
-    """The web's settings file in Lemmy 1.0's UserSettingsBackup: a blocked instance in both instance lists (spec §9
-    V5), the person's settings as LocalUser."""
+    """The web's settings file in Lemmy 1.0's UserSettingsBackup: a blocked instance in both instance lists, the
+    person's settings as LocalUser."""
     user = authorise_api_user(arguments.auth(), return_type='model')
     exported = v3_account.settings_file()
     blocked = exported.get('blocked_instances') or []
@@ -174,8 +183,8 @@ def import_settings():
 
 @bp.route('/account/settings/save', methods=['PUT'])
 def save_settings():
-    """Lemmy 1.0's settings under 0.19's names, saved as v3 saves them; what PieFed has no such thing for is not kept
-    (v3 §3)."""
+    """Lemmy 1.0's settings under 0.19's names, saved as v3 saves them; what PieFed has no such thing for is not
+    kept."""
     fields = arguments.fields()
     given = {name: fields[name] for name in SETTINGS if name in fields}
     if 'default_post_sort_type' in fields:
@@ -197,12 +206,14 @@ def unread_counts():
 
 @bp.route('/account/block/person', methods=['POST'])
 def block_person():
+    """Blocks a person, or unblocks them."""
     data = arguments.body(UserBlockRequest)
     return answer({'person_view': shapes.person_view(post_user_block(arguments.auth(), data)['person_view'])})
 
 
 @bp.route('/account/block/community', methods=['POST'])
 def block_community():
+    """Blocks a community, or unblocks it."""
     alpha = post_community_block(arguments.auth(), arguments.body(BlockCommunityRequest))
     return answer({'community_view': shapes.community_view(alpha['community_view']), 'discussion_languages': []})
 
@@ -210,7 +221,7 @@ def block_community():
 @bp.route('/account/block/instance/communities', methods=['POST'])
 @bp.route('/account/block/instance/persons', methods=['POST'])
 def block_own_instance():
-    """PieFed's instance block, which blocks the instance's communities and persons both (spec §9 V5): MyUserInfo
+    """PieFed's instance block, which blocks the instance's communities and persons both: MyUserInfo
     lists the instance in both lists."""
     post_site_block(arguments.auth(), arguments.body(BlockInstanceRequest))
     return success()
@@ -267,33 +278,38 @@ def _no_image(saved_as: str):
 
 @bp.route('/account/avatar', methods=['POST'])
 def upload_own_avatar():
+    """Sets the person's avatar."""
     return _image('avatar')
 
 
 @bp.route('/account/avatar', methods=['DELETE'])
 def delete_own_avatar():
+    """Removes the person's avatar."""
     return _no_image('avatar')
 
 
 @bp.route('/account/banner', methods=['POST'])
 def upload_own_banner():
+    """Sets the person's banner, PieFed's cover."""
     return _image('cover')
 
 
 @bp.route('/account/banner', methods=['DELETE'])
 def delete_own_banner():
+    """Removes the person's banner."""
     return _no_image('cover')
 
 
 @bp.route('/account/invite', methods=['POST', 'DELETE'])
 def own_invite():
-    """PieFed's invitations are to a community, not to the site (spec §7)."""
+    """Not supported: PieFed's invitations are to a community, not to the site."""
     authorise_api_user(arguments.auth())
     raise Exception('not_supported')
 
 
 @bp.route('/account/invite/list')
 def list_invites():
+    """Always empty, as own_invite says."""
     authorise_api_user(arguments.auth())
     paging.arguments()
     return answer(paging.paged([], False))

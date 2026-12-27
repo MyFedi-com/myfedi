@@ -1,4 +1,7 @@
-"""Outbound HTTP requests whose answer is read under a size cap and a deadline."""
+"""Outbound HTTP requests whose answer is read under a size cap and a deadline, so that no peer can fill this server's
+memory or hold a worker. app.utils builds its public request helpers on these; every new outbound request should go
+through them. `_capped_request` is the general one; `_read_capped` reads a body only when it is not compressed.
+"""
 from __future__ import annotations
 
 import time
@@ -13,26 +16,23 @@ from app.pinned_http import fetch_deadline
 from app.storefront import acting_domain, domain_authority, is_hosted_uri
 
 
-# What an outbound GET reads under unless its caller passes more: at most FETCH_MAX_BYTES of decoded body, all of it
-# within FETCH_MAX_SECONDS, so an endless or trickled body cannot pin the worker.
+# What an outbound GET reads under unless its caller passes more, so an endless or trickled body cannot pin the worker.
 FETCH_MAX_BYTES = 1024 * 1024
 FETCH_MAX_SECONDS = 15
 
-# The status an ActivityPub GET of a URL on one of our own domains answers without a request (plan C4): 421 Misdirected
-# Request, which every caller treats as a failed fetch and none as deleted, retryable or needing a signature.
+# 421 Misdirected Request, what a fetch of our own domain answers: every caller treats it as a failed fetch, and none as
+# deleted, retryable or needing a signature.
 HOSTED_FETCH_STATUS = 421
 
-# The bigger caps, for the callers whose bodies are legitimately bigger.
 PAGE_MAX_BYTES = 5 * 1024 * 1024                # an HTML page; one page of a remote directory or community list
-MEDIA_MAX_BYTES = 10 * 1024 * 1024              # an image (R207's upload cap), an RSS feed, an archived post
+MEDIA_MAX_BYTES = 10 * 1024 * 1024              # an image, an RSS feed, an archived post
 MEDIA_MAX_SECONDS = 30
 
-# A peer's image our resizer copies: only the resized copies are kept, and REMOTE_THUMBNAIL_PIXEL_CAP bounds the
-# decoding. An image we cannot copy is one a feed would load from the peer at full size (usability L1).
+# A peer's image our resizer copies. Bigger than MEDIA_MAX_BYTES, as an image we cannot copy is one a feed would load
+# from the peer at full size; REMOTE_THUMBNAIL_PIXEL_CAP bounds the decoding.
 REMOTE_IMAGE_MAX_BYTES = 40 * 1024 * 1024
 
-# A list of domains: a Lemmy /api/v3/federated_instances (768 KB on lemmy.world), the disposable-email domains.txt
-# (1.5 MB).
+# A list of domains runs to 1.5 MB in practice.
 DOMAIN_LIST_MAX_BYTES = 8 * 1024 * 1024
 DOMAIN_LIST_MAX_SECONDS = 30
 LEMMYVERSE_MAX_BYTES = 32 * 1024 * 1024         # data.lemmyverse.net's community.full.json (4.8 MB)
@@ -68,6 +68,7 @@ class _Inflater:
         self._seen = None if gzipped else bytearray()   # input so far, while the raw fallback is still open
 
     def decompress(self, data: bytes, max_length: int) -> bytes:
+        """At most `max_length` bytes of output from `data`, as zlib's own `decompress`, with the raw fallback above."""
         if self._seen is None:
             return self._decoder.decompress(data, max_length)
         self._seen.extend(data)
@@ -82,18 +83,22 @@ class _Inflater:
         return output
 
     def flush(self) -> bytes:
+        """What the decompressor still holds, once all input is in."""
         return self._decoder.flush()
 
     @property
     def unconsumed_tail(self) -> bytes:
+        """Input left unread because `max_length` was reached: feed it back in."""
         return self._decoder.unconsumed_tail
 
     @property
     def unused_data(self) -> bytes:
+        """Input found after the end of the stream, which no honest body has."""
         return self._decoder.unused_data
 
     @property
     def eof(self) -> bool:
+        """Whether the compressed stream has ended."""
         return self._decoder.eof
 
 
@@ -129,7 +134,7 @@ def _read_capped_body(response: httpx.Response, uri, max_bytes: int, deadline: f
             elif decoder.eof:
                 raise ResponseTooLarge(f'{uri} sent data after the end of its {encoding} stream')
             data = chunk
-            while data and not decoder.eof:   # what one step leaves unread is fed back in
+            while data and not decoder.eof:
                 try:
                     body.extend(decoder.decompress(data, min(_DECODE_STEP, max_bytes - len(body) + 1)))
                 except zlib.error as error:
@@ -145,10 +150,10 @@ def _read_capped_body(response: httpx.Response, uri, max_bytes: int, deadline: f
         if time.monotonic() > deadline:
             raise ResponseTooLarge(f'{uri} was still sending after {max_seconds} seconds')
     if decoder is not None:
-        body.extend(decoder.flush())   # all input is consumed, so only a few pending bytes are left
+        body.extend(decoder.flush())
         if len(body) > max_bytes:
             raise ResponseTooLarge(f'{uri} sent a body over the cap of {max_bytes} bytes')
-    if time.monotonic() > deadline:   # the body ended (or the response came) only after the deadline
+    if time.monotonic() > deadline:
         raise ResponseTooLarge(f'{uri} took longer than {max_seconds} seconds')
     return bytes(body)
 
@@ -210,21 +215,24 @@ def _capped_get(uri, params=None, headers=None, timeout=10, max_bytes: int = FET
 
 
 def user_agent(domain=None) -> str:
-    """The User-Agent a request this server makes names itself by: `domain`'s, else the `acting_domain`'s (plan C3: a
-    request a shop account caused names the shop, never the primary domain)."""
+    """The User-Agent a request this server makes names itself by: `domain`'s, else the `acting_domain`'s, so a request
+    an account on a sister domain caused never names the primary domain.
+    """
     return f'PieFed/{current_app.config["VERSION"]}; +https://{domain_authority(domain or acting_domain())}'
 
 
 # The discovery documents a server answers about itself: asked of a peer, never of our own host, whatever the Accept
-# (plan C4).
 _DISCOVERY_PATHS = ('/.well-known/webfinger', '/.well-known/host-meta', '/.well-known/nodeinfo',
                     '/.well-known/x-nodeinfo2', '/nodeinfo/')
 
 
 def _refused_hosted_fetch(uri, headers) -> bool:
     """Whether `uri` is on one of our own domains (`is_hosted_uri`) and is federation: an Accept naming activity+json or
-    ld+json, or a discovery document (_DISCOVERY_PATHS). Those are ours already and never fetched over HTTP (plan C4);
-    logged at INFO. Any other GET of ours, such as an image, goes out."""
+    ld+json, or a discovery document (_DISCOVERY_PATHS). Those are ours already and never fetched over HTTP; logged at
+    INFO. Any other GET of ours, such as an image, goes out.
+
+    The path is compared as our routes read it: percent-decoded and with dot segments resolved.
+    """
     accept = ' '.join(str(value) for name, value in (headers or {}).items() if str(name).lower() == 'accept')
     try:   # the path as our routes read it: httpx's, percent-decoded and with dot segments resolved
         path = httpx.URL(uri).path.lower() if isinstance(uri, str) else ''
@@ -273,7 +281,7 @@ def _read_capped(uri, max_bytes: int, headers: dict, max_seconds: float,
                 body.extend(chunk)
                 if len(body) > max_bytes or time.monotonic() > deadline:
                     return status, None, content_type
-            if time.monotonic() > deadline:   # the body ended (or headers came) only after the deadline
+            if time.monotonic() > deadline:
                 return status, None, content_type
             return status, bytes(body), content_type
     except (httpx.InvalidURL, ValueError, httpx.StreamError) as error:

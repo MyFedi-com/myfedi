@@ -1,5 +1,5 @@
-"""Posts in Lemmy's API (spec 2026-11-10-lemmy-v3-design §2, §3): the feeds and a post, over alpha's handlers, so a
-listing is what alpha's is for the same person, with every block, ban, NSFW preference and visibility rule."""
+"""Posts in Lemmy's API: the feeds and a post, over alpha's handlers, so a listing is what alpha's is for the same
+person, with every block, ban, NSFW preference and visibility rule."""
 from flask import jsonify, request
 from marshmallow import EXCLUDE
 
@@ -9,7 +9,6 @@ from app.api.alpha.utils.post import get_post, get_post_list
 from app.lemmy import arguments, bp, shapes
 from app.models import PostReply
 
-# Lemmy's post sorts that alpha has no such name for, as their nearest
 SORTS = {'MostComments': 'Active', 'NewComments': 'Active', 'Controversial': 'Hot'}
 LISTED = ('type_', 'sort', 'page', 'limit', 'community_id', 'community_name', 'saved_only', 'liked_only')
 
@@ -27,6 +26,7 @@ def listing_arguments() -> dict:
 
 @bp.route('/api/v3/post/list')
 def post_list():
+    """A feed, or a community's posts. `next_page` is the cursor for the next request."""
     alpha = get_post_list(arguments.auth(), listing_arguments())
     return jsonify(posts=[shapes.post_view(view) for view in alpha['posts']], next_page=alpha['next_page'])
 
@@ -45,4 +45,5 @@ def asked_post() -> dict:
 
 @bp.route('/api/v3/post')
 def one_post():
+    """A post with its community, moderators and cross-posts."""
     return jsonify(shapes.get_post_response(asked_post()))

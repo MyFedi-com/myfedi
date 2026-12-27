@@ -1,5 +1,5 @@
-"""The admin discovery page (interop D24): proactive sync settings, the sync status, and the data-source
-attribution. Lives on the admin blueprint."""
+"""The admin discovery page: proactive sync settings, the sync status, and the data-source attribution. Lives on the
+admin blueprint."""
 from flask import current_app, flash, redirect, request, url_for
 from flask_babel import _
 
@@ -18,6 +18,8 @@ from app.utils import get_setting, login_required, permission_required, render_t
 @login_required
 @permission_required('change instance settings')
 def admin_federation_discovery():
+    """Show the sync's status and save its settings, or start a sync now; which form was sent is told by its submit
+    field."""
     sync_form, now_form = DiscoverySyncForm(), DiscoverySyncNowForm()
     if request.method == 'POST' and now_form.sync_now.data and now_form.validate_on_submit():
         if current_app.debug:

@@ -1,11 +1,10 @@
-"""Who signed this ActivityPub GET, and may that signer see a given audience (spec
-2026-10-10-ap-security-track-design.md, "Shared helpers"). Used by /activities, /private_message, the post and comment
-routes and secure mode.
+"""Who signed this ActivityPub GET, and may that signer see a given audience. Used by /activities, /private_message, the
+post and comment routes and secure mode.
 
 An account signer is only looked up among the Users and Communities stored here, never fetched. A server's own actor
-(Lemmy's site actor, Mastodon's /actor) is never stored as an account: under secure mode its key is fetched once from
-a server this instance federates with and kept on its Instance row (spec
-2026-12-10-secure-mode-instance-signers-design.md).
+(Lemmy's site actor, Mastodon's /actor) is never stored as an account: under secure mode its key is fetched once from a
+server this instance federates with and kept on its Instance row
+(docs/superpowers/specs/2026-12-10-secure-mode-instance-signers-design.md).
 """
 import json
 import time
@@ -34,7 +33,7 @@ from app.storefront import acting_domain
 from app.utils import is_activitypub_request
 
 ADDRESS_FIELDS = ('to', 'cc', 'audience', 'bto', 'bcc')
-BLIND_FIELDS = ('bto', 'bcc')   # AS2 §7: removed before an activity is delivered or shown
+BLIND_FIELDS = ('bto', 'bcc')   # ActivityStreams 2.0 has these removed before an activity is delivered or shown
 
 
 def without_blind_addressing(activity: dict) -> dict:
@@ -45,20 +44,20 @@ def without_blind_addressing(activity: dict) -> dict:
         copy['object'] = without_blind_addressing(copy['object'])
     return copy
 
-# A response whose content depends on who signed the request must never be stored by a shared cache.
+# A response that depends on who signed the request must never be stored by a shared cache
 PRIVATE_HEADERS = {'Cache-Control': 'private, no-store', 'Vary': 'Accept, Signature'}
 
-# How many trailing path segments a keyId may carry past its actor id ('<actor>/main-key' is GoToSocial's).
+# How many trailing path segments a keyId may carry past its actor id (GoToSocial's is '<actor>/main-key')
 _KEY_PATH_TRIMS = 2
 
 
 def _owner_candidates(key_id: str) -> list[str]:
     """Actor ids a keyId may belong to, most specific first, all on the keyId's own host, or [] when it names none.
 
-    The first keeps the path and query exactly (R-SECUREACTORS: Lemmy's site actor is 'https://host/', WordPress
-    authors are 'https://host/?author=1'); then without its trailing slash and query; then with up to _KEY_PATH_TRIMS
-    trailing segments trimmed (GoToSocial's '/main-key'). A wrong candidate is harmless: the signature must verify
-    against that actor's own key.
+    The first keeps the path and query exactly (Lemmy's site actor is 'https://host/', WordPress authors are
+    'https://host/?author=1'); then without its trailing slash and query; then with up to _KEY_PATH_TRIMS trailing
+    segments trimmed (GoToSocial's '/main-key'). A wrong candidate is harmless: the signature must verify against that
+    actor's own key.
     """
     owner = key_id.split('#', 1)[0].strip()
     host = host_of(owner)
@@ -113,10 +112,8 @@ def signed_requester_actor():
     return instance_signer(key_id)
 
 
-# --- R-SECURESIGNERS: a peer server's own actor as a signer (spec 2026-12-10-secure-mode-instance-signers-design.md) ---
-
-# At most this many server-actor key fetches per minute across every server: one request naming many known hosts
-# must not turn this instance into a fetcher. Each host also waits KEY_REFETCH_SECONDS between its own fetches.
+# Server-actor key fetches per minute across every server, so that one request naming many known hosts cannot turn this
+# instance into a fetcher. Each host also waits KEY_REFETCH_SECONDS between its own fetches
 INSTANCE_SIGNER_FETCHES_PER_MINUTE = 20
 INSTANCE_SIGNER_MAX_BYTES = 64 * 1024
 INSTANCE_SIGNER_MAX_SECONDS = 5
@@ -130,6 +127,7 @@ class InstanceSigner:
     instance_id: int
 
     def public_url(self) -> str:
+        """The actor's id, under the name a User or Community gives it."""
         return self.ap_profile_id
 
 
@@ -168,7 +166,7 @@ def server_actor_url(key_id: str) -> str | None:
             or port is not None or parsed.query or parsed.params or parsed.netloc.lower() != host:
         return None
     path = parsed.path
-    if path == f'/users/{host}/main-key':   # GoToSocial's keyId is '<actor>/main-key', a path rather than a fragment
+    if path == f'/users/{host}/main-key':   # GoToSocial's keyId is a path here rather than a fragment
         path = f'/users/{host}'
     if path not in ('/', '/actor', '/i/actor', f'/users/{host}'):
         return None
@@ -176,6 +174,7 @@ def server_actor_url(key_id: str) -> str | None:
 
 
 def _within_fetch_budget() -> bool:
+    """Counts one server-actor key fetch, and whether this minute's budget still allows it."""
     budget_key = f'instance-signer-budget:{int(time.time() // 60)}'
     count = app_pkg.redis_client.incr(budget_key)
     if count == 1:
@@ -204,6 +203,7 @@ def _fetch_server_actor_key(owner: str, key_id: str) -> str | None:
 
 
 def _secure_mode_on() -> bool:
+    """Whether the site requires signed fetches; False when no site is loaded for the request."""
     site = getattr(g, 'site', None)
     return site is not None and bool(site.require_signed_fetch)
 
@@ -256,14 +256,17 @@ def addressees_of(doc) -> list[str]:
 
 
 def _actor_id(actor) -> str:
+    """The actor's id in lower case, as audience_entitles compares ids."""
     return (actor.ap_profile_id or actor.public_url()).lower()
 
 
 def _followers_url(local_actor) -> str:
+    """The id of a local actor's followers collection, in lower case."""
     return (local_actor.ap_followers_url or f'{local_actor.public_url()}/followers').lower()
 
 
 def _host_prefixes(host: str):
+    """The prefixes an actor id on `host` starts with."""
     return f'https://{host}/', f'http://{host}/'
 
 
@@ -326,34 +329,27 @@ SIGNED_FETCH_EXEMPT_EXACT = ('/',)
 # /activity_result/ is left out: it answers only 'Ok' or an error for an activity the asking peer sent itself.
 SIGNED_FETCH_AP_ONLY_PREFIXES = ('/activities/', '/quote_boost_auth')
 
-# R-SECUREACTORS: actor documents secure mode answers in minimal form instead of refusing, so that a peer signing with
-# an actor unknown here can still learn a key. An actor's collections stay refused.
+# Actor documents secure mode answers in minimal form instead of refusing, so that a peer signing with an actor unknown
+# here can still learn a key. An actor's collections stay refused
 MINIMAL_ACTOR_ENDPOINTS = ('activitypub.user_profile', 'activitypub.community_profile', 'activitypub.feed_profile')
 
 # What the minimal actor document keeps: what verifying a signature and delivering need, plus addresses whose contents
-# stay refused unsigned. Among them:
-# - alsoKnownAs: Mastodon checks a Move's target with an unsigned fetch and needs its aliases.
-# - outbox: Lemmy cannot parse a Person or Group without one, and drops every activity from that signer.
-# - the rest: the person's own C2S client fetches the actor unsigned to find them (followers, liked and following: the
-#   Owner, 2026-12-19; notifications: spec 2026-12-19-c2s-notifications-read-design N6; communities:
-#   2026-12-20-c2s-communities-read-design K1; timelines and Tube: 2026-12-21-c2s-timelines-read-design T1; person:
-#   2026-12-23-c2s-profiles-design P1; mutes and filters: 2026-12-26-c2s-mutes-filters-design F1; feeds and topics:
-#   2026-12-26-c2s-feeds-topics-design G1).
+# stay refused unsigned. alsoKnownAs: Mastodon checks a Move's target with an unsigned fetch and needs its aliases.
+# outbox: Lemmy cannot parse a Person or Group without one, and drops every activity from that signer. The rest: the
+# person's own C2S client fetches the actor unsigned to find them.
 MINIMAL_ACTOR_FIELDS = ('@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'followers', 'following',
                         'liked', 'notifications', 'communities', 'communityDirectory', 'conversations', 'blocked', 'person',
                         'followingTimeline', 'localTimeline', 'federatedTimeline', 'communitiesTimeline',
                         'tubeTrending', 'tubeRecent', 'tubeSubscriptions', 'tubeLocal', 'bookmarks', 'search',
                         'tagPosts', 'blockedCommunities', 'blockedServers', 'blockedWebsites', 'muted', 'filters',
                         'feeds', 'feedDirectory', 'topics', 'publicKey', 'alsoKnownAs')
-# The endpoints a minimal document keeps, none of which tells anything about the actor: the shared inbox, and what a
-# C2S client needs (OAuth: C2S spec 2026-12-18 §1; uploadMedia: 2026-12-23-c2s-media-upload-design U1; proxyUrl:
-# 2026-12-25-c2s-links-design L1)
+# The endpoints a minimal document keeps, none of which tells anything about the actor: the shared inbox, and what a C2S
+# client needs
 MINIMAL_ACTOR_ENDPOINT_NAMES = ('sharedInbox', 'oauthAuthorizationEndpoint', 'oauthTokenEndpoint', 'uploadMedia',
                                 'proxyUrl')
 
-# Routes a C2S client reads unsigned with its Bearer token (C2S spec 2026-12-18 §3): secure mode leaves such a request
-# to the route, which serves the token's owner and refuses anyone else (bearer_read_refused). Specs:
-# 2026-12-19-c2s-inbox-read-design I5, 2026-12-19-c2s-liked-read-design L5, 2026-12-19-c2s-following-read-design F5.
+# Routes a C2S client reads unsigned with its Bearer token: secure mode leaves such a request to the route, which serves
+# the token's owner and refuses anyone else (bearer_read_refused)
 BEARER_READ_ENDPOINTS = ('activitypub.user_outbox', 'activitypub.read_user_inbox', 'activitypub.user_liked',
                          'activitypub.user_following', 'activitypub.user_notifications',
                          'activitypub.user_communities', 'activitypub.user_community_directory',
@@ -362,19 +358,21 @@ BEARER_READ_ENDPOINTS = ('activitypub.user_outbox', 'activitypub.read_user_inbox
                          'activitypub.user_blocked', 'activitypub.user_timeline', 'activitypub.user_tube',
                          'activitypub.user_person', 'activitypub.user_person_posts', 'activitypub.user_person_comments',
                          'activitypub.user_media', 'activitypub.user_upload',
-                         'activitypub.user_bookmarks',   # the saves (stage 22, S2)
-                         'activitypub.user_search',   # search (stage 23, R3)
-                         'activitypub.user_tag',   # a tag's posts (stage 26, L5)
-                         'activitypub.user_feeds', 'activitypub.user_feed_directory',   # feeds and topics (stage 29, G1)
+                         'activitypub.user_bookmarks',
+                         'activitypub.user_search',
+                         'activitypub.user_tag',
+                         'activitypub.user_feeds', 'activitypub.user_feed_directory',
                          'activitypub.user_feed_posts', 'activitypub.user_topics', 'activitypub.user_topic_posts',
-                         'activitypub.user_mutes', 'activitypub.user_filter')   # blocks, mutes, filters (stage 27, F6)
+                         'activitypub.user_mutes', 'activitypub.user_filter')
 
-# Set in the WSGI environ, which is per request (g is not, while a test keeps an app context pushed).
+# In the WSGI environ, which is per request; g is not, while a test keeps an app context pushed
 _MINIMAL_ACTOR_FLAG = 'pyfedi.minimal_actor_document'
 _BEARER_READ_FLAG = 'pyfedi.bearer_read'
 
 
 def _path_matches(path: str, prefixes) -> bool:
+    """Whether `path` is one of `prefixes` or below it, on a whole segment; a prefix ending in '/' matches only below
+    it."""
     for prefix in prefixes:
         if prefix.endswith('/'):
             if path.startswith(prefix):
@@ -385,6 +383,7 @@ def _path_matches(path: str, prefixes) -> bool:
 
 
 def signed_fetch_exempt(path: str) -> bool:
+    """Whether secure mode never refuses `path`, which peers must be able to read before they can sign anything."""
     return path in SIGNED_FETCH_EXEMPT_EXACT or _path_matches(path, SIGNED_FETCH_EXEMPT_PREFIXES)
 
 
@@ -412,15 +411,16 @@ def signed_fetch_refusal():
     if not _secure_mode_covers() or signed_requester_actor() is not None:
         return None
     if request.endpoint in MINIMAL_ACTOR_ENDPOINTS:
-        request.environ[_MINIMAL_ACTOR_FLAG] = True   # answered by the route, in minimal form (actor_document)
+        request.environ[_MINIMAL_ACTOR_FLAG] = True
         return None
     if request.endpoint in BEARER_READ_ENDPOINTS and bearer_credentials(request.headers.get('Authorization')):
-        request.environ[_BEARER_READ_FLAG] = True   # the route checks the token (bearer_read_refused)
+        request.environ[_BEARER_READ_FLAG] = True
         return None
     return _signature_refusal()
 
 
 def _signature_refusal():
+    """The 401 that asks for an HTTP signature, never cached."""
     response = make_response('', 401)
     response.headers['Cache-Control'] = 'no-store'
     response.headers['WWW-Authenticate'] = 'Signature'

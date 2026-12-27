@@ -1,3 +1,5 @@
+{# The read-only CSS of a theme that ships with the software (admin.admin_domain_shipped_theme); it is copied, never
+   edited. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

@@ -1,22 +1,11 @@
-{#- Items of a More menu (plan P1 task 8). Import `with context`.
-
-    link(href, text)                     an item that opens a page
-    act(url, text, confirm=none, hx=false, back=false)
-                                         an item that changes something: a real form posting to `url` (the routes
-                                         answer a plain POST with a redirect back). With `confirm`, it asks first, in a
-                                         disclosure that needs no script. With `hx`, htmx swaps the form for the
-                                         route's answer, and `back=1` covers scripts being off (app/ui_actions.py). `back` sends
-                                         that field without htmx: the page loads again, showing the change.
-    swap(url, text, target, get=false)   an item that only scripts can do (translate, the AI check, markdown source):
-                                         htmx puts the route's answer into `target`. Shown only in the menu htmx
-                                         fetched, never on the menu's page for when scripts are off.
-    group(label, items, kind='')         a run of items under a short heading, its own labelled list inside the menu's
-                                         (Hick-Hyman: a long menu scans as a few short ones). `items` is captured
-                                         markup; a group whose items all fell away is not shown at all. `kind`
-                                         'danger' sets the group apart, with no heading, last in the menu.
--#}
+{#- Items of a More menu, for a post's, a comment's, a conversation's and a profile's. Import `with context`. -#}
+{# An item that opens a page. -#}
 {% macro link(href, text) -%}<li><a href="{{ href }}" rel="nofollow">{{ text }}</a></li>{%- endmacro %}
 
+{# An item that changes something: a real form posting to `url` (the routes answer a plain POST with a redirect back).
+    With `confirm`, it asks first, in a disclosure that needs no script. With `hx`, htmx swaps the form for the route's
+    answer, and `back=1` covers scripts being off (app/ui_actions.py). `back` sends that field without htmx: the page
+    loads again, showing the change. -#}
 {% macro act(url, text, confirm=none, hx=false, back=false) -%}
 <li>
   {%- if confirm %}
@@ -30,12 +19,15 @@
 </li>
 {%- endmacro %}
 
+{# An item that only scripts can do (translate, the AI check, markdown source): htmx puts the route's answer into
+    `target`. Shown only in the menu htmx fetched, never on the menu's page for when scripts are off. -#}
 {% macro swap(url, text, target, get=false) -%}
 {% if request.headers.get('HX-Request') -%}
 <li><button type="button" {{ 'hx-get' if get else 'hx-post' }}="{{ url }}" hx-target="{{ target }}" hx-swap="innerHTML">{{ text }}</button></li>
 {%- endif %}
 {%- endmacro %}
 
+{# The way back and the heading of a menu opened as a page of its own; nothing in the fragment htmx fetched. -#}
 {% macro page_head(back_href) -%}
 {% if not request.headers.get('HX-Request') -%}
 <p><a href="{{ back_href }}">{{ _('Back') }}</a></p>
@@ -43,6 +35,9 @@
 {% endif -%}
 {%- endmacro %}
 
+{# A run of items under a short heading, its own labelled list inside the menu's, so a long menu scans as a few short
+    ones. `items` is captured markup; a group whose items all fell away is not shown at all. `kind` 'danger' sets the
+    group apart; it goes last, with no heading. -#}
 {% macro group(label, items, kind='') -%}
 {% if items|trim -%}
 <li class="m-menu-group{{ ' m-menu-group-' ~ kind if kind }}">

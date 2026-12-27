@@ -1,7 +1,9 @@
-// "Find a setting" on the settings page (usability M12). The page has five sections and some 40 settings; typing
-// narrows it to the settings whose label or hint holds every word typed, hiding the rest and any section left
-// empty, and says how many match. A hint (`.field_hint`) goes with the field before it. The box is drawn hidden and
-// only this script shows it, and Enter in it does not send the settings form.
+/** "Find a setting" on the settings page. The box is drawn hidden and only this script shows it. */
+
+/**
+ * A section's settings, each an array of its elements: a hint (`.field_hint`) goes with the field before it, and
+ * headings belong to none.
+ */
 export function groupsOf(section) {
     const groups = [];
     for (const child of section.children) {
@@ -17,11 +19,16 @@ export function groupsOf(section) {
     return groups;
 }
 
+/** Whether a setting's label and hints hold every one of `words`. */
 export function matches(group, words) {
     const text = group.map(element => element.textContent).join(' ').toLowerCase();
     return words.every(word => text.includes(word));
 }
 
+/**
+ * Hides the settings that do not match, and any section left empty. Returns how many words were asked for and how
+ * many settings match.
+ */
 export function applyQuery(sections, query) {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     let shown = 0;
@@ -40,6 +47,7 @@ export function applyQuery(sections, query) {
     return { words: words.length, shown };
 }
 
+/** The status sentence for a result, or '' when nothing was asked. */
 export function describe(status, result) {
     if (!result.words) {
         return '';
@@ -50,6 +58,7 @@ export function describe(status, result) {
     return (result.shown === 1 ? status.dataset.one : status.dataset.many).replace('{n}', String(result.shown));
 }
 
+/** Shows the box and wires it; Enter in it does not send the settings form. Returns false where the page has none. */
 export function setupSettingsSearch(document) {
     const box = document.querySelector('.settings_search');
     if (!box) {

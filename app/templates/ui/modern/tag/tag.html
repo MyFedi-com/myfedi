@@ -1,11 +1,11 @@
-{#- A hashtag's page in the modern UI (spec 2026-12-12-tag-and-server-discovery-design.md TD4): the hashtag, Follow
-    and Feature up front for members, the sorts and the posts carrying it (microblog notes as notes, owner 2026-12-12), the pager. Live as the classic page has it.
-    The side column holds the RSS feed and, for an admin who manages blocklists, the ban. Takes tag.routes.show_tag's
-    context. -#}
+{#- A hashtag's page (tag.show_tag): the hashtag, Follow and Feature up front for members, the sorts and the posts
+    carrying it (a microblog post as a note, any other as a card), the pager. Live as the classic page has it. The side
+    column holds the RSS feed and, for an admin who manages blocklists, the ban. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/layout.html' import side_card, pager, sorts with context %}
 {% from 'ui/modern/_components/note.html' import note with context %}
 {% block app_content %}
+{#- This page sorted by `s`, keeping the category it is narrowed to. -#}
 {%- macro sort_url(s) -%}{{ url_for('tag.show_tag', tag=tag.name, sort=s, category=category or None, category_id=category_id or None) }}{%- endmacro -%}
 <div class="m-page m-page-with-side m-page-tag">
   <div class="m-column">
@@ -45,7 +45,7 @@
          data-cursor="{{ live_cursor }}" data-sse-url=""
          data-str-live="{{ _('Live') }}" data-str-paused="{{ _('Paused') }}"
          data-str-new-posts="{{ _('New posts: %(num)s', num='%d') }}"{% endif %}>
-      {#- a microblog note as a note (owner 2026-12-12), any other post as a card #}
+      {#- Both leave out a post the viewer's filters hide. #}
       {% for post in posts.items -%}{% if is_microblog_post(post) %}{{ note(post) }}{% else %}{% include 'ui/modern/post/_post_teaser.html' %}{% endif %}{% endfor -%}
     </div>
     {% else -%}

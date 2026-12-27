@@ -1,7 +1,6 @@
-"""Lemmy 0.19.11's models, made from /api/alpha's (spec 2026-11-10-lemmy-v3-design §3). Alpha's began as Lemmy's, so
-most of a model is renamed fields; what Lemmy requires and PieFed has no such thing for gets the value that says "not
-here". Every function takes alpha's dict for the model and returns Lemmy's; tests/lemmy_app_contract.py checks each
-against the models Jerboa decodes."""
+"""Lemmy 0.19's models, made from /api/alpha's. Alpha's began as Lemmy's, so most of a model is renamed fields; what
+Lemmy requires and PieFed has no such thing for gets the value that says "not here". Every function takes alpha's dict
+for the model and returns Lemmy's; tests/lemmy_app_contract.py checks each against the models Jerboa decodes."""
 from datetime import datetime
 
 from app.rfc3339 import utc_z
@@ -9,13 +8,13 @@ from app.models import utcnow
 
 EPOCH = '1970-01-01T00:00:00.000000Z'
 
-# PieFed's stored sorts and listings, as Lemmy names them: one Lemmy has no such name for takes its nearest
 SORTS = {'hot': 'Hot', 'top': 'TopDay', 'new': 'New', 'active': 'Active', 'old': 'Old', 'scaled': 'Scaled'}
 LISTINGS = {'subscribed': 'Subscribed', 'local': 'Local', 'popular': 'All', 'all': 'All',
             'moderating': 'ModeratorView'}
 
 
 def timestamp(moment: datetime | None) -> str:
+    """A moment as Lemmy writes one, RFC 3339 in UTC; EPOCH for none, as Lemmy's dates are required."""
     return utc_z(moment, 'microseconds') if moment else EPOCH
 
 
@@ -30,6 +29,7 @@ def person(alpha: dict) -> dict:
 
 
 def person_aggregates(alpha: dict) -> dict:
+    """PersonAggregates, from alpha's counts of a person."""
     return {'person_id': alpha['person_id'], 'post_count': alpha['post_count'] or 0,
             'comment_count': alpha['comment_count'] or 0}
 
@@ -52,6 +52,7 @@ def community(alpha: dict) -> dict:
 
 
 def instance(alpha: dict) -> dict:
+    """Instance, from alpha's."""
     return {'id': alpha['id'], 'domain': alpha['domain'], 'published': alpha['published'],
             'updated': alpha.get('updated'), 'software': alpha.get('software'), 'version': alpha.get('version')}
 
@@ -91,7 +92,8 @@ def local_user(user) -> dict:
             'admin': user.is_admin(), 'post_listing_mode': 'List',
             'totp_2fa_enabled': user.totp_secrets.count() > 0,
             'enable_keyboard_navigation': False, 'enable_animated_images': True, 'collapse_bot_comments': False,
-            # Jerboa asks for Lemmy's donations while this is over a year ago, on every start, as PieFed cannot mark it
+            # Never old, as PieFed cannot mark the dialog shown: Jerboa asks for donations on every start while this is
+            # over a year ago
             'last_donation_notification': timestamp(utcnow())}
 
 
@@ -114,17 +116,18 @@ def community_view(alpha: dict) -> dict:
 
 
 def moderator_view(alpha: dict) -> dict:
+    """CommunityModeratorView, from alpha's."""
     return {'community': community(alpha['community']), 'moderator': person(alpha['moderator'])}
 
 
 def _poll(poll: dict, link: str) -> str:
-    """A poll as Jerboa can show it (ruling L3): its choices and their votes, and where to vote."""
+    """A poll as text, which is all a Lemmy app can show of one: its choices and their votes, and where to vote."""
     choices = '\n'.join(f"- {choice['choice_text']} ({choice['num_votes']})" for choice in poll.get('choices', []))
     return f'{choices}\n\n[Vote on the web]({link})'
 
 
 def _event(event: dict) -> str:
-    """When and where an event is, as the first lines of its body (ruling L3)."""
+    """When and where an event is, as the first lines of the post's body: Lemmy has no events."""
     when = event['start'] + (f" – {event['end']}" if event.get('end') else '') + f" ({event['timezone']})"
     lines = [f'**When:** {when}']
     place = event.get('location') or {}
@@ -135,12 +138,13 @@ def _event(event: dict) -> str:
 
 
 def _gallery(images: list[dict]) -> str:
+    """Images as Markdown, for the ones after a gallery's first, which is the post's link."""
     return '\n\n'.join(f"![{image.get('alt_text') or ''}]({image['url']})" for image in images)
 
 
 def post(alpha: dict) -> dict:
     """Post, from alpha's (views.post_view variant 1). Lemmy has links, images and text only; a poll, a gallery or an
-    event is shown as the nearest of them, with the rest in its body (ruling L3)."""
+    event is shown as the nearest of them, with the rest in its body."""
     body, url = alpha.get('body'), alpha.get('url')
     gallery = alpha.get('extensions', {}).get('gallery', [])
     if alpha.get('post_type') == 'Gallery' and gallery:
@@ -159,6 +163,7 @@ def post(alpha: dict) -> dict:
 
 
 def post_aggregates(alpha: dict) -> dict:
+    """PostAggregates, from alpha's counts of a post."""
     return {'post_id': alpha['post_id'], 'comments': alpha['comments'] or 0, 'score': alpha['score'] or 0,
             'upvotes': alpha['upvotes'] or 0, 'downvotes': alpha['downvotes'] or 0, 'published': alpha['published'],
             'newest_comment_time': alpha.get('newest_comment_time') or alpha['published']}
@@ -185,7 +190,7 @@ def get_post_response(alpha: dict) -> dict:
 
 def comment(alpha: dict) -> dict:
     """Comment, from alpha's (views.reply_view variant 1), or a stub's: a comment the viewer may not see keeps its id
-    and place in the thread and nothing else (alpha's D18), so its text, author and date are Lemmy's empty ones."""
+    and place in the thread and nothing else, so its text, author and date are Lemmy's empty ones."""
     return {'id': alpha['id'], 'creator_id': alpha.get('user_id') or 0, 'post_id': alpha['post_id'],
             'content': alpha.get('body') or '', 'removed': bool(alpha['removed']),
             'published': alpha.get('published') or EPOCH, 'updated': alpha.get('updated'),
@@ -195,6 +200,7 @@ def comment(alpha: dict) -> dict:
 
 
 def comment_aggregates(alpha: dict) -> dict:
+    """CommentAggregates, from alpha's counts of a comment."""
     return {'comment_id': alpha['comment_id'], 'score': alpha['score'] or 0, 'upvotes': alpha['upvotes'] or 0,
             'downvotes': alpha['downvotes'] or 0, 'published': alpha['published'],
             'child_count': alpha.get('child_count') or 0}
@@ -251,11 +257,11 @@ def vote_view(alpha: dict) -> dict:
     """VoteView, from an entry of alpha's post or comment vote list."""
     return {'creator': person(alpha['creator']),
             'creator_banned_from_community': bool(alpha['creator_banned_from_community']),
-            'score': int(alpha['score'])}   # a vote's effect is stored as a float
+            'score': int(alpha['score'])}
 
 
-# Lemmy's modlog lists, each with its entry's key and the objects it carries: Lemmy requires each but the moderator,
-# so an entry alpha has without one (its post or person since deleted) is left out, as one bad entry would fail the list
+# Lemmy requires every object of an entry but the moderator, and an app fails the whole list on one bad entry: so an
+# entry whose post or person has since been deleted is left out
 MODLOG = {'removed_posts': ('mod_remove_post', {'post': post, 'community': community}),
           'locked_posts': ('mod_lock_post', {'post': post, 'community': community}),
           'featured_posts': ('mod_feature_post', {'post': post, 'community': community}),
@@ -266,12 +272,12 @@ MODLOG = {'removed_posts': ('mod_remove_post', {'post': post, 'community': commu
           'banned': ('mod_ban', {'banned_person': person}),
           'added_to_community': ('mod_add_community', {'community': community, 'modded_person': person}),
           'added': ('mod_add', {'modded_person': person})}
-# Lemmy's lists PieFed records nothing for (a transfer, a hidden community, a purge): always empty
 UNLOGGED = ('transferred_to_community', 'admin_purged_persons', 'admin_purged_communities', 'admin_purged_posts',
             'admin_purged_comments', 'hidden_communities')
 
 
 def _modlog_entry(alpha: dict, key: str, carried: dict) -> dict | None:
+    """One entry of a MODLOG list, or None when an object it must carry is gone."""
     if any(alpha.get(name) is None for name in carried):
         return None
     entry = {**alpha[key], 'mod_person_id': alpha[key]['mod_person_id'] or 0}
@@ -280,7 +286,8 @@ def _modlog_entry(alpha: dict, key: str, carried: dict) -> dict | None:
 
 
 def modlog(alpha: dict) -> dict:
-    """GetModlogResponse, from alpha's (app.api.alpha.utils.misc.get_modlog)."""
+    """GetModlogResponse, from alpha's (app.api.alpha.utils.misc.get_modlog). PieFed records nothing for the lists in
+    UNLOGGED, which are always empty."""
     found = {name: [entry for entry in (_modlog_entry(row, key, carried) for row in alpha[name]) if entry]
              for name, (key, carried) in MODLOG.items()}
     return {**found, **{name: [] for name in UNLOGGED}}

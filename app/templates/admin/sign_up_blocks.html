@@ -1,3 +1,5 @@
+{# Admin lists of the IP addresses, email domains and email addresses that nobody can sign up or sign in from
+   (admin.admin_sign_up_blocks). An email address is kept, and shown, only as a digest. -#}
 {% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
     {% extends 'themes/' + theme() + '/base.html' -%}
 {% else -%}

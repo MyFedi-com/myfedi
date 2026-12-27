@@ -45,7 +45,7 @@ def block_another_user(person_id, src, auth=None):
             flash(_('You cannot block yourself.'), 'error')
             return
 
-    # Every role counts: reading one user_role row let a multi-role admin be blocked (D558)
+    # Every role counts: reading one user_role row let a multi-role admin be blocked
     person = db.session.get(User, person_id)
     if person is not None and holds_any_grant(person.id):
         if src == SRC_API:
@@ -106,7 +106,7 @@ def unblock_another_user(person_id, src, auth=None):
 def subscribe_user(person_id: int, subscribe, src, auth=None):
     user_id = authorise_api_user(auth) if src == SRC_API else current_user.id
     person = db.session.query(User).filter_by(id=person_id, banned=False).first()
-    if person is None or hidden_here(person, True):   # an account hidden here is as one nobody holds (F6)
+    if person is None or hidden_here(person, True):   # an account hidden here is as one nobody holds
         abort(404)
 
     if src == SRC_WEB:
@@ -254,7 +254,7 @@ def follow_user(follow_id: int, src, auth=None):
         user = current_user
 
     to_follow: User = found_here(User, follow_id)
-    if to_follow is None:   # nobody's, or hidden here: one answer (follow-up F6)
+    if to_follow is None:   # nobody's, or hidden here: one answer
         raise Exception('user not found')
     follow_user_as(user, to_follow)
 
@@ -266,7 +266,6 @@ def follow_user_as(user: User, to_follow: User):
         raise Exception(REMOTE_CONTACT_REFUSAL)
     follow_id = to_follow.id
 
-    # Following someone already followed, or already asked, changes nothing (repeated actions are idempotent)
     already = db.session.query(UserFollower).filter(UserFollower.local_user_id == user.id,
                                                     UserFollower.remote_user_id == follow_id,
                                                     UserFollower.is_inward == False,
@@ -274,9 +273,9 @@ def follow_user_as(user: User, to_follow: User):
     if already:
         return
 
-    # R265: pending is None, as the column says -- a remote follow until its Accept arrives, or a manual approval
+    # pending is None, as the column says: a remote follow until its Accept arrives, or a manual approval
     is_accepted = None
-    atproto = atproto_actors.is_atproto(to_follow)   # A6: a Bluesky follow is accepted here at once (no ActivityPub)
+    atproto = atproto_actors.is_atproto(to_follow)   # a Bluesky follow is accepted here at once (no ActivityPub)
     if atproto or (to_follow.is_local() and to_follow.ap_manually_approves_followers is not True):
         is_accepted = True
         user.num_following += 1
@@ -325,7 +324,7 @@ def unfollow_user(follow_id: int, src, auth=None):
         user = current_user
 
     to_unfollow: User = found_here(User, follow_id)
-    if to_unfollow is None:   # nobody's, or hidden here: one answer (follow-up F6)
+    if to_unfollow is None:   # nobody's, or hidden here: one answer
         raise Exception('user not found')
     unfollow_user_as(user, to_unfollow)
 
@@ -438,7 +437,7 @@ def answer_follow_request(user: User, requester_id: int, accept: bool) -> bool:
                                                UserFollower.is_inward == True).first()
     if follow_request is None or requester is None:
         return False
-    # D1072: a rejection is False, as the column says ("None = request sent. True = accepted. False = Rejected")
+    # a rejection is False, as the column says ("None = request sent. True = accepted. False = Rejected")
     follow_request.is_accepted = accept
     db.session.commit()
     _answer_follow(user, requester, accept)
@@ -461,10 +460,10 @@ def _answer_follow(user: User, requester: User, accept: bool) -> None:
 
 
 def remove_follower(user: User, follower_id: int) -> bool:
-    """`follower_id` no longer follows `user` (R3, Mastodon's remove_from_followers): the row of their follow goes,
-    whether accepted or still asked, and the counts with it. A remote follower's server is told by a Reject of the
-    Follow, as for a refused request (`_answer_follow`). False when they do not follow `user`, or are nobody here
-    (hidden here: one answer, F6)."""
+    """`follower_id` no longer follows `user` (Mastodon's remove_from_followers): the row of their follow goes, whether
+    accepted or still asked, and the counts with it. A remote follower's server is told by a Reject of the Follow, as
+    for a refused request (`_answer_follow`). False when they do not follow `user`, or are nobody here (hidden here: one
+    answer)."""
     follower = found_here(User, follower_id)
     if follower is None or follower.id == user.id:
         return False
@@ -521,6 +520,7 @@ def mute_user(person_id: int, notifications: bool, duration_seconds: int, src, a
 
 
 def unmute_user(person_id: int, src, auth=None):
+    """Take back `mute_user`'s mute of `person_id`; nothing to take back changes nothing. Returns the muter's id."""
     user_id = authorise_api_user(auth) if src == SRC_API else current_user.id
     UserMute.query.filter_by(muter_id=user_id, muted_id=person_id).delete()
     db.session.commit()

@@ -1,4 +1,5 @@
-"""A relay that refuses our Follow outright (spec: Subscribing). Imports nothing from app.activitypub."""
+"""Records a relay that refuses our Follow outright. Imports nothing from app.activitypub, whose delivery code calls it.
+"""
 from app.discovery.instance_answers import DEFINITIVE_REFUSALS
 from app.models import Relay
 from app.relays import FOLLOW_PATH, RELAY_ACCEPTED, RELAY_FAILED

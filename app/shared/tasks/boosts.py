@@ -1,11 +1,12 @@
-"""A local person's boost of a post, federated (owner ruling 2026-11-08: "build local boosts"; plan W1.3, ruling M5).
+"""A local person's boost of a post, federated.
 
 A boost is an Announce from the person's own actor, as Mastodon's is: to Public, cc their followers and the post's
 author, delivered to every remote instance holding an accepted follower of theirs and to the author's inbox when the
 author is remote. Taking it back is an Undo of that Announce, whose id is the person's and the post's (activities/
 announce/boost-<post id>), so the Undo names it without a row of its own. Only an open post outside a private or
 local-only community is announced, but an Undo goes whatever the post became since; refused_outbound refuses anything
-local-only on the way out as for every activity."""
+local-only on the way out as for every activity.
+"""
 from flask import current_app
 
 from app.extensions import celery
@@ -35,6 +36,8 @@ def boostable(post: Post) -> bool:
 
 
 def _inboxes(user: User, post: Post) -> list[str]:
+    """Where a boost goes: each remote instance with a follower of `user`, and the author's own inbox when remote.
+    Banned instances and ones `user` blocks are left out."""
     inboxes = [instance.inbox for instance in follower_instances(user)
                if instance.inbox and instance.online() and not user.has_blocked_instance(instance.id) and
                not instance_banned(instance.domain)]
@@ -46,12 +49,13 @@ def _inboxes(user: User, post: Post) -> list[str]:
 
 
 def send_boost(user_id: int, post_id: int, undo: bool) -> None:
+    """Deliver a boost, or its Undo, now and in a session of its own. Callers use `queue_boost`."""
     session = get_task_session()
     try:
         with patch_db_session(session):
             user, post = session.get(User, user_id), session.get(Post, post_id)
-            # The Announce needs a post that may leave; its Undo goes whatever the post became since (deleted, made
-            # followers-only, moved somewhere private), or peers would keep a boost taken back
+            # The Undo goes whatever the post became since (deleted, made followers-only, moved somewhere private), or
+            # peers would keep a boost taken back
             if user is None or post is None or (not undo and not boostable(post)):
                 return
             announce = announce_of(user, post)
@@ -71,6 +75,7 @@ def send_boost(user_id: int, post_id: int, undo: bool) -> None:
 
 @celery.task
 def boost_task(user_id: int, post_id: int, undo: bool = False):
+    """Celery task: `send_boost`."""
     with current_app.app_context():
         send_boost(user_id, post_id, undo)
 

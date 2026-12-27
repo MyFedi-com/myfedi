@@ -1,7 +1,7 @@
-"""An admin's part of Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §3, §7): admins, purging, registration
-applications, the accounts list, the federation's block and allow lists, and the custom emoji. Each needs what its web
-page needs (RBAC, app/permissions.py) and writes through the code that page runs, as v3's (app.lemmy.admin). Taglines
-and OAuth providers PieFed has no such thing for, or sets in its configuration: listed empty, refused to write."""
+"""An admin's part of Lemmy 1.0's API: admins, purging, registration applications, the accounts list, the federation's
+block and allow lists, and the custom emoji. Each needs what its web page needs (RBAC, app/permissions.py) and writes
+through the code that page runs, as v3's (app.lemmy.admin). Taglines and OAuth providers PieFed has no such thing for,
+or sets in its configuration: listed empty, refused to write."""
 from flask import request
 from sqlalchemy import asc, desc, func
 
@@ -19,7 +19,7 @@ from app.shared.site import save_emoji
 from app.utils import authorise_api_user, user_access
 
 DEFAULT_LIMIT = 20
-USER_SORTS = {'new': desc, 'old': asc}   # LocalUserSortType, by when the account was made
+USER_SORTS = {'new': desc, 'old': asc}
 
 
 def application_view(alpha: dict, registration, user, creator: dict, approver: dict | None,
@@ -43,30 +43,35 @@ def add_admin():
 
 @bp.route('/admin/purge/person', methods=['POST'])
 def purge_person():
+    """Deletes a person's account (v3's rules)."""
     v3.person_purged()
     return success()
 
 
 @bp.route('/admin/purge/community', methods=['POST'])
 def purge_community():
+    """Deletes a community, after the grace period (v3's rules)."""
     v3.community_purged()
     return success()
 
 
 @bp.route('/admin/purge/post', methods=['POST'])
 def purge_post():
+    """Purges a post already deleted (v3's rules)."""
     v3.post_purged()
     return success()
 
 
 @bp.route('/admin/purge/comment', methods=['POST'])
 def purge_comment():
+    """Purges a comment already deleted and without replies (v3's rules)."""
     v3.comment_purged()
     return success()
 
 
 @bp.route('/admin/registration_application')
 def registration_application():
+    """One person's latest application, for someone who may approve it."""
     registration = v3.application_of_person()
     alpha = registration_view(registration)
     return answer({'registration_application': application_view(*v3.application_parts(alpha, registration))})
@@ -85,6 +90,7 @@ def registration_applications():
 
 @bp.route('/admin/registration_application/approve', methods=['PUT'])
 def approve_registration_application():
+    """Approves or denies an application. PieFed stores no reason for a denial, so the one given is only echoed."""
     parts, deny_reason = v3.application_decided()
     return answer({'registration_application': application_view(*parts, deny_reason=deny_reason)})
 
@@ -124,6 +130,7 @@ def _federation_list(listed_text: str, fields: dict, flag: str) -> tuple[dict, s
 
 
 def _as_text(listed: dict) -> str:
+    """The list as the federation page's text, one `domain # reason` a line, which the sync functions parse."""
     return '\n'.join(f'{domain}  # {reason}' if reason else domain for domain, reason in listed.items())
 
 
@@ -158,7 +165,7 @@ def admin_allow_instance():
 
 @bp.route('/admin/tagline/list')
 def list_taglines():
-    """PieFed has no taglines (spec §7)."""
+    """Always empty: PieFed has no taglines."""
     paging.arguments()
     return answer(paging.paged([], False))
 
@@ -167,7 +174,7 @@ def list_taglines():
 @bp.route('/oauth_provider', methods=['POST', 'PUT', 'DELETE'])
 @bp.route('/oauth/authenticate', methods=['POST'])
 def admin_not_supported():
-    """No taglines; PieFed's OAuth logins are set in its configuration and run on the web (spec §7)."""
+    """Not supported: PieFed has no taglines, and its OAuth logins are set in its configuration and run on the web."""
     raise Exception('not_supported')
 
 
@@ -192,6 +199,7 @@ def list_custom_emoji():
 
 @bp.route('/custom_emoji', methods=['POST'])
 def create_custom_emoji():
+    """Adds a custom emoji, for someone who may change the instance's settings."""
     v3.may_change_emoji()
     return answer({'custom_emoji': emoji_view(save_emoji(None, *v3.emoji_values(arguments.fields())))})
 
@@ -208,5 +216,6 @@ def edit_custom_emoji():
 
 @bp.route('/custom_emoji', methods=['DELETE'])
 def delete_custom_emoji():
+    """Deletes a custom emoji (v3's rules)."""
     v3.emoji_deleted()
     return success()

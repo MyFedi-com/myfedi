@@ -12,8 +12,8 @@ from app.models import Post, PostBoost, Tag, User
 
 
 def count_collection(collection_id: str, total: int) -> dict:
-    """A count-only collection as embedded in an object (interop C5, owner ruling): its id and `totalItems`, no items.
-    Mastodon reads the inline `totalItems` of `likes` and `shares` without fetching.
+    """A count-only collection as embedded in an object: its id and `totalItems`, no items. Mastodon reads the inline
+    `totalItems` of `likes` and `shares` without fetching.
     """
     return {'id': collection_id, 'type': 'Collection', 'totalItems': total}
 
@@ -35,6 +35,8 @@ def post_count_collections(post: Post) -> dict:
 
 
 def find_hashtag_or_create(hashtag: str) -> Tag:
+    """The tag named `hashtag`, with or without its '#', made when new; None for an empty name. A new tag is added to
+    the session, not committed."""
     if hashtag is None or hashtag == '':
         return None
 
@@ -55,8 +57,8 @@ def host_of(url_string: str) -> str:
     """The lowercased host of a URL, without userinfo or port (RFC 3986 section 3.2), or '' when it has none or
     urlparse refuses it.
 
-    Every string here is a peer's choice. Two failed parses both give '', so a caller comparing two hosts must refuse
-    an empty one itself (D32).
+    Every string here is a peer's choice. Two failed parses both give '', so a caller comparing two hosts must refuse an
+    empty one itself.
     """
     try:
         return urlparse(url_string).hostname or ''
@@ -65,20 +67,17 @@ def host_of(url_string: str) -> str:
 
 
 def extract_domain_and_actor(url_string: str):
-    # Parse the URL
+    """(host with any port, last path segment) of an actor's URL, or ('', '') for one urlparse refuses, which callers
+    read as "actor not found"."""
     if url_string.endswith('/'):  # WordPress
         url_string = url_string[:-1]
     try:
         parsed_url = urlparse(url_string)
     except ValueError:
-        # A peer can send a netloc urlparse refuses (an unbalanced IPv6 bracket, an NFKC-confusable host); callers
-        # read ('', '') as "actor not found"
         return '', ''
 
-    # Extract the server domain name
     server_domain = parsed_url.netloc
 
-    # Extract the part of the string after the last '/' character
     actor = parsed_url.path.split('/')[-1]
 
     return server_domain, actor
@@ -111,8 +110,8 @@ def remove_boost(post: Post, user: User) -> None:
 
 
 def normalise_actor_string(actor: str) -> Tuple[str, str]:
-    # Turns something like whatever@server.tld into tuple(whatever, server.tld).
-    # Anything that is not exactly that shape gives ('', '')
+    """`name@server.tld`, with or without a leading '@', '!' or '~', as (name, server) in lower case; ('', '') for
+    anything that is not exactly that shape."""
     if not actor:
         return '', ''
     actor = actor.strip()

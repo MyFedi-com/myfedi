@@ -12,7 +12,7 @@ one left the app. A step is
 - `unsupported` when its method raises Unsupported (an API PieFed does not serve yet),
 - `failed` when its method raises anything else twice: after a first failure the driver's `recover(step)`, if it has
   one, runs (a reinstall, a fresh browser context) and the step is tried once more. Under a loaded host an app's own
-  screens can miss a wait, which a second go rules out (owner ruling 2026-11-15). The result's `retried` says which
+  screens can miss a wait, which a second go rules out. The result's `retried` says which
   steps needed a second go and how they first failed, so the gate shows flakiness without failing on it.
 """
 import json
@@ -27,11 +27,14 @@ class Unsupported(Exception):
 
 
 def method_for(driver, step: str) -> Callable[[], str | None] | None:
+    """The driver's method for a step, or None when it has none."""
     found = getattr(driver, step.replace('-', '_'), None)
     return found if callable(found) else None
 
 
 def _try(driver, step: str, act: Callable[[], str | None]) -> tuple[str, str]:
+    """One try of a step: its outcome and detail. Nothing it raises gets out, so one app's failure cannot end the run.
+    """
     try:
         start = getattr(driver, 'start', None)
         if callable(start):
@@ -39,7 +42,7 @@ def _try(driver, step: str, act: Callable[[], str | None]) -> tuple[str, str]:
         return 'passed', act() or ''
     except Unsupported as missing:
         return 'unsupported', str(missing)
-    except Exception as error:   # any failure of the app's UI is this step's outcome, not the harness's
+    except Exception as error:
         return 'failed', f'{type(error).__name__}: {error}'
 
 
@@ -61,7 +64,7 @@ def run(name: str, app: dict, driver, features: dict | None = None, version: str
     for step in steps_of(features, app):
         sid = step['id']
         unmet = [need for need in step.get('needs', []) if outcomes.get(need) != 'passed']
-        if unmet and expected[sid]['outcome'] == 'inapplicable':   # a need the app has no such thing as
+        if unmet and expected[sid]['outcome'] == 'inapplicable':
             outcome, detail = 'inapplicable', expected[sid]['reason']
         elif unmet:
             outcome, detail = 'blocked', 'needs ' + ', '.join(f'{need} ({outcomes.get(need)})' for need in unmet)

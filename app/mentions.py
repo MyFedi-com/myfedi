@@ -21,8 +21,6 @@ def user_address_parts(address: str):
         address = address[1:]
     if '@' not in address:
         return address, ''
-    # `name, server = address.split('@')` unpacked whatever it was given,
-    # and this address comes from a URL segment or a search box.
     parts = address.lower().split('@')
     if len(parts) != 2 or not parts[0] or not parts[1]:
         return None
@@ -30,9 +28,11 @@ def user_address_parts(address: str):
 
 
 def stored_user(address: str, home=None):
-    """The user `address` names among those already stored, as search_for_user(address, allow_fetch=False) finds it.
-    A bare name is a local user on `home`, a hosted domain (the current storefront's when None); `name@host` for a
-    host this site hosts is that domain's local user. Raises when the address's server is banned here."""
+    """The user `address` names among those already stored, as search_for_user(address, allow_fetch=False) finds it. A
+    bare name is a local user on `home`, a hosted domain (the current storefront's when None), in the case it was typed;
+    `name@host` in any case, and for a host this site hosts it is that domain's local user or nobody. Raises when the
+    address's server is banned here.
+    """
     parts = user_address_parts(address)
     if parts is None:
         return None
@@ -43,13 +43,9 @@ def stored_user(address: str, home=None):
             reason = f" Reason: {banned.reason}" if banned.reason is not None else ''
             raise Exception(f"{server} is blocked.{reason}")
         hosted = domain_for_host(server)
-        if hosted:   # one of ours: that domain's own account, or nobody. Never fetched (it would be a self-request)
+        if hosted:   # never fetched: it would be a self-request
             return db.session.query(User).filter(local_named(User, name, hosted)).first()
-        # `name` and `server` were lowercased above; `address` was not, so
-        # this lookup was case-sensitive and a handle typed with any capital
-        # letter in it found nobody.
         return db.session.query(User).filter_by(ap_id=f'{name}@{server}').first()
-    # The name's case as typed, as this lookup has always matched it
     return db.session.query(User).filter(local_named(User, name, home or current_storefront(), exact_case=True)).first()
 
 
@@ -65,7 +61,7 @@ def mentioned_users_found_by(post, find_user) -> list:
             recipient = None
             domain = domain_for_host(match.group(2))
             try:
-                if domain:   # a hosted domain: the name is that domain's account
+                if domain:
                     recipient = find_user(match.group(1), domain)
                 else:
                     recipient = find_user(f"{match.group(1)}@{match.group(2)}")

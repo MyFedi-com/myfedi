@@ -1,5 +1,5 @@
 """Which peer contracts (tests/fixtures/ap_contracts/<server>.json) were read from an older release than the peer's
-newest (spec 2026-12-11-federation-interop-contracts-design.md §7).
+newest.
 
     python3 -m interop.contract_versions
 
@@ -18,7 +18,7 @@ CONTRACTS = os.path.join(os.path.dirname(__file__), '..', 'tests', 'fixtures', '
 REPOSITORIES = {'lemmy': 'https://github.com/LemmyNet/lemmy', 'mbin': 'https://github.com/MbinOrg/mbin',
                 'mastodon': 'https://github.com/mastodon/mastodon',
                 'peertube': 'https://github.com/Chocobozzz/PeerTube'}
-RELEASE = re.compile(r'^v?(\d+)\.(\d+)\.(\d+)$')   # a stable release: no -rc, -beta or other suffix
+RELEASE = re.compile(r'^v?(\d+)\.(\d+)\.(\d+)$')
 READ_FROM = re.compile(r'^\S+ v?(\d+\.\d+\.\d+)\b')
 
 
@@ -41,6 +41,7 @@ def newest(tags: list[str]) -> str | None:
 
 
 def remote_tags(repository: str) -> list[str]:
+    """The tags of a git repository, read with `git ls-remote`: no clone, but it needs the network."""
     listing = subprocess.run(['git', 'ls-remote', '--tags', '--refs', repository], capture_output=True, text=True,
                              check=True, timeout=60).stdout
     return [line.split('refs/tags/', 1)[1] for line in listing.splitlines() if 'refs/tags/' in line]
@@ -59,6 +60,7 @@ def report(contracts: dict[str, dict], tags_of=remote_tags) -> list[tuple[str, s
 
 
 def load(directory: str = CONTRACTS) -> dict[str, dict]:
+    """Every contract in `directory`, by the server it names."""
     contracts = {}
     for name in sorted(os.listdir(directory)):
         if name.endswith('.json'):
@@ -69,6 +71,8 @@ def load(directory: str = CONTRACTS) -> dict[str, dict]:
 
 
 def main(argv=None, tags_of=remote_tags, out=sys.stdout) -> int:
+    """Print one line per contract and return 1 when any is behind (see the module docstring). `argv` may name another
+    contracts directory."""
     rows = report(load(*(argv or [])), tags_of)
     for server, mine, theirs, behind in rows:
         print(f'{server}\t{mine}\t{theirs or "no release tag"}\t{"behind" if behind else "current"}', file=out)

@@ -1,7 +1,6 @@
-{#- A person's profile in Community mode (plan P1 task 9; mockup Profile, the parts the app has data for). The route
-    is show_profile's, unchanged. The tabs are in-page links over sections, shown one at a time by CSS (:target), so
-    they work with scripts off; the section a pager link names is the one shown first. The profile's token set
-    applies (spec §5.3 layer 3). -#}
+{#- A person's profile (show_profile in app/user/routes.py). The tabs are in-page links over sections, shown one at a
+    time by CSS (:target), so they work with scripts off; the section a pager link names is the one shown first. In
+    Microblog mode the person's notes lead. The profile's token set applies. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/layout.html' import side_card, pager with context %}
 {% from 'ui/modern/_components/chart.html' import hour_chart with context %}
@@ -11,13 +10,13 @@
 {% set context_tokens = ('profile', user.id) %}
 {% set shows_bio = user.id == current_user.get_id() or user_access('administer all users', current_user.get_id(), on=user) or not (user.is_local() and user.ban_posts) %}
 {% set trusted = user.trustworthy() or current_user.is_authenticated %}
-{% set microblog_mode = ui_mode() == 'microblog' %}   {#- P2 task 8: a profile in Microblog mode leads with the person's notes #}
+{% set microblog_mode = ui_mode() == 'microblog' %}
 {% set opening = 'comments' if replies_prev_url is not none else ('posts' if microblog_mode or post_prev_url is not none or show_posts_tab or not overview_items else 'overview') %}
 {% set notes_here = (posts.items | select('is_microblog_post') | list) if microblog_mode and posts else [] %}
 {% set discussions_here = (posts.items | reject('is_microblog_post') | list) if microblog_mode and posts else [] %}
 {% from 'ui/modern/_components/note.html' import note_item with context %}
 {% from 'ui/modern/_components/tube.html' import tube_item with context %}
-{% set custom = profile_view(user) %}   {#- P4: the owner's style, the viewer's layout, the pins and featured items they may see #}   {#- `note` is the viewer's note on this person here #}
+{% set custom = profile_view(user) %}   {#- `note` is the viewer's note on this person here, so the macro of that name is not imported. #}
 
 {% block schema_org %}
 {% if user.indexable and user.searchable and user.instance_id in hosted_instance_ids() and not user_local_only(user) -%}
@@ -30,7 +29,7 @@
   <div class="m-column">
     <header class="m-front m-profile-head">
       {% set themed = context_banner(context_tokens) if not low_bandwidth else none -%}
-      {% if themed -%}<img class="m-front-banner" src="{{ themed.url }}" alt="{{ themed.alt }}" style="object-position: {{ themed.focus[0] }}% {{ themed.focus[1] }}%">{#- the profile's theme's banner (P8) #}
+      {% if themed -%}<img class="m-front-banner" src="{{ themed.url }}" alt="{{ themed.alt }}" style="object-position: {{ themed.focus[0] }}% {{ themed.focus[1] }}%">
       {%- elif user.cover_image() and not low_bandwidth -%}<img class="m-front-banner" src="{{ user.cover_image() }}" alt="{{ custom.style.banner_alt }}" style="object-position: {{ custom.style.banner_focus[0] }}% {{ custom.style.banner_focus[1] }}%">{% endif -%}
       <div class="m-front-id">
         <span class="m-profile-avatar m-shape-{{ custom.style.avatar_shape }}" style="--m-focus: {{ custom.style.avatar_focus[0] }}% {{ custom.style.avatar_focus[1] }}%">{{ avatar(user) }}</span>
@@ -118,7 +117,7 @@
       </details>
       {% endif -%}
     </header>
-    {% if custom.features and shows_bio and trusted -%}   {#- owner-written, as the bio: the same gate #}
+    {% if custom.features and shows_bio and trusted -%}   {#- Written by the owner, as the bio is: the same gate. #}
     <section class="m-card m-featured" aria-labelledby="featured-title">
       <h2 class="m-section-title" id="featured-title">{{ _("%(name)s's favourites", name=user.display_name()) }}</h2>
       <ul class="m-featured-list">

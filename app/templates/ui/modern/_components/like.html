@@ -1,12 +1,8 @@
-{#- The like control of Microblog mode (modern UI P2 task 5): a like is the upvote, as for a Mastodon favourite. Import
-    `with context`.
-
-    like(item, kind, up_ids, label='')
-      item, kind   a Post ('post') or a PostReply ('comment')
-      up_ids       the viewer's recent upvotes, sorted
-      A real form posting to the vote route (back=1 without scripts); it sends `style=like`, so the route's vote partial
-      answers with this control rather than the up and down arrows. Pressed when liked; liking again takes it back.
-      The count shows per MU23. -#}
+{#- The like control of Microblog mode: a like is the upvote, as for a Mastodon favourite. Import `with context`. -#}
+{# `item` is a Post (`kind` 'post') or a PostReply ('comment'); `up_ids` the viewer's recent upvotes, sorted. A real
+    form posting to the vote route (`back=1` without scripts); it sends `style=like`, so the route's vote partial
+    answers with this control rather than the up and down arrows. Pressed when liked; liking again takes it back. The
+    count shows by the same rule as the score. -#}
 {% macro like(item, kind, up_ids, label='') -%}
 {% set base = ('/post/' if kind == 'post' else '/comment/') ~ item.id -%}
 {% set liked = in_sorted_list(up_ids or [], item.id) -%}

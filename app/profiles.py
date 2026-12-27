@@ -1,8 +1,9 @@
-"""Profile customization (modern UI plan P4; spec §6, MU7, MU19, Q7): the limits, the profile's style, field links,
-pins and the featured section, read for a viewer.
+"""Profile customization: the limits, the profile's style, field links, pins and the featured section, read for a
+viewer.
 
-Everything stored here is the owner's, so it is checked on the way in; everything shown is read again for the viewer,
-so a post since hidden, a community since made private or a feed since locked never shows through a profile."""
+Everything stored here is the owner's, so it is checked on the way in; everything shown is read again for the viewer, so
+a post since hidden, a community since made private or a feed since locked never shows through a profile.
+"""
 from __future__ import annotations
 
 import re
@@ -20,9 +21,9 @@ import app.utils as utils_mod
 import app.local_only as local_only
 from app.models import UserExtraField
 
-PINS_MAX = 5         # Q7: Mastodon's
-FIELDS_MAX = 4       # Q7: Mastodon's
-FEATURES_MAX = 12    # Q7
+PINS_MAX = 5         # as Mastodon's
+FIELDS_MAX = 4       # as Mastodon's
+FEATURES_MAX = 12
 LABEL_MAX = 255
 VALUE_MAX = 1024
 TITLE_MAX = 255
@@ -36,9 +37,8 @@ _MARKDOWN_LINK = re.compile(r'^\[([^\[\]]{1,200})\]\((https?://[^\s()<>]{1,900})
 _BARE_LINK = re.compile(r'^https?://[^\s<>"]{1,1000}$')
 
 
-# --- style
-
 def _focus(value) -> list[int]:
+    """A focal point as [x, y] in percent, or the centre for anything that is not one."""
     if (isinstance(value, list) and len(value) == 2 and
             all(type(part) is int and 0 <= part <= 100 for part in value)):
         return list(value)
@@ -56,7 +56,7 @@ def style_of(user) -> dict:
 
 
 def with_style(user, **changes) -> None:
-    """The style with `changes`, each checked (ValueError on one that is not allowed)."""
+    """Set the style with `changes`, each checked (ValueError on one that is not allowed). The caller commits."""
     style = style_of(user)
     for name, value in changes.items():
         if name == 'layout' and value in LAYOUTS or name == 'avatar_shape' and value in SHAPES:
@@ -76,12 +76,11 @@ def layout_for(owner, viewer) -> str:
     return chosen if chosen in LAYOUTS else style_of(owner)['layout']
 
 
-# --- fields
-
 def _plain_url(href: str) -> bool:
-    """An http(s) URL that is what it looks like: ASCII only (no look-alike or invisible characters), no
-    user:password@ before the host, and a host (security review: a parser differential let a link show one host
-    and go to another)."""
+    """An http(s) URL that is what it looks like: ASCII only (no look-alike or invisible characters), no user:password@
+    before the host, and a host. Browsers and urlsplit can read a URL differently, which would let a link show one host
+    and go to another.
+    """
     if not href.isascii() or any(unicodedata.category(char) == 'Cf' for char in href):
         return False
     try:
@@ -89,7 +88,7 @@ def _plain_url(href: str) -> bool:
     except ValueError:
         return False
     try:
-        parts.port   # a port past 65535 or not a number raises here, not later (security review)
+        parts.port   # a port past 65535 or not a number raises here, not later
     except ValueError:
         return False
     return parts.scheme in ('http', 'https') and bool(parts.hostname) and parts.username is None and \
@@ -108,9 +107,10 @@ def field_link(value: str | None):
 
 
 def shows_its_address(link) -> bool:
-    """Whether a field link's visible text is its own address (a bare URL, or a Markdown link whose text is the
-    URL's host and path): only such a link may be verified, or "[bank.example](https://mine.example)" would show a
-    check beside a name it does not go to (security review)."""
+    """Whether a field link's visible text is its own address (a bare URL, or a Markdown link whose text is the URL's
+    host and path): only such a link may be verified, or "[bank.example](https://mine.example)" would show a check
+    beside a name it does not go to.
+    """
     href, text = link
     try:
         parts = urlsplit(href)
@@ -125,7 +125,7 @@ def shows_its_address(link) -> bool:
         if scheme.lower() != parts.scheme:
             return False
     shown_host, slash, shown_path = shown.partition('/')
-    # the host as it is spelled in any case; the path exactly, as a server may tell /Bob from /bob
+    # the host in any case; the path exactly, as a server may tell /Bob from /bob
     return shown_host.lower() == host and (slash + shown_path) == path
 
 
@@ -138,13 +138,12 @@ def field_html(value: str | None) -> Markup:
     return Markup(f'<a href="{escape(href)}" rel="me nofollow noopener noreferrer" target="_blank">{escape(text)}</a>')
 
 
-# --- pins
-
 def pinnable(post, user) -> bool:
     """Whether `user` may pin `post`: their own, not deleted, and what their outbox would list (user_outbox_rows):
     public (an unlisted post must not be republished to Public, which the featured collection's objects are addressed
     to), published, served to other servers at all (not local-only, nor in a local-only or private community), and not
-    in a banned community (security review)."""
+    in a banned community.
+    """
     return (post is not None and post.user_id == user.id and not post.deleted and
             post.visibility == VISIBILITY_PUBLIC and post_withheld_from_peers(post) is None and
             post.community is not None and not post.community.banned)
@@ -157,6 +156,7 @@ def lock_person(user) -> None:
 
 
 def pins_of(user) -> list[ProfilePin]:
+    """The person's pins in their order, seen or not: to show them to somebody, use `pinned_posts_for`."""
     return ProfilePin.query.filter_by(user_id=user.id).order_by(ProfilePin.position, ProfilePin.id).limit(PINS_MAX).all()
 
 
@@ -178,12 +178,15 @@ def pinned_posts_for(user, viewer) -> list[Post]:
 
 
 def renumber(rows) -> None:
+    """Number the rows' positions as they are ordered now."""
     for position, row in enumerate(rows):
         row.position = position
 
 
 def move(rows: list, row_id: int, step: int) -> bool:
-    """Move the row `row_id` one place up (-1) or down (1) among `rows`, already in order."""
+    """Move the row `row_id` one place up (-1) or down (1) among `rows`, already in order. False when it is not there or
+    is at that end already. The caller commits.
+    """
     index = next((i for i, row in enumerate(rows) if row.id == row_id), None)
     if index is None or not 0 <= index + step < len(rows):
         return False
@@ -192,17 +195,17 @@ def move(rows: list, row_id: int, step: int) -> bool:
     return True
 
 
-# --- the featured section
-
 def features_of(user) -> list[ProfileFeature]:
+    """The person's featured items in their order, seen or not: to show them to somebody, use `features_for`."""
     return ProfileFeature.query.filter_by(user_id=user.id).order_by(ProfileFeature.position, ProfileFeature.id) \
         .limit(FEATURES_MAX).all()
 
 
 def visible_target(kind: str, target, viewer) -> bool:
     """Whether a featured post, community or feed may be named to the viewer: the one test for adding an item, for
-    listing it on its owner's edit page and for showing it on the profile, so none of them reveals a private
-    community or feed by its name or title (security review)."""
+    listing it on its owner's edit page and for showing it on the profile, so none of them reveals a private community
+    or feed by its name or title.
+    """
     viewer_id = viewer.get_id() if viewer is not None and viewer.is_authenticated else None
     if target is None:
         return False
@@ -232,12 +235,9 @@ def features_for(user, viewer) -> list[dict]:
             target = db.session.get(models[item.kind], item.target_id) if item.target_id else None
             if visible_target(item.kind, target, viewer):
                 shown.append(dict(entry, **{item.kind: target}))
-    # a heading followed by nothing (or another heading) heads nothing
     return [entry for index, entry in enumerate(shown)
             if entry['kind'] != 'heading' or (index + 1 < len(shown) and shown[index + 1]['kind'] != 'heading')]
 
-
-# --- federation
 
 PROFILE_KEYS = ('display_name', 'bio', 'avatar', 'cover', 'extra_fields', 'bot', 'searchable', 'indexable',
                 'accept_private_messages')   # the alpha API's names for what the actor document carries
@@ -245,7 +245,8 @@ PROFILE_KEYS = ('display_name', 'bio', 'avatar', 'cover', 'extra_fields', 'bot',
 
 def received_fields(user, pairs) -> bool:
     """A remote person's fields as their server sent them (`pairs` of label and text, in order), kept where a field's
-    text is unchanged so its check stands; answers whether a new field holds a link, which asks for a check (P8)."""
+    text is unchanged so its check stands; answers whether a new field holds a link, which asks for a check.
+    """
     kept = {}
     for field in list(user.extra_fields):
         kept.setdefault(field.text, []).append(field)

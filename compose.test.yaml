@@ -1,8 +1,7 @@
-# Ephemeral Postgres and Redis for the test suite.
+# The test suite's stack: ephemeral Postgres and Redis, and the container pytest runs in. scripts/run_tests.sh drives it.
 #
 # Data lives in tmpfs, so nothing survives `podman-compose down` and no state can
-# leak between runs. Ports differ from compose.dev.yaml (5432/6379) so this stack
-# can run alongside the dev stack without colliding.
+# leak between runs. It publishes no ports, so it can run alongside the dev stack.
 services:
 
   test-db:
@@ -27,11 +26,8 @@ services:
     # The image keeps its data under /var/lib/postgresql/<major>/docker from PostgreSQL 18 on: tmpfs the parent.
     tmpfs:
       - /var/lib/postgresql
-    # No published host ports on purpose. test-runner reaches these services over
-    # the compose network by name, so nothing needs a host port -- and publishing
-    # one would mean two checkouts of this repo (a git worktree, say) could never
-    # run tests at the same time, because the second stack cannot bind the port.
-    # That failure looks like Postgres hanging rather than a port clash.
+    # No published host ports on purpose: test-runner reaches these services by name, and a published port would stop
+    # two checkouts of this repo (a git worktree, say) from running tests at the same time.
     #
     # To inspect a running test database from the host:
     #   podman-compose -f compose.test.yaml exec test-db psql -U pyfedi pyfedi_test
@@ -44,18 +40,9 @@ services:
     networks:
       - pf_test_network
 
-  # Tests run in here, not on the host: this repo has no host Python environment
-  # (no venv, no .env, and system python3 has no Flask). The Dockerfile's `test`
-  # target is `builder` plus requirements-test.txt, so /venv carries pytest,
-  # pytest-cov, pytest-timeout, respx, moto, fakeredis, atheris and feditest on top of
-  # every production requirement. It is preferred over `runtime` because it runs
-  # as root — avoiding __pycache__ permission failures on the bind mount — and
-  # skips the tesseract layer tests do not need.
-  #
-  # `test`, NOT `builder`: the test dependencies deliberately do not live in
-  # requirements.txt, because that file is the production install and atheris has
-  # no aarch64 wheel. Pointing this at `builder` gives a container that cannot
-  # collect the suite.
+  # Tests run in here: this repo has no host Python environment. The Dockerfile's `test` target is `builder` plus
+  # requirements-test.txt. Not `builder`, which has no test dependencies on purpose (see the Dockerfile), and not
+  # `runtime`: `test` runs as root, so writing __pycache__ on the bind mount never fails for permission.
   test-runner:
     build:
       context: .
@@ -68,8 +55,7 @@ services:
     environment:
       PATH: /venv/bin:/usr/local/bin:/usr/bin:/bin
       PYTHONUNBUFFERED: "1"
-      # Opt-in heavy tests (tests/test_utils_security.py): `PIEFED_EXPENSIVE_SVG_TESTS=1 ./scripts/run_tests.sh ...` sets it on
-      # the host, and the tests run in here, so it has to be handed through. Unset or empty, they stay skipped.
+      # Set on the host to opt in to the heavy tests of tests/test_utils_security.py. Unset or empty, they are skipped.
       PIEFED_EXPENSIVE_SVG_TESTS: ${PIEFED_EXPENSIVE_SVG_TESTS:-}
     working_dir: /app
     volumes:
@@ -87,6 +73,6 @@ services:
 networks:
   # No fixed `name:`: the network is the project's (<project>_pf_test_network), so two stacks running at once (two
   # checkouts, or a worktree beside its repository) each have their own. With one name for all, both stacks' test-db
-  # answered on it, and one run's workers reached the other's database, whose per-worker copies it never made.
+  # would answer on it, and one run's workers would reach the other's database.
   pf_test_network:
     external: false

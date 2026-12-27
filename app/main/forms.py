@@ -8,7 +8,6 @@ from wtforms.validators import DataRequired, Length, Optional, Regexp
 from app.constants import CONTENT_WARNING_MAX, NOTE_MAX
 from app.form_choices import select_choices
 
-# The quick post box on the "Create post" chooser: a short microblog post, with no title or other options.
 QUICK_POST_MAX = 250
 
 
@@ -19,13 +18,15 @@ class ShareLinkForm(FlaskForm):
 
 
 class QuickPostForm(FlaskForm):
+    """The quick post box on the "Create post" chooser: a short microblog post, with no title or other options."""
+
     body = TextAreaField(_l('Quick post'), validators=[DataRequired(), Length(max=QUICK_POST_MAX)],
                          render_kw={'rows': 3, 'maxlength': QUICK_POST_MAX, 'class': 'form-control'})
     submit = SubmitField(_l('Post'))
 
 
 class NoteForm(FlaskForm):
-    """The modern UI's composer (plan P2 task 6): a note in the local microblogs community, with a content warning,
+    """The modern UI's composer: a note in the local microblogs community, with a content warning,
     who sees it, and whether it stays on this server. The server holds the limits; the page's count only helps."""
     body = TextAreaField(_l('What\'s on your mind?'), validators=[DataRequired(), Length(max=NOTE_MAX)],
                          render_kw={'rows': 4, 'maxlength': NOTE_MAX})
@@ -37,14 +38,14 @@ class NoteForm(FlaskForm):
     private_microblog = RadioField(_l('Where'), choices=select_choices([('public', _l('Everywhere it can reach')),
                                                                        ('private', _l('This server only'))]),
                                    validators=[Optional()])
-    # the author's connected accounts (Bluesky and the rest), ticked as the full compose form ticks them; only the
-    # author's own count, which shared.post.make_post holds (app.connections.dispatch.record_choices)
+    # Only the author's own accounts count, which shared.post.make_post checks
+    # (app.connections.dispatch.record_choices).
     crosspost_to = SelectMultipleField(_l('Also post to'), coerce=int, validate_choice=False, default=[])
     submit = SubmitField(_l('Post'))
 
 
 class CaptionForm(FlaskForm):
-    """A caption file for a video or an episode (modern UI P3 task 5): WebVTT, its language and how it is named."""
+    """A caption file for a video or an episode: WebVTT, its language and how it is named."""
     caption_file = FileField(_l('Caption file (WebVTT)'), validators=[FileRequired()],
                              render_kw={'accept': '.vtt,text/vtt'})
     language = StringField(_l('Language code'), validators=[DataRequired(), Length(max=16),

@@ -1,4 +1,5 @@
-"""Reads a post's content fields from a peer: content warning, languages, media address and quoted post."""
+"""Reads a post's content fields from a peer's object: content warning, languages, media address and quoted post. The
+inbox and remote lookups (app.activitypub.util) store what these return."""
 from __future__ import annotations
 
 import html
@@ -29,7 +30,7 @@ def content_warning_from(obj: dict):
 
 LANGUAGE_TAG = re.compile(r'[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*')
 MAX_LANGUAGE_VARIANTS = 10
-MAX_VARIANT_SOURCE = 100_000  # characters of a variant's source HTML (C3 ruling R2)
+MAX_VARIANT_SOURCE = 100_000
 
 
 def primary_subtag(code) -> str | None:
@@ -44,7 +45,7 @@ def _language_map(obj: dict, key: str) -> dict:
     value = obj.get(key)
     result = {}
     if isinstance(value, dict):
-        for tag, entry in value.items():   # not `text`: that is sqlalchemy's, imported above
+        for tag, entry in value.items():
             code = primary_subtag(tag)
             if code is not None and isinstance(entry, str):
                 result.setdefault(code, entry)
@@ -52,7 +53,7 @@ def _language_map(obj: dict, key: str) -> dict:
 
 
 def language_variants_from(obj: dict, quote_ap_id: str | None = None, titles: bool = True) -> tuple[str | None, dict | None]:
-    """C3. The default language code of `obj` and its other languages as {code: {title, body_html, cw}}.
+    """The default language code of `obj` and its other languages as {code: {title, body_html, cw}}.
 
     The default is the `contentMap` key whose text is `content`, else the `language` property's code, else the first
     usable key; (None, None) without a usable `contentMap`. Variant HTML is sanitised as `content` is.
@@ -66,7 +67,7 @@ def language_variants_from(obj: dict, quote_ap_id: str | None = None, titles: bo
                or next(iter(contents)))
     names, summaries = _language_map(obj, 'nameMap'), _language_map(obj, 'summaryMap')
     variants = {}
-    # never another server's, and never one the admin's filter excludes (custom_emoji)
+    # never another server's emoji, and never one the admin's filter excludes (custom_emoji)
     own_emoji = {key: url for key, (_, url) in emoji_tags(obj).items() if not emoji_url_filtered(url)}
     for code, source in contents.items():
         if code == default or len(source) > MAX_VARIANT_SOURCE:
@@ -84,19 +85,19 @@ def language_variants_from(obj: dict, quote_ap_id: str | None = None, titles: bo
     return default, variants or None
 
 
-MEDIA_OBJECT_TYPES = ('Audio', 'Document', 'Image', 'Video')  # C4: media objects a peer may Create as posts
-NEW_CONTENT_TYPES = ('Page', 'Article', 'Link', 'Note', 'Question', 'Event', *MEDIA_OBJECT_TYPES)  # what the inbox and resolve_object file as a post
+MEDIA_OBJECT_TYPES = ('Audio', 'Document', 'Image', 'Video')  # media objects a peer may Create as posts
+# What the inbox and resolve_object file as a post
+NEW_CONTENT_TYPES = ('Page', 'Article', 'Link', 'Note', 'Question', 'Event', *MEDIA_OBJECT_TYPES)
 MEDIA_URL_KIND = {'Image': 'image', 'Audio': 'audio', 'Document': None}  # Video keeps its object id as the url
 MAX_MEDIA_URL_ENTRIES = 20  # url or attachment entries read per object: each costs a url_is_storable check
-MAX_POST_URL_LENGTH = 2048  # Post.url
-MAX_IMAGE_SOURCE_URL_LENGTH = 1024  # File.source_url
+MAX_POST_URL_LENGTH = 2048  # the width of Post.url
+MAX_IMAGE_SOURCE_URL_LENGTH = 1024  # the width of File.source_url
 
 
 def media_url_from(obj: dict, kind: str | None) -> str | None:
-    """C4. The media URL of an Image/Audio/Document object, whose `url` may be a string, a Link, an object or a list:
-    the first entry whose `mediaType` is `kind/*`, else the first without one (any entry when `kind` is None). Only
-    http(s) URLs that url_is_storable accepts and that fit their column count.
-    """
+    """The media URL of an Image/Audio/Document object, whose `url` may be a string, a Link, an object or a list: the
+    first entry whose `mediaType` is `kind/*`, else the first without one (any entry when `kind` is None). Only http(s)
+    URLs that url_is_storable accepts and that fit their column count."""
     value = obj.get('url')
     entries = value[:MAX_MEDIA_URL_ENTRIES] if isinstance(value, list) else [value]
     fallback = None
@@ -114,7 +115,7 @@ def media_url_from(obj: dict, kind: str | None) -> str | None:
         if kind and media_type:
             if media_type.lower().startswith(kind + '/'):
                 return entry
-            continue  # an entry of another kind, e.g. Funkwhale's text/html page beside the audio
+            continue  # e.g. Funkwhale's text/html page beside the audio
         if fallback is None:
             fallback = entry
     return fallback
@@ -132,11 +133,14 @@ def audio_title_from(attachment: dict) -> str | None:
     return name if name and name.strip() else None
 
 
-QUOTE_KEYS = ('quote', 'quoteUrl', 'quoteUri', '_misskey_quote')  # FEP-044f first, then Fedibird/Misskey legacy
+# FEP-044f first, then the Fedibird and Misskey legacy names
+QUOTE_KEYS = ('quote', 'quoteUrl', 'quoteUri', '_misskey_quote')
 _URL_FORBIDDEN = frozenset('"<>\\^`{|}')  # RFC 3986: never unencoded in a URI
 
 
 def _valid_quote_id(value) -> bool:
+    """Whether `value` can be stored and fetched as a quoted post's id: an ASCII http(s) URL with a host, no whitespace
+    or control characters, that fits its column."""
     if not isinstance(value, str) or not value or len(value) > 255 or not value.isascii():
         return False
     if any(c.isspace() or ord(c) < 0x20 or ord(c) == 0x7f or c in _URL_FORBIDDEN for c in value):
@@ -149,8 +153,8 @@ def _valid_quote_id(value) -> bool:
 
 
 def quote_id_from(obj: dict) -> str | None:
-    """The id `obj` quotes (C2): the first valid value of QUOTE_KEYS, as a string or an object's `id`; None for
-    none, or for a self-quote. An invalid value is skipped, so a later key still counts."""
+    """The id `obj` quotes: the first valid value of QUOTE_KEYS, as a string or an object's `id`; None for none, or for
+    a self-quote. An invalid value is skipped, so a later key still counts."""
     for key in QUOTE_KEYS:
         value = obj.get(key)
         if isinstance(value, dict):
