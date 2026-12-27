@@ -16,7 +16,7 @@ from flask import g
 
 from app import db
 from app.community.forms import CreateEventForm, CreateImageForm
-from app.models import Language, Site, utcnow
+from app.models import Domain, Language, Site, utcnow
 from tests.factories import make_community, make_instance, make_user
 
 TZ = 'Europe/London'
@@ -250,6 +250,51 @@ class TestWhereTheEventIs:
     def test_a_physical_event_needs_no_link(self, app, post_env):
         with submitted(app, post_env, online_link=None) as form:
             assert form.validate() is True, _errors(form)
+
+
+class TestTheLinks:
+    """The online and more-information links pass the checks every stored post link passes: a host a browser reads
+    as written (url_is_storable) and a domain no post may link to (link_refused)."""
+    FIELDS = ('online_link', 'more_info_url')
+
+    @staticmethod
+    def _submit(app, post_env, field, link):
+        extra = {'online': 'y', 'irl_address': None, 'irl_city': None, 'irl_country': None} \
+            if field == 'online_link' else {}
+        with submitted(app, post_env, **extra, **{field: link}) as form:
+            return form.validate(), [str(message) for message in getattr(form, field).errors]
+
+    @pytest.mark.parametrize('data', [None, '', '   '])
+    def test_an_empty_link_passes_when_called_directly(self, data):
+        class Field:
+            errors = []
+        field = Field()
+        field.data = data
+        assert (CreateEventForm.event_link_is_acceptable(field), field.errors) == (True, [])
+
+    @pytest.mark.parametrize('field', FIELDS)
+    def test_a_good_link_is_accepted(self, app, post_env, field):
+        valid, messages = self._submit(app, post_env, field, 'https://soup.example/night')
+        assert (valid, messages) == (True, [])
+
+    @pytest.mark.parametrize('field', FIELDS)
+    def test_a_link_to_a_banned_domain_is_refused(self, app, post_env, field):
+        db.session.add(Domain(name='banned.example', banned=True))
+        db.session.commit()
+        assert self._submit(app, post_env, field, 'https://banned.example/x') == \
+            (False, ['Links to banned.example are not allowed.'])
+
+    @pytest.mark.parametrize('field', FIELDS)
+    def test_a_link_to_a_pages_dev_site_is_refused_while_the_setting_is_on(self, app, post_env, field):
+        assert self._submit(app, post_env, field, 'https://soup.pages.dev/x') == \
+            (False, ['Links to soup.pages.dev are not allowed.'])
+
+    @pytest.mark.parametrize('field', FIELDS)
+    @pytest.mark.parametrize('link', ['https://[broken/x', 'https://banned%2Eexample/x', 'https://\\banned.example/x',
+                                      'https://banned\u3002example/x', 'https:///x'])
+    def test_a_link_whose_host_a_browser_reads_otherwise_is_refused(self, app, post_env, field, link):
+        assert self._submit(app, post_env, field, link) == \
+            (False, ['This URL could not be understood. Please check it and try again.'])
 
 
 def _image(size, name='banner.png'):
