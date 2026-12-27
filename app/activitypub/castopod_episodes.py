@@ -74,10 +74,8 @@ def podcast_episode_title(note: dict, user, community) -> str | None:
     note_urls = _note_urls(note)
     for anchor in BeautifulSoup(note['content'], 'html.parser').find_all('a', href=True):
         href = anchor['href']
-        try:
-            on_episode_path = host_of(href) == own_host and urlparse(href).path.lower().startswith(episodes)
-        except ValueError:
-            on_episode_path = False
+        # host_of gives '' for a url urlparse refuses, so an empty own host matches nothing (D32)
+        on_episode_path = own_host and host_of(href) == own_host and urlparse(href).path.lower().startswith(episodes)
         if href in note_urls or on_episode_path:
             text = ' '.join(anchor.get_text(' ').split())
             if text:

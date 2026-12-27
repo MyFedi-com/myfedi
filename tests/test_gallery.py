@@ -20,6 +20,7 @@ PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 FIRST = 'https://pix.example/storage/one.jpg'
 SECOND = 'https://pix.example/storage/two.jpg'
 THIRD = 'https://pix.example/storage/three.png'
+FOURTH = 'https://pix.example/storage/four.jpg'
 
 # Ingesting an image post downloads the primary image and writes its sizes
 # under the checkout's static media tree, by relative path; the rows are rolled back but
@@ -480,6 +481,23 @@ def test_a_known_blocked_image_does_not_count_in_the_gallery_or_the_api(app, ing
     assert [image['alt_text'] for image in gallery] == ['a', 'c']
 
 
+def test_a_known_blocked_image_stays_known_when_the_rest_of_the_album_changes(ingest, hashing):
+    from app.activitypub.util import update_post_from_activity
+    post = ingest(album(image(FIRST, 'a'), image(THIRD, 'c')))
+    hashing.blocked = SECOND
+    update_post_from_activity(post, an_update(image(FIRST, 'a'), image(SECOND, 'b'), image(THIRD, 'c')))
+    remembered = File.query.filter_by(source_url=SECOND).one().id
+    hashing.asked.clear()
+
+    update_post_from_activity(post, an_update(image(FIRST, 'a'), image(THIRD, 'c'), image(SECOND, 'b'),
+                                              image(FOURTH, 'd')))
+    db.session.refresh(post)
+
+    assert [f.source_url for f in gallery_of(post)] == [FIRST, THIRD, FOURTH]
+    assert File.query.filter_by(source_url=SECOND).one().id == remembered
+    assert SECOND not in hashing.asked   # not hashed again
+
+
 def test_the_blocked_image_is_forgotten_when_an_update_no_longer_carries_it(ingest, hashing):
     from app.activitypub.util import update_post_from_activity
     post = ingest(album(image(FIRST, 'a'), image(THIRD, 'c')))
@@ -521,6 +539,32 @@ def test_a_link_with_several_images_is_a_link_post_with_a_gallery(ingest):
     assert post.image_id is None
     assert [f.source_url for f in gallery_of(post)] == [FIRST, SECOND]
     assert post.gallery_count == 2
+
+
+def test_a_link_posts_gallery_holds_the_pictures_the_caller_already_read(ingest):
+    """`images`, when given, is used as it is: the activity is not read again."""
+    from app.activitypub.galleries import set_post_gallery
+    post = ingest(album(link(), image(FIRST, 'a')))
+    given = [{'url': url, 'alt_text': '', 'width': None, 'height': None} for url in (SECOND, THIRD)]
+
+    set_post_gallery(post, album(link(), image(FIRST, 'a')), images=given)
+    db.session.refresh(post)
+
+    assert [f.source_url for f in gallery_of(post)] == [SECOND, THIRD]
+    assert post.gallery_count == 2
+
+
+def test_gallery_pictures_are_not_fetched_when_remote_images_are_not_kept_here(ingest, monkeypatch):
+    from app.activitypub import galleries
+    from app.utils import set_setting
+    sized = []
+    monkeypatch.setattr(galleries, 'make_image_sizes', lambda file_id, *args: sized.append(file_id))
+    set_setting('cache_remote_images_locally', False)
+
+    post = ingest(album(image(FIRST, 'a'), image(SECOND, 'b')))
+
+    assert [f.source_url for f in gallery_of(post)] == [FIRST, SECOND]
+    assert sized == []
 
 
 def test_a_link_with_one_image_keeps_its_preview_out_of_the_gallery(ingest):

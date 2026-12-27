@@ -79,15 +79,45 @@ def test_an_announcement_linking_a_non_http_url_is_not_an_episode():
     assert castopod_episode_url(note, f'https://{PEER}/@mypodcast') is None
 
 
-def test_a_note_without_text_content_has_no_episode_title(app, db_session):
+def _podcast_and_twin(profile=f'https://{PEER}/@mypodcast'):
+    """A podcast's account and its twin community, both of that `profile`."""
     from tests.factories import make_community, make_user
     peer = make_instance(PEER)
     author = make_user(peer, 'mypodcast')
-    author.ap_profile_id = f'https://{PEER}/@mypodcast'
+    author.ap_profile_id = author.ap_public_url = profile
     community = make_community()
     community.user_id = author.id
     community.ap_profile_id = author.ap_profile_id
     db.session.commit()
+    return author, community
+
+
+def _linking(*links):
+    return {'type': 'Note', 'content': ''.join(f'<a href="{href}">{text}</a>' for href, text in links)}
+
+
+def test_an_episode_link_without_text_leaves_the_title_to_the_next(app, db_session):
+    """A cover picture linked to the episode has no text of its own."""
+    author, community = _podcast_and_twin()
+    episode = f'https://{PEER}/@mypodcast/episodes/one'
+
+    note = _linking((episode, '<img src="/cover.jpg">'), (episode, 'Episode One'))
+
+    assert podcast_episode_title(note, author, community) == 'Episode One'
+    assert podcast_episode_title(_linking((episode, ' ')), author, community) is None
+
+
+def test_links_without_a_usable_host_are_no_episodes(app, db_session):
+    """`host_of` answers '' for them, which must not match an account whose own address has no host either (D32)."""
+    author, community = _podcast_and_twin('/@mypodcast')
+
+    note = _linking(('https://[broken/@mypodcast/episodes/one', 'Broken'), ('/@mypodcast/episodes/one', 'Relative'))
+
+    assert podcast_episode_title(note, author, community) is None
+
+
+def test_a_note_without_text_content_has_no_episode_title(app, db_session):
+    author, community = _podcast_and_twin()
 
     assert podcast_episode_title({'type': 'Note', 'content': None}, author, community) is None
     assert podcast_episode_title({'type': 'Note', 'content': ['x']}, author, community) is None
