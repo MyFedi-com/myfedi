@@ -6297,6 +6297,9 @@ def populate_child_feed_worker(feed_id, child_feed):
         if new_feed in (parent, *parent.ancestors()):   # a peer may list a feed as its own child, or two as each other's
             current_app.logger.warning(f'Feed {feed_id} lists {child_feed!r} as its child, which is itself or above it')
             return
+        if new_feed.ap_domain != parent.ap_domain:   # a feed tree lives on one server: no peer moves ours, or another's
+            current_app.logger.warning(f'Feed {feed_id} lists {child_feed!r} as its child, which is on another server')
+            return
         new_feed.parent_feed_id = feed_id
         db.session.commit()
     except Exception:

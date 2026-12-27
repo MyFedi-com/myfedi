@@ -2132,6 +2132,9 @@ A passive web scan of a test instance found:
   edit form and the API offered a feed its own child as its parent, and so could a remote server, whose feed could list
   itself as its child. A feed is no longer offered any feed below it, a remote feed's claim that would close a loop is
   ignored, and `Feed.path`, a feed's page and the list of the feeds below one end where a loop is stored already.
+- **A remote feed could take any feed as its child**, a member's here or a third server's, which then showed under it in
+  paths and on its page. A child is now taken only from the server of the feed that lists it, as a local feed's tree
+  lives on one domain.
 - **A picture address that cannot be parsed stopped a purge.** A remote account whose avatar was at an address such as
   `https://[abc/x.png` could not be purged: the error left its content up. Such an address now names no file of ours.
 

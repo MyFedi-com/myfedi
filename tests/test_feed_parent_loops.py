@@ -1,4 +1,5 @@
-"""Feeds whose parents form a loop: none can be made, and every walk over parents ends where one is stored already."""
+"""Feeds whose parents form a loop: none can be made, and every walk over parents ends where one is stored already. And
+which feeds a remote feed may take as its children."""
 import signal
 from contextlib import contextmanager
 
@@ -92,3 +93,14 @@ def test_a_peers_child_feed_never_makes_a_loop(app, db_session, claimed):
         populate_child_feed_worker(ids['b'], f'https://peer.example/f/{claimed}')
     parents = {name: db.session.get(Feed, feed_id).parent_feed_id for name, feed_id in ids.items()}
     assert parents == {'a': None, 'b': ids['a'], 'c': ids['b'] if claimed == 'c' else None}
+
+
+def test_a_peer_takes_no_other_servers_feed_as_its_child(app, family):
+    """Neither a member's feed here nor a third server's: it would show under the peer's in paths and on its page."""
+    _owner, _top, _middle, _bottom, ours = family
+    theirs = make_feed(make_instance('third.example'), 'theirs')
+    parent_id = make_feed(make_instance('peer.example'), 'claims').id
+    ids = [ours.id, theirs.id]
+    populate_child_feed_worker(parent_id, f"{app.config['SERVER_URL']}/f/beside")
+    populate_child_feed_worker(parent_id, 'https://third.example/f/theirs')
+    assert [db.session.get(Feed, feed_id).parent_feed_id for feed_id in ids] == [None, None]
